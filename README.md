@@ -21,9 +21,7 @@ For test builds, set `"feedbackSite": "gamma"` to send reports to the configured
 
 ## Install
 
-Steam Workshop updates are on hold while Mega Crit works through Steam’s temporary manual approval requirement.
-Get the current version from GitHub or [upload your run history by hand](https://slay-my-stats.com/upload).
-The [Steam Workshop listing](https://steamcommunity.com/sharedfiles/filedetails/?id=3838251909) is still the place to subscribe.
+Subscribe on the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3838251909).
 
 ### Manual install
 
