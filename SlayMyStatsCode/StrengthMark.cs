@@ -13,9 +13,9 @@ using MegaCrit.Sts2.Core.Runs;
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// The run strength mark in the top bar, after the floor and boss icons: the site's up arrow, bullseye or down
-/// arrow for the latest act fought in, with a tip giving the numbers behind it. Neutral until stats are available.
-/// Once the run is won both show the whole run, with a double up arrow for OP.
+/// The run strength mark in the top bar, after the floor and boss icons: the site's rating bars, three per act
+/// fought in so far, with a tip giving the numbers behind it. Neutral until stats are available.
+/// Once the run is won the run's four bars follow, all lit and glowing for OP.
 /// </summary>
 [HarmonyPatch(typeof(NTopBar), nameof(NTopBar.Initialize))]
 public static class StrengthMarkPatch
@@ -25,6 +25,11 @@ public static class StrengthMarkPatch
     private static readonly Color Pending = new("a5b2ba");
 
     private const float Radius = 22;
+    // The site's rating bars (.keep-bars): 5px bars 2px apart, the run's taller than an act's.
+    private const float BarWidth = 6, BarGap = 2, GroupGap = 6, ActBarsHeight = 32, RunBarsHeight = 38;
+    // Room for three acts and the run, the most a run has.
+    private const float MinWidth = 3 * (3 * BarWidth + 2 * BarGap) + 3 * GroupGap + 2 * GroupGap + 1 + 4 * BarWidth + 3 * BarGap + 12;
+    private static readonly Color Faint = new(1, 1, 1, 0.14f);
     private const float TipTextWidth = 660;
     private const float TipScreenMargin = 16;
     private const int TableColumnGap = 26;
@@ -49,7 +54,7 @@ public static class StrengthMarkPatch
         Control mark = new()
         {
             Name = "SlayMyStatsStrength",
-            CustomMinimumSize = new Vector2(Radius * 2 + 12, 80),
+            CustomMinimumSize = new Vector2(MinWidth, 80),
             MouseFilter = Control.MouseFilterEnum.Stop,
             Visible = false,
         };
@@ -76,7 +81,7 @@ public static class StrengthMarkPatch
         mark.Draw += () =>
         {
             if (strength != null)
-                Sign(mark, strength.Run?.Verdict ?? strength.Current.Verdict, strength.Run?.Op == true);
+                Bars(mark, strength);
             else
             {
                 Vector2 middle = mark.Size / 2;
@@ -128,41 +133,56 @@ public static class StrengthMarkPatch
         Callable.From(Refresh).CallDeferred();
     }
 
-    /// <summary>The site's mark: a coloured disc with an up arrow, a bullseye or a down arrow cut into it.</summary>
-    private static void Sign(Control mark, string verdict, bool op)
+    /// <summary>
+    /// The site's rating bars: three rising bars per act so far, then four for the run once it is won, after a thin
+    /// divider and a little taller. Lit bars take the rating's colour, the rest are faint white.
+    /// </summary>
+    private static void Bars(Control mark, Strength strength)
     {
-        Vector2 middle = mark.Size / 2;
-        if (op)
+        List<ActReading> acts = [.. strength.Earlier, strength.Current];
+        float x = (mark.Size.X - BarsWidth(strength)) / 2;
+        float baseline = mark.Size.Y / 2 + RunBarsHeight / 2;
+        for (int i = 0; i < acts.Count; i++)
         {
-            mark.DrawCircle(middle, Radius, Win, antialiased: true);
-            Arrow(mark, middle + new Vector2(-0.40f * Radius, 0), 0.70f, 1);
-            Arrow(mark, middle + new Vector2(0.40f * Radius, 0), 0.70f, 1);
-            return;
+            if (i > 0) x += GroupGap;
+            x = BarGroup(mark, x, baseline, ActBarsHeight, 3, acts[i].Verdict, op: false);
         }
-        Color disc = verdict == Ruler.Ahead ? Win : verdict == Ruler.Behind ? Loss : Mid;
-        mark.DrawCircle(middle, Radius, disc, antialiased: true);
-        if (verdict == Ruler.Meeting)
-        {
-            mark.DrawCircle(middle, Radius * 0.66f, Ink, antialiased: true);
-            mark.DrawCircle(middle, Radius * 0.38f, disc, antialiased: true);
-            mark.DrawCircle(middle, Radius * 0.18f, Ink, antialiased: true);
-            return;
-        }
-        Arrow(mark, middle, 1, verdict == Ruler.Ahead ? 1 : -1);
+        if (strength.Run is not { } run) return;
+        x += GroupGap;
+        mark.DrawRect(new Rect2(x, baseline - RunBarsHeight, 1, RunBarsHeight), Faint);
+        x += 1 + GroupGap;
+        BarGroup(mark, x, baseline, RunBarsHeight, 4, run.Verdict, run.Op);
     }
 
-    /// <param name="up">1 points up, -1 down.</param>
-    private static void Arrow(Control mark, Vector2 middle, float scale, float up)
+    /// <summary>Draw one group from <paramref name="x"/> and give the x after it. Bar i is (i+1)/count of the full height.</summary>
+    private static float BarGroup(Control mark, float x, float baseline, float height, int count, string verdict, bool op)
     {
-        float size = Radius * scale;
-        Vector2[] arrow =
-        [
-            middle + new Vector2(0, -0.52f * size * up),
-            middle + new Vector2(0.56f * size, 0.40f * size * up),
-            middle + new Vector2(-0.56f * size, 0.40f * size * up),
-        ];
-        mark.DrawColoredPolygon(arrow, Ink);
-        mark.DrawPolyline([.. arrow, arrow[0]], Ink, 1, antialiased: true);
+        int lit = op ? 4 : verdict == Ruler.Ahead ? 3 : verdict == Ruler.Meeting ? 2 : verdict == Ruler.Behind ? 1 : 0;
+        Color color = op || verdict == Ruler.Ahead ? Win : verdict == Ruler.Behind ? Loss : Mid;
+        float start = x;
+        if (op)
+        {
+            // The site's drop-shadow glow: a faint wider copy of the bars underneath.
+            for (int i = 0; i < count; i++)
+            {
+                float h = height * (i + 1) / count, left = start + i * (BarWidth + BarGap);
+                mark.DrawRect(new Rect2(left - 2, baseline - h - 2, BarWidth + 4, h + 4), new Color(Win, 0.18f));
+            }
+        }
+        for (int i = 0; i < count; i++)
+        {
+            float h = height * (i + 1) / count;
+            mark.DrawRect(new Rect2(x, baseline - h, BarWidth, h), i < lit ? color : Faint);
+            x += BarWidth + BarGap;
+        }
+        return x - BarGap;
+    }
+
+    private static float BarsWidth(Strength strength)
+    {
+        int acts = strength.Earlier.Count + 1;
+        float width = acts * (3 * BarWidth + 2 * BarGap) + (acts - 1) * GroupGap;
+        return strength.Run == null ? width : width + 2 * GroupGap + 1 + 4 * BarWidth + 3 * BarGap;
     }
 
     /// <summary>Give the table room and shift the tooltip left when it would run off the right edge.</summary>
