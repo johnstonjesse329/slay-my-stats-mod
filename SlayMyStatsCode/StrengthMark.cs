@@ -25,7 +25,7 @@ public static class StrengthMarkPatch
     private static readonly Color Pending = new("a5b2ba");
 
     private const float Radius = 22;
-    // The site's rating bars (.keep-bars): 5px bars 2px apart, the run's taller than an act's.
+    // The site's rating bars (.keep-bars), scaled up a little for the top bar; the run's taller than an act's.
     private const float BarWidth = 6, BarGap = 2, GroupGap = 6, ActBarsHeight = 32, RunBarsHeight = 38;
     // Room for three acts and the run, the most a run has.
     private const float MinWidth = 3 * (3 * BarWidth + 2 * BarGap) + 3 * GroupGap + 2 * GroupGap + 1 + 4 * BarWidth + 3 * BarGap + 12;
