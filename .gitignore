@@ -18,3 +18,4 @@ packages/
 .editorconfig
 *.user
 Directory.Build.props
+/workshop/advice.json*
