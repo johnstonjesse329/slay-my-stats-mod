@@ -46,7 +46,7 @@ public static class AdviceStore
 }
 
 /// <summary>
-/// Card suggestions on the card reward screen: a small flame icon beside the skip and reroll buttons. Clicking it
+/// Card suggestions on the card reward screen: a small hot sauce bottle icon beside the skip and reroll buttons. Clicking it
 /// scores the offer against the deck; a card that is clearly worse gets a tip and a red outline. Nothing is marked
 /// until the player asks, and a reroll starts over. Only for ascension 0-7 and acts 1-3, with the character in
 /// the data.
@@ -55,7 +55,11 @@ public static class AdviceStore
 public static class CardAdvicePatch
 {
     private const string IconName = "SlayMyStatsAdvice";
-    private const string IconPath = "powers/flame_barrier_power.png";
+    // The mod's own drawing, built into the .dll (art/advice_bottle.png, from tools/draw_advice_bottle.py).
+    private const string IconFile = "advice_bottle.png";
+    // One of the game's icons, shown only if the bottle can't be loaded.
+    private const string SpareIconPath = "powers/flame_barrier_power.png";
+    private static Texture2D? _bottle;
     private const float IconSize = 56;
     // Draft wording, for the owner to approve.
     internal const string TipTitle = "Card suggestions";
@@ -105,12 +109,35 @@ public static class CardAdvicePatch
             options.Select(o => o.Card).ToList(), extra?.Any(e => e.OptionId == "Skip") == true);
     }
 
+    /// <summary>The hot sauce bottle, read once from the .dll; the game's flame if that fails.</summary>
+    private static Texture2D IconTexture()
+    {
+        if (_bottle != null) return _bottle;
+        try
+        {
+            Image image = new();
+            if (MainFile.Bundled(IconFile) is { } png && image.LoadPngFromBuffer(png) == Error.Ok)
+            {
+                image.GenerateMipmaps();
+                return _bottle = ImageTexture.CreateFromImage(image);
+            }
+            MainFile.Logger.Error($"Advice: {IconFile} isn't in the .dll or isn't a PNG; using a game icon instead.");
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Advice: couldn't load {IconFile}: {e}");
+        }
+        return ResourceLoader.Load<Texture2D>(ImageHelper.GetImagePath(SpareIconPath));
+    }
+
     private static Control MakeIcon(NCardRewardSelectionScreen screen, Offer offer)
     {
         TextureRect icon = new()
         {
             Name = IconName,
-            Texture = ResourceLoader.Load<Texture2D>(ImageHelper.GetImagePath(IconPath)),
+            Texture = IconTexture(),
+            // The drawing is larger than it is shown, so shrink it smoothly.
+            TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps,
             CustomMinimumSize = new Vector2(IconSize, IconSize),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,

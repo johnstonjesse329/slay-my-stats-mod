@@ -46,6 +46,11 @@
                           Condition="Exists('workshop/bundle/synergy.json')"/>
     </ItemGroup>
 
+    <!-- The mod's own art. -->
+    <ItemGroup>
+        <EmbeddedResource Include="art/advice_bottle.png" LogicalName="advice_bottle.png"/>
+    </ItemGroup>
+
     <Target Name="CheckDependencyPaths">
         <Error
                 Text=" Slay the Spire 2 data not found at path '$(Sts2DataDir)'"

@@ -119,8 +119,8 @@ public partial class MainFile : Node
             _ = Task.Run(() => store.Refresh(url, new System.Net.Http.HttpClient()));
     }
 
-    /// <summary>A file built into the .dll by workshop/stage.ps1, or null.</summary>
-    private static byte[]? Bundled(string name)
+    /// <summary>A file built into the .dll (the stats snapshot from workshop/stage.ps1, the mod's own art), or null.</summary>
+    internal static byte[]? Bundled(string name)
     {
         using Stream? from = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
         if (from == null) return null;
