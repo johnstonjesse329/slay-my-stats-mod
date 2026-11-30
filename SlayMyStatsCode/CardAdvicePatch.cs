@@ -70,7 +70,7 @@ public static class CardAdvicePatch
             Solves?.Solved(character, card.Id.ToString(), deck) ?? [])));
     }
 
-    private static Control MakeIcon(List<CardModel> cards)
+    internal static TextureRect MakeIcon(List<CardModel> cards)
     {
         TextureRect icon = new()
         {
