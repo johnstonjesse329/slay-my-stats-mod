@@ -15,7 +15,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// <summary>
 /// The run strength mark in the top bar, after the floor and boss icons: the site's rating bars for the
 /// current act, labelled "Act N", with a tip giving the numbers behind every act. Neutral until stats are available.
-/// Once the run is won it shows the run's four bars labelled "Run", all lit and glowing with "OP" for OP.
+/// Once the run is won it shows the run's four bars labelled "Run"; OP lights the fourth, glowing.
 /// </summary>
 [HarmonyPatch(typeof(NTopBar), nameof(NTopBar.Initialize))]
 public static class StrengthMarkPatch
@@ -27,8 +27,8 @@ public static class StrengthMarkPatch
     private const float Radius = 22;
     // The site's rating bars (.keep-bars), scaled up to read next to the floor counter; the run's taller than an act's.
     private const float BarWidth = 10, BarGap = 3, ActBarsHeight = 40, RunBarsHeight = 44, LabelGap = 8;
-    // Room for the widest case: "Run", four bars and "OP".
-    private const float MinWidth = 190;
+    // Room for the widest case: "Act N" and three bars.
+    private const float MinWidth = 140;
     private static readonly Color Faint = new(1, 1, 1, 0.14f);
     private const float TipTextWidth = 660;
     private const float TipScreenMargin = 16;
@@ -135,7 +135,7 @@ public static class StrengthMarkPatch
 
     /// <summary>
     /// The site's rating bars with a label in the top bar's own text style: "Act N" and the current act's three
-    /// rising bars, or once the run is won "Run" and its four bars (plus "OP" in green for OP). Earlier acts are
+    /// rising bars, or once the run is won "Run" and its four bars (OP lights the fourth). Earlier acts are
     /// only in the tip. Lit bars take the rating's colour, the rest are faint white.
     /// </summary>
     private static void Bars(Control mark, Strength strength)
@@ -154,8 +154,7 @@ public static class StrengthMarkPatch
         int count = run == null ? 3 : 4;
         float barsWidth = count * BarWidth + (count - 1) * BarGap;
         float labelWidth = font.GetStringSize(label, HorizontalAlignment.Left, -1, size).X;
-        float opWidth = run is { Op: true } ? font.GetStringSize("OP", HorizontalAlignment.Left, -1, size).X : 0;
-        float total = labelWidth + LabelGap + barsWidth + (opWidth > 0 ? LabelGap + opWidth : 0);
+        float total = labelWidth + LabelGap + barsWidth;
 
         float x = (mark.Size.X - total) / 2, middle = mark.Size.Y / 2;
         float textBaseline = middle + (font.GetAscent(size) - font.GetDescent(size)) / 2;
@@ -168,10 +167,8 @@ public static class StrengthMarkPatch
 
         Text(label, x, textColor);
         x += labelWidth + LabelGap;
-        x = run == null
-            ? BarGroup(mark, x, middle + height / 2, height, count, strength.Current.Verdict, op: false)
-            : BarGroup(mark, x, middle + height / 2, height, count, run.Verdict, run.Op);
-        if (opWidth > 0) Text("OP", x + LabelGap, Win);
+        if (run == null) BarGroup(mark, x, middle + height / 2, height, count, strength.Current.Verdict, op: false);
+        else BarGroup(mark, x, middle + height / 2, height, count, run.Verdict, run.Op);
     }
 
     /// <summary>Draw one group from <paramref name="x"/> and give the x after it. Bar i is (i+1)/count of the full height.</summary>
