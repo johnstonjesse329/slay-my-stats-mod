@@ -44,6 +44,8 @@ public static class Advice
                 void Numbers(string what, double[] have, JsonElement want)
                 {
                     double[] list = want.EnumerateArray().Select(e => e.GetDouble()).ToArray();
+                    // The site's fixture lists raw/s for the offered cards only; the mod adds skip's 0 at the end.
+                    if (have.Length == list.Length + 1 && Math.Abs(have[^1]) < 1e-12) have = have[..^1];
                     if (list.Length != have.Length) found.Add($"{what}: {have.Length} values not {list.Length}");
                     else
                         for (int i = 0; i < list.Length; i++)
