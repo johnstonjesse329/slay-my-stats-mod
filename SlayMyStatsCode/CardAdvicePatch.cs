@@ -95,7 +95,7 @@ public static class CardAdvicePatch
         return ResourceLoader.Load<Texture2D>(ImageHelper.GetImagePath(SpareIconPath));
     }
 
-    private static Control MakeIcon(List<CardModel> cards)
+    internal static TextureRect MakeIcon(List<CardModel> cards)
     {
         TextureRect icon = new()
         {
