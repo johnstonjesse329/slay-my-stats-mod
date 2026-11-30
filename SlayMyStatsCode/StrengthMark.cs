@@ -14,7 +14,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
 /// The run strength mark in the top bar, after the floor and boss icons: the site's rating bars for the
-/// current act, labelled "Act N", with a tip giving the numbers behind every act. Neutral until stats are available.
+/// current act, labelled "Act N", with a tip giving each act's bars and the numbers behind them. Neutral until stats are available.
 /// Once the run is won it shows the run's four bars labelled "Run"; OP lights the fourth, glowing.
 /// </summary>
 [HarmonyPatch(typeof(NTopBar), nameof(NTopBar.Initialize))]
@@ -230,7 +230,7 @@ public static class StrengthMarkPatch
         }
         cells.AddRange(TotalRow("Act total", act));
 
-        IEnumerable<string> acts = strength.Earlier.Append(act).Select(a => $"Act {a.Act + 1}: {Word(a.Verdict)}");
+        IEnumerable<string> acts = strength.Earlier.Append(act).Select(a => ActLine(a.Act, a.Verdict));
         return $"{string.Join("\n", acts)}\n{ComparisonLegend}\n[table=3]{string.Concat(cells)}[/table]";
     }
 
@@ -238,11 +238,11 @@ public static class StrengthMarkPatch
     private static string RunWords(Strength strength, RunReading run)
     {
         List<ActReading> acts = [.. strength.Earlier, strength.Current];
-        List<string> lines = [$"Run: {(run.Op ? "[green]OP[/green]" : Word(run.Verdict))}"];
+        List<string> lines = [RatingLine("Run", run.Verdict, 4, run.Op)];
         List<string> cells = Header("Act");
         foreach (ActReading act in acts)
         {
-            lines.Add($"Act {act.Act + 1}: {Word(act.Verdict)}");
+            lines.Add(ActLine(act.Act, act.Verdict));
             cells.AddRange(Sums($"Act {act.Act + 1}", act));
         }
         cells.AddRange(TotalRow("Run total", run.Totals));
@@ -305,8 +305,48 @@ public static class StrengthMarkPatch
 
     private static string Blue(string value) => $"[blue]{value}[/blue]";
 
-    private static string Word(string verdict) => verdict == Ruler.Ahead ? "[green]Hype[/green]"
-        : verdict == Ruler.Behind ? "[red]Rough[/red]" : "[gold]Mid[/gold]";
+    private static string ActLine(int act, string verdict) => RatingLine($"Act {act + 1}", verdict, 3, false);
+
+    // Tip-sized bars: the same shape as the top-bar mark's, sized to sit beside the tip's text.
+    private const int TipBarWidth = 7, TipBarGap = 2, TipActBarsHeight = 22, TipRunBarsHeight = 24;
+    private static readonly Dictionary<(int Count, int Lit, int Tone, bool Op), string> TipBarPaths = new();
+
+    /// <summary>"Label" then the rating's bars as an inline image; falls back to the word if the image can't be made.</summary>
+    private static string RatingLine(string label, string verdict, int count, bool op)
+    {
+        int lit = op ? 4 : verdict == Ruler.Ahead ? 3 : verdict == Ruler.Meeting ? 2 : verdict == Ruler.Behind ? 1 : 0;
+        Color color = op || verdict == Ruler.Ahead ? Win : verdict == Ruler.Behind ? Loss : Mid;
+        try
+        {
+            var key = (count, lit, color.ToRgba32() is var rgba ? (int)rgba : 0, op);
+            if (!TipBarPaths.TryGetValue(key, out string? path))
+            {
+                int height = count == 4 ? TipRunBarsHeight : TipActBarsHeight;
+                int width = count * TipBarWidth + (count - 1) * TipBarGap;
+                Image image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
+                image.Fill(new Color(0, 0, 0, 0));
+                for (int i = 0; i < count; i++)
+                {
+                    int h = (int)Math.Round((double)height * (i + 1) / count);
+                    image.FillRect(new Rect2I(i * (TipBarWidth + TipBarGap), height - h, TipBarWidth, h),
+                        i < lit ? color : Faint);
+                }
+                ImageTexture texture = ImageTexture.CreateFromImage(image);
+                path = $"res://slaymystats/bars_{count}_{lit}_{color.ToHtml(false)}_{(op ? "op" : "n")}.tex";
+                // RichTextLabel's [img] loads through ResourceLoader, which answers from the resource cache.
+                texture.TakeOverPath(path);
+                TipBarPaths[key] = path;
+            }
+            return $"{label} [img]{path}[/img]";
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Stats: couldn't draw the tip's rating bars: {e}");
+            string word = op ? "[green]OP[/green]" : verdict == Ruler.Ahead ? "[green]Hype[/green]"
+                : verdict == Ruler.Behind ? "[red]Rough[/red]" : "[gold]Mid[/gold]";
+            return $"{label}: {word}";
+        }
+    }
 
     private static string Whole(double value) =>
         Math.Round(value, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);
