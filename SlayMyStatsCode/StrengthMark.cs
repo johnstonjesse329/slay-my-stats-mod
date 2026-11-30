@@ -246,7 +246,8 @@ public static class StrengthMarkPatch
         foreach (ActReading act in acts)
         {
             lines.Add(ActLine(act.Act, act.Verdict));
-            cells.AddRange(Sums($"Act {act.Act + 1}", act));
+            // Each finished act's row carries its bars too.
+            cells.AddRange(Sums(ActLine(act.Act, act.Verdict), act));
         }
         cells.AddRange(TotalRow("Run total", run.Totals));
         return $"{string.Join("\n", lines)}\n{ComparisonLegend}\n[table=3]{string.Concat(cells)}[/table]";
@@ -313,6 +314,9 @@ public static class StrengthMarkPatch
     // Tip-sized bars: the same shape as the top-bar mark's, sized to sit beside the tip's text.
     private const int TipBarWidth = 7, TipBarGap = 2, TipActBarsHeight = 22, TipRunBarsHeight = 24;
     private static readonly Dictionary<(int Count, int Lit, int Tone, bool Op), string> TipBarPaths = new();
+    // Held so the resource cache keeps answering for them once loaded.
+    private static readonly List<ImageTexture> TipBarTextures = new();
+    private const string TipBarDir = "user://slaymystats/tipbars";
 
     /// <summary>"Label" then the rating's bars as an inline image; falls back to the word if the image can't be made.</summary>
     private static string RatingLine(string label, string verdict, int count, bool op)
@@ -335,9 +339,13 @@ public static class StrengthMarkPatch
                         i < lit ? color : Faint);
                 }
                 ImageTexture texture = ImageTexture.CreateFromImage(image);
-                path = $"res://slaymystats/bars_{count}_{lit}_{color.ToHtml(false)}_{(op ? "op" : "n")}.tex";
-                // RichTextLabel's [img] loads through ResourceLoader, which answers from the resource cache.
-                texture.TakeOverPath(path);
+                // RichTextLabel's [img] loads by path through ResourceLoader, and res:// is read-only in the
+                // shipped game, so each texture is saved once as a binary resource under user://.
+                DirAccess.MakeDirRecursiveAbsolute(TipBarDir);
+                path = $"{TipBarDir}/bars_{count}_{lit}_{color.ToHtml(false)}_{(op ? "op" : "n")}.res";
+                Error saved = ResourceSaver.Save(texture, path);
+                if (saved != Error.Ok) throw new InvalidOperationException($"saving {path}: {saved}");
+                TipBarTextures.Add(texture);
                 TipBarPaths[key] = path;
             }
             return $"{label} [img]{path}[/img]";
