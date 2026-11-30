@@ -22,6 +22,8 @@ public static class StrengthMarkPatch
 {
     // The site's --win, --gold, --loss and --bg-deep.
     private static readonly Color Win = new("5cba7d"), Mid = new("e0c468"), Loss = new("e05c5c"), Ink = new("0d0c1a");
+    // OP takes the site's Dread blue (--op), apart from Hype's green.
+    private static readonly Color Op = new("69b9d4");
     private static readonly Color Pending = new("a5b2ba");
 
     private const float Radius = 22;
@@ -175,7 +177,7 @@ public static class StrengthMarkPatch
     private static float BarGroup(Control mark, float x, float baseline, float height, int count, string verdict, bool op)
     {
         int lit = op ? 4 : verdict == Ruler.Ahead ? 3 : verdict == Ruler.Meeting ? 2 : verdict == Ruler.Behind ? 1 : 0;
-        Color color = op || verdict == Ruler.Ahead ? Win : verdict == Ruler.Behind ? Loss : Mid;
+        Color color = op ? Op : verdict == Ruler.Ahead ? Win : verdict == Ruler.Behind ? Loss : Mid;
         float start = x;
         if (op)
         {
@@ -183,7 +185,7 @@ public static class StrengthMarkPatch
             for (int i = 0; i < count; i++)
             {
                 float h = height * (i + 1) / count, left = start + i * (BarWidth + BarGap);
-                mark.DrawRect(new Rect2(left - 2, baseline - h - 2, BarWidth + 4, h + 4), new Color(Win, 0.18f));
+                mark.DrawRect(new Rect2(left - 2, baseline - h - 2, BarWidth + 4, h + 4), new Color(Op, 0.18f));
             }
         }
         for (int i = 0; i < count; i++)
@@ -315,7 +317,7 @@ public static class StrengthMarkPatch
     private static string RatingLine(string label, string verdict, int count, bool op)
     {
         int lit = op ? 4 : verdict == Ruler.Ahead ? 3 : verdict == Ruler.Meeting ? 2 : verdict == Ruler.Behind ? 1 : 0;
-        Color color = op || verdict == Ruler.Ahead ? Win : verdict == Ruler.Behind ? Loss : Mid;
+        Color color = op ? Op : verdict == Ruler.Ahead ? Win : verdict == Ruler.Behind ? Loss : Mid;
         try
         {
             var key = (count, lit, color.ToRgba32() is var rgba ? (int)rgba : 0, op);
@@ -342,7 +344,7 @@ public static class StrengthMarkPatch
         catch (Exception e)
         {
             MainFile.Logger.Error($"Stats: couldn't draw the tip's rating bars: {e}");
-            string word = op ? "[green]OP[/green]" : verdict == Ruler.Ahead ? "[green]Hype[/green]"
+            string word = op ? "[color=#87ceeb]OP[/color]" : verdict == Ruler.Ahead ? "[green]Hype[/green]"
                 : verdict == Ruler.Behind ? "[red]Rough[/red]" : "[gold]Mid[/gold]";
             return $"{label}: {word}";
         }
