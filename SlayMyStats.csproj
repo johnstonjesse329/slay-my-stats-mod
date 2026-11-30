@@ -61,6 +61,11 @@
         <!-- Your own config (not in git) says where to upload. Without one the mod loads and sends nothing. -->
         <Copy SourceFiles="$(AssemblyName).config.json" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"
               Condition="Exists('$(AssemblyName).config.json')"/>
+        <!-- Card suggestions data: workshop/advice.json(.gz), when there is one. -->
+        <Copy SourceFiles="workshop/advice.json" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"
+              Condition="Exists('workshop/advice.json')"/>
+        <Copy SourceFiles="workshop/advice.json.gz" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"
+              Condition="Exists('workshop/advice.json.gz')"/>
         <Warning Text="No $(AssemblyName).config.json here, so the installed mod won't upload. Copy $(AssemblyName).config.example.json and set the endpoint."
                  Condition="!Exists('$(AssemblyName).config.json')"/>
     </Target>

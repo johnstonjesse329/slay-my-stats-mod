@@ -20,6 +20,9 @@ namespace SlayMyStats.Probe;
 ///       Self-test of the stats snapshot cache and display settings against a server on this computer. With a
 ///       folder and address, loads and downloads there as the mod does at launch.
 ///
+///   SlayMyStatsProbe advice [<fixture.json>]
+///       Self-test of the card suggestions scorer (PickAdvice); with a fixture, checks its cases instead.
+///
 ///   SlayMyStatsProbe ticket
 ///       Ask Steam for a ticket and say whether one came back. Sends nothing anywhere.
 ///
@@ -53,6 +56,8 @@ public static class Program
         if (args is ["ruler", var fixture]) return Stats.Parity(fixture);
 
         if (args is ["stats"]) return await Stats.SelfTest();
+        if (args is ["advice"]) return Advice.SelfTest();
+        if (args is ["advice", var adviceFixture]) return Advice.Parity(adviceFixture);
 
         if (args is ["stats", var cache, var packUrl]) return await Stats.Fetch(cache, new Uri(packUrl));
 
