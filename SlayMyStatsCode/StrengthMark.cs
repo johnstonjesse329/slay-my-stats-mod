@@ -28,9 +28,11 @@ public static class StrengthMarkPatch
 
     private const float Radius = 22;
     // The site's rating bars (.keep-bars), scaled up to read next to the floor counter; the run's taller than an act's.
-    private const float BarWidth = 10, BarGap = 3, ActBarsHeight = 40, RunBarsHeight = 44, LabelGap = 8;
-    // Room for the widest case: "Act N" and three bars.
-    private const float MinWidth = 140;
+    private const float BarWidth = 10, BarGap = 3, ActBarsHeight = 40, RunBarsHeight = 44, LabelGap = 4;
+    // The "Act N" / "Run" caption under the bars, as a share of the floor counter's font size.
+    private const float LabelScale = 0.6f;
+    // Room for the wider of the caption and the run's four bars.
+    private const float MinWidth = 80;
     private static readonly Color Faint = new(1, 1, 1, 0.14f);
     private const float TipTextWidth = 660;
     private const float TipScreenMargin = 16;
@@ -136,8 +138,8 @@ public static class StrengthMarkPatch
     }
 
     /// <summary>
-    /// The site's rating bars with a label in the top bar's own text style: "Act N" and the current act's three
-    /// rising bars, or once the run is won "Run" and its four bars (OP lights the fourth). Earlier acts are
+    /// The site's rating bars with a small caption under them in the top bar's own text style: the current act's
+    /// three rising bars over "Act N", or once the run is won its four bars (OP lights the fourth) over "Run". Earlier acts are
     /// only in the tip. Lit bars take the rating's colour, the rest are faint white.
     /// </summary>
     private static void Bars(Control mark, Strength strength)
@@ -155,22 +157,21 @@ public static class StrengthMarkPatch
         float height = run == null ? ActBarsHeight : RunBarsHeight;
         int count = run == null ? 3 : 4;
         float barsWidth = count * BarWidth + (count - 1) * BarGap;
-        float labelWidth = font.GetStringSize(label, HorizontalAlignment.Left, -1, size).X;
-        float total = labelWidth + LabelGap + barsWidth;
+        // The label is a small caption under the bars, so the bars carry the reading.
+        int labelSize = Math.Max(14, (int)Math.Round(size * LabelScale));
+        int labelOutline = Math.Max(3, (int)Math.Round(outline * LabelScale));
+        float labelWidth = font.GetStringSize(label, HorizontalAlignment.Left, -1, labelSize).X;
+        float ascent = font.GetAscent(labelSize), descent = font.GetDescent(labelSize);
 
-        float x = (mark.Size.X - total) / 2, middle = mark.Size.Y / 2;
-        float textBaseline = middle + (font.GetAscent(size) - font.GetDescent(size)) / 2;
-        void Text(string text, float left, Color color)
-        {
-            Vector2 at = new(left, textBaseline);
-            mark.DrawStringOutline(font, at, text, HorizontalAlignment.Left, -1, size, outline, outlineColor);
-            mark.DrawString(font, at, text, HorizontalAlignment.Left, -1, size, color);
-        }
+        float top = (mark.Size.Y - (height + LabelGap + ascent + descent)) / 2;
+        float barsBaseline = top + height;
+        Vector2 at = new((mark.Size.X - labelWidth) / 2, barsBaseline + LabelGap + ascent);
+        mark.DrawStringOutline(font, at, label, HorizontalAlignment.Left, -1, labelSize, labelOutline, outlineColor);
+        mark.DrawString(font, at, label, HorizontalAlignment.Left, -1, labelSize, textColor);
 
-        Text(label, x, textColor);
-        x += labelWidth + LabelGap;
-        if (run == null) BarGroup(mark, x, middle + height / 2, height, count, strength.Current.Verdict, op: false);
-        else BarGroup(mark, x, middle + height / 2, height, count, run.Verdict, run.Op);
+        float x = (mark.Size.X - barsWidth) / 2;
+        if (run == null) BarGroup(mark, x, barsBaseline, height, count, strength.Current.Verdict, op: false);
+        else BarGroup(mark, x, barsBaseline, height, count, run.Verdict, run.Op);
     }
 
     /// <summary>Draw one group from <paramref name="x"/> and give the x after it. Bar i is (i+1)/count of the full height.</summary>
