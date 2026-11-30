@@ -70,7 +70,10 @@ public static class CardAdvicePatch
             Solves?.Solved(character, card.Id.ToString(), deck) ?? [])));
     }
 
-    internal static TextureRect MakeIcon(List<CardModel> cards)
+    internal static TextureRect MakeIcon(List<CardModel> cards) => MakeIcon(() => cards);
+
+    /// <param name="cards">Asked on each click, for a screen whose cards change while it is open (the shop).</param>
+    internal static TextureRect MakeIcon(Func<List<CardModel>> cards)
     {
         TextureRect icon = new()
         {
@@ -110,7 +113,7 @@ public static class CardAdvicePatch
             try
             {
                 // A second click puts the words away again.
-                words = words == null ? Words(cards) : null;
+                words = words == null ? Words(cards()) : null;
                 Show();
             }
             catch (Exception e)
