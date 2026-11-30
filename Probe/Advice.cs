@@ -1,142 +1,106 @@
-using System.IO.Compression;
 using System.Text;
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using SlayMyStats.SlayMyStatsCode;
 
 namespace SlayMyStats.Probe;
 
-/// <summary>Card suggestions (PickAdvice), without the game.</summary>
+/// <summary>Card suggestions (PickReasons and SolveLists), without the game.</summary>
 public static class Advice
 {
-    /// <summary>Runs a fixture {"cases":[{char, targetAct, deck, offered, canSkip, expect:{raw, s, pop, f2, f1, f4}}]}
-    /// and fails on any figure off by more than 1e-6 or any flag that differs. The data comes from the fixture's
-    /// "data" or, failing that, an advice.json (or .gz) in the fixture's folder.</summary>
-    public static int Parity(string file)
+    /// <summary>Loads a solves.json as the mod does and prints how many cards each list holds.</summary>
+    public static int Lists(string file)
     {
-        using JsonDocument fixture = JsonDocument.Parse(File.ReadAllText(file));
-        byte[]? bytes = fixture.RootElement.TryGetProperty("data", out JsonElement inline)
-            ? Encoding.UTF8.GetBytes(inline.GetRawText())
-            : new[] { "advice.json", "advice.json.gz" }
-                .Select(n => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, n))
-                .Where(File.Exists).Select(File.ReadAllBytes).FirstOrDefault();
-        AdviceData? data = bytes == null ? null : AdviceData.Parse(bytes);
-        if (data == null)
+        if (SolveLists.Parse(File.ReadAllBytes(file)) is not { } lists)
         {
-            Console.WriteLine("FAIL no usable advice data in the fixture or beside it");
+            Console.WriteLine($"FAIL {file} isn't a usable solves file");
             return 1;
         }
-
-        int cases = 0, wrong = 0;
-        foreach (JsonElement one in fixture.RootElement.GetProperty("cases").EnumerateArray())
-        {
-            cases++;
-            JsonElement expect = one.GetProperty("expect");
-            List<string> found = [];
-            AdviceResult? got = PickAdvice.Score(data, one.GetProperty("char").GetString()!,
-                one.GetProperty("targetAct").GetInt32(),
-                one.GetProperty("deck").EnumerateArray().Select(e => e.GetString()!),
-                one.GetProperty("offered").EnumerateArray().Select(e => e.GetString()!).ToList(),
-                one.GetProperty("canSkip").GetBoolean());
-            if (got == null)
-                found.Add("no result");
-            else
-            {
-                void Numbers(string what, double[] have, JsonElement want)
-                {
-                    double[] list = want.EnumerateArray().Select(e => e.GetDouble()).ToArray();
-                    // The site's fixture lists raw/s for the offered cards only; the mod adds skip's 0 at the end.
-                    if (have.Length == list.Length + 1 && Math.Abs(have[^1]) < 1e-12) have = have[..^1];
-                    if (list.Length != have.Length) found.Add($"{what}: {have.Length} values not {list.Length}");
-                    else
-                        for (int i = 0; i < list.Length; i++)
-                            if (Math.Abs(have[i] - list[i]) > 1e-6) found.Add($"{what}[{i}] {have[i]} not {list[i]}");
-                }
-                void Id(string what, string? have, JsonElement want)
-                {
-                    string? w = want.ValueKind == JsonValueKind.Null ? null : want.GetString();
-                    if (have != w) found.Add($"{what} {have ?? "none"} not {w ?? "none"}");
-                }
-                Numbers("raw", got.Raw, expect.GetProperty("raw"));
-                Numbers("s", got.S, expect.GetProperty("s"));
-                Numbers("pop", got.Pop, expect.GetProperty("pop"));
-                Id("f2", got.F2, expect.GetProperty("f2"));
-                Id("f1", got.F1, expect.GetProperty("f1"));
-                Id("f4", got.F4, expect.GetProperty("f4"));
-            }
-            if (found.Count == 0) continue;
-            wrong++;
-            Console.WriteLine($"FAIL case {cases}: {string.Join("; ", found)}");
-        }
-        Console.WriteLine($"advice: {cases - wrong} of {cases} cases pass.");
-        return wrong == 0 ? 0 : 1;
+        Console.WriteLine(string.Join(", ", SolveLists.Gaps.Select(g => $"{g} {lists.Count(g)}")));
+        bool ok = SolveLists.Gaps.All(g => lists.Count(g) > 0);
+        Console.WriteLine(ok ? "Solves file is usable." : "FAIL a list is empty");
+        return ok ? 0 : 1;
     }
 
-    private const string Tiny = """
-        {"v":1,"tier":"A0-7","built":"2026-11-29","kSd":2.0,"threshold":1.0,"popGap":0.1,"cardPrior":10,"skipPrior":4,
-         "chars":{"CHARACTER.C":{"lo":-1,"hi":1,"sd":0.5,"mc":0.3,"skipRate":0.2,
-                                 "skip":{"1":[2,8]},"cards":{"A":[10,20]}}},
-         "pairs":{"A":{"d1":0.5,"d2":0.5},
-                  "B":{"d1":-0.8,"d2":-0.9},
-                  "B2":{"d1":-0.8,"d2":-0.9}}}
-        """;
+    /// <summary>The tip's words for a deck and an offer, against a real solves file and the site's synergy file
+    /// (unzipped). Ids are comma separated, "RELIC." ones are relics and a trailing + is an upgraded card; names are
+    /// the ids, as there is no game here to ask.</summary>
+    public static int Preview(string solvesFile, string synergyFile, string character, string owned, string offered)
+    {
+        SolveLists? lists = SolveLists.Parse(File.ReadAllBytes(solvesFile));
+        JsonObject table = JsonNode.Parse(File.ReadAllText(synergyFile))!.AsObject();
+        SynergyItem Item(string id) => new(id.TrimEnd('+'), id[(id.IndexOf('.') + 1)..],
+            Relic: id.StartsWith("RELIC.", StringComparison.Ordinal), Upgraded: id.EndsWith('+'));
+        List<SynergyItem> have = owned.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Item).ToList();
+        List<string> deck = have.Where(i => !i.Relic).Select(i => i.Id).ToList();
+        Console.WriteLine(PickReasons.Words(offered.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Item)
+            .Select(card => new CardReasons(card.Name,
+                PickReasons.With(Synergy.Of(table, character, card, have, PickReasons.NotALink)),
+                lists?.Solved(character, card.Id, deck) ?? []))));
+        return 0;
+    }
 
     public static int SelfTest()
     {
         bool ok = true;
-        void Check(string name, bool pass)
+        void Check(string what, bool passed)
         {
-            ok &= pass;
-            Console.WriteLine($"{(pass ? "ok  " : "FAIL")} advice: {name}");
+            Console.WriteLine($"{(passed ? "ok  " : "FAIL")} {what}");
+            ok &= passed;
         }
-        bool Near(double a, double b) => Math.Abs(a - b) < 1e-9;
 
-        AdviceData data = AdviceData.Parse(Encoding.UTF8.GetBytes(Tiny))!;
-        AdviceResult? Score(string[] deck, string[] offered, bool skip, int act = 1, string who = "CHARACTER.C") =>
-            PickAdvice.Score(data, who, act, deck, offered, skip);
-        string[] both = ["d1", "d2", "d1"];
+        SolveLists lists = SolveLists.Parse(Encoding.UTF8.GetBytes("""
+            {"v":1,"damage":["INFLAME","PROWESS"],"block":["PROWESS","PLATE"],"energy":["PYRE"],
+             "draw":["TRANCE"],"stars":["GENESIS"]}
+            """))!;
+        string Solved(string card, string who = "IRONCLAD", params string[] deck) =>
+            string.Join(",", lists.Solved(who, card, deck));
+        Check("solves: a listed card solves the gap an empty deck has", Solved("INFLAME") == "damage");
+        Check("solves: one card can solve two gaps", Solved("PROWESS") == "damage,block");
+        Check("solves: a deck that has a card from the list has no gap",
+            Solved("PROWESS", "IRONCLAD", "INFLAME") == "block" && Solved("INFLAME", "IRONCLAD", "INFLAME") == "");
+        Check("solves: a card on no list solves nothing", Solved("STRIKE") == "");
+        Check("solves: Stars are only the Regent's",
+            Solved("GENESIS") == "" && Solved("GENESIS", "REGENT") == "stars" &&
+            Solved("GENESIS", "CHARACTER.REGENT") == "stars" && Solved("GENESIS", "REGENT", "GENESIS") == "");
+        Check("solves: rubbish, another version or a missing list gives null",
+            SolveLists.Parse(Encoding.UTF8.GetBytes("nope")) == null && SolveLists.Parse(null) == null &&
+            SolveLists.Parse(Encoding.UTF8.GetBytes("""{"v":2}""")) == null &&
+            SolveLists.Parse(Encoding.UTF8.GetBytes("""{"v":1,"damage":[]}""")) == null);
 
-        // A: raw 1.0, B: -1.7 clamped to -1, Z: unknown card = 0.
-        AdviceResult r = Score(both, ["A", "B", "Z"], false)!;
-        Check("raw sums the distinct deck ids, clamps and divides by sd",
-            Near(r.Raw[0], 1.0) && Near(r.Raw[1], -1.7) && Near(r.Raw[2], 0) &&
-            Near(r.S[0], 2) && Near(r.S[1], -2) && Near(r.S[2], 0));
-        Check("a missing card takes the character mean pick rate; a known one is shrunk",
-            Near(r.Pop[0], (10 + 10 * 0.3) / 30) && Near(r.Pop[1], 0.3) && Near(r.Pop[2], 0.3));
-        Check("lowest by deck fit is flagged by F2", r.F2 == "B");
-        Check("two options tied for lowest popularity flag no F1 (so F4 stands)", r.F1 == null && r.F4 == "B");
+        JsonObject links = JsonNode.Parse("""
+            {"basic":[],
+             "synergy":{"cards":{"INFLAME":[["power:Strength"],[]],"WHIRL":[["zero-cost"],["power:Strength"]],
+                          "BLEED":[["HP loss"],[]],"RUPTURE":[["power:Strength"],["HP loss","zero-cost"]]},
+                        "relics":{"VAJRA":[["power:Strength"],[]]}}}
+            """)!.AsObject();
+        SynergyItem Card(string id) => new(id, id.ToLowerInvariant());
+        IReadOnlyList<string> With(string id, IReadOnlySet<string>? leaveOut, params SynergyItem[] owned) =>
+            PickReasons.With(Synergy.Of(links, "IRONCLAD", Card(id), owned, leaveOut));
+        SynergyItem vajra = new("VAJRA", "vajra", Relic: true);
+        Check("links: what feeds the card first, then what it feeds, each name once",
+            string.Join(",", With("RUPTURE", null, Card("WHIRL"), Card("BLEED"), Card("BLEED"))) == "bleed,whirl");
+        Check("links: relics count",
+            string.Join(",", With("WHIRL", null, vajra, Card("INFLAME"))) == "vajra,inflame");
+        Check("links: a key left out makes no link",
+            string.Join(",", With("RUPTURE", PickReasons.NotALink, Card("WHIRL"))) == "whirl" &&
+            With("RUPTURE", new HashSet<string> { "power:Strength", "zero-cost" }, Card("WHIRL")).Count == 0);
+        Check("links: no connection gives no names", With("BLEED", null, Card("INFLAME")).Count == 0);
 
-        r = Score(both, ["A", "B"], true)!;
-        Check("with skip: skip is last, s 0, pop from the act's skip rate",
-            r.S.Length == 3 && Near(r.S[2], 0) && Near(r.Pop[2], (2 + 4 * 0.2) / (8 + 4)));
-        Check("with skip: F1 can be the skip itself, and F4 is still the card",
-            r.F1 == PickAdvice.Skip && r.F2 == "B" && r.F4 == "B");
-        Check("an act with no skip counts: the character skip rate stands in",
-            Near(Score(both, ["A", "B"], true, act: 2)!.Pop[2], 0.2));
-
-        r = Score(both, ["A", "B"], false)!;
-        Check("the same option flagged by both F2 and F1 gives no F4", r.F2 == "B" && r.F1 == "B" && r.F4 == null);
-
-        Check("two cards tied for the lowest give no F2", Score(both, ["B", "B2", "A"], false)!.F2 == null);
-        Check("a skip tied with the lowest card gives no flag", Score(["d1"], ["Z", "A"], true)!.F2 == null);
-        Check("a skip that is the lowest gives no flag", Score(both, ["A"], true)!.F2 == null);
-        Check("a single card and no skip gives no flag", Score(both, ["B"], false) is { F2: null, F1: null, F4: null });
-
-        r = Score([], ["A", "B"], false)!;
-        Check("an empty deck: all zero, tied, no F2; F1 can still stand",
-            Near(r.Raw[0], 0) && Near(r.Raw[1], 0) && r.F2 == null && r.F1 == "B" && r.F4 == null);
-        Check("a character not in the data gives nothing", Score(both, ["A"], false, who: "CHARACTER.X") == null);
-        Check("a bare character id works too", Score(both, ["A", "B"], false, who: "C") != null);
-        Check("a gap under the threshold gives no F2",
-            PickAdvice.Score(AdviceData.Parse(Encoding.UTF8.GetBytes(Tiny.Replace("\"threshold\":1.0", "\"threshold\":4.5")))!,
-                "CHARACTER.C", 1, both, ["A", "B"], false)!.F2 == null);
-
-        byte[] plain = Encoding.UTF8.GetBytes(Tiny);
-        MemoryStream zipped = new();
-        using (GZipStream zip = new(zipped, CompressionLevel.Optimal, leaveOpen: true)) zip.Write(plain);
-        Check("data parses plain and gzipped, and rubbish gives null",
-            AdviceData.Parse(plain) != null && AdviceData.Parse(zipped.ToArray()) != null &&
-            AdviceData.Parse(Encoding.UTF8.GetBytes("nope")) == null &&
-            AdviceData.Parse(Encoding.UTF8.GetBytes("{\"v\":2}")) == null);
+        string Words(params CardReasons[] cards) => PickReasons.Words(cards);
+        Check("words: nothing to say",
+            Words(new CardReasons("A", [], []), new CardReasons("B", [], [])) == PickReasons.Nothing);
+        Check("words: a card with no reason gets no line, and the most reasons come first",
+            Words(new CardReasons("A", [], []), new CardReasons("B", ["x"], []), new CardReasons("C", ["x", "y"], ["damage"])) ==
+            "[gold]C[/gold]: synergizes with x, y; solves a damage scaling issue\n[gold]B[/gold]: synergizes with x");
+        Check("words: three names, then how many more",
+            Words(new CardReasons("A", ["w", "x", "y", "z"], [])) == "[gold]A[/gold]: synergizes with w, x, y +1");
+        Check("words: every gap has its line",
+            Words(new CardReasons("A", [], ["damage", "block", "energy", "draw", "stars"])) ==
+            "[gold]A[/gold]: solves a damage scaling issue; solves a Block scaling issue; solves an energy issue; " +
+            "solves a card draw issue; solves a Stars issue");
+        Check("words: cards with as many reasons keep the order they were offered in",
+            Words(new CardReasons("A", [], ["draw"]), new CardReasons("B", ["x"], [])) ==
+            "[gold]A[/gold]: solves a card draw issue\n[gold]B[/gold]: synergizes with x");
 
         Console.WriteLine(ok ? "Advice self-test passed." : "Advice self-test FAILED.");
         return ok ? 0 : 1;

@@ -1,55 +1,20 @@
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Context;
-using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Cards;
-using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Nodes.Cards;
-using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
 using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
-using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace SlayMyStats.SlayMyStatsCode;
 
-/// <summary>The card suggestions data, loaded once from the mod's folder.</summary>
-public static class AdviceStore
-{
-    public static AdviceData? Data { get; private set; }
-
-    /// <summary>Reads advice.json.gz or advice.json beside the .dll. Missing or unusable leaves it off, with one log line.</summary>
-    public static void Load(string modDir, Action<string> log)
-    {
-        try
-        {
-            foreach (string name in new[] { "advice.json.gz", "advice.json" })
-            {
-                string path = Path.Combine(modDir, name);
-                if (!File.Exists(path)) continue;
-                Data = AdviceData.Parse(File.ReadAllBytes(path));
-                log(Data == null
-                    ? $"Advice: {name} isn't usable; card suggestions are off."
-                    : $"Advice: loaded {name} (tier {Data.Tier}, built {Data.Built}).");
-                return;
-            }
-            log("Advice: no advice.json beside the mod; card suggestions are off.");
-        }
-        catch (Exception e)
-        {
-            Data = null;
-            log($"Advice: couldn't read the advice file ({e.Message}); card suggestions are off.");
-        }
-    }
-}
-
 /// <summary>
 /// Card suggestions on the card reward screen: a small flame icon beside the skip and reroll buttons. Clicking it
-/// scores the offer against the deck; a card that is clearly worse gets a tip and a red outline. Nothing is marked
-/// until the player asks, and a reroll starts over. Only for ascension 0-7 and acts 1-3, with the character in
-/// the data.
+/// fills its tip with one line for each offered card that has a reason to be picked: the deck's cards and relics it
+/// synergizes with, and the gap it solves (see <see cref="SolveLists"/>). Nothing is said until the player asks,
+/// nothing is drawn on the cards, and a reroll starts over.
 /// </summary>
 [HarmonyPatch(typeof(NCardRewardSelectionScreen), nameof(NCardRewardSelectionScreen.RefreshOptions))]
 public static class CardAdvicePatch
@@ -57,10 +22,9 @@ public static class CardAdvicePatch
     private const string IconName = "SlayMyStatsAdvice";
     private const string IconPath = "powers/flame_barrier_power.png";
     private const float IconSize = 56;
-    // Draft wording, for the owner to approve.
-    internal const string TipTitle = "Card suggestions";
-    internal static string Flagged(string card) => $"Clearly worse with this deck: {card}";
-    internal const string NoneFlagged = "No clearly worse pick here.";
+
+    /// <summary>The cards that solve a deck gap, read from the .dll at launch; null leaves those reasons out.</summary>
+    public static SolveLists? Solves { get; set; }
 
     [HarmonyPostfix]
     public static void Postfix(NCardRewardSelectionScreen __instance)
@@ -74,8 +38,8 @@ public static class CardAdvicePatch
                 old.Name = "SlayMyStatsAdviceGone";
                 old.QueueFree();
             }
-            if (Plan(__instance) is not { } plan) return;
-            row.AddChild(MakeIcon(__instance, plan));
+            if (Offered(__instance) is not { } cards) return;
+            row.AddChild(MakeIcon(cards));
         }
         catch (Exception e)
         {
@@ -83,29 +47,30 @@ public static class CardAdvicePatch
         }
     }
 
-    /// <summary>What to score.</summary>
-    private sealed record Offer(AdviceData Data, string Character, int Act, List<string> Deck,
-        List<CardModel> Cards, bool CanSkip);
-
-    /// <summary>Null when there should be no icon.</summary>
-    private static Offer? Plan(NCardRewardSelectionScreen screen)
+    /// <summary>The cards on offer; null when there should be no icon.</summary>
+    private static List<CardModel>? Offered(NCardRewardSelectionScreen screen)
     {
-        if (AdviceStore.Data is not { } data || RunManager.Instance.DebugOnlyGetState() is not { } state) return null;
-        Player? me = LocalContext.GetMe(state);
-        if (me == null || state.AscensionLevel > 7) return null;
-        string character = me.Character.Id.ToString();
-        if (data.Character(character) == null) return null;
-        int act = state.CurrentActIndex + 1 + (state.CurrentRoom?.RoomType == RoomType.Boss ? 1 : 0);
-        if (act < 1 || act > 3) return null;
-
+        if (Solves == null && LiveRun.Pack?.Synergy == null) return null;
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) == null) return null;
         var options = Traverse.Create(screen).Field("_options").GetValue<IReadOnlyList<CardCreationResult>>();
-        var extra = Traverse.Create(screen).Field("_extraOptions").GetValue<IReadOnlyList<CardRewardAlternative>>();
-        if (options == null || options.Count == 0) return null;
-        return new Offer(data, character, act, me.Deck.Cards.Select(c => c.Id.ToString()).ToList(),
-            options.Select(o => o.Card).ToList(), extra?.Any(e => e.OptionId == "Skip") == true);
+        return options == null || options.Count == 0 ? null : options.Select(o => o.Card).ToList();
     }
 
-    private static Control MakeIcon(NCardRewardSelectionScreen screen, Offer offer)
+    /// <summary>The tip's words for these cards against the deck and relics as they are now.</summary>
+    private static string Words(List<CardModel> cards)
+    {
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) is not { } me)
+            return PickReasons.Nothing;
+        List<string> deck = me.Deck.Cards.Select(c => c.Id.ToString()).ToList();
+        string character = me.Character.Id.Entry;
+        return PickReasons.Words(cards.Select(card => new CardReasons(card.Title,
+            LiveRun.Pack?.Synergy is { } table
+                ? PickReasons.With(LiveRun.Synergy(table, card, PickReasons.NotALink))
+                : [],
+            Solves?.Solved(character, card.Id.ToString(), deck) ?? [])));
+    }
+
+    private static Control MakeIcon(List<CardModel> cards)
     {
         TextureRect icon = new()
         {
@@ -118,26 +83,12 @@ public static class CardAdvicePatch
             MouseDefaultCursorShape = Control.CursorShape.PointingHand,
             SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
         };
-        NGridCardHolder? marked = null;
-        Color? before = null;
         string? words = null;
-        bool on = false;
 
         void Show()
         {
             NHoverTipSet.Remove(icon);
-            NHoverTipSet.CreateAndShow(icon, ModTip.Create(TipTitle, on ? words ?? "" : ""));
-        }
-
-        void Clear()
-        {
-            if (marked?.CardNode is { } node && GodotObject.IsInstanceValid(node) && before is { } color)
-            {
-                node.CardHighlight.Modulate = color;
-                node.CardHighlight.AnimHideInstantly();
-            }
-            marked = null;
-            before = null;
+            NHoverTipSet.CreateAndShow(icon, ModTip.Create(PickReasons.TipTitle, words ?? ""));
         }
 
         icon.MouseEntered += () =>
@@ -158,34 +109,13 @@ public static class CardAdvicePatch
             icon.AcceptEvent();
             try
             {
-                on = !on;
-                Clear();
-                words = null;
-                if (on)
-                {
-                    AdviceResult? result = PickAdvice.Score(offer.Data, offer.Character, offer.Act, offer.Deck,
-                        offer.Cards.Select(c => c.Id.ToString()).ToList(), offer.CanSkip);
-                    CardModel? flagged = result?.F4 == null
-                        ? null
-                        : offer.Cards.FirstOrDefault(c => c.Id.ToString() == result.F4);
-                    words = flagged == null ? NoneFlagged : Flagged(flagged.Title);
-                    if (flagged != null)
-                    {
-                        // Red goes on after the reward glow, which was set when the screen was built.
-                        marked = screen.GetCardHolder(flagged) as NGridCardHolder;
-                        if (marked?.CardNode is { } node)
-                        {
-                            before = node.CardHighlight.Modulate;
-                            node.CardHighlight.AnimShow();
-                            node.CardHighlight.Modulate = NCardHighlight.red;
-                        }
-                    }
-                }
+                // A second click puts the words away again.
+                words = words == null ? Words(cards) : null;
                 Show();
             }
             catch (Exception e)
             {
-                MainFile.Logger.Error($"Advice: couldn't score the offer: {e}");
+                MainFile.Logger.Error($"Advice: couldn't work out the card suggestions: {e}");
             }
         };
         icon.TreeExiting += () => NHoverTipSet.Remove(icon);

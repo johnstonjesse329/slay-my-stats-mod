@@ -113,7 +113,8 @@ public partial class MainFile : Node
 
         PackStore store = new(Path.Combine(userDir, "cache"), Bundled, log);
         store.Load();
-        AdviceStore.Load(modDir, log);
+        CardAdvicePatch.Solves = SolveLists.Parse(Bundled("solves.json"));
+        if (CardAdvicePatch.Solves == null) log("Advice: no usable solves.json in the mod; card suggestions only show synergy.");
         LiveRun.Watch(store, Settings);
         if (Settings().Any && ModConfig.StatsUrl(userDir, modDir) is { } url)
             _ = Task.Run(() => store.Refresh(url, new System.Net.Http.HttpClient()));

@@ -23,7 +23,9 @@ public sealed record Synergy(
     /// <summary>Null when there is no connection and no archetype to show.</summary>
     /// <param name="character">The player's character, as "IRONCLAD".</param>
     /// <param name="owned">The player's deck and relics. The item itself never counts toward a link.</param>
-    public static Synergy? Of(JsonObject data, string character, SynergyItem item, IReadOnlyList<SynergyItem> owned)
+    /// <param name="leaveOut">Keys, as the file writes them ("power:Vigor"), that make no link here.</param>
+    public static Synergy? Of(JsonObject data, string character, SynergyItem item, IReadOnlyList<SynergyItem> owned,
+        IReadOnlySet<string>? leaveOut = null)
     {
         if (data["synergy"] is not { } table) return null;
         HashSet<string> basic = Strings(data["basic"]).ToHashSet();
@@ -32,6 +34,7 @@ public sealed record Synergy(
 
         // Every deck starts with its starter cards, so a link between starters only says nothing.
         List<SynergyLink> Links(JsonArray? row, int mine, int theirs) => Strings(row?[mine])
+            .Where(key => leaveOut?.Contains(key) != true)
             .Order(StringComparer.Ordinal)
             .Select(key => (Key: key, Matches: others.Where(o => Strings(o.Row?[theirs]).Contains(key))
                 .Select(o => o.Item).DistinctBy(o => o.Id).ToList()))

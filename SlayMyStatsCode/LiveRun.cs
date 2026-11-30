@@ -96,13 +96,13 @@ public static class LiveRun
 
     /// <summary>How a card or relic connects to the local player's deck and relics; null outside a run or with
     /// nothing to show.</summary>
-    public static Synergy? Synergy(JsonObject data, AbstractModel model)
+    public static Synergy? Synergy(JsonObject data, AbstractModel model, IReadOnlySet<string>? leaveOut = null)
     {
         if (RunManager.Instance.DebugOnlyGetState() is not { } state || Item(model) is not { } item) return null;
         var player = state.Players[LocalPlayer()];
         List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Concat(player.Relics)
             .Select(Item).OfType<SynergyItem>().ToList();
-        return SlayMyStatsCode.Synergy.Of(data, player.Character.Id.Entry, item, owned);
+        return SlayMyStatsCode.Synergy.Of(data, player.Character.Id.Entry, item, owned, leaveOut);
     }
 
     private static SynergyItem? Item(AbstractModel model) => model switch

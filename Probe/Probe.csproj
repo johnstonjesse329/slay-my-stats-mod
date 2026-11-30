@@ -28,7 +28,7 @@
         <Compile Include="..\SlayMyStatsCode\EventRates.cs" Link="EventRates.cs"/>
         <Compile Include="..\SlayMyStatsCode\Strength.cs" Link="Strength.cs"/>
         <Compile Include="..\SlayMyStatsCode\Synergy.cs" Link="Synergy.cs"/>
-        <Compile Include="..\SlayMyStatsCode\PickAdvice.cs" Link="PickAdvice.cs"/>
+        <Compile Include="..\SlayMyStatsCode\PickReasons.cs" Link="PickReasons.cs"/>
     </ItemGroup>
 
     <!-- Outside the game nothing is loaded yet, so the probe carries its own copies of the game's Steam libraries. -->

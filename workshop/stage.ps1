@@ -69,8 +69,6 @@ $content = Join-Path $workshop "content"
 if (Test-Path $content) { Remove-Item $content -Recurse -Force }
 New-Item -ItemType Directory $content | Out-Null
 Copy-Item $dll, "$repo\SlayMyStats.json" $content
-# Card suggestions data, loaded from beside the .dll; put advice.json (or advice.json.gz) in workshop\ first (not in git).
-Get-ChildItem "$workshop\advice.json*" -ErrorAction SilentlyContinue | Copy-Item -Destination $content
 [ordered]@{ enabled = ($Uploads -eq "On"); statsUrl = $statsUrl; endpoints = [ordered]@{ prod = "$($url.Trim().TrimEnd('/'))/mod" } } |
     ConvertTo-Json | Set-Content (Join-Path $content "SlayMyStats.config.json")
 
