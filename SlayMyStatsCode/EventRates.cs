@@ -4,13 +4,16 @@ namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
 /// How often all players take an event option, and their win rate after taking it, in whole percents. Nothing
-/// under <see cref="Rates.MinRuns"/> takes. A first-page option's pick rate is its takes over the event's visits,
+/// under <see cref="MinTakes"/> takes. A first-page option's pick rate is its takes over the event's visits,
 /// missing where it isn't offered on every visit. A later page's is its takes over all takes on that page, only
 /// when the pack holds two or more choices there; Endless Conveyor's dishes vary per visit, so they get a win
 /// rate only. A page with one choice shows nothing. No Godot or game code.
 /// </summary>
 public sealed record EventRates(int? Pick, int Win, int Taken)
 {
+    /// <summary>Fewer takes than this and an option shows nothing. Lower than cards' <see cref="Rates.MinRuns"/>: events have fewer runs.</summary>
+    public const int MinTakes = 10;
+
     // The key a run file records a choice by; the site's event_visit (run.py) reads it the same way.
     private static readonly Regex ChoiceKey = new(@"^[A-Z0-9_]+\.pages\.([A-Z0-9_]+)\.options\.([A-Z0-9_]+)\.title$");
 
@@ -65,10 +68,10 @@ public sealed record EventRates(int? Pick, int Win, int Taken)
 
     private static EventRates? First(EventChoices choices, string option)
     {
-        if (choices.Options.GetValueOrDefault(option) is not [var taken, var wins, ..] || taken < Rates.MinRuns)
+        if (choices.Options.GetValueOrDefault(option) is not [var taken, var wins, ..] || taken < MinTakes)
             return null;
-        int? pick = choices.Visits is { } visits ? Rates.Percent(taken, visits) : null;
-        return new EventRates(pick, Rates.Percent(wins, taken)!.Value, taken);
+        int? pick = choices.Visits is { } visits ? Rates.Percent(taken, visits, MinTakes) : null;
+        return new EventRates(pick, Rates.Percent(wins, taken, MinTakes)!.Value, taken);
     }
 
     /// <summary>
@@ -92,15 +95,15 @@ public sealed record EventRates(int? Pick, int Win, int Taken)
                 stageChoices[id] = [sum[0] + n, sum[1] + w];
             }
         }
-        if (stageChoices.GetValueOrDefault(choice) is not [var taken, var wins] || taken < Rates.MinRuns)
+        if (stageChoices.GetValueOrDefault(choice) is not [var taken, var wins] || taken < MinTakes)
             return null;
         int? pick = null;
         if (stage != AllStage)
         {
             if (stageChoices.Count < 2) return null;
             int total = stageChoices.Values.Sum(c => c is [var n, ..] ? n : 0);
-            pick = Rates.Percent(taken, total);
+            pick = Rates.Percent(taken, total, MinTakes);
         }
-        return new EventRates(pick, Rates.Percent(wins, taken)!.Value, taken);
+        return new EventRates(pick, Rates.Percent(wins, taken, MinTakes)!.Value, taken);
     }
 }

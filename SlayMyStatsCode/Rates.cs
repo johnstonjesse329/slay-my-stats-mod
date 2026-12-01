@@ -42,6 +42,6 @@ public sealed record Rates(int? Win, int? Pick, int? ActPick = null, int Act = 0
         return Percent(picks, offers);
     }
 
-    internal static int? Percent(int part, int whole) =>
-        whole < MinRuns ? null : (int)Math.Round(100.0 * part / whole, MidpointRounding.AwayFromZero);
+    internal static int? Percent(int part, int whole, int min = MinRuns) =>
+        whole < min ? null : (int)Math.Round(100.0 * part / whole, MidpointRounding.AwayFromZero);
 }
