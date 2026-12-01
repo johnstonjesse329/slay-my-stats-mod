@@ -21,6 +21,7 @@ public static class CardGridAdvicePatch
     {
         try
         {
+            if (CardAdvicePatch.SwitchedOff) return;
             if (CardAdvicePatch.Solves == null && LiveRun.Pack?.Synergy == null) return;
             Traverse screen = Traverse.Create(__instance);
             // Only a grid of new cards carries these; a grid of the deck's own cards doesn't.

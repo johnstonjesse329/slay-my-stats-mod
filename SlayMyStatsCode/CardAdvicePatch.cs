@@ -36,6 +36,10 @@ public static class CardAdvicePatch
     /// <summary>The cards that solve a deck gap, read from the .dll at launch; null leaves those reasons out.</summary>
     public static SolveLists? Solves { get; set; }
 
+    /// <summary>The player's switch for the whole thing (<see cref="DisplaySettings.CardSuggestions"/>): off, no
+    /// screen gets the icon.</summary>
+    internal static bool SwitchedOff => LiveRun.Settings is { CardSuggestions: false };
+
     [HarmonyPostfix]
     public static void Postfix(NCardRewardSelectionScreen __instance)
     {
@@ -48,7 +52,7 @@ public static class CardAdvicePatch
                 old.Name = "SlayMyStatsAdviceGone";
                 old.QueueFree();
             }
-            if (Offered(__instance) is not { } cards) return;
+            if (SwitchedOff || Offered(__instance) is not { } cards) return;
             row.AddChild(MakeIcon(() => cards, Painter(__instance)));
         }
         catch (Exception e)

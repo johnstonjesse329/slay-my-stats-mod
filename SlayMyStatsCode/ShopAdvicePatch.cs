@@ -21,6 +21,7 @@ public static class ShopAdvicePatch
     {
         try
         {
+            if (CardAdvicePatch.SwitchedOff) return;
             if (CardAdvicePatch.Solves == null && LiveRun.Pack?.Synergy == null) return;
             if (!inventory.CharacterCardEntries.Concat(inventory.ColorlessCardEntries).Any()) return;
             Control sheet = Traverse.Create(__instance).Field("_slotsContainer").GetValue<Control>();
