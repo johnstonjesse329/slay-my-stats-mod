@@ -149,9 +149,24 @@ public static class Stats
         Check("events: pick and win rate", Choice("EVENT.A", Key("X")) == new EventRates(25, 45, 20));
         Check("events: no visit count, no pick rate", Choice("EVENT.B", Key("X")) == new EventRates(null, 25, 40));
         Check("events: under 20 takes shows nothing", Choice("EVENT.A", Key("Y")) == null);
-        Check("events: a later page, other key, unknown event or missing lane shows nothing",
-            Choice("EVENT.A", Key("X", "ALL")) == null && Choice("EVENT.A", "PROCEED") == null &&
-            Choice("EVENT.Z", Key("X")) == null && Choice("EVENT.A", Key("X"), true) == null);
+        Check("events: other key, unknown event or missing lane shows nothing",
+            Choice("EVENT.A", "PROCEED") == null && Choice("EVENT.Z", Key("X")) == null &&
+            Choice("EVENT.A", Key("X"), true) == null);
+        Check("events: a later page without stages (old pack) shows nothing", Choice("EVENT.A", Key("X", "P")) == null);
+
+        PackData staged = JsonSerializer.Deserialize<PackData>("""
+            {"v":1,"lanes":{"solo":{"events":{
+              "EVENT.A":{"h":90,"s":{"P":{"X":[30,15],"Y":[10,5],"Z":[5,5]},"Q":{"ONLY":[40,20]}}},
+              "EVENT.ENDLESS_CONVEYOR":{"s":{"ALL":{"CAVIAR":[30,12],"OBSERVE_CHEF":[25,5]}}}}}}}
+            """)!;
+        EventRates? Later(string id, string key) => EventRates.Of(staged, false, id, key);
+        Check("events: later page pick rate over the page's takes, win rate over takes",
+            Later("EVENT.A", Key("X", "P")) == new EventRates(67, 50, 30));
+        Check("events: later page under 20 takes shows nothing", Later("EVENT.A", Key("Y", "P")) == null);
+        Check("events: a page with one choice shows nothing", Later("EVENT.A", Key("ONLY", "Q")) == null);
+        Check("events: Endless Conveyor courses and Observe Chef read stage ALL, win rate only",
+            Later("EVENT.ENDLESS_CONVEYOR", Key("CAVIAR", "GRAB_SOMETHING_OFF_THE_BELT")) == new EventRates(null, 40, 30) &&
+            Later("EVENT.ENDLESS_CONVEYOR", Key("OBSERVE_CHEF")) == new EventRates(null, 20, 25));
 
         RulerData ruler = new()
         {
