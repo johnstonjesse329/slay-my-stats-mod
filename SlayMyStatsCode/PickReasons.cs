@@ -301,6 +301,10 @@ public enum PickState
     AttackCheap,
     /// <summary>Void Form with no other reason to take it: free plays against a whole turn to play it (yellow).</summary>
     FreePlays,
+    /// <summary>Would be green, but it only works under a play condition (yellow).</summary>
+    Situational,
+    /// <summary>Would be green, but the deck already holds a copy (yellow).</summary>
+    SecondCopy,
 }
 
 /// <summary>Why an offered card might be picked: the deck's cards and relics it links with, and the needs it fills.</summary>
@@ -344,6 +348,12 @@ public static class PickReasons
     // free cards. The challenge is like all character powers - 3 energy (all a standard turn) to get it into play").
     public const string FreePlaysLine = "2 free cards each turn, but a whole turn to play";
     public const string VoidForm = "CARD.VOID_FORM";
+    // Draft wording, for the owner to approve (owner, 2026-12-01: "Restlessness is very situational - it has a play
+    // condition"; "you might be able to take more than one but I doubt you'd want to").
+    public const string SituationalLine = "situational: it has a play condition";
+    public const string SecondCopyLine = "you already have one";
+    /// <summary>Cards the owner called situational for their play condition. Only the ones named so far.</summary>
+    public static readonly HashSet<string> Situational = ["CARD.RESTLESSNESS"];
     private static readonly Dictionary<string, string> Solve = new()
     {
         ["damage"] = "strong pick for damage scaling",
@@ -398,6 +408,8 @@ public static class PickReasons
     /// <param name="freePower">A Sly Power the deck discards freely (<see cref="FreePower"/>): a copy held or enough
     /// of its pairings no longer take its mark away.</param>
     /// <param name="manyCopies">The deck already holds <see cref="CopiesPlenty"/> copies of it: no mark.</param>
+    /// <param name="situational">Only works under a play condition (<see cref="Situational"/>): green becomes yellow.</param>
+    /// <param name="heldCopy">The deck already holds a copy: green becomes yellow.</param>
     /// <param name="starStarved">A Star-cost card with too few Star makers behind it (<see cref="Synergy.StarStarved"/>): no mark.</param>
     /// <param name="forgeEarly">A Forge card in a deck that does not lean on Forge yet (<see cref="Synergy.ForgeEarly"/>):
     /// speculative.</param>
@@ -409,7 +421,23 @@ public static class PickReasons
         bool enough = false, int fed = -1, bool noTarget = false, bool attackCheap = false, bool ownedPower = false,
         bool xStarved = false, bool manyCopies = false, bool noPayoff = false, bool lateCommon = false,
         bool freePower = false, bool starStarved = false, bool forgeEarly = false,
-        bool voidForm = false)
+        bool voidForm = false, bool situational = false, bool heldCopy = false)
+    {
+        CardReasons found = Decide(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
+            fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
+            forgeEarly, voidForm);
+        // A green card drops to a soft recommendation when it only works under a play condition, or when the deck
+        // already holds one (owner, 2026-12-01: "Yellow for both I think").
+        if (!found.Green) return found;
+        if (situational) return new(name, [], [], PickState.Situational);
+        return heldCopy ? new(name, [], [], PickState.SecondCopy) : found;
+    }
+
+    private static CardReasons Decide(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
+        bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed, bool soft,
+        bool enough, int fed, bool noTarget, bool attackCheap, bool ownedPower,
+        bool xStarved, bool manyCopies, bool noPayoff, bool lateCommon,
+        bool freePower, bool starStarved, bool forgeEarly, bool voidForm)
     {
         // A third copy is never marked (owner, 2026-12-01: "I already have two acrobatics").
         if (manyCopies) return new(name, [], []);
@@ -533,6 +561,8 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.SoftNeed).Select(c => Line(c.Name, SoftLine)))
             .Concat(cards.Where(c => c.State == PickState.AttackCheap).Select(c => Line(c.Name, AttackCheapLine)))
             .Concat(cards.Where(c => c.State == PickState.FreePlays).Select(c => Line(c.Name, FreePlaysLine)))
+            .Concat(cards.Where(c => c.State == PickState.Situational).Select(c => Line(c.Name, SituationalLine)))
+            .Concat(cards.Where(c => c.State == PickState.SecondCopy).Select(c => Line(c.Name, SecondCopyLine)))
             .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, TooLateLine)))
             .ToList();
         return lines.Count == 0 ? Nothing : string.Join("\n", lines);

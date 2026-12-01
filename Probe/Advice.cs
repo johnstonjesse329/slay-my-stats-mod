@@ -118,7 +118,9 @@ public static class Advice
                 Synergy.StarStarved(table, card, have, (int)(cardData?[card.Id]?["stars"] ?? 0),
                     SolveLists.StarsPerMaker),
                 Synergy.ForgeEarly(table, card, have, SolveLists.ForgeCommitted),
-                card.Id == PickReasons.VoidForm);
+                card.Id == PickReasons.VoidForm,
+                PickReasons.Situational.Contains(card.Id),
+                deck.Contains(card.Id));
         }).ToList();
     }
 
@@ -230,6 +232,16 @@ public static class Advice
             PickReasons.Judge("V", ["x"], [], false, true, true, true, 1, voidForm: true).State == PickState.PaysOff &&
             PickReasons.Judge("V", [], [], false, true, true, true, 1, voidForm: true, ownedPower: true).State == PickState.Plain &&
             PickReasons.Words([new CardReasons("V", [], [], PickState.FreePlays)]).EndsWith("[gold]V[/gold]: " + PickReasons.FreePlaysLine));
+        Check("soft: a green card goes yellow when it is situational or a copy is held; other marks stay",
+            PickReasons.Judge("A", [], ["draw"], false, true, false, true, 2, situational: true).State == PickState.Situational &&
+            PickReasons.Judge("A", ["x"], [], false, true, false, true, 2, heldCopy: true).State == PickState.SecondCopy &&
+            PickReasons.Judge("A", [], ["draw"], false, true, false, true, 2, situational: true, heldCopy: true).State == PickState.Situational &&
+            PickReasons.Judge("A", [], [], false, false, false, true, 2, situational: true, heldCopy: true).State == PickState.TooLate &&
+            PickReasons.Judge("A", ["x"], ["draw"], false, true, false, true, 2, heldCopy: true, manyCopies: true).State == PickState.Plain &&
+            PickReasons.Situational.Contains("CARD.RESTLESSNESS") &&
+            PickReasons.Words([new CardReasons("A", [], [], PickState.Situational), new CardReasons("B", [], [], PickState.SecondCopy)])
+                .Contains("[gold]A[/gold]: " + PickReasons.SituationalLine + "
+[gold]B[/gold]: " + PickReasons.SecondCopyLine));
         Check("forge: a Forge card is speculative until 2 other owned cards Forge or use the blade",
             Synergy.ForgeEarly(regent, RC("SPOILS"), [], 2) && Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("REFINE")], 2) &&
             Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("SPOILS"), RC("REFINE")], 2) &&
