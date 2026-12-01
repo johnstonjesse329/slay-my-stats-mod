@@ -144,7 +144,8 @@ public static class PathHints
         var rough = FightRoute(nodes, entries, fewest: false, mysteryFight);
         // The easier route is a way out: it shows once health is a worry, and only when the routes differ.
         bool choice = band != HpBand.Fine &&
-                      (Math.Abs(safe.Fights - rough.Fights) > 1e-9 || safe.Rests != rough.Rests);
+                      (Math.Abs(safe.Fights - rough.Fights) > 1e-9 || safe.Rests != rough.Rests ||
+                       Elites(nodes, safe.Path) != Elites(nodes, rough.Path));
         List<string> route = Whole(path);
         int forks = RestForks(nodes, route);
         string words = Words(elites, hp, maxHp, most, forks);
@@ -156,7 +157,7 @@ public static class PathHints
     }
 
     /// <summary>The route from one of the entry points to the end of the map with the fewest fights to expect, ties
-    /// going to more rest sites, then to the sooner rest site, then to the first found. An enemy or elite counts 1 (the boss is on every route); a
+    /// going to fewer elites, then to more rest sites, then to the sooner rest site, then to the first found. An enemy or elite counts 1 (the boss is on every route); a
     /// mystery room counts its chance of being a fight, which starts at <paramref name="mysteryFight"/> and goes up
     /// by <see cref="MysteryStep"/> for each mystery room already on the route (as if none of them was a fight). With
     /// <paramref name="fewest"/> false it is the other end: the most fights, ties going to fewer rest sites.</summary>
@@ -169,6 +170,10 @@ public static class PathHints
         bool Better((double Fights, int Rests, List<string> Path) a, (double Fights, int Rests, List<string> Path) b)
         {
             if (Math.Abs(a.Fights - b.Fights) > 1e-9) return fewest ? a.Fights < b.Fights : a.Fights > b.Fights;
+            // The same number of fights: an enemy is the easier one than an elite (owner, 2026-12-01, 5/82 HP with
+            // an elite or an enemy next: "not telling me to try the normal fight instead").
+            int ea = Elites(nodes, a.Path), eb = Elites(nodes, b.Path);
+            if (ea != eb) return fewest ? ea < eb : ea > eb;
             if (a.Rests != b.Rests) return fewest ? a.Rests > b.Rests : a.Rests < b.Rests;
             return fewest && FirstRest(nodes, a.Path) < FirstRest(nodes, b.Path);
         }
@@ -257,6 +262,9 @@ public static class PathHints
     /// <summary>How many steps into the route its first rest site is; a route with none comes last. Between routes
     /// with the same fights and rest sites the one that rests sooner wins (owner, 2026-12-01: "why not fire first
     /// here for safety or upgrades? It's the same nodes to the chest but different and better order").</summary>
+    private static int Elites(Dictionary<string, HintNode> nodes, List<string> path) =>
+        path.Count(id => nodes[id].Kind == HintKind.Elite);
+
     private static int FirstRest(Dictionary<string, HintNode> nodes, List<string> path)
     {
         int at = path.FindIndex(id => nodes[id].Kind == HintKind.Rest);
