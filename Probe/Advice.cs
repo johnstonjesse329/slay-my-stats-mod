@@ -55,6 +55,7 @@ public static class Advice
         bool Blocks(string id) => cardData?[id]?["vars"]?["Block"] != null;
         int addedBlock = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" &&
                                           (Blocks(id) || (lists?.OnList("block", id) ?? false)));
+        int blockCards = deck.Count(Blocks);
         List<CardReasons> judged = offered.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(text =>
         {
             SynergyItem card = Item(text);
@@ -62,20 +63,23 @@ public static class Advice
             IReadOnlyList<string> needs = lists?.Solved(character, card.Id, act, deck, relics) ?? [];
             if (cardData != null && SolveLists.NeedsPlainBlock(Blocks(card.Id), addedBlock))
                 needs = [.. needs, SolveLists.PlainBlock];
+            else if (cardData != null && SolveLists.NeedsMoreBlock(Blocks(card.Id), blockCards))
+                needs = [.. needs, SolveLists.FewBlock];
             Synergy? links = Synergy.Of(table, character, card, have, PickReasons.NotALink);
             HashSet<string> helpers = lists?.KillHelpers(card.Id, deck).ToHashSet() ?? [];
             string? ring = have.FirstOrDefault(i => i.Id == PickReasons.RainbowRing)?.Name;
             int fed = Synergy.Feeders(table, card, have, PickReasons.Boost, PickReasons.NotALink);
             bool sly = cardData?[card.Id]?["keywords"] is JsonArray words && words.Any(w => (string?)w == "Sly");
+            bool unfed = Synergy.Unfed(table, card, have, PickReasons.Boost, PickReasons.NotALink);
             return PickReasons.Judge(card.Name,
                 PickReasons.RingFit(PickReasons.With(links).Concat(have.Where(i => !i.Relic && helpers.Contains(i.Id))
                     .Select(i => i.Name)).Distinct().ToList(), ring,
                     (string?)cardData?[card.Id]?["type"] == "Power", (bool)(cardData?[card.Id]?["costsX"] ?? false),
-                    (int)(cardData?[card.Id]?["energy"] ?? cost)),
+                    (int)(cardData?[card.Id]?["energy"] ?? cost), unfed),
                 needs,
                 lists?.Covered(card.Id, deck, relics) ?? false, lists?.Listed(card.Id) ?? false, cost >= 2,
                 Synergy.CanLink(table, card, PickReasons.NotALink), act,
-                Synergy.Unfed(table, card, have, PickReasons.Boost, PickReasons.NotALink),
+                unfed,
                 needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension)),
                 PickReasons.Enough(deck.Contains(card.Id), Synergy.Supply(table, links,
                     have.Where(i => !i.Relic).ToList())) ||
@@ -187,11 +191,18 @@ public static class Advice
             PickReasons.RingFit([], "Ring", true, false, 1).SequenceEqual(["Ring"]) &&
             PickReasons.RingFit(["Ring"], "Ring", true, false, 2).Count == 0 &&
             PickReasons.RingFit([], "Ring", true, true, 0).Count == 0 &&
+            PickReasons.RingFit([], "Ring", true, false, 1, unfed: true).Count == 0 &&
             PickReasons.RingFit(["Ring"], null, false, false, 0).SequenceEqual(["Ring"]));
         Check("plain block: a Block card fills a need until the deck has added one",
             SolveLists.NeedsPlainBlock(true, 0) && !SolveLists.NeedsPlainBlock(true, 1) &&
             !SolveLists.NeedsPlainBlock(false, 0) &&
             PickReasons.Judge("A", [], [SolveLists.PlainBlock], false, false, false, true, 1).State == PickState.Need);
+        Check("few block: a Block card fills a need under 6 Block cards, late Commons included",
+            SolveLists.NeedsMoreBlock(true, 5) && !SolveLists.NeedsMoreBlock(true, 6) &&
+            !SolveLists.NeedsMoreBlock(false, 0) &&
+            PickReasons.Judge("A", [], [SolveLists.FewBlock], false, false, false, true, 3, lateCommon: true).State ==
+            PickState.Need &&
+            PickReasons.Judge("A", [], ["draw"], false, true, true, true, 3, lateCommon: true).State == PickState.TooLate);
         Check("plenty: a Common multi-enemy card is enough already once the deck holds 3, an Uncommon is not",
             lists.PlentyMulti("CLAP", ["CLAP", "WHIRL", "WHIRL"], true) &&
             !lists.PlentyMulti("CLAP", ["CLAP", "WHIRL"], true) &&

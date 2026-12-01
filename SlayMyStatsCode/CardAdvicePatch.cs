@@ -87,18 +87,21 @@ public static class CardAdvicePatch
         string? ring = me.Relics.FirstOrDefault(r => r.Id.ToString() == PickReasons.RainbowRing)?.Title.GetFormattedText();
         int addedBlock = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic &&
             (c.GainsBlock || (Solves?.OnList("block", c.Id.ToString()) ?? false)));
+        int blockCards = me.Deck.Cards.Count(c => c.GainsBlock);
         return new Judged(act, cards.Select(card =>
         {
             string id = card.Id.ToString();
             IReadOnlyList<string> needs = Solves?.Solved(character, id, act, deck, relics) ?? [];
             if (SolveLists.NeedsPlainBlock(card.GainsBlock, addedBlock)) needs = [.. needs, SolveLists.PlainBlock];
+            else if (SolveLists.NeedsMoreBlock(card.GainsBlock, blockCards)) needs = [.. needs, SolveLists.FewBlock];
             Synergy? links = table != null ? LiveRun.Synergy(table, card, PickReasons.NotALink) : null;
             // A card that pays out on the kill also pairs with the deck's cards that grow its damage.
             HashSet<string> helpers = Solves?.KillHelpers(id, deck).ToHashSet() ?? [];
             IReadOnlyList<string> with = PickReasons.With(links).Concat(me.Deck.Cards
                 .Where(c => helpers.Contains(c.Id.ToString())).Select(c => c.Title)).Distinct().ToList();
+            bool unfed = table != null && LiveRun.Unfed(table, card, PickReasons.Boost, PickReasons.NotALink);
             with = PickReasons.RingFit(with, ring, card.Type == CardType.Power, card.EnergyCost.CostsX,
-                card.EnergyCost.Canonical);
+                card.EnergyCost.Canonical, unfed);
             int fed = table != null ? LiveRun.Feeders(table, card, PickReasons.Boost, PickReasons.NotALink) : -1;
             return (card, PickReasons.Judge(card.Title,
                 with,
@@ -110,7 +113,7 @@ public static class CardAdvicePatch
                 // Without the synergy file every card counts as one that could link, and none as speculative.
                 table == null || (LiveRun.Item(card) is { } item && Synergy.CanLink(table, item, PickReasons.NotALink)),
                 table == null ? 1 : act,
-                table != null && LiveRun.Unfed(table, card, PickReasons.Boost, PickReasons.NotALink),
+                unfed,
                 needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension)),
                 (table != null && PickReasons.Enough(deck.Contains(id), Synergy.Supply(table, links, owned))) ||
                 (Solves?.PlentyMulti(id, deck, card.Rarity == CardRarity.Common) ?? false) ||

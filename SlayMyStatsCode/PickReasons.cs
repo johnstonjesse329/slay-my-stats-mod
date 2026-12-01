@@ -136,6 +136,20 @@ public sealed class SolveLists
     /// <param name="addedBlock">Deck cards that gain Block or are on the block list, the Basic ones aside.</param>
     public static bool NeedsPlainBlock(bool gainsBlock, int addedBlock) => gainsBlock && addedBlock < PlainBlockTarget;
 
+    /// <summary>The need a plain Block card fills while the deck holds few cards that gain Block; not a list in the file.</summary>
+    public const string FewBlock = "fewBlock";
+
+    // Draft number, for the owner to approve (owner, 2026-12-01, act 3 with 5 Block cards in 28 after Pandora's Box:
+    // "I had to transform all my strikes and defends so now I'm lacking block cards"): a card that gains Block fills
+    // a need while the deck holds fewer than this many cards that gain Block, Basic ones included. A Silent starts
+    // with 6.
+    public const int BlockCardsTarget = 6;
+
+    /// <summary>True for an offered card that gains Block while the deck holds fewer than
+    /// <see cref="BlockCardsTarget"/> cards that gain Block.</summary>
+    /// <param name="blockCards">Deck cards that gain Block, the Basic ones included.</param>
+    public static bool NeedsMoreBlock(bool gainsBlock, int blockCards) => gainsBlock && blockCards < BlockCardsTarget;
+
     /// <summary>The relic that adds 2 to every X.</summary>
     public const string ChemicalX = "RELIC.CHEMICAL_X";
 
@@ -307,6 +321,7 @@ public static class PickReasons
         [SolveLists.Multi] = "strong pick against multiple enemies",
         [SolveLists.Attack] = "strong pick for early damage",
         [SolveLists.PlainBlock] = "your deck has no added Block cards",
+        [SolveLists.FewBlock] = "your deck is short on Block cards",
     };
 
     /// <summary>The deck's cards and relics an item links with: what feeds it first, then what it feeds.</summary>
@@ -378,7 +393,11 @@ public static class PickReasons
         if (needs.Count > 0 && soft && enough) with = [];
         // Late in the run a Common that fills a need and pairs with nothing is too late (owner, 2026-12-01: "it's
         // late in the game for commons like predator").
-        if (lateCommon && needs.Count > 0 && with.Count == 0) return new(name, [], [], PickState.TooLate);
+        // A deck short on Block cards still wants a Common one (owner, 2026-12-01, Backflip+ on floor 35: "I do
+        // agree because I'm lacking block").
+        if (lateCommon && needs.Count > 0 && with.Count == 0 &&
+            !needs.Any(n => n is SolveLists.PlainBlock or SolveLists.FewBlock))
+            return new(name, [], [], PickState.TooLate);
         if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
         if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < FedSources)
             return new(name, [], [], PickState.BarelyFed);
@@ -425,12 +444,14 @@ public static class PickReasons
     /// <summary>The pairings with Rainbow Ring put right: the Strength it gives pairs with nothing, and the ring
     /// pairs only with a Power cheap enough to play beside an Attack and a Skill.</summary>
     /// <param name="ring">The ring's name as the pairings show it; null when the player doesn't hold it.</param>
+    /// <param name="unfed">The Power needs a resource nothing owned makes (<see cref="Synergy.Unfed"/>), Accuracy
+    /// with no Shivs: playing it does nothing, so the ring is no reason to take it.</param>
     public static IReadOnlyList<string> RingFit(IReadOnlyList<string> with, string? ring, bool power, bool costsX,
-        int cost)
+        int cost, bool unfed = false)
     {
         if (ring == null) return with;
         List<string> kept = with.Where(name => name != ring).ToList();
-        if (power && !costsX && cost <= RingPowerCost) kept.Add(ring);
+        if (power && !costsX && cost <= RingPowerCost && !unfed) kept.Add(ring);
         return kept;
     }
 
