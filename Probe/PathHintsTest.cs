@@ -171,6 +171,15 @@ public static class PathHintsTest
         ], ["a"]);
         Check("order: equal fights and rest sites go to the route that rests sooner, on both routes",
             S(Run(null, hp: 30, graph: order)) == "a,r2,f2,c,o,b" && R(Run(null, hp: 30, graph: order)) == "a,r2,f2,c,e,b");
+        // One fight and one rest site either way: an elite on the left, an enemy on the right.
+        HintGraph eliteOrEnemy = new(
+        [
+            N("a", HintKind.Other, "e", "f"), N("e", HintKind.Elite, "r1"), N("f", HintKind.Fight, "r2"),
+            N("r1", HintKind.Rest, "b"), N("r2", HintKind.Rest, "b"), N("b", HintKind.Boss),
+        ], ["a"]);
+        Check("safe: an enemy beats an elite when the fights and rest sites are equal, and the route is shown",
+            S(Run(null, hp: 30, graph: eliteOrEnemy)) == "a,f,r2,b" && S(Run("a", hp: 5, graph: eliteOrEnemy)) == "a,f,r2,b" &&
+            Run(null, hp: 30, graph: eliteOrEnemy).Words.Contains("Fewest fights"));
         // Two mystery rooms against one enemy.
         HintGraph mystery = new(
         [
