@@ -305,6 +305,8 @@ public enum PickState
     Situational,
     /// <summary>Would be green, but the deck already holds a copy (yellow).</summary>
     SecondCopy,
+    /// <summary>A gamble at any point of the run, never too late (yellow).</summary>
+    Gamble,
 }
 
 /// <summary>Why an offered card might be picked: the deck's cards and relics it links with, and the needs it fills.</summary>
@@ -352,6 +354,11 @@ public static class PickReasons
     // condition"; "you might be able to take more than one but I doubt you'd want to").
     public const string SituationalLine = "situational: it has a play condition";
     public const string SecondCopyLine = "you already have one";
+    // Draft wording, for the owner to approve (owner, 2026-12-01, Hidden Gem: "That's a speculative (risk) any time
+    // card. Better with smaller decks under 30 cards for sure. Probably 25 even").
+    public const string GambleLine = "a gamble; better in a small deck";
+    /// <summary>Cards the owner called a gamble worth a look at any time. Only the ones named so far.</summary>
+    public static readonly HashSet<string> Gambles = ["CARD.HIDDEN_GEM"];
     /// <summary>Cards the owner called situational for their play condition. Only the ones named so far.</summary>
     public static readonly HashSet<string> Situational = ["CARD.RESTLESSNESS"];
     private static readonly Dictionary<string, string> Solve = new()
@@ -409,6 +416,7 @@ public static class PickReasons
     /// of its pairings no longer take its mark away.</param>
     /// <param name="manyCopies">The deck already holds <see cref="CopiesPlenty"/> copies of it: no mark.</param>
     /// <param name="situational">Only works under a play condition (<see cref="Situational"/>): green becomes yellow.</param>
+    /// <param name="gamble">A gamble at any time (<see cref="Gambles"/>): always yellow.</param>
     /// <param name="heldCopy">The deck already holds a copy: green becomes yellow.</param>
     /// <param name="starStarved">A Star-cost card with too few Star makers behind it (<see cref="Synergy.StarStarved"/>): no mark.</param>
     /// <param name="forgeEarly">A Forge card in a deck that does not lean on Forge yet (<see cref="Synergy.ForgeEarly"/>):
@@ -421,8 +429,11 @@ public static class PickReasons
         bool enough = false, int fed = -1, bool noTarget = false, bool attackCheap = false, bool ownedPower = false,
         bool xStarved = false, bool manyCopies = false, bool noPayoff = false, bool lateCommon = false,
         bool freePower = false, bool starStarved = false, bool forgeEarly = false,
-        bool voidForm = false, bool situational = false, bool heldCopy = false)
+        bool voidForm = false, bool situational = false, bool heldCopy = false, bool gamble = false)
     {
+        // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark (owner,
+        // 2026-12-01: "It's definitely not too late for hidden gem. That's a speculative (risk) any time card").
+        if (gamble) return new(name, [], [], manyCopies ? PickState.Plain : PickState.Gamble);
         CardReasons found = Decide(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
             forgeEarly, voidForm);
@@ -565,6 +576,7 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.FreePlays).Select(c => Line(c.Name, FreePlaysLine)))
             .Concat(cards.Where(c => c.State == PickState.Situational).Select(c => Line(c.Name, SituationalLine)))
             .Concat(cards.Where(c => c.State == PickState.SecondCopy).Select(c => Line(c.Name, SecondCopyLine)))
+            .Concat(cards.Where(c => c.State == PickState.Gamble).Select(c => Line(c.Name, GambleLine)))
             .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, TooLateLine)))
             .ToList();
         return lines.Count == 0 ? Nothing : string.Join("\n", lines);

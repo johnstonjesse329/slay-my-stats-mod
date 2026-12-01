@@ -120,7 +120,8 @@ public static class Advice
                 Synergy.ForgeEarly(table, card, have, SolveLists.ForgeCommitted),
                 card.Id == PickReasons.VoidForm,
                 PickReasons.Situational.Contains(card.Id),
-                deck.Contains(card.Id));
+                deck.Contains(card.Id),
+                PickReasons.Gambles.Contains(card.Id));
         }).ToList();
     }
 
@@ -245,6 +246,13 @@ public static class Advice
             PickReasons.Judge("A", [], ["multi"], false, true, false, true, 2, lateCommon: true).State == PickState.Need &&
             PickReasons.Judge("A", [], ["multi"], false, true, false, true, 3, lateCommon: true).State == PickState.Need &&
             PickReasons.Judge("A", [], ["draw"], false, true, false, true, 2, lateCommon: true).State == PickState.TooLate);
+        Check("gamble: Hidden Gem is yellow in every act, never too late; a third copy is unmarked",
+            PickReasons.Gambles.Contains("CARD.HIDDEN_GEM") &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 1, gamble: true).State == PickState.Gamble &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 3, gamble: true, lateCommon: true).State == PickState.Gamble &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 3).State == PickState.TooLate &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 2, gamble: true, manyCopies: true).State == PickState.Plain &&
+            PickReasons.Words([new CardReasons("A", [], [], PickState.Gamble)]).EndsWith("[gold]A[/gold]: " + PickReasons.GambleLine));
         Check("forge: a Forge card is speculative until 2 other owned cards Forge or use the blade",
             Synergy.ForgeEarly(regent, RC("SPOILS"), [], 2) && Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("REFINE")], 2) &&
             Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("SPOILS"), RC("REFINE")], 2) &&
