@@ -111,6 +111,15 @@ public sealed record Synergy(
         return owned.Count(o => o.Id != item.Id && Strings(Row(table, o)?[Makes]).Any(needs.Contains));
     }
 
+    /// <summary>True when the item makes <paramref name="key"/>, doesn't use it itself, and no owned card or relic
+    /// uses it either.</summary>
+    public static bool NoPayoff(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned, string key)
+    {
+        if (data["synergy"] is not { } table || Row(table, item) is not { } row) return false;
+        if (!Strings(row[Makes]).Contains(key) || Strings(row[Needs]).Contains(key)) return false;
+        return !owned.Any(o => Strings(Row(table, o)?[Needs]).Contains(key));
+    }
+
     private static JsonArray? Row(JsonNode table, SynergyItem item) => (item.Relic
         ? table["relics"]?[item.Id]
         : table["cardVariants"]?[item.Id]?[item.Upgraded ? 1 : 0] ?? table["cards"]?[item.Id]) as JsonArray;

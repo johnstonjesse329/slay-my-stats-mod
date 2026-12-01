@@ -44,7 +44,7 @@ public static class CardAdvicePatch
                 AdviceBottle.Withdraw(__instance);
                 return;
             }
-            Offer(__instance, null, () => cards, Painter(__instance));
+            Offer(__instance, null, () => cards, RewardPainter(__instance));
         }
         catch (Exception e)
         {
@@ -76,6 +76,8 @@ public static class CardAdvicePatch
         List<string> relics = me.Relics.Select(r => r.Id.ToString()).ToList();
         string character = me.Character.Id.Entry;
         List<SynergyItem> owned = me.Deck.Cards.Select(c => LiveRun.Item(c)).OfType<SynergyItem>().ToList();
+        List<SynergyItem> held = [.. owned, .. me.Relics.Select(r => LiveRun.Item(r)).OfType<SynergyItem>()];
+        int floor = state.TotalFloor;
         int act = state.CurrentActIndex + 1;
         JsonObject? table = LiveRun.Pack?.Synergy;
         int attacks = me.Deck.Cards.Count(c => c.Type == CardType.Attack);
@@ -97,6 +99,7 @@ public static class CardAdvicePatch
                 .Where(c => helpers.Contains(c.Id.ToString())).Select(c => c.Title)).Distinct().ToList();
             with = PickReasons.RingFit(with, ring, card.Type == CardType.Power, card.EnergyCost.CostsX,
                 card.EnergyCost.Canonical);
+            int fed = table != null ? LiveRun.Feeders(table, card, PickReasons.Boost, PickReasons.NotALink) : -1;
             return (card, PickReasons.Judge(card.Title,
                 with,
                 needs,
@@ -112,12 +115,16 @@ public static class CardAdvicePatch
                 (table != null && PickReasons.Enough(deck.Contains(id), Synergy.Supply(table, links, owned))) ||
                 (Solves?.PlentyMulti(id, deck, card.Rarity == CardRarity.Common) ?? false) ||
                 (Solves?.AttackSurplus(id, card.Type == CardType.Attack, deck, act) ?? false),
-                table != null ? LiveRun.Feeders(table, card, PickReasons.Boost, PickReasons.NotALink) : -1,
+                fed,
                 Solves?.NoTarget(id, costlyAttacks) ?? false,
                 Solves?.CheapWithAttacks(id, act, attacks, deck.Count) ?? false,
                 card.Type == CardType.Power && deck.Contains(id),
                 Solves?.XStarved(card.EnergyCost.CostsX, deck, relics) ?? false,
-                deck.Count(c => c == id) >= PickReasons.CopiesPlenty));
+                deck.Count(c => c == id) >= PickReasons.CopiesPlenty,
+                table != null && LiveRun.Item(card) is { } maker &&
+                Synergy.NoPayoff(table, maker, held, PickReasons.Shiv),
+                PickReasons.LateCommon(card.Rarity == CardRarity.Common, floor),
+                PickReasons.FreePower(card.Type == CardType.Power, card.Keywords.Contains(CardKeyword.Sly), fed)));
         }).ToList());
     }
 
@@ -132,7 +139,33 @@ public static class CardAdvicePatch
 
     /// <summary>Draws the outlines and the Skip colour for a reward screen; called with null it puts back what
     /// the game had.</summary>
-    private static Action<Judged?> Painter(NCardRewardSelectionScreen screen)
+    private static Action<Judged?> RewardPainter(NCardRewardSelectionScreen screen)
+    {
+        Traverse fields = Traverse.Create(screen);
+        return Painter(
+            () => fields.Field("_cardRow").GetValue<Control>().GetChildren().OfType<NGridCardHolder>()
+                .Select(holder => holder.CardNode).OfType<NCard>(),
+            (judged, painted) =>
+            {
+                if (!PickReasons.SkipIsGood(judged.Act, judged.Cards.Select(c => c.Reasons))) return;
+                var options = fields.Field("_extraOptions").GetValue<IReadOnlyList<CardRewardAlternative>>();
+                List<NCardRewardAlternativeButton> buttons = fields.Field("_rewardAlternativesContainer")
+                    .GetValue<Control>().GetChildren().OfType<NCardRewardAlternativeButton>().ToList();
+                // The buttons are made in the options' order.
+                for (int i = 0; options != null && i < options.Count && i < buttons.Count; i++)
+                {
+                    if (options[i].OptionId != "Skip") continue;
+                    painted.Add((buttons[i], buttons[i].Modulate));
+                    buttons[i].Modulate = new Color(StsColors.green, buttons[i].Modulate.A);
+                }
+            });
+    }
+
+    /// <summary>Draws the outlines on the cards a screen shows; called with null it puts back what the game had.</summary>
+    /// <param name="shown">The card nodes on the screen now.</param>
+    /// <param name="more">Anything else the screen colours; what it changes goes on the list to be put back.</param>
+    internal static Action<Judged?> Painter(Func<IEnumerable<NCard>> shown,
+        Action<Judged, List<(CanvasItem Node, Color Was)>>? more = null)
     {
         List<(CanvasItem Node, Color Was)> painted = [];
         return judged =>
@@ -147,14 +180,11 @@ public static class CardAdvicePatch
             painted.Clear();
             if (judged == null) return;
 
-            Traverse fields = Traverse.Create(screen);
-            foreach (NGridCardHolder holder in fields.Field("_cardRow").GetValue<Control>().GetChildren()
-                         .OfType<NGridCardHolder>())
+            foreach (NCard card in shown())
             {
-                if (holder.CardNode is not { } card) continue;
                 foreach (var (model, reasons) in judged.Cards)
                 {
-                    if (model != holder.CardModel || Outline(reasons.State) is not { } colour) continue;
+                    if (model != card.Model || Outline(reasons.State) is not { } colour) continue;
                     painted.Add((card.CardHighlight, card.CardHighlight.Modulate));
                     card.CardHighlight.Modulate = colour;
                     card.CardHighlight.AnimShow();
@@ -162,17 +192,7 @@ public static class CardAdvicePatch
                 }
             }
 
-            if (!PickReasons.SkipIsGood(judged.Act, judged.Cards.Select(c => c.Reasons))) return;
-            var options = fields.Field("_extraOptions").GetValue<IReadOnlyList<CardRewardAlternative>>();
-            List<NCardRewardAlternativeButton> buttons = fields.Field("_rewardAlternativesContainer")
-                .GetValue<Control>().GetChildren().OfType<NCardRewardAlternativeButton>().ToList();
-            // The buttons are made in the options' order.
-            for (int i = 0; options != null && i < options.Count && i < buttons.Count; i++)
-            {
-                if (options[i].OptionId != "Skip") continue;
-                painted.Add((buttons[i], buttons[i].Modulate));
-                buttons[i].Modulate = new Color(StsColors.green, buttons[i].Modulate.A);
-            }
+            more?.Invoke(judged, painted);
         };
     }
 
