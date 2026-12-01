@@ -14,7 +14,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// is said or drawn until the bottle is clicked. A click works out <see cref="PathHints"/> from the live run, puts the
 /// words in the tip, tints the outline of each elite ahead that is worth a warning, red or yellow, using the game's own
 /// card highlight colours, and colours the dots of the route with the most elites (<see cref="RouteColor"/>) and of
-/// the route with the fewest fights (<see cref="SafeColor"/>, which wins where the two share a step). The game
+/// the route with the fewest fights once health is a worry (<see cref="SafeColor"/>, which wins where the two share
+/// a step). The game
 /// tweens the outlines when the mouse moves over them, so the tints are set again every frame while the hints are on.
 /// A second click, a new map or closing the screen puts the act's colours back.
 /// </summary>
@@ -144,6 +145,7 @@ public static class MapAdvicePatch
         {
             MapPointType.Elite => HintKind.Elite,
             MapPointType.Monster => HintKind.Fight,
+            MapPointType.Unknown => HintKind.Unknown,
             MapPointType.RestSite => HintKind.Rest,
             MapPointType.Boss => HintKind.Boss,
             _ => HintKind.Other,
@@ -155,6 +157,7 @@ public static class MapAdvicePatch
             map.startMapPoints.Select(Id).ToList());
         return PathHints.Compute(state.CurrentActIndex + 1, state.AscensionLevel, me.Creature.CurrentHp,
             me.Creature.MaxHp, me.Deck.Cards.Select(c => c.Id.ToString()), me.Relics.Select(r => r.Id.ToString()),
-            solves.Cards(SolveLists.Multi), graph, state.CurrentMapPoint is { } here ? Id(here) : null);
+            solves.Cards(SolveLists.Multi), graph, state.CurrentMapPoint is { } here ? Id(here) : null,
+            state.Odds.UnknownMapPoint.MonsterOdds);
     }
 }
