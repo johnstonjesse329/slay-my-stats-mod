@@ -92,7 +92,8 @@ public static class CardAdvicePatch
         return new Judged(act, cards.Select(card =>
         {
             string id = card.Id.ToString();
-            IReadOnlyList<string> needs = Solves?.Solved(character, id, act, deck, relics) ?? [];
+            IReadOnlyList<string> needs = Solves?.Solved(character, id, act, deck, relics,
+                table != null && Synergy.StarShort(table, held)) ?? [];
             if (SolveLists.NeedsPlainBlock(card.GainsBlock, addedBlock)) needs = [.. needs, SolveLists.PlainBlock];
             else if (SolveLists.NeedsMoreBlock(card.GainsBlock, blockCards)) needs = [.. needs, SolveLists.FewBlock];
             Synergy? links = table != null ? LiveRun.Synergy(table, card, PickReasons.NotALink) : null;

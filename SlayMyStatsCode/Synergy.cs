@@ -155,6 +155,16 @@ public sealed record Synergy(
         return owned.Count(o => Costs(Row(table, o))) + 1 > makers || cost >= perMaker * makers;
     }
 
+    /// <summary>True when the deck holds Star-cost cards and no more Star makers (cards and relics) than those:
+    /// it is short on Stars, so a card that makes them fills a need (owner, 2026-12-01: "shining strike is good for
+    /// star gen here too since we're lacking it and I have some cards that want it"). Draft rule.</summary>
+    public static bool StarShort(JsonObject data, IReadOnlyList<SynergyItem> owned)
+    {
+        if (data["synergy"] is not { } table) return false;
+        int spenders = owned.Count(o => Strings(Row(table, o)?[Makes]).Contains(StarCost));
+        return spenders > 0 && spenders >= owned.Count(o => Strings(Row(table, o)?[Makes]).Contains(StarGain));
+    }
+
     private const string StarCost = "star-cost cards", StarGain = "star gain";
 
     /// <summary>True when the item Forges and fewer than <paramref name="enough"/> other owned cards and relics

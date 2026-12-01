@@ -241,14 +241,16 @@ public sealed class SolveLists
     /// <param name="act">1 to 3.</param>
     /// <param name="deck">Every card, copies included.</param>
     /// <param name="relics">Not used: relics don't count toward a target.</param>
+    /// <param name="starShort">The deck is short on Stars for its Star-cost cards (<see cref="Synergy.StarShort"/>):
+    /// the Stars need stays open past its target.</param>
     public IReadOnlyList<string> Solved(string character, string card, int act, IEnumerable<string> deck,
-        IEnumerable<string> relics)
+        IEnumerable<string> relics, bool starShort = false)
     {
         List<string> cards = deck.ToList();
         bool regent = character == "REGENT" || character.EndsWith(".REGENT", StringComparison.Ordinal);
         List<string> open = Gaps.Where(gap => Needs.TryGetValue(gap, out var need) && (gap != "stars" || regent) &&
                                  _cards[gap].Contains(card) && act >= need.FirstAct && act <= need.LastAct &&
-                                 Held(gap, cards) < need.Target)
+                                 (Held(gap, cards) < need.Target || (gap == "stars" && starShort)))
             .ToList();
         if (_cards[Multi].Contains(card) && Held(Multi, cards) < MultiTarget[Math.Clamp(act, 1, 3) - 1])
             open.Add(Multi);
