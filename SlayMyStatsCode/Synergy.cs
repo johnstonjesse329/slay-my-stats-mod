@@ -6,7 +6,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 public sealed record SynergyItem(string Id, string Name, bool Relic = false, bool Upgraded = false);
 
 /// <summary>Something one item gives and another uses, with the names of the items at the other end.</summary>
-public sealed record SynergyLink(string Key, IReadOnlyList<string> Names);
+/// <param name="Tag">The key as the file writes it ("power:Vulnerable"); <c>Key</c> is its label.</param>
+public sealed record SynergyLink(string Key, IReadOnlyList<string> Names, string Tag = "");
 
 /// <summary>
 /// How a card or relic connects to what the player owns, read from the site's synergy file the way its deck view
@@ -40,7 +41,7 @@ public sealed record Synergy(
                 .Select(o => o.Item).DistinctBy(o => o.Id).ToList()))
             .Where(l => l.Matches.Count > 0 &&
                         !(basic.Contains(item.Id) && l.Matches.All(m => basic.Contains(m.Id))))
-            .Select(l => new SynergyLink(Label(l.Key), l.Matches.Select(m => m.Name).ToList()))
+            .Select(l => new SynergyLink(Label(l.Key), l.Matches.Select(m => m.Name).ToList(), l.Key))
             .ToList();
 
         JsonArray? own = Row(table, item);
@@ -55,6 +56,20 @@ public sealed record Synergy(
                     owned.Where(o => !o.Relic && cards.Contains(o.Id)).Select(o => o.Name).ToList()));
             }
         return wants.Count + gives.Count + archetypes.Count == 0 ? null : new Synergy(wants, gives, archetypes);
+    }
+
+    /// <summary>
+    /// For each link the card gets by feeding an owned item, how many cards in the deck (every copy, relics not
+    /// counted) give the same thing. A link the card gets by being fed (it wants what the deck gives) counts 0:
+    /// that pairing never says "enough". Empty when there are no links.
+    /// </summary>
+    /// <param name="links">The card's links (<see cref="Of"/>).</param>
+    /// <param name="deck">The deck's cards.</param>
+    public static IReadOnlyList<int> Supply(JsonObject data, Synergy? links, IReadOnlyList<SynergyItem> deck)
+    {
+        if (links == null || data["synergy"] is not { } table) return [];
+        return links.Wants.Select(_ => 0).Concat(links.Gives.Select(link =>
+            deck.Count(d => !d.Relic && Strings(Row(table, d)?[Makes]).Contains(link.Tag)))).ToList();
     }
 
     /// <summary>True when the item makes or needs something another card or relic could link with.</summary>

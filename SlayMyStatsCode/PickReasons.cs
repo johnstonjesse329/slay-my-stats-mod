@@ -10,7 +10,9 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// listed items: "strong" ones, and "costly" cards that are held back once a strong one is owned (see
 /// <see cref="Covered"/>). Frost cards count without checking for a free Orb slot. The optional "multi" list is the
 /// attacks that hit every enemy: its target changes by act, and in act 1 below Ascension 8 the need is only a soft
-/// one (<see cref="Soft"/>). No Godot or game code.
+/// one (<see cref="Soft"/>). The optional "attack" list is the good early attacks: a need live in act 1 only, open
+/// while the deck holds fewer than <see cref="EarlyAttackTarget"/> of them (cards only, no relics). It is not one of
+/// <see cref="Gaps"/>, and a card on it only is not <see cref="Listed"/>. No Godot or game code.
 /// </summary>
 public sealed class SolveLists
 {
@@ -36,6 +38,13 @@ public sealed class SolveLists
     // Draft numbers from the four hard multi-enemy elites (owner, 2026-11-30): how many the deck holds before the
     // need is met in acts 1, 2 and 3.
     private static readonly int[] MultiTarget = [1, 2, 2];
+
+    /// <summary>The list of good early attacks; a file may leave it out.</summary>
+    public const string Attack = "attack";
+
+    // Draft number, for the owner to approve: the deck stops needing early damage once it holds this many cards
+    // from the attack list. The need is live in act 1 only.
+    public const int EarlyAttackTarget = 3;
 
     /// <summary>From this Ascension the act 1 elites punish a deck with no attack that hits every enemy.</summary>
     public const int HardAscension = 8;
@@ -85,6 +94,7 @@ public sealed class SolveLists
             Dictionary<string, HashSet<string>> cards = [], relics = [];
             foreach (string gap in Gaps) cards[gap] = Ids(root.GetProperty(gap));
             cards[Multi] = root.TryGetProperty(Multi, out JsonElement multi) ? Ids(multi) : [];
+            cards[Attack] = root.TryGetProperty(Attack, out JsonElement attack) ? Ids(attack) : [];
             foreach (string gap in RelicGaps) relics[gap] = Ids(root.GetProperty("relics").GetProperty(gap));
             return new SolveLists(cards, relics, Ids(root.GetProperty("strong")), Ids(root.GetProperty("costly")));
         }
@@ -95,7 +105,7 @@ public sealed class SolveLists
     }
 
     /// <summary>True when the card is on a need list (energy too), whether or not that need is open.</summary>
-    public bool Listed(string card) => _cards.Values.Any(list => list.Contains(card));
+    public bool Listed(string card) => _cards.Any(list => list.Key != Attack && list.Value.Contains(card));
 
     /// <summary>The needs this card would fill for this deck in this act.</summary>
     /// <param name="character">"REGENT" or "CHARACTER.REGENT". Stars are only the Regent's.</param>
@@ -112,6 +122,8 @@ public sealed class SolveLists
             .ToList();
         if (_cards[Multi].Contains(card) && Held(Multi, cards, held) < MultiTarget[Math.Clamp(act, 1, 3) - 1])
             open.Add(Multi);
+        if (act == 1 && _cards[Attack].Contains(card) && cards.Count(_cards[Attack].Contains) < EarlyAttackTarget)
+            open.Add(Attack);
         return open;
     }
 
@@ -193,12 +205,26 @@ public static class PickReasons
         ["draw"] = "strong pick for card draw",
         ["stars"] = "strong pick for Stars",
         [SolveLists.Multi] = "strong pick against multiple enemies",
+        [SolveLists.Attack] = "strong pick for early damage",
     };
 
     /// <summary>The deck's cards and relics an item links with: what feeds it first, then what it feeds.</summary>
     public static IReadOnlyList<string> With(Synergy? links) => links == null
         ? []
         : links.Wants.Concat(links.Gives).SelectMany(l => l.Names).Distinct().ToList();
+
+    // Draft number, for the owner to approve: a card whose only reason is a pairing loses its mark once the deck
+    // already holds this many cards that give what the pairing rests on.
+    public const int EnoughSources = 2;
+
+    /// <summary>
+    /// True when a pairing is no reason any more: the deck already holds a copy of the card, or every link behind
+    /// its pairings is already given by <see cref="EnoughSources"/> or more deck cards.
+    /// </summary>
+    /// <param name="haveCopy">The deck holds a copy of this very card.</param>
+    /// <param name="supply">Per link, how many deck cards give the same thing (<see cref="Synergy.Supply"/>).</param>
+    public static bool Enough(bool haveCopy, IReadOnlyList<int> supply) =>
+        haveCopy || (supply.Count > 0 && supply.All(n => n >= EnoughSources));
 
     /// <summary>One offered card's state, checked in this order: covered, need (unfed, soft or not), pays off, speculative, too late.</summary>
     /// <param name="with">The owned cards and relics it links with.</param>
@@ -210,10 +236,15 @@ public static class PickReasons
     /// <param name="act">1 to 3.</param>
     /// <param name="unfed">Needs a resource nothing owned makes (<see cref="Synergy.Unfed"/>).</param>
     /// <param name="soft">Every need it fills is a soft one (<see cref="SolveLists.Soft"/>).</param>
+    /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
+    /// reason is a pairing then gets no mark. A need it fills keeps its mark.</param>
     public static CardReasons Judge(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
-        bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed = false, bool soft = false)
+        bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed = false, bool soft = false,
+        bool enough = false)
     {
         if (covered) return new(name, [], []);
+        if (needs.Count == 0 && enough && with.Count > 0) return new(name, [], []);
+        if (needs.Count > 0 && soft && enough) with = [];
         if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
         if (needs.Count > 0 && soft)
             return with.Count > 0 ? new(name, with, [], PickState.PaysOff) : new(name, [], [], PickState.SoftNeed);
