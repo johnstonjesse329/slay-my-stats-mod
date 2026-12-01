@@ -360,14 +360,16 @@ public static class Stats
         string user = Path.Combine(root, "user");
         string config = Path.Combine(user, "config.json");
         DisplaySettings Read() => DisplaySettings.Read(user, log.Add);
-        Check("new config: everything on", Read() == new DisplaySettings(true, true, true, true, true) &&
+        Check("new config: everything on", Read() == new DisplaySettings(true, true, true, true, true, true) &&
                                            File.ReadAllText(config).Contains("\"showSynergyHints\": true"));
         File.WriteAllText(config, "{\"uploadsEnabled\": true}");
-        Check("a config from before these keys: everything on", Read() == new DisplaySettings(true, true, true, true, true));
+        Check("a config from before these keys: everything on", Read() == new DisplaySettings(true, true, true, true, true, true));
         File.WriteAllText(config, "{// mine\n\"uploadsEnabled\": false, \"showRunStrength\": false,}");
-        Check("one switched off, uploads off", Read() == new DisplaySettings(true, false, true, true, true));
+        Check("one switched off, uploads off", Read() == new DisplaySettings(true, false, true, true, true, true));
         File.WriteAllText(config, "{\"showCardSuggestions\": false}");
-        Check("card suggestions switched off, the rest on", Read() == new DisplaySettings(true, true, true, true, false));
+        Check("card suggestions switched off, the rest on", Read() == new DisplaySettings(true, true, true, true, false, true));
+        File.WriteAllText(config, "{\"showPathHints\": false}");
+        Check("path hints switched off, the rest on", Read() == new DisplaySettings(true, true, true, true, true, false));
         File.WriteAllText(config, "{\"showCardStats\": \"no\"}");
         Check("wrong kind of value: all off, with the notice", !Read().Any && UploadSettings.Notice != null);
         File.WriteAllText(config, "{,,");

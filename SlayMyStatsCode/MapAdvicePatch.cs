@@ -24,6 +24,9 @@ public static class MapAdvicePatch
     // Under the legend (340 wide, 454 tall in map_screen.tscn), centred.
     private static readonly Vector2 Spot = new(142, 458);
 
+    /// <summary>The player's switch (<see cref="DisplaySettings.PathHints"/>): off, the map has no icon.</summary>
+    private static bool SwitchedOff => LiveRun.Settings is { PathHints: false };
+
     // Puts the screen back as the game had it; null when no hints are on.
     private static Action? _off;
 
@@ -39,7 +42,7 @@ public static class MapAdvicePatch
                 old.Name = "SlayMyStatsPathHintsGone";
                 old.QueueFree();
             }
-            if (CardAdvicePatch.SwitchedOff || CardAdvicePatch.Solves == null) return;
+            if (CardAdvicePatch.Solves == null) return;
             if (RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) == null) return;
             legend.AddChild(MakeIcon(__instance));
         }
@@ -55,6 +58,7 @@ public static class MapAdvicePatch
         icon.Name = IconName;
         icon.Size = icon.CustomMinimumSize;
         icon.Position = Spot;
+        icon.Visible = !SwitchedOff;
         string? words = null;
         List<(NNormalMapPoint Point, Color Tint)> tinted = [];
         SceneTree? tree = null;
@@ -128,10 +132,11 @@ public static class MapAdvicePatch
                 MainFile.Logger.Error($"Path hints: couldn't work out the hints: {e}");
             }
         };
-        // Closing the screen hides it; the hints go with it.
+        // Closing the screen hides it; the hints go with it. Opening it reads the player's switch again.
         void Closed()
         {
             if (!screen.Visible) Off();
+            else icon.Visible = !SwitchedOff;
         }
 
         screen.VisibilityChanged += Closed;

@@ -29,6 +29,8 @@ public static class SettingsTabPatch
             "When on, event choice tips show pick rates and win rates."),
         ("showCardSuggestions", "Card suggestions",
             "When on, a hot sauce bottle sits by offered cards. Click it to mark the cards that suit your deck."),
+        ("showPathHints", "Path hints",
+            "When on, a hot sauce bottle sits under the map legend. Click it to mark the elites ahead that look risky."),
     ];
 
     [HarmonyPostfix]
