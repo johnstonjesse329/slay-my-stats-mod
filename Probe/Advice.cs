@@ -240,8 +240,7 @@ public static class Advice
             PickReasons.Judge("A", ["x"], ["draw"], false, true, false, true, 2, heldCopy: true, manyCopies: true).State == PickState.Plain &&
             PickReasons.Situational.Contains("CARD.RESTLESSNESS") &&
             PickReasons.Words([new CardReasons("A", [], [], PickState.Situational), new CardReasons("B", [], [], PickState.SecondCopy)])
-                .Contains("[gold]A[/gold]: " + PickReasons.SituationalLine + "
-[gold]B[/gold]: " + PickReasons.SecondCopyLine));
+                .Contains("[gold]A[/gold]: " + PickReasons.SituationalLine + "\n[gold]B[/gold]: " + PickReasons.SecondCopyLine));
         Check("forge: a Forge card is speculative until 2 other owned cards Forge or use the blade",
             Synergy.ForgeEarly(regent, RC("SPOILS"), [], 2) && Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("REFINE")], 2) &&
             Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("SPOILS"), RC("REFINE")], 2) &&
