@@ -135,7 +135,9 @@ public static class CardAdvicePatch
                     card.BaseStarCost, SolveLists.StarsPerMaker),
                 table != null && LiveRun.Item(card) is { } forger &&
                 Synergy.ForgeEarly(table, forger, held, SolveLists.ForgeCommitted),
-                id == PickReasons.VoidForm));
+                id == PickReasons.VoidForm,
+                PickReasons.Situational.Contains(id),
+                deck.Contains(id)));
         }).ToList());
     }
 
@@ -143,7 +145,7 @@ public static class CardAdvicePatch
     {
         PickState.Need or PickState.PaysOff => new Color(StsColors.green, NCardHighlight.gold.A),
         PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.BarelyFed or
-            PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays => NCardHighlight.gold,
+            PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy => NCardHighlight.gold,
         PickState.TooLate => NCardHighlight.red,
         _ => null,
     };
@@ -153,7 +155,7 @@ public static class CardAdvicePatch
     {
         PickState.Need or PickState.PaysOff => "green",
         PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.BarelyFed or
-            PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays => "yellow",
+            PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy => "yellow",
         PickState.TooLate => "red",
         _ => null,
     };
