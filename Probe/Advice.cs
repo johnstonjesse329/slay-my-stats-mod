@@ -52,11 +52,16 @@ public static class Advice
                 if (!(bool)(data["costsX"] ?? false) && (int)(data["energy"] ?? 0) >= SolveLists.CostlyAttack)
                     costlyAttacks++;
             }
+        bool Blocks(string id) => cardData?[id]?["vars"]?["Block"] != null;
+        int addedBlock = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" &&
+                                          (Blocks(id) || (lists?.OnList("block", id) ?? false)));
         List<CardReasons> judged = offered.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(text =>
         {
             SynergyItem card = Item(text);
             int cost = text.Contains('@') ? int.Parse(text.Split('@')[1]) : 1;
             IReadOnlyList<string> needs = lists?.Solved(character, card.Id, act, deck, relics) ?? [];
+            if (cardData != null && SolveLists.NeedsPlainBlock(Blocks(card.Id), addedBlock))
+                needs = [.. needs, SolveLists.PlainBlock];
             Synergy? links = Synergy.Of(table, character, card, have, PickReasons.NotALink);
             HashSet<string> helpers = lists?.KillHelpers(card.Id, deck).ToHashSet() ?? [];
             return PickReasons.Judge(card.Name,
@@ -74,7 +79,8 @@ public static class Advice
                 Synergy.Feeders(table, card, have, PickReasons.Boost, PickReasons.NotALink),
                 cardData != null && (lists?.NoTarget(card.Id, costlyAttacks) ?? false),
                 cardData != null && (lists?.CheapWithAttacks(card.Id, act, attacks, deck.Count) ?? false),
-                (string?)cardData?[card.Id]?["type"] == "Power" && deck.Contains(card.Id));
+                (string?)cardData?[card.Id]?["type"] == "Power" && deck.Contains(card.Id),
+                lists?.XStarved((bool)(cardData?[card.Id]?["costsX"] ?? false), deck, relics) ?? false);
         }).ToList();
         foreach (CardReasons card in judged) Console.WriteLine($"{card.Name}: {card.State}");
         Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
@@ -143,6 +149,13 @@ public static class Advice
             PickReasons.Judge("A", [], ["damage"], false, true, false, true, 1, ownedPower: true).State == PickState.Plain &&
             PickReasons.Judge("A", ["x"], [], false, true, false, true, 1, ownedPower: true).State == PickState.Plain &&
             PickReasons.Judge("A", [], ["damage"], false, true, true, true, 3, ownedPower: true).State == PickState.Plain);
+        Check("state: an X-cost card with little energy behind it is never marked",
+            PickReasons.Judge("A", ["x"], ["damage"], false, true, true, true, 2, xStarved: true).State == PickState.Plain &&
+            PickReasons.Judge("A", ["x"], [], false, true, true, true, 2).State == PickState.PaysOff);
+        Check("plain block: a Block card fills a need until the deck has added one",
+            SolveLists.NeedsPlainBlock(true, 0) && !SolveLists.NeedsPlainBlock(true, 1) &&
+            !SolveLists.NeedsPlainBlock(false, 0) &&
+            PickReasons.Judge("A", [], [SolveLists.PlainBlock], false, false, false, true, 1).State == PickState.Need);
         Check("plenty: a Common multi-enemy card is enough already once the deck holds 3, an Uncommon is not",
             lists.PlentyMulti("CLAP", ["CLAP", "WHIRL", "WHIRL"], true) &&
             !lists.PlentyMulti("CLAP", ["CLAP", "WHIRL"], true) &&
