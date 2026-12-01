@@ -3,22 +3,70 @@ using System.Text.Json;
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// The cards that solve a deck gap (data/solves.json, built into the .dll): lasting damage, lasting Block, energy,
-/// card draw, and Stars for the Regent. A card solves a gap only while the deck has no card from that list. Relics
-/// aren't looked at, and Frost cards count without checking for a free Orb slot. No Godot or game code.
+/// The cards and relics that count toward a deck need (data/solves.json, built into the .dll): lasting damage,
+/// lasting Block, card draw, and Stars for the Regent. A need is a count: an offered card fills it while the deck's
+/// cards from that list (every copy) plus its relics from that list are under the need's target, in the acts the
+/// need is live. Energy lists are kept in the file but energy is never a need for a card. The file also grades the
+/// listed items: "strong" ones, and "costly" cards that are held back once a strong one is owned (see
+/// <see cref="Covered"/>). Frost cards count without checking for a free Orb slot. The optional "multi" list is the
+/// attacks that hit every enemy: its target changes by act, and in act 1 below Ascension 8 the need is only a soft
+/// one (<see cref="Soft"/>). No Godot or game code.
 /// </summary>
 public sealed class SolveLists
 {
-    /// <summary>The gaps, in the order their reasons are said.</summary>
+    /// <summary>The lists in the file, in the order their reasons are said.</summary>
     public static readonly IReadOnlyList<string> Gaps = ["damage", "block", "energy", "draw", "stars"];
 
-    private readonly Dictionary<string, HashSet<string>> _lists;
+    /// <summary>The lists that have relics.</summary>
+    public static readonly IReadOnlyList<string> RelicGaps = ["damage", "block", "energy", "draw"];
 
-    private SolveLists(Dictionary<string, HashSet<string>> lists) => _lists = lists;
+    // Draft numbers, for the owner to approve: how many the deck holds before the need is met, and the acts
+    // (1 to 3) it is live in. Energy has no row: it is never a need for a card.
+    private static readonly Dictionary<string, (int Target, int FirstAct, int LastAct)> Needs = new()
+    {
+        ["damage"] = (4, 1, 1),
+        ["block"] = (5, 1, 3),
+        ["draw"] = (6, 2, 3),
+        ["stars"] = (1, 1, 3),
+    };
 
-    public int Count(string gap) => _lists.TryGetValue(gap, out var cards) ? cards.Count : 0;
+    /// <summary>The list of attacks that hit every enemy; a file may leave it out.</summary>
+    public const string Multi = "multi";
 
-    /// <summary>Null when the bytes aren't a version 1 file with every list.</summary>
+    // Draft numbers from the four hard multi-enemy elites (owner, 2026-11-30): how many the deck holds before the
+    // need is met in acts 1, 2 and 3.
+    private static readonly int[] MultiTarget = [1, 2, 2];
+
+    /// <summary>From this Ascension the act 1 elites punish a deck with no attack that hits every enemy.</summary>
+    public const int HardAscension = 8;
+
+    /// <summary>A need worth a look, not a strong pick: the multi-enemy one in act 1 below Ascension 8.</summary>
+    public static bool Soft(string gap, int act, int ascension) =>
+        gap == Multi && act <= 1 && ascension < HardAscension;
+
+    private readonly Dictionary<string, HashSet<string>> _cards;
+    private readonly Dictionary<string, HashSet<string>> _relics;
+    private readonly HashSet<string> _strong;
+    private readonly HashSet<string> _costly;
+
+    private SolveLists(Dictionary<string, HashSet<string>> cards, Dictionary<string, HashSet<string>> relics,
+        HashSet<string> strong, HashSet<string> costly)
+    {
+        _cards = cards;
+        _relics = relics;
+        _strong = strong;
+        _costly = costly;
+    }
+
+    public int Count(string gap) => _cards.TryGetValue(gap, out var cards) ? cards.Count : 0;
+
+    public int RelicCount(string gap) => _relics.TryGetValue(gap, out var relics) ? relics.Count : 0;
+
+    public int StrongCount => _strong.Count;
+
+    public int CostlyCount => _costly.Count;
+
+    /// <summary>Null when the bytes aren't a version 2 file with every list.</summary>
     public static SolveLists? Parse(byte[]? json)
     {
         if (json == null) return null;
@@ -26,11 +74,13 @@ public sealed class SolveLists
         {
             using JsonDocument doc = JsonDocument.Parse(json);
             JsonElement root = doc.RootElement;
-            if (!root.TryGetProperty("v", out JsonElement v) || v.GetInt32() != 1) return null;
-            Dictionary<string, HashSet<string>> lists = [];
-            foreach (string gap in Gaps)
-                lists[gap] = root.GetProperty(gap).EnumerateArray().Select(e => e.GetString()!).ToHashSet();
-            return new SolveLists(lists);
+            if (!root.TryGetProperty("v", out JsonElement v) || v.GetInt32() != 2) return null;
+            static HashSet<string> Ids(JsonElement list) => list.EnumerateArray().Select(e => e.GetString()!).ToHashSet();
+            Dictionary<string, HashSet<string>> cards = [], relics = [];
+            foreach (string gap in Gaps) cards[gap] = Ids(root.GetProperty(gap));
+            cards[Multi] = root.TryGetProperty(Multi, out JsonElement multi) ? Ids(multi) : [];
+            foreach (string gap in RelicGaps) relics[gap] = Ids(root.GetProperty("relics").GetProperty(gap));
+            return new SolveLists(cards, relics, Ids(root.GetProperty("strong")), Ids(root.GetProperty("costly")));
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException)
         {
@@ -38,42 +88,105 @@ public sealed class SolveLists
         }
     }
 
-    /// <summary>The gaps this card would solve for this deck.</summary>
+    /// <summary>True when the card is on a need list (energy too), whether or not that need is open.</summary>
+    public bool Listed(string card) => _cards.Values.Any(list => list.Contains(card));
+
+    /// <summary>The needs this card would fill for this deck in this act.</summary>
     /// <param name="character">"REGENT" or "CHARACTER.REGENT". Stars are only the Regent's.</param>
-    public IReadOnlyList<string> Solved(string character, string card, IEnumerable<string> deck)
+    /// <param name="act">1 to 3.</param>
+    /// <param name="deck">Every card, copies included.</param>
+    public IReadOnlyList<string> Solved(string character, string card, int act, IEnumerable<string> deck,
+        IEnumerable<string> relics)
     {
-        HashSet<string> have = deck.ToHashSet();
+        List<string> cards = deck.ToList(), held = relics.ToList();
         bool regent = character == "REGENT" || character.EndsWith(".REGENT", StringComparison.Ordinal);
-        return Gaps.Where(gap => (gap != "stars" || regent) && _lists[gap].Contains(card) && !have.Overlaps(_lists[gap]))
+        List<string> open = Gaps.Where(gap => Needs.TryGetValue(gap, out var need) && (gap != "stars" || regent) &&
+                                 _cards[gap].Contains(card) && act >= need.FirstAct && act <= need.LastAct &&
+                                 Held(gap, cards, held) < need.Target)
             .ToList();
+        if (_cards[Multi].Contains(card) && Held(Multi, cards, held) < MultiTarget[Math.Clamp(act, 1, 3) - 1])
+            open.Add(Multi);
+        return open;
     }
+
+    /// <summary>
+    /// True for a costly card when, for every list it is on, the deck or relics already hold a strong item from
+    /// that list: the card then gets no suggestion at all.
+    /// </summary>
+    public bool Covered(string card, IEnumerable<string> deck, IEnumerable<string> relics)
+    {
+        if (!_costly.Contains(card)) return false;
+        List<string> cards = deck.ToList(), held = relics.ToList();
+        List<string> on = Gaps.Append(Multi).Where(gap => _cards[gap].Contains(card)).ToList();
+        return on.Count > 0 && on.All(gap =>
+            cards.Any(c => _strong.Contains(c) && _cards[gap].Contains(c)) ||
+            (_relics.TryGetValue(gap, out var list) && held.Any(r => _strong.Contains(r) && list.Contains(r))));
+    }
+
+    private int Held(string gap, List<string> deck, List<string> relics) =>
+        deck.Count(_cards[gap].Contains) + (_relics.TryGetValue(gap, out var list) ? relics.Count(list.Contains) : 0);
 }
 
-/// <summary>Why an offered card might be picked: the deck's cards and relics it links with, and the gaps it solves.</summary>
-public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadOnlyList<string> Solves)
+/// <summary>What the suggestions say about an offered card; the outline drawn on it follows from this.</summary>
+public enum PickState
+{
+    /// <summary>Nothing to say.</summary>
+    Plain,
+    /// <summary>Fills a deck need that is live this act (green).</summary>
+    Need,
+    /// <summary>Links with a card or relic the player owns (green).</summary>
+    PaysOff,
+    /// <summary>Costs 2 or more, could link, and nothing owned pairs with it; said from act 2 (yellow).</summary>
+    Speculative,
+    /// <summary>On a live need list, but it needs a resource nothing in the deck makes yet; any act (yellow).</summary>
+    Unfed,
+    /// <summary>Fills only a soft need (<see cref="SolveLists.Soft"/>) and links with nothing owned (yellow).</summary>
+    SoftNeed,
+    /// <summary>Act 2 or 3, can't link with anything and is on no need list (red).</summary>
+    TooLate,
+}
+
+/// <summary>Why an offered card might be picked: the deck's cards and relics it links with, and the needs it fills.</summary>
+public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadOnlyList<string> Solves,
+    PickState State = PickState.Plain)
 {
     public int Count => With.Count + Solves.Count;
+
+    public bool Green => State is PickState.Need or PickState.PaysOff;
 }
 
-/// <summary>The words of the card suggestions tip: one line for each offered card that has a reason.</summary>
+/// <summary>The card suggestions: each offered card's state, and the words of the tip.</summary>
 public static class PickReasons
 {
     /// <summary>Things nearly every deck has, so sharing one is no reason to pick a card.</summary>
     public static readonly IReadOnlySet<string> NotALink =
         new HashSet<string> { "attacks", "power:Vigor", "zero-cost", "zero-cost attacks", "stretch" };
 
+    /// <summary>
+    /// Things a card is better with but works without (Strength, Focus, orb slots), so lacking them never makes a
+    /// card <see cref="PickState.Unfed"/>. Every other key is a resource the card depends on.
+    /// </summary>
+    public static bool Boost(string key) =>
+        key is "power:Strength" or "power:Dexterity" or "power:Focus" or "power:Vulnerable" or "power:Weak" ||
+        key.EndsWith(" focus", StringComparison.Ordinal) || key.EndsWith(" slots", StringComparison.Ordinal) ||
+        key.EndsWith(" evoke", StringComparison.Ordinal) || key.EndsWith(" passive", StringComparison.Ordinal);
+
     private const int MaxNames = 3;
 
     // Draft wording, for the owner to approve.
     public const string TipTitle = "Card suggestions";
     public const string Nothing = "Nothing here synergizes with your deck.";
+    public const string SpeculativeLine = "nothing in your deck uses it yet";
+    public const string UnfedLine = "nothing in your deck feeds it yet";
+    public const string SoftLine = "would help against multiple enemies";
+    public const string TooLateLine = "too late for this card";
     private static readonly Dictionary<string, string> Solve = new()
     {
-        ["damage"] = "solves a damage scaling issue",
-        ["block"] = "solves a Block scaling issue",
-        ["energy"] = "solves an energy issue",
-        ["draw"] = "solves a card draw issue",
-        ["stars"] = "solves a Stars issue",
+        ["damage"] = "strong pick for damage scaling",
+        ["block"] = "strong pick for Block scaling",
+        ["draw"] = "strong pick for card draw",
+        ["stars"] = "strong pick for Stars",
+        [SolveLists.Multi] = "strong pick against multiple enemies",
     };
 
     /// <summary>The deck's cards and relics an item links with: what feeds it first, then what it feeds.</summary>
@@ -81,10 +194,46 @@ public static class PickReasons
         ? []
         : links.Wants.Concat(links.Gives).SelectMany(l => l.Names).Distinct().ToList();
 
-    /// <summary>The card with the most reasons comes first; a card with none gets no line.</summary>
+    /// <summary>One offered card's state, checked in this order: covered, need (unfed, soft or not), pays off, speculative, too late.</summary>
+    /// <param name="with">The owned cards and relics it links with.</param>
+    /// <param name="needs">The needs it fills now (<see cref="SolveLists.Solved"/>).</param>
+    /// <param name="covered">A costly card whose needs a strong item already covers (<see cref="SolveLists.Covered"/>).</param>
+    /// <param name="listed">On any need list.</param>
+    /// <param name="costsTwoOrMore">Costs 2 or more energy, or X.</param>
+    /// <param name="canLink">Has something another card or relic could link with (<see cref="Synergy.CanLink"/>).</param>
+    /// <param name="act">1 to 3.</param>
+    /// <param name="unfed">Needs a resource nothing owned makes (<see cref="Synergy.Unfed"/>).</param>
+    /// <param name="soft">Every need it fills is a soft one (<see cref="SolveLists.Soft"/>).</param>
+    public static CardReasons Judge(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
+        bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed = false, bool soft = false)
+    {
+        if (covered) return new(name, [], []);
+        if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
+        if (needs.Count > 0 && soft)
+            return with.Count > 0 ? new(name, with, [], PickState.PaysOff) : new(name, [], [], PickState.SoftNeed);
+        if (needs.Count > 0) return new(name, with, needs, PickState.Need);
+        if (with.Count > 0) return new(name, with, [], PickState.PaysOff);
+        if (act < 2) return new(name, [], []);
+        if (canLink) return new(name, [], [], costsTwoOrMore ? PickState.Speculative : PickState.Plain);
+        return new(name, [], [], listed ? PickState.Plain : PickState.TooLate);
+    }
+
+    /// <summary>Skipping is the suggestion when the act is 2 or 3 and no offered card is green.</summary>
+    public static bool SkipIsGood(int act, IEnumerable<CardReasons> offered) => act >= 2 && !offered.Any(c => c.Green);
+
+    /// <summary>
+    /// Green cards first, the one with the most reasons on top; then the speculative ones, then the too-late ones.
+    /// A plain card gets no line.
+    /// </summary>
     public static string Words(IEnumerable<CardReasons> offered)
     {
-        List<string> lines = offered.Where(c => c.Count > 0).OrderByDescending(c => c.Count).Select(Line).ToList();
+        List<CardReasons> cards = offered.ToList();
+        List<string> lines = cards.Where(c => c.Green && c.Count > 0).OrderByDescending(c => c.Count).Select(Line)
+            .Concat(cards.Where(c => c.State == PickState.Speculative).Select(c => Line(c.Name, SpeculativeLine)))
+            .Concat(cards.Where(c => c.State == PickState.Unfed).Select(c => Line(c.Name, UnfedLine)))
+            .Concat(cards.Where(c => c.State == PickState.SoftNeed).Select(c => Line(c.Name, SoftLine)))
+            .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, TooLateLine)))
+            .ToList();
         return lines.Count == 0 ? Nothing : string.Join("\n", lines);
     }
 
@@ -94,7 +243,9 @@ public static class PickReasons
         if (card.With.Count > 0)
             parts.Add("synergizes with " + string.Join(", ", card.With.Take(MaxNames)) +
                       (card.With.Count > MaxNames ? $" +{card.With.Count - MaxNames}" : ""));
-        parts.AddRange(card.Solves.Select(gap => Solve[gap]));
-        return $"[gold]{card.Name}[/gold]: {string.Join("; ", parts)}";
+        parts.AddRange(card.Solves.Where(Solve.ContainsKey).Select(gap => Solve[gap]));
+        return Line(card.Name, string.Join("; ", parts));
     }
+
+    private static string Line(string name, string words) => $"[gold]{name}[/gold]: {words}";
 }
