@@ -332,7 +332,8 @@ public static class PickReasons
     /// <summary>One offered card's state, checked in this order: covered, no target, need (unfed, soft or not), pays off, speculative, too late.</summary>
     /// <param name="with">The owned cards and relics it links with.</param>
     /// <param name="needs">The needs it fills now (<see cref="SolveLists.Solved"/>).</param>
-    /// <param name="covered">A costly card whose needs a strong item already covers (<see cref="SolveLists.Covered"/>).</param>
+    /// <param name="covered">A costly card whose needs a strong item already covers (<see cref="SolveLists.Covered"/>):
+    /// no mark unless <paramref name="fed"/> reaches <see cref="FedSources"/>.</param>
     /// <param name="listed">On any need list.</param>
     /// <param name="costsTwoOrMore">Costs 2 or more energy, or X.</param>
     /// <param name="canLink">Has something another card or relic could link with (<see cref="Synergy.CanLink"/>).</param>
@@ -351,7 +352,9 @@ public static class PickReasons
         bool enough = false, int fed = -1, bool noTarget = false, bool attackCheap = false, bool ownedPower = false,
         bool xStarved = false)
     {
-        if (covered) return new(name, [], []);
+        // A covered card the deck feeds well is still a candidate (owner, 2026-12-01: Reflex with plenty of discard
+        // and one strong draw card held). One that depends on nothing (Demon Form) stays unmarked.
+        if (covered && fed < FedSources) return new(name, [], []);
         // An X-cost card with little energy behind it is not a candidate, whatever it pairs with.
         if (xStarved) return new(name, [], []);
         // A second copy of a Power the deck already holds is never marked, whatever it would fill.
