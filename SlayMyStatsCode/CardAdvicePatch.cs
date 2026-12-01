@@ -102,7 +102,8 @@ public static class CardAdvicePatch
                 table != null && PickReasons.Enough(deck.Contains(id), Synergy.Supply(table, links, owned)),
                 table != null ? LiveRun.Feeders(table, card, PickReasons.Boost, PickReasons.NotALink) : -1,
                 Solves?.NoTarget(id, costlyAttacks) ?? false,
-                Solves?.CheapWithAttacks(id, act, attacks, deck.Count) ?? false));
+                Solves?.CheapWithAttacks(id, act, attacks, deck.Count) ?? false,
+                card.Type == CardType.Power && deck.Contains(id)));
         }).ToList());
     }
 
