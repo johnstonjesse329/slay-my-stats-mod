@@ -52,7 +52,8 @@ public static class CardTipPatch
             bool multiplayer = RunManager.Instance.DebugOnlyGetState()?.Players.Count > 1;
             // An event choice's own rates stand in for those of the relic it gives.
             if (settings.EventStats && button?.Option is { } option &&
-                EventRates.Of(pack.Data, multiplayer, button.Event.Id.ToString(), option.HistoryName.LocEntryKey)
+                EventRates.Of(pack.Data, multiplayer, button.Event.Id.ToString(), option.HistoryName.LocEntryKey,
+                    button.Event.CurrentOptions.Select(o => o.HistoryName.LocEntryKey))
                     is { } choice)
                 blocks.Add(Words(choice));
             else if (model != null && settings.CardStats &&

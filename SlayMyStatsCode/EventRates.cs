@@ -15,24 +15,53 @@ public sealed record EventRates(int? Pick, int Win, int Taken)
     private static readonly Regex ChoiceKey = new(@"^[A-Z0-9_]+\.pages\.([A-Z0-9_]+)\.options\.([A-Z0-9_]+)\.title$");
 
     /// <summary>Null when there is nothing to show.</summary>
-    public static EventRates? Of(PackData data, bool multiplayer, string eventId, string historyKey)
+    public static EventRates? Of(PackData data, bool multiplayer, string eventId, string historyKey,
+        IEnumerable<string>? screenKeys = null)
     {
         if (ChoiceKey.Match(historyKey) is not { Success: true } key) return null;
         if (data.Lanes?.GetValueOrDefault(multiplayer ? "multi" : "solo") is not { } lane ||
             lane.Events.GetValueOrDefault(eventId) is not { } choices)
             return null;
         string page = key.Groups[1].Value, option = key.Groups[2].Value;
+        // The pack names a choice as run.py's key does: bare on the first page, "PAGE.OPTION" after it.
+        string choiceName = page == "INITIAL" ? option : $"{page}.{option}";
+        string stage = ReusedStage(eventId, page, option, screenKeys) ?? page;
+        page = stage;
         if (page == "INITIAL")
         {
             if (First(choices, option) is { } first) return first;
             // Endless Conveyor files Observe Chef under stage ALL (run.py), even on its first page.
-            return eventId == ConveyorId && option == "OBSERVE_CHEF" ? Later(choices, AllStage, option) : null;
+            return eventId == ConveyorId && option == "OBSERVE_CHEF" ? Later(choices, AllStage, choiceName) : null;
         }
-        return Later(choices, eventId == ConveyorId ? AllStage : page, option);
+        return Later(choices, eventId == ConveyorId ? AllStage : stage, choiceName);
     }
 
     private const string ConveyorId = "EVENT.ENDLESS_CONVEYOR";
     private const string AllStage = "ALL";
+
+    /// <summary>
+    /// Slippery Bridge's Overcome keeps its INITIAL key and Tablet of Truth's Give Up one DECIPHER key at every
+    /// prompt. run.py gives them the stage of the current prompt (previous_opt HOLD_ON_n; DECIPHER_n). Here that
+    /// prompt is the page of another button on the same screen: HOLD_ON_n or DECIPHER_n. Null when there is none
+    /// (the true first page, or a key that isn't reused).
+    /// </summary>
+    private static string? ReusedStage(string eventId, string page, string option, IEnumerable<string>? screenKeys)
+    {
+        Regex? sibling = (eventId, page, option) switch
+        {
+            ("EVENT.SLIPPERY_BRIDGE", "INITIAL", "OVERCOME") => BridgePage,
+            ("EVENT.TABLET_OF_TRUTH", "DECIPHER", "GIVE_UP") => TabletPage,
+            _ => null,
+        };
+        if (sibling == null || screenKeys == null) return null;
+        foreach (string other in screenKeys)
+            if (ChoiceKey.Match(other) is { Success: true } m && sibling.IsMatch(m.Groups[1].Value))
+                return m.Groups[1].Value;
+        return null;
+    }
+
+    private static readonly Regex BridgePage = new(@"^HOLD_ON_[A-Z0-9_]+$");
+    private static readonly Regex TabletPage = new(@"^DECIPHER_[0-9]+$");
 
     private static EventRates? First(EventChoices choices, string option)
     {
@@ -48,10 +77,22 @@ public sealed record EventRates(int? Pick, int Win, int Taken)
     /// "ALL" (run.py, "stage = \"ALL\""). The site's other splits (Slippery Bridge's HOLD_ON_*, Tablet of
     /// Truth's DECIPHER_n for Give Up) aren't followed: the mod looks up the page the key names.
     /// </summary>
-    private static EventRates? Later(EventChoices choices, string stage, string option)
+    private static EventRates? Later(EventChoices choices, string stage, string choice)
     {
-        if (choices.Stages?.GetValueOrDefault(stage) is not { } stageChoices ||
-            stageChoices.GetValueOrDefault(option) is not [var taken, var wins, ..] || taken < Rates.MinRuns)
+        // run.py numbers a stage's repeat visits "ALL.2", "ALL.3"; they add up to the stage.
+        Dictionary<string, int[]> stageChoices = [];
+        foreach (var (name, byOption) in choices.Stages ?? [])
+        {
+            if (name != stage && !(name.StartsWith(stage + ".") && int.TryParse(name[(stage.Length + 1)..], out _)))
+                continue;
+            foreach (var (id, counts) in byOption)
+            {
+                if (counts is not [var n, var w, ..]) continue;
+                int[] sum = stageChoices.GetValueOrDefault(id) ?? [0, 0];
+                stageChoices[id] = [sum[0] + n, sum[1] + w];
+            }
+        }
+        if (stageChoices.GetValueOrDefault(choice) is not [var taken, var wins] || taken < Rates.MinRuns)
             return null;
         int? pick = null;
         if (stage != AllStage)
