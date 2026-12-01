@@ -129,7 +129,10 @@ public static class CardAdvicePatch
                 table != null && LiveRun.Item(card) is { } maker &&
                 Synergy.NoPayoff(table, maker, held, PickReasons.Shiv),
                 PickReasons.LateCommon(card.Rarity == CardRarity.Common, floor),
-                PickReasons.FreePower(card.Type == CardType.Power, card.Keywords.Contains(CardKeyword.Sly), fed)));
+                PickReasons.FreePower(card.Type == CardType.Power, card.Keywords.Contains(CardKeyword.Sly), fed),
+                table != null && LiveRun.Item(card) is { } spender && Synergy.StarStarved(table, spender, held),
+                table != null && LiveRun.Item(card) is { } forger &&
+                Synergy.ForgeEarly(table, forger, held, SolveLists.ForgeCommitted)));
         }).ToList());
     }
 

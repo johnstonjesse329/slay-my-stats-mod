@@ -162,6 +162,15 @@ public static class PathHintsTest
             N("r", HintKind.Rest, "b"), N("b", HintKind.Boss),
         ], ["a"]);
         Check("safe: equal fights go to more rest sites", S(Run(null, hp: 30, graph: rests)) == "a,y,r,b");
+        // The same fight and rest site either way: left fights first, right rests first.
+        HintGraph order = new(
+        [
+            N("a", HintKind.Other, "f1", "r2"), N("f1", HintKind.Fight, "r1"), N("r1", HintKind.Rest, "c"),
+            N("r2", HintKind.Rest, "f2"), N("f2", HintKind.Fight, "c"), N("c", HintKind.Other, "e", "o"),
+            N("e", HintKind.Elite, "b"), N("o", HintKind.Other, "b"), N("b", HintKind.Boss),
+        ], ["a"]);
+        Check("order: equal fights and rest sites go to the route that rests sooner, on both routes",
+            S(Run(null, hp: 30, graph: order)) == "a,r2,f2,c,o,b" && R(Run(null, hp: 30, graph: order)) == "a,r2,f2,c,e,b");
         // Two mystery rooms against one enemy.
         HintGraph mystery = new(
         [

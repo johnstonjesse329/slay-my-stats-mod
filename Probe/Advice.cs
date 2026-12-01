@@ -113,7 +113,9 @@ public static class Advice
                 deck.Count(c => c == card.Id) >= PickReasons.CopiesPlenty,
                 Synergy.NoPayoff(table, card, have, PickReasons.Shiv),
                 PickReasons.LateCommon((string?)cardData?[card.Id]?["rarity"] == "Common", floor),
-                PickReasons.FreePower((string?)cardData?[card.Id]?["type"] == "Power", sly, fed));
+                PickReasons.FreePower((string?)cardData?[card.Id]?["type"] == "Power", sly, fed),
+                Synergy.StarStarved(table, card, have),
+                Synergy.ForgeEarly(table, card, have, SolveLists.ForgeCommitted));
         }).ToList();
     }
 
@@ -190,6 +192,31 @@ public static class Advice
                 freePower: true).State == PickState.PaysOff &&
             PickReasons.Judge("A", ["x"], [], false, true, true, true, 2, fed: 3, ownedPower: true, freePower: true,
                 manyCopies: true).State == PickState.Plain);
+        JsonObject regent = JsonNode.Parse("""
+            {"basic":[],
+             "synergy":{"cards":{"SMITH":[["forge","star spending","star-cost cards"],["stars"]],
+                          "FALL":[["star spending","star-cost cards"],["stars"]],
+                          "GAMMA":[["star spending","star-cost cards"],["stars"]],
+                          "VEN":[["star gain","stars"],[]],"SOLAR":[["star gain","stars"],[]],
+                          "GAMBLE":[["star gain","star spending","star-cost cards","stars"],["stars"]],
+                          "REFINE":[["forge"],[]],"SPOILS":[["forge"],[]],"PARRY":[["blade upgrades"],[]]},
+                        "relics":{"RIGHT":[["star gain","stars"],[]]}}}
+            """)!.AsObject();
+        SynergyItem RC(string id) => new(id, id.ToLowerInvariant());
+        SynergyItem right = new("RIGHT", "right", Relic: true);
+        Check("stars: a Star-cost card is starved once Star-cost cards outnumber Star makers, relics counted",
+            Synergy.StarStarved(regent, RC("SMITH"), [RC("FALL"), RC("GAMMA"), RC("VEN"), right]) &&
+            !Synergy.StarStarved(regent, RC("GAMMA"), [RC("FALL"), RC("VEN"), right]) &&
+            !Synergy.StarStarved(regent, RC("SMITH"), [RC("FALL"), RC("GAMMA"), RC("VEN"), RC("SOLAR"), right]) &&
+            Synergy.StarStarved(regent, RC("FALL"), []) && !Synergy.StarStarved(regent, RC("GAMBLE"), []) &&
+            !Synergy.StarStarved(regent, RC("VEN"), []) &&
+            PickReasons.Judge("A", ["x"], ["damage"], false, true, false, true, 1, starStarved: true).State == PickState.Plain);
+        Check("forge: a Forge card is speculative until 2 other owned cards Forge or use the blade",
+            Synergy.ForgeEarly(regent, RC("SPOILS"), [], 2) && Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("REFINE")], 2) &&
+            Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("SPOILS"), RC("REFINE")], 2) &&
+            !Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("REFINE"), RC("PARRY")], 2) &&
+            !Synergy.ForgeEarly(regent, RC("VEN"), [], 2) &&
+            PickReasons.Judge("A", ["x"], ["damage"], false, true, false, true, 1, forgeEarly: true).State == PickState.Speculative);
         Check("shivs: a Shiv maker with no payoff owned is never marked",
             PickReasons.Judge("A", ["x"], ["draw"], false, true, false, true, 2, noPayoff: true).State == PickState.Plain);
         Check("late: a Common that only fills a need is too late from floor 25; a pairing keeps its mark",
