@@ -69,7 +69,8 @@ public static class Advice
                 needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension)),
                 PickReasons.Enough(deck.Contains(card.Id), Synergy.Supply(table, links,
                     have.Where(i => !i.Relic).ToList())) ||
-                (lists?.PlentyMulti(card.Id, deck, (string?)cardData?[card.Id]?["rarity"] == "Common") ?? false),
+                (lists?.PlentyMulti(card.Id, deck, (string?)cardData?[card.Id]?["rarity"] == "Common") ?? false) ||
+                (lists?.AttackSurplus(card.Id, (string?)cardData?[card.Id]?["type"] == "Attack", deck, act) ?? false),
                 Synergy.Feeders(table, card, have, PickReasons.Boost, PickReasons.NotALink),
                 cardData != null && (lists?.NoTarget(card.Id, costlyAttacks) ?? false),
                 cardData != null && (lists?.CheapWithAttacks(card.Id, act, attacks, deck.Count) ?? false),
@@ -253,6 +254,15 @@ public static class Advice
             fatal.KillHelpers("FEED", ["INFLAME", "INFLAME", "PLATE", "DEMON"]).SequenceEqual(["INFLAME", "DEMON"]) &&
             !fatal.KillHelpers("FEED", ["PLATE"]).Any() && !fatal.KillHelpers("CLAP", ["INFLAME"]).Any() &&
             !lists.KillHelpers("FEED", ["INFLAME"]).Any() && !fatal.Listed("FEED"));
+        SolveLists solved = SolveLists.Parse(Encoding.UTF8.GetBytes(
+            file.Replace("\"multi\"", "\"attack\":[\"HEMO\",\"FEED\"],\"kill\":[\"FEED\"],\"multi\"")))!;
+        string[] full = ["INFLAME", "CLAP", "WHIRL", "HEMO", "HEMO", "FEED"];
+        Check("damage solved: needs a grower, the act's multi count and 3 strong attacks; then Attacks only, never a kill card",
+            solved.DamageSolved(full, 2) && !solved.DamageSolved(full[1..], 2) && !solved.DamageSolved(full[..5], 2) &&
+            !solved.DamageSolved(["INFLAME", "CLAP", "HEMO", "HEMO", "FEED"], 2) &&
+            solved.DamageSolved(["INFLAME", "CLAP", "HEMO", "HEMO", "FEED"], 1) &&
+            solved.AttackSurplus("X", true, full, 2) && !solved.AttackSurplus("X", false, full, 2) &&
+            !solved.AttackSurplus("FEED", true, full, 2));
         // No costly attack: a discount card is yellow in any act while the deck holds no Attack costing 3 or more.
         SolveLists extra = SolveLists.Parse(Encoding.UTF8.GetBytes(
             file.Replace("\"multi\"", "\"discount\":[\"UNREL\"],\"attackCount\":[\"STOMP\"],\"multi\"")))!;

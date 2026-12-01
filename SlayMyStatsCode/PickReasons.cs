@@ -63,6 +63,19 @@ public sealed class SolveLists
     public IEnumerable<string> KillHelpers(string card, IEnumerable<string> deck) =>
         OnList(Kill, card) ? deck.Where(Cards(Gaps[0]).Contains).Distinct() : [];
 
+    /// <summary>Damage is solved (owner, 2026-12-01: "forever scaling strength, strong single target attacks,
+    /// multi-attack"): the deck holds a card that grows its damage, the act's count of multi-enemy cards and
+    /// <see cref="EarlyAttackTarget"/> strong attacks. From then on a pairing alone no longer marks an offered
+    /// Attack; cards that pay out on the kill are left alone. Draft rule, for the owner to approve.</summary>
+    public bool DamageSolved(IReadOnlyCollection<string> deck, int act) =>
+        deck.Any(Cards(Gaps[0]).Contains) &&
+        deck.Count(Cards(Multi).Contains) >= MultiTarget[Math.Clamp(act, 1, 3) - 1] &&
+        deck.Count(Cards(Attack).Contains) >= EarlyAttackTarget;
+
+    /// <summary>An offered Attack that a pairing should no longer mark, as <see cref="DamageSolved"/> sets out.</summary>
+    public bool AttackSurplus(string card, bool isAttack, IReadOnlyCollection<string> deck, int act) =>
+        isAttack && !OnList(Kill, card) && DamageSolved(deck, act);
+
     // Draft number, for the owner to approve: an Attack of at least this base energy cost is worth a discount.
     public const int CostlyAttack = 3;
 
