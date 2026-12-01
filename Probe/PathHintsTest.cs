@@ -75,37 +75,67 @@ public static class PathHintsTest
         Check("gap: act 3 never", !Run(null, act: 3).Elites[0].DeckGap);
 
         Check("colour: none when fine and no gap", Run(null).Elites.All(e => e.Tint == HintTint.None));
-        Check("colour: yellow for a gap alone", Run(null, act: 1).Elites.All(e => e.Tint == HintTint.Yellow));
+        Check("colour: a deck gap alone tints nothing", Run(null, act: 1).Elites.All(e => e.Tint == HintTint.None));
         Check("colour: yellow for risky alone", Run(null, hp: 45).Elites.Single(e => e.Id == "e0").Tint == HintTint.Yellow);
-        Check("colour: red for risky with a gap", Run(null, hp: 45, act: 1).Elites.Single(e => e.Id == "e0").Tint == HintTint.Red);
+        Check("colour: risky stays yellow with a gap", Run(null, hp: 45, act: 1).Elites.Single(e => e.Id == "e0").Tint == HintTint.Yellow);
         Check("colour: red for low", Run(null, hp: 10).Elites.Single(e => e.Id == "e0").Tint == HintTint.Red);
         Check("colour: a rest eases it (low -> yellow, risky -> none)",
             Elite(Run(null, hp: 30), "e1").Tint == HintTint.Yellow && Elite(Run(null, hp: 45), "e1").Tint == HintTint.None &&
-            Elite(Run(null, hp: 45, act: 1), "e1").Tint == HintTint.Yellow);
+            Elite(Run(null, hp: 45, act: 1), "e1").Tint == HintTint.None);
 
         string[] Lines(HintResult r) => r.Words.Split('\n');
-        Check("words: no elites ahead", Run("e2").Words == PathHints.NoElites);
+        Check("words: no elites ahead", Run("e2").Words == PathHints.NoElites && Run("e2").MostElites == 0);
         HintResult clearOfWorries = Run("o", graph: new HintGraph(
             [N("o", HintKind.Other, "e", "b"), N("e", HintKind.Elite, "b"), N("b", HintKind.Boss)], ["o"]));
-        Check("words: elites ahead, none to warn about", clearOfWorries.Words == PathHints.AllClear);
+        Check("words: elites ahead, none to warn about", clearOfWorries.Words == PathHints.AllClear + "\nMost elites on one route: 1");
         HintResult low1 = Run(null, hp: 30, max: 80, act: 1);
         Check("words: low, gap, rests and unavoidable, in that order",
             low1.Words == "HP 30/80: low for an elite\nNo card that hits all enemies\n" +
-                          "2 of 3 elites ahead have a rest site before them\n1 elite ahead can't be avoided");
+                          "2 of 3 elites ahead have a rest site before them\n1 elite ahead can't be avoided\n" +
+                          "Most elites on one route: 2");
         Check("words: risky line uses the un-eased band",
             Lines(Run(null, hp: 45, act: 3))[0] == "HP 45/100: risky for an elite" &&
             Lines(Run("r", hp: 30, act: 3))[0] == "HP 30/100: low for an elite");
-        Check("words: the rest line needs another line first",
-            !Run(null, act: 3).Words.Contains("rest site"));
+        Check("words: no rest line without a health line",
+            !Run(null, act: 3).Words.Contains("rest site") && !Run(null, act: 2).Words.Contains("rest site") &&
+            Run(null, hp: 45, act: 3).Words.Contains("rest site"));
+        Check("words: the route line shows whenever an elite is ahead",
+            Run(null).Words.EndsWith("Most elites on one route: 2") && !Run("e2").Words.Contains("Most elites"));
         HintGraph twoStuck = new(
         [
             N("a", HintKind.Other, "e1"), N("e1", HintKind.Elite, "e2"), N("e2", HintKind.Elite, "b"), N("b", HintKind.Boss),
         ], ["a"]);
         Check("words: plural unavoidable",
-            Run(null, graph: twoStuck).Words == "2 elites ahead can't be avoided");
+            Run(null, graph: twoStuck).Words == "2 elites ahead can't be avoided\nMost elites on one route: 2");
         Check("words: a gap alone", Run("o", act: 2, graph: new HintGraph(
             [N("o", HintKind.Other, "e", "b"), N("e", HintKind.Elite, "b"), N("b", HintKind.Boss)], ["o"])).Words ==
-            "No card that hits all enemies\n0 of 1 elites ahead have a rest site before them");
+            "No card that hits all enemies\nMost elites on one route: 1");
+
+        string R(HintResult r) => string.Join(",", r.Route);
+        Check("route: from the start the most elites, ties go to more rest sites",
+            Run(null).MostElites == 2 && R(Run(null)) == "s,r,e1,m,e2,b");
+        Check("route: from a node it starts at that node and goes on to the boss",
+            R(Run("r")) == "r,e1,m,e2,b" && Run("r").MostElites == 2 && R(Run("e0")) == "e0,m,e2,b" &&
+            Run("e0").MostElites == 1);
+        Check("route: the current node's own elite isn't counted", Run("e2").MostElites == 0 && R(Run("e2")) == "e2,b");
+        Check("route: a current node outside the map falls back to the start points",
+            R(Run("zzz")) == "s,r,e1,m,e2,b");
+        HintGraph fork = new(
+        [
+            N("a", HintKind.Other, "x", "y", "z"), N("x", HintKind.Elite, "b"), N("y", HintKind.Elite, "b"),
+            N("z", HintKind.Elite, "e", "r"), N("e", HintKind.Elite, "b"), N("r", HintKind.Rest, "b"), N("b", HintKind.Boss),
+        ], ["a"]);
+        Check("route: more elites beats one elite", R(Run(null, graph: fork)) == "a,z,e,b" && Run(null, graph: fork).MostElites == 2);
+        HintGraph tie = new(
+        [
+            N("a", HintKind.Other, "x", "y"), N("x", HintKind.Elite, "b"), N("y", HintKind.Elite, "b"), N("b", HintKind.Boss),
+        ], ["a"]);
+        Check("route: a full tie goes to the first in order", R(Run(null, graph: tie)) == "a,x,b");
+        HintGraph starts = new(
+        [
+            N("p", HintKind.Elite, "b"), N("q", HintKind.Elite, "e"), N("e", HintKind.Elite, "b"), N("b", HintKind.Boss),
+        ], ["p", "q"]);
+        Check("route: the best of several start nodes", R(Run(null, graph: starts)) == "q,e,b");
 
         Console.WriteLine(ok ? "Path hints self-test passed." : "Path hints self-test FAILED.");
         return ok ? 0 : 1;

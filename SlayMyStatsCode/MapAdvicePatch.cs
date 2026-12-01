@@ -1,72 +1,65 @@
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Nodes.Cards;
-using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// Path hints on the map screen: the same hot sauce bottle as on the card reward screen
-/// (<see cref="CardAdvicePatch"/>), hung under the map legend so it slides and fades with it. Nothing is said or
-/// drawn until the bottle is clicked. A click works out <see cref="PathHints"/> from the live run, puts the words in
-/// the tip and tints the outline of each elite ahead that is worth a warning, red or yellow, using the game's own
-/// card highlight colours. The game tweens those outlines when the mouse moves over them, so the tint is set again
-/// every frame while the hints are on. A second click, a new map or closing the screen puts the act's colour back.
+/// Path hints on the map screen, offered to the hot sauce bottle in the top bar (<see cref="AdviceBottle"/>). Nothing
+/// is said or drawn until the bottle is clicked. A click works out <see cref="PathHints"/> from the live run, puts the
+/// words in the tip, tints the outline of each elite ahead that is worth a warning, red or yellow, using the game's own
+/// card highlight colours, and colours the dots of the route with the most elites (<see cref="RouteColor"/>). The game
+/// tweens the outlines when the mouse moves over them, so the tints are set again every frame while the hints are on.
+/// A second click, a new map or closing the screen puts the act's colours back.
 /// </summary>
 [HarmonyPatch(typeof(NMapScreen), nameof(NMapScreen.SetMap))]
 public static class MapAdvicePatch
 {
-    private const string IconName = "SlayMyStatsPathHints";
-    // Under the legend (340 wide, 454 tall in map_screen.tscn), centred.
-    private static readonly Vector2 Spot = new(142, 458);
+    /// <summary>The route's dots: the game's own light blue (<see cref="StsColors.blue"/>), which no warning uses.</summary>
+    internal static readonly Color RouteColor = StsColors.blue;
 
-    /// <summary>The player's switch (<see cref="DisplaySettings.PathHints"/>): off, the map has no icon.</summary>
+    /// <summary>The player's switch (<see cref="DisplaySettings.PathHints"/>): off, the map offers nothing.</summary>
     private static bool SwitchedOff => LiveRun.Settings is { PathHints: false };
-
-    // Puts the screen back as the game had it; null when no hints are on.
-    private static Action? _off;
 
     [HarmonyPostfix]
     public static void Postfix(NMapScreen __instance)
     {
         try
         {
-            _off?.Invoke();
-            Control legend = Traverse.Create(__instance).Field("_mapLegend").GetValue<Control>();
-            if (legend.GetNodeOrNull(IconName) is { } old)
+            // A new map replaces the offer, which puts the old tints away.
+            if (CardAdvicePatch.Solves == null ||
+                RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) == null)
             {
-                old.Name = "SlayMyStatsPathHintsGone";
-                old.QueueFree();
+                AdviceBottle.Withdraw(__instance);
+                return;
             }
-            if (CardAdvicePatch.Solves == null) return;
-            if (RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) == null) return;
-            legend.AddChild(MakeIcon(__instance));
+            Offer(__instance);
         }
         catch (Exception e)
         {
-            MainFile.Logger.Error($"Path hints: couldn't add the icon to the map: {e}");
+            MainFile.Logger.Error($"Path hints: couldn't offer the hints on the map: {e}");
         }
     }
 
-    private static TextureRect MakeIcon(NMapScreen screen)
+    private static void Offer(NMapScreen screen)
     {
-        TextureRect icon = CardAdvicePatch.NewBottle();
-        icon.Name = IconName;
-        icon.Size = icon.CustomMinimumSize;
-        icon.Position = Spot;
-        icon.Visible = !SwitchedOff;
         string? words = null;
         List<(NNormalMapPoint Point, Color Tint)> tinted = [];
+        List<TextureRect> dots = [];
         SceneTree? tree = null;
 
         void Hold()
         {
             foreach (var (point, tint) in tinted)
                 if (GodotObject.IsInstanceValid(point)) Outline(point).Modulate = tint;
+            foreach (TextureRect dot in dots)
+                // The game turns a dot dark when the player walks it; leave that be.
+                if (GodotObject.IsInstanceValid(dot) && dot.Modulate != StsColors.pathDotTraveled) dot.Modulate = RouteColor;
         }
 
         void Off()
@@ -74,79 +67,53 @@ public static class MapAdvicePatch
             if (tree != null && GodotObject.IsInstanceValid(tree)) tree.ProcessFrame -= Hold;
             tree = null;
             if (RunManager.Instance.DebugOnlyGetState() is { } state)
+            {
                 foreach (var (point, _) in tinted)
                     if (GodotObject.IsInstanceValid(point)) Outline(point).Modulate = state.Act.MapBgColor;
+                foreach (TextureRect dot in dots)
+                    if (GodotObject.IsInstanceValid(dot) && dot.Modulate == RouteColor)
+                        dot.Modulate = state.Act.MapUntraveledColor;
+            }
             tinted.Clear();
+            dots.Clear();
             words = null;
-            if (_off == Off) _off = null;
         }
 
-        void Show()
+        string? Toggle()
         {
-            NHoverTipSet.Remove(icon);
-            NHoverTipSet.CreateAndShow(icon, ModTip.Create(PathHints.TipTitle, words ?? ""));
-        }
-
-        icon.MouseEntered += () =>
-        {
-            try
-            {
-                Show();
-            }
-            catch (Exception e)
-            {
-                MainFile.Logger.Error($"Path hints: couldn't show the tip: {e}");
-            }
-        };
-        icon.MouseExited += () => NHoverTipSet.Remove(icon);
-        icon.GuiInput += input =>
-        {
-            if (input is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) return;
-            icon.AcceptEvent();
-            try
-            {
-                bool was = words != null;
-                Off();
-                if (!was && Judge(screen) is { } result)
-                {
-                    words = result.Words;
-                    Traverse points = Traverse.Create(screen).Field("_mapPointDictionary");
-                    var byCoord = points.GetValue<Dictionary<MapCoord, NMapPoint>>();
-                    foreach (EliteHint elite in result.Elites)
-                    {
-                        if (elite.Tint == HintTint.None) continue;
-                        string[] part = elite.Id.Split(',');
-                        MapCoord coord = new(int.Parse(part[0]), int.Parse(part[1]));
-                        if (byCoord.TryGetValue(coord, out NMapPoint? node) && node is NNormalMapPoint normal)
-                            tinted.Add((normal, elite.Tint == HintTint.Red ? NCardHighlight.red : NCardHighlight.gold));
-                    }
-                    tree = icon.GetTree();
-                    tree.ProcessFrame += Hold;
-                    _off = Off;
-                    Hold();
-                }
-                Show();
-            }
-            catch (Exception e)
-            {
-                MainFile.Logger.Error($"Path hints: couldn't work out the hints: {e}");
-            }
-        };
-        // Closing the screen hides it; the hints go with it. Opening it reads the player's switch again.
-        void Closed()
-        {
-            if (!screen.Visible) Off();
-            else icon.Visible = !SwitchedOff;
-        }
-
-        screen.VisibilityChanged += Closed;
-        icon.TreeExiting += () =>
-        {
-            screen.VisibilityChanged -= Closed;
-            NHoverTipSet.Remove(icon);
+            bool was = words != null;
             Off();
-        };
-        return icon;
+            if (was || Judge(screen) is not { } result) return null;
+            words = result.Words;
+            Traverse fields = Traverse.Create(screen);
+            var byCoord = fields.Field("_mapPointDictionary").GetValue<Dictionary<MapCoord, NMapPoint>>();
+            foreach (EliteHint elite in result.Elites)
+            {
+                if (elite.Tint == HintTint.None) continue;
+                if (byCoord.TryGetValue(Coord(elite.Id), out NMapPoint? node) && node is NNormalMapPoint normal)
+                    tinted.Add((normal, elite.Tint == HintTint.Red ? NCardHighlight.red : NCardHighlight.gold));
+            }
+            var paths = fields.Field("_paths").GetValue<Dictionary<(MapCoord, MapCoord), IReadOnlyList<TextureRect>>>();
+            for (int i = 0; paths != null && i + 1 < result.Route.Count; i++)
+                // An edge the screen has no dots for is skipped.
+                if (paths.TryGetValue((Coord(result.Route[i]), Coord(result.Route[i + 1])), out var edge))
+                    dots.AddRange(edge);
+            tree = screen.GetTree();
+            tree.ProcessFrame += Hold;
+            Hold();
+            return words;
+        }
+
+        AdviceBottle.Offer(screen, PathHints.TipTitle,
+            () => !SwitchedOff && CardAdvicePatch.Solves != null && screen.IsVisibleInTree() &&
+                  RunManager.Instance.DebugOnlyGetState() != null,
+            Toggle, Off);
+    }
+
+    private static MapCoord Coord(string id)
+    {
+        string[] part = id.Split(',');
+        return new MapCoord(int.Parse(part[0]), int.Parse(part[1]));
     }
 
     private static TextureRect Outline(NNormalMapPoint point) =>

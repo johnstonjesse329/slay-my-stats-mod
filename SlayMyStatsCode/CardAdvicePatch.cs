@@ -15,8 +15,8 @@ using MegaCrit.Sts2.Core.Runs;
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// Card suggestions on the card reward screen: a small hot sauce bottle icon beside the skip and reroll buttons. Clicking it
-/// fills its tip with a line for each offered card there is something to say about (see <see cref="PickReasons"/>),
+/// Card suggestions on the card reward screen, offered to the hot sauce bottle in the top bar
+/// (<see cref="AdviceBottle"/>). Clicking the bottle fills its tip with a line for each offered card there is something to say about (see <see cref="PickReasons"/>),
 /// outlines those cards with the game's own card highlight (green: fills a need or synergizes with the deck;
 /// yellow: nothing in the deck uses it yet; red: too late for it) and turns the Skip button green when skipping is
 /// the suggestion. A second click takes it all away. Nothing is said or drawn until the player asks, and a reroll
@@ -25,19 +25,11 @@ namespace SlayMyStats.SlayMyStatsCode;
 [HarmonyPatch(typeof(NCardRewardSelectionScreen), nameof(NCardRewardSelectionScreen.RefreshOptions))]
 public static class CardAdvicePatch
 {
-    private const string IconName = "SlayMyStatsAdvice";
-    // The mod's own drawing, built into the .dll (art/advice_bottle.png, from tools/draw_advice_bottle.py).
-    private const string IconFile = "advice_bottle.png";
-    // One of the game's icons, shown only if the bottle can't be loaded.
-    private const string SpareIconPath = "powers/flame_barrier_power.png";
-    private static Texture2D? _bottle;
-    private const float IconSize = 56;
-
     /// <summary>The cards that solve a deck gap, read from the .dll at launch; null leaves those reasons out.</summary>
     public static SolveLists? Solves { get; set; }
 
     /// <summary>The player's switch for the whole thing (<see cref="DisplaySettings.CardSuggestions"/>): off, no
-    /// screen gets the icon.</summary>
+    /// card screen is live.</summary>
     internal static bool SwitchedOff => LiveRun.Settings is { CardSuggestions: false };
 
     [HarmonyPostfix]
@@ -45,23 +37,22 @@ public static class CardAdvicePatch
     {
         try
         {
-            Control row = Traverse.Create(__instance).Field("_rewardAlternativesContainer").GetValue<Control>();
-            // A reroll comes through here again: the old icon (and its click) goes.
-            if (row.GetNodeOrNull(IconName) is { } old)
+            // A reroll comes through here again: the offer is replaced, which puts the old outlines away and
+            // starts over.
+            if (Offered(__instance) is not { } cards)
             {
-                old.Name = "SlayMyStatsAdviceGone";
-                old.QueueFree();
+                AdviceBottle.Withdraw(__instance);
+                return;
             }
-            if (SwitchedOff || Offered(__instance) is not { } cards) return;
-            row.AddChild(MakeIcon(() => cards, Painter(__instance)));
+            Offer(__instance, null, () => cards, Painter(__instance));
         }
         catch (Exception e)
         {
-            MainFile.Logger.Error($"Advice: couldn't add the card suggestions icon: {e}");
+            MainFile.Logger.Error($"Advice: couldn't offer the card suggestions: {e}");
         }
     }
 
-    /// <summary>The cards on offer; null when there should be no icon.</summary>
+    /// <summary>The cards on offer; null when there should be no suggestions.</summary>
     private static List<CardModel>? Offered(NCardRewardSelectionScreen screen)
     {
         if (Solves == null && LiveRun.Pack?.Synergy == null) return null;
@@ -160,87 +151,29 @@ public static class CardAdvicePatch
         };
     }
 
-    /// <summary>The hot sauce bottle, read once from the .dll; the game's flame if that fails.</summary>
-    private static Texture2D IconTexture()
-    {
-        if (_bottle != null) return _bottle;
-        try
-        {
-            Image image = new();
-            if (MainFile.Bundled(IconFile) is { } png && image.LoadPngFromBuffer(png) == Error.Ok)
-            {
-                image.GenerateMipmaps();
-                return _bottle = ImageTexture.CreateFromImage(image);
-            }
-            MainFile.Logger.Error($"Advice: {IconFile} isn't in the .dll or isn't a PNG; using a game icon instead.");
-        }
-        catch (Exception e)
-        {
-            MainFile.Logger.Error($"Advice: couldn't load {IconFile}: {e}");
-        }
-        return ResourceLoader.Load<Texture2D>(ImageHelper.GetImagePath(SpareIconPath));
-    }
-
-    /// <summary>The bare bottle: picture, size and cursor, with no tip or click yet (also used on the map screen).</summary>
-    internal static TextureRect NewBottle() => new()
-    {
-        Name = IconName,
-        Texture = IconTexture(),
-        // The drawing is larger than it is shown, so shrink it smoothly.
-        TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps,
-        CustomMinimumSize = new Vector2(IconSize, IconSize),
-        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-        StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-        MouseFilter = Control.MouseFilterEnum.Stop,
-        MouseDefaultCursorShape = Control.CursorShape.PointingHand,
-        SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-    };
-
-    internal static TextureRect MakeIcon(List<CardModel> cards) => MakeIcon(() => cards);
-
+    /// <summary>Offers card suggestions for a screen to the top bar's bottle (<see cref="AdviceBottle"/>).</summary>
+    /// <param name="screen">The screen; it is live while visible and the player's switch is on.</param>
+    /// <param name="live">Anything more the screen needs to be live.</param>
     /// <param name="cards">Asked on each click, for a screen whose cards change while it is open (the shop).</param>
     /// <param name="paint">Draws what was found on the screen; null takes it away again. Left out, only the tip speaks.</param>
-    internal static TextureRect MakeIcon(Func<List<CardModel>> cards, Action<Judged?>? paint = null)
+    internal static void Offer(Control screen, Func<bool>? live, Func<List<CardModel>> cards,
+        Action<Judged?>? paint = null)
     {
-        TextureRect icon = NewBottle();
         string? words = null;
-
-        void Show()
-        {
-            NHoverTipSet.Remove(icon);
-            NHoverTipSet.CreateAndShow(icon, ModTip.Create(PickReasons.TipTitle, words ?? ""));
-        }
-
-        icon.MouseEntered += () =>
-        {
-            try
-            {
-                Show();
-            }
-            catch (Exception e)
-            {
-                MainFile.Logger.Error($"Advice: couldn't show the tip: {e}");
-            }
-        };
-        icon.MouseExited += () => NHoverTipSet.Remove(icon);
-        icon.GuiInput += input =>
-        {
-            if (input is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) return;
-            icon.AcceptEvent();
-            try
+        AdviceBottle.Offer(screen, PickReasons.TipTitle,
+            () => !SwitchedOff && screen.IsVisibleInTree() && (live?.Invoke() ?? true),
+            () =>
             {
                 // A second click puts the words away again.
                 Judged? judged = words == null ? Judge(cards()) : null;
                 words = words == null ? judged?.Words ?? PickReasons.Nothing : null;
-                Show();
                 paint?.Invoke(judged);
-            }
-            catch (Exception e)
+                return words;
+            },
+            () =>
             {
-                MainFile.Logger.Error($"Advice: couldn't work out the card suggestions: {e}");
-            }
-        };
-        icon.TreeExiting += () => NHoverTipSet.Remove(icon);
-        return icon;
+                words = null;
+                paint?.Invoke(null);
+            });
     }
 }

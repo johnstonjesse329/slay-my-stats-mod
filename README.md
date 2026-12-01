@@ -8,7 +8,7 @@ so you don't have to sign in and pick your history folder.
 - **Card and relic stats** show pick and win rates in tooltips, including the Card Compendium and Relic Collection.
 - **Synergy hints** show what a card or relic gives your deck or wants from it, with counts for matching cards where available.
 - **Event stats** show pick and win rates for event choices where data is available.
-- **Card suggestions** add a hot sauce bottle by offered cards. Click it to mark the cards that suit your deck.
+- **Card suggestions** use the hot sauce bottle in the top bar on offered cards. Click it to mark the cards that suit your deck.
 - **Run strength** compares damage taken and turns with past wins. Hover over the top-bar indicator for a fight and act
   breakdown, total damage, your biggest hit, and single-turn records for cards played, bonus energy, Block gained, and cards drawn.
 

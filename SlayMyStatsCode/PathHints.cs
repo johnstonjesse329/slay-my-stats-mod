@@ -22,13 +22,17 @@ public sealed record EliteHint(string Id, bool RestBefore, bool WayAround, HpBan
     HintTint Tint);
 
 /// <summary>The elites ahead with their colours, and the words for the tip.</summary>
-public sealed record HintResult(IReadOnlyList<EliteHint> Elites, string Words);
+/// <param name="MostElites">The most elites on any one route from here to the boss (0 when none are ahead).</param>
+/// <param name="Route">That route as node ids in order: the current node first when the player stands on one,
+/// then each step ahead down to the boss. Empty when the map has no route. Each neighbouring pair is a map edge.</param>
+public sealed record HintResult(IReadOnlyList<EliteHint> Elites, string Words, int MostElites,
+    IReadOnlyList<string> Route);
 
 /// <summary>
 /// Path hints for the map screen: for each elite still reachable it asks whether health is low for it, whether the
 /// deck has no answer to several enemies at once, whether a rest site can come first and whether the elite can be
-/// walked around, and turns that into a colour for the elite's map point and a few lines of words. No Godot or
-/// game code.
+/// walked around, and turns that into a colour for the elite's map point (from health alone) and a few lines of
+/// words. It also finds the route with the most elites. No Godot or game code.
 /// </summary>
 public static class PathHints
 {
@@ -51,6 +55,7 @@ public static class PathHints
     public const string RestLine = "{0} of {1} elites ahead have a rest site before them";
     public const string UnavoidableLine = "{0} elites ahead can't be avoided";
     public const string UnavoidableOne = "1 elite ahead can't be avoided";
+    public const string MostLine = "Most elites on one route: {0}";
     public const string NoElites = "No elites ahead.";
     public const string AllClear = "Nothing to warn about.";
 
@@ -112,12 +117,58 @@ public static class PathHints
         {
             bool rest = restBefore[id];
             HpBand eased = rest && band != HpBand.Fine ? band - 1 : band;
-            HintTint tint = eased == HpBand.Low || (eased == HpBand.Risky && gap) ? HintTint.Red
-                : eased == HpBand.Risky || gap ? HintTint.Yellow
-                : HintTint.None;
+            // Health alone colours an elite; a deck gap is only a line of words.
+            HintTint tint = eased == HpBand.Low ? HintTint.Red : eased == HpBand.Risky ? HintTint.Yellow : HintTint.None;
             return new EliteHint(id, rest, WayAround(nodes, entries, id), band, eased, gap, tint);
         }).ToList();
-        return new HintResult(elites, Words(elites, hp, maxHp));
+        (int most, _, List<string> path) = BestRoute(nodes, entries);
+        List<string> route = current != null && nodes.ContainsKey(current) && path.Count > 0
+            ? [current, .. path]
+            : path;
+        return new HintResult(elites, Words(elites, hp, maxHp, most), most, route);
+    }
+
+    /// <summary>The route from one of the entry points to the end of the map with the most elites; ties go to the
+    /// route with more rest sites, then to the first found (entries and children in their given order). The map is a
+    /// DAG, so each point's best way on is worked out once.</summary>
+    private static (int Elites, int Rests, List<string> Path) BestRoute(Dictionary<string, HintNode> nodes,
+        List<string> entries)
+    {
+        Dictionary<string, (int Elites, int Rests, List<string> Path)> memo = [];
+        HashSet<string> open = [];
+
+        (int Elites, int Rests, List<string> Path) From(string id)
+        {
+            if (memo.TryGetValue(id, out var known)) return known;
+            HintNode node = nodes[id];
+            (int Elites, int Rests, List<string> Path)? best = null;
+            // A point already being worked out is a loop in a map that should have none; don't follow it.
+            if (open.Add(id))
+            {
+                foreach (string child in node.Children.Where(nodes.ContainsKey))
+                {
+                    var way = From(child);
+                    if (best == null || way.Elites > best.Value.Elites ||
+                        (way.Elites == best.Value.Elites && way.Rests > best.Value.Rests))
+                        best = way;
+                }
+                open.Remove(id);
+            }
+            var tail = best ?? (0, 0, []);
+            var result = (tail.Elites + (node.Kind == HintKind.Elite ? 1 : 0),
+                tail.Rests + (node.Kind == HintKind.Rest ? 1 : 0), new List<string>([id, .. tail.Path]));
+            return memo[id] = result;
+        }
+
+        (int Elites, int Rests, List<string> Path)? top = null;
+        foreach (string entry in entries)
+        {
+            var way = From(entry);
+            if (top == null || way.Elites > top.Value.Elites ||
+                (way.Elites == top.Value.Elites && way.Rests > top.Value.Rests))
+                top = way;
+        }
+        return top ?? (0, 0, []);
     }
 
     /// <summary>True when some path from the entry points reaches a boss without passing this point.</summary>
@@ -136,19 +187,23 @@ public static class PathHints
         return false;
     }
 
-    private static string Words(List<EliteHint> elites, int hp, int maxHp)
+    private static string Words(List<EliteHint> elites, int hp, int maxHp, int most)
     {
         if (elites.Count == 0) return NoElites;
         List<string> lines = [];
         HpBand band = elites[0].Band;
         if (band == HpBand.Low) lines.Add(string.Format(LowLine, hp, maxHp));
         else if (band == HpBand.Risky) lines.Add(string.Format(RiskyLine, hp, maxHp));
+        bool hpLine = lines.Count > 0;
         if (elites[0].DeckGap) lines.Add(GapLine);
-        if (lines.Count > 0)
-            lines.Add(string.Format(RestLine, elites.Count(e => e.RestBefore), elites.Count));
+        // The rest line goes with a health warning, not with the missing card alone.
+        if (hpLine) lines.Add(string.Format(RestLine, elites.Count(e => e.RestBefore), elites.Count));
         int stuck = elites.Count(e => !e.WayAround);
         if (stuck == 1) lines.Add(UnavoidableOne);
         else if (stuck > 1) lines.Add(string.Format(UnavoidableLine, stuck));
-        return lines.Count == 0 ? AllClear : string.Join("\n", lines);
+        // With nothing to warn about, the route line still says how many elites the worst route holds.
+        if (lines.Count == 0) lines.Add(AllClear);
+        lines.Add(string.Format(MostLine, most));
+        return string.Join("\n", lines);
     }
 }
