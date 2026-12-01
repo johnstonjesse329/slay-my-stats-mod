@@ -452,8 +452,9 @@ public static class PickReasons
         if (needs.Count > 0 && soft && enough) with = [];
         // Late in the run a Common that fills a need and pairs with nothing is too late.
         // A deck short on Block cards still wants a Common one.
+        // So does a deck short on multi-enemy damage.
         if (lateCommon && needs.Count > 0 && with.Count == 0 &&
-            !needs.Any(n => n is SolveLists.PlainBlock or SolveLists.FewBlock))
+            !needs.Any(n => n is SolveLists.PlainBlock or SolveLists.FewBlock or SolveLists.Multi))
             return new(name, [], [], PickState.TooLate);
         if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
         if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < FedSources)
