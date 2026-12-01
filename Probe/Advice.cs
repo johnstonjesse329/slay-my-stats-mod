@@ -7,7 +7,7 @@ namespace SlayMyStats.Probe;
 /// <summary>Card suggestions (PickReasons and SolveLists), without the game.</summary>
 public static class Advice
 {
-    /// <summary>Loads a solves.json as the mod does and prints how many cards each list holds.</summary>
+    /// <summary>Loads a solves.json as the mod does and prints how many cards and relics each list holds.</summary>
     public static int Lists(string file)
     {
         if (SolveLists.Parse(File.ReadAllBytes(file)) is not { } lists)
@@ -15,27 +15,48 @@ public static class Advice
             Console.WriteLine($"FAIL {file} isn't a usable solves file");
             return 1;
         }
-        Console.WriteLine(string.Join(", ", SolveLists.Gaps.Select(g => $"{g} {lists.Count(g)}")));
-        bool ok = SolveLists.Gaps.All(g => lists.Count(g) > 0);
+        Console.WriteLine("cards: " + string.Join(", ", SolveLists.Gaps.Select(g => $"{g} {lists.Count(g)}")));
+        Console.WriteLine("relics: " + string.Join(", ", SolveLists.RelicGaps.Select(g => $"{g} {lists.RelicCount(g)}")));
+        Console.WriteLine($"strong {lists.StrongCount}, costly {lists.CostlyCount}");
+        bool ok = SolveLists.Gaps.All(g => lists.Count(g) > 0) && SolveLists.RelicGaps.All(g => lists.RelicCount(g) > 0);
         Console.WriteLine(ok ? "Solves file is usable." : "FAIL a list is empty");
         return ok ? 0 : 1;
     }
 
-    /// <summary>The tip's words for a deck and an offer, against a real solves file and the site's synergy file
-    /// (unzipped). Ids are comma separated, "RELIC." ones are relics and a trailing + is an upgraded card; names are
-    /// the ids, as there is no game here to ask.</summary>
-    public static int Preview(string solvesFile, string synergyFile, string character, string owned, string offered)
+    /// <summary>Each offered card's state and the tip's words for a deck and an offer, against a real solves file
+    /// and the site's synergy file (unzipped). Ids are comma separated, "RELIC." ones are relics, a trailing + is an
+    /// upgraded card and @2 after an offered card is its energy cost (1 when left off); names are the ids, as there
+    /// is no game here to ask.</summary>
+    public static int Preview(string solvesFile, string synergyFile, string character, string owned, string offered,
+        int act = 1, int ascension = 0)
     {
         SolveLists? lists = SolveLists.Parse(File.ReadAllBytes(solvesFile));
         JsonObject table = JsonNode.Parse(File.ReadAllText(synergyFile))!.AsObject();
-        SynergyItem Item(string id) => new(id.TrimEnd('+'), id[(id.IndexOf('.') + 1)..],
-            Relic: id.StartsWith("RELIC.", StringComparison.Ordinal), Upgraded: id.EndsWith('+'));
+        SynergyItem Item(string id)
+        {
+            id = id.Split('@')[0];
+            return new(id.TrimEnd('+'), id[(id.IndexOf('.') + 1)..],
+                Relic: id.StartsWith("RELIC.", StringComparison.Ordinal), Upgraded: id.EndsWith('+'));
+        }
         List<SynergyItem> have = owned.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Item).ToList();
         List<string> deck = have.Where(i => !i.Relic).Select(i => i.Id).ToList();
-        Console.WriteLine(PickReasons.Words(offered.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Item)
-            .Select(card => new CardReasons(card.Name,
+        List<string> relics = have.Where(i => i.Relic).Select(i => i.Id).ToList();
+        List<CardReasons> judged = offered.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(text =>
+        {
+            SynergyItem card = Item(text);
+            int cost = text.Contains('@') ? int.Parse(text.Split('@')[1]) : 1;
+            IReadOnlyList<string> needs = lists?.Solved(character, card.Id, act, deck, relics) ?? [];
+            return PickReasons.Judge(card.Name,
                 PickReasons.With(Synergy.Of(table, character, card, have, PickReasons.NotALink)),
-                lists?.Solved(character, card.Id, deck) ?? []))));
+                needs,
+                lists?.Covered(card.Id, deck, relics) ?? false, lists?.Listed(card.Id) ?? false, cost >= 2,
+                Synergy.CanLink(table, card, PickReasons.NotALink), act,
+                Synergy.Unfed(table, card, have, PickReasons.Boost, PickReasons.NotALink),
+                needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension)));
+        }).ToList();
+        foreach (CardReasons card in judged) Console.WriteLine($"{card.Name}: {card.State}");
+        Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
+        Console.WriteLine(PickReasons.Words(judged));
         return 0;
     }
 
@@ -48,29 +69,72 @@ public static class Advice
             ok &= passed;
         }
 
-        SolveLists lists = SolveLists.Parse(Encoding.UTF8.GetBytes("""
-            {"v":1,"damage":["INFLAME","PROWESS"],"block":["PROWESS","PLATE"],"energy":["PYRE"],
-             "draw":["TRANCE"],"stars":["GENESIS"]}
-            """))!;
-        string Solved(string card, string who = "IRONCLAD", params string[] deck) =>
-            string.Join(",", lists.Solved(who, card, deck));
-        Check("solves: a listed card solves the gap an empty deck has", Solved("INFLAME") == "damage");
-        Check("solves: one card can solve two gaps", Solved("PROWESS") == "damage,block");
-        Check("solves: a deck that has a card from the list has no gap",
-            Solved("PROWESS", "IRONCLAD", "INFLAME") == "block" && Solved("INFLAME", "IRONCLAD", "INFLAME") == "");
-        Check("solves: a card on no list solves nothing", Solved("STRIKE") == "");
-        Check("solves: Stars are only the Regent's",
-            Solved("GENESIS") == "" && Solved("GENESIS", "REGENT") == "stars" &&
-            Solved("GENESIS", "CHARACTER.REGENT") == "stars" && Solved("GENESIS", "REGENT", "GENESIS") == "");
-        Check("solves: rubbish, another version or a missing list gives null",
+        const string file = """
+            {"v":2,"damage":["INFLAME","PROWESS","DEMON"],"block":["PROWESS","PLATE"],"energy":["PYRE","DEMON2"],
+             "draw":["TRANCE"],"stars":["GENESIS"],"multi":["CLAP","WHIRL"],
+             "relics":{"damage":["VAJRA"],"block":["SAI"],"energy":["BREAD"],"draw":["FIDDLE"]},
+             "strong":["INFLAME","VAJRA","BREAD"],"costly":["DEMON","DEMON2"]}
+            """;
+        SolveLists lists = SolveLists.Parse(Encoding.UTF8.GetBytes(file))!;
+        string[] Many(string id, int n) => Enumerable.Repeat(id, n).ToArray();
+        string Solved(string card, int act = 1, string who = "IRONCLAD", string[]? deck = null, string[]? relics = null) =>
+            string.Join(",", lists.Solved(who, card, act, deck ?? [], relics ?? []));
+        Check("needs: a listed card fills the need an empty deck has", Solved("INFLAME") == "damage");
+        Check("needs: one card can fill two needs", Solved("PROWESS") == "damage,block");
+        Check("needs: a card on no list fills nothing", Solved("STRIKE") == "" && !lists.Listed("STRIKE"));
+        Check("needs: damage is open until the deck holds 4, copies counted",
+            Solved("INFLAME", deck: Many("INFLAME", 3)) == "damage" && Solved("INFLAME", deck: Many("INFLAME", 4)) == "");
+        Check("needs: block is open until 5, draw until 6",
+            Solved("PLATE", deck: Many("PLATE", 4)) == "block" && Solved("PLATE", deck: Many("PLATE", 5)) == "" &&
+            Solved("TRANCE", 2, deck: Many("TRANCE", 5)) == "draw" && Solved("TRANCE", 2, deck: Many("TRANCE", 6)) == "");
+        Check("needs: relics on the list count toward the target",
+            Solved("INFLAME", deck: Many("INFLAME", 3), relics: ["VAJRA"]) == "" &&
+            Solved("INFLAME", deck: Many("INFLAME", 3), relics: ["SAI"]) == "damage" &&
+            Solved("PLATE", deck: Many("PLATE", 4), relics: ["SAI"]) == "");
+        Check("needs: damage is live in act 1 only",
+            Solved("INFLAME", 1) == "damage" && Solved("INFLAME", 2) == "" && Solved("INFLAME", 3) == "");
+        Check("needs: block is live in every act",
+            Solved("PLATE", 1) == "block" && Solved("PLATE", 2) == "block" && Solved("PLATE", 3) == "block");
+        Check("needs: draw is live from act 2",
+            Solved("TRANCE", 1) == "" && Solved("TRANCE", 2) == "draw" && Solved("TRANCE", 3) == "draw");
+        Check("needs: energy is never a need, but the card is still on a list",
+            Solved("PYRE", 1) == "" && Solved("PYRE", 2) == "" && Solved("PYRE", 3) == "" && lists.Listed("PYRE"));
+        Check("needs: Stars are only the Regent's, and one is enough",
+            Solved("GENESIS") == "" && Solved("GENESIS", 1, "REGENT") == "stars" &&
+            Solved("GENESIS", 3, "CHARACTER.REGENT") == "stars" && Solved("GENESIS", 1, "REGENT", ["GENESIS"]) == "");
+        Check("multi: open until the deck holds 1 in act 1 and 2 in acts 2 and 3, copies counted",
+            Solved("CLAP") == "multi" && Solved("CLAP", deck: ["WHIRL"]) == "" &&
+            Solved("CLAP", 2, deck: ["WHIRL"]) == "multi" && Solved("CLAP", 2, deck: ["WHIRL", "CLAP"]) == "" &&
+            Solved("CLAP", 3, deck: ["CLAP"]) == "multi" && Solved("CLAP", 3, deck: Many("CLAP", 2)) == "");
+        Check("multi: soft in act 1 below Ascension 8 only, and a file without the list still loads",
+            SolveLists.Soft("multi", 1, 0) && SolveLists.Soft("multi", 1, 7) && !SolveLists.Soft("multi", 1, 8) &&
+            !SolveLists.Soft("multi", 2, 0) && !SolveLists.Soft("damage", 1, 0) &&
+            SolveLists.Parse(Encoding.UTF8.GetBytes(file.Replace("\"multi\":[\"CLAP\",\"WHIRL\"],", "")))
+                is { } bare && bare.Solved("IRONCLAD", "CLAP", 1, [], []).Count == 0);
+        Check("state: a soft need alone is yellow, with a link it is green for the link, a firm need stays green",
+            PickReasons.Judge("A", [], ["multi"], false, true, false, true, 1, soft: true).State == PickState.SoftNeed &&
+            PickReasons.Judge("A", ["x"], ["multi"], false, true, false, true, 1, soft: true).State == PickState.PaysOff &&
+            PickReasons.Judge("A", [], ["multi"], false, true, false, true, 1).State == PickState.Need &&
+            PickReasons.Judge("A", [], [], false, true, false, true, 1, soft: true).State == PickState.Plain);
+        Check("costly: held back once a strong card or relic from its list is owned",
+            !lists.Covered("DEMON", [], []) && !lists.Covered("DEMON", ["PROWESS", "PLATE"], ["SAI"]) &&
+            lists.Covered("DEMON", ["INFLAME"], []) && lists.Covered("DEMON", [], ["VAJRA"]));
+        Check("costly: a strong item from another list doesn't hold it back",
+            !lists.Covered("DEMON", [], ["BREAD"]) && lists.Covered("DEMON2", [], ["BREAD"]) &&
+            !lists.Covered("DEMON2", ["INFLAME"], []));
+        Check("costly: a card that isn't costly is never held back", !lists.Covered("PROWESS", ["INFLAME"], ["VAJRA"]));
+        Check("file: rubbish, another version or a missing list gives null",
             SolveLists.Parse(Encoding.UTF8.GetBytes("nope")) == null && SolveLists.Parse(null) == null &&
-            SolveLists.Parse(Encoding.UTF8.GetBytes("""{"v":2}""")) == null &&
-            SolveLists.Parse(Encoding.UTF8.GetBytes("""{"v":1,"damage":[]}""")) == null);
+            SolveLists.Parse(Encoding.UTF8.GetBytes(file.Replace("\"v\":2", "\"v\":1"))) == null &&
+            SolveLists.Parse(Encoding.UTF8.GetBytes(file.Replace("\"strong\"", "\"weak\""))) == null &&
+            SolveLists.Parse(Encoding.UTF8.GetBytes(file.Replace("\"draw\":[\"FIDDLE\"]", "\"x\":[]"))) == null &&
+            SolveLists.Parse(Encoding.UTF8.GetBytes("""{"v":2,"damage":[]}""")) == null);
 
         JsonObject links = JsonNode.Parse("""
             {"basic":[],
              "synergy":{"cards":{"INFLAME":[["power:Strength"],[]],"WHIRL":[["zero-cost"],["power:Strength"]],
-                          "BLEED":[["HP loss"],[]],"RUPTURE":[["power:Strength"],["HP loss","zero-cost"]]},
+                          "BLEED":[["HP loss"],[]],"RUPTURE":[["power:Strength"],["HP loss","zero-cost"]],
+                          "SHIV":[["zero-cost"],["attacks"]]},
                         "relics":{"VAJRA":[["power:Strength"],[]]}}}
             """)!.AsObject();
         SynergyItem Card(string id) => new(id, id.ToLowerInvariant());
@@ -85,22 +149,64 @@ public static class Advice
             string.Join(",", With("RUPTURE", PickReasons.NotALink, Card("WHIRL"))) == "whirl" &&
             With("RUPTURE", new HashSet<string> { "power:Strength", "zero-cost" }, Card("WHIRL")).Count == 0);
         Check("links: no connection gives no names", With("BLEED", null, Card("INFLAME")).Count == 0);
+        Check("links: a card can link when it has a key that isn't left out",
+            Synergy.CanLink(links, Card("BLEED"), PickReasons.NotALink) &&
+            Synergy.CanLink(links, Card("SHIV")) && !Synergy.CanLink(links, Card("SHIV"), PickReasons.NotALink) &&
+            !Synergy.CanLink(links, Card("STRIKE")) && Synergy.CanLink(links, vajra));
+
+        PickState State(string[] with, string[] needs, int act, bool covered = false, bool listed = false,
+            bool two = false, bool canLink = false) =>
+            PickReasons.Judge("A", with, needs, covered, listed, two, canLink, act).State;
+        Check("state: a need comes first, then a link",
+            State(["x"], ["block"], 1) == PickState.Need && State(["x"], [], 1) == PickState.PaysOff &&
+            State(["x"], [], 3, two: true, canLink: true) == PickState.PaysOff);
+        Check("state: a covered costly card is plain, whatever it links with or fills",
+            State(["x"], ["damage"], 1, covered: true, listed: true) == PickState.Plain &&
+            PickReasons.Judge("A", ["x"], ["damage"], true, true, true, true, 2).Count == 0);
+        Check("state: speculative is a 2+ cost card that could link, from act 2 only",
+            State([], [], 1, two: true, canLink: true) == PickState.Plain &&
+            State([], [], 2, two: true, canLink: true) == PickState.Speculative &&
+            State([], [], 3, two: true, canLink: true, listed: true) == PickState.Speculative &&
+            State([], [], 2, canLink: true) == PickState.Plain);
+        Check("state: a need card nothing feeds is unfed in any act, and only a need card",
+            PickReasons.Judge("A", ["x"], ["damage"], false, true, false, true, 1, unfed: true).State == PickState.Unfed &&
+            PickReasons.Judge("A", [], ["damage"], false, true, false, true, 3, unfed: true).Count == 0 &&
+            PickReasons.Judge("A", [], [], false, false, false, true, 1, unfed: true).State == PickState.Plain &&
+            PickReasons.Judge("A", ["x"], [], false, false, false, true, 2, unfed: true).State == PickState.PaysOff &&
+            PickReasons.Judge("A", ["x"], ["damage"], true, true, false, true, 2, unfed: true).State == PickState.Plain);
+        Check("boost: Strength, Focus and orb slots are boosts, Exhaust and Shivs are not",
+            PickReasons.Boost("power:Strength") && PickReasons.Boost("frost focus") && PickReasons.Boost("dark slots") &&
+            !PickReasons.Boost("exhaust") && !PickReasons.Boost("shiv") && !PickReasons.Boost("power:Poison"));
+        Check("state: too late is act 2 or 3, can't link, on no list",
+            State([], [], 1) == PickState.Plain && State([], [], 2) == PickState.TooLate &&
+            State([], [], 3, two: true) == PickState.TooLate && State([], [], 2, listed: true) == PickState.Plain);
+
+        CardReasons R(string name, string[] with, string[] needs, PickState state) => new(name, with, needs, state);
+        CardReasons plain = R("P", [], [], PickState.Plain), late = R("L", [], [], PickState.TooLate),
+            spec = R("S", [], [], PickState.Speculative), link = R("B", ["x"], [], PickState.PaysOff);
+        Check("skip: suggested in acts 2 and 3 when no card is green",
+            !PickReasons.SkipIsGood(1, [plain, late]) && PickReasons.SkipIsGood(2, [plain, late, spec]) &&
+            PickReasons.SkipIsGood(3, [plain]) && !PickReasons.SkipIsGood(2, [late, link]) &&
+            !PickReasons.SkipIsGood(3, [R("N", [], ["block"], PickState.Need)]));
 
         string Words(params CardReasons[] cards) => PickReasons.Words(cards);
-        Check("words: nothing to say",
-            Words(new CardReasons("A", [], []), new CardReasons("B", [], [])) == PickReasons.Nothing);
-        Check("words: a card with no reason gets no line, and the most reasons come first",
-            Words(new CardReasons("A", [], []), new CardReasons("B", ["x"], []), new CardReasons("C", ["x", "y"], ["damage"])) ==
-            "[gold]C[/gold]: synergizes with x, y; solves a damage scaling issue\n[gold]B[/gold]: synergizes with x");
+        Check("words: nothing to say", Words(plain, R("Q", [], [], PickState.Plain)) == PickReasons.Nothing);
+        Check("words: a plain card gets no line, and the most reasons come first",
+            Words(plain, link, R("C", ["x", "y"], ["damage"], PickState.Need)) ==
+            "[gold]C[/gold]: synergizes with x, y; strong pick for damage scaling\n[gold]B[/gold]: synergizes with x");
         Check("words: three names, then how many more",
-            Words(new CardReasons("A", ["w", "x", "y", "z"], [])) == "[gold]A[/gold]: synergizes with w, x, y +1");
-        Check("words: every gap has its line",
-            Words(new CardReasons("A", [], ["damage", "block", "energy", "draw", "stars"])) ==
-            "[gold]A[/gold]: solves a damage scaling issue; solves a Block scaling issue; solves an energy issue; " +
-            "solves a card draw issue; solves a Stars issue");
+            Words(R("A", ["w", "x", "y", "z"], [], PickState.PaysOff)) == "[gold]A[/gold]: synergizes with w, x, y +1");
+        Check("words: every need has its line, and energy has none",
+            Words(R("A", [], ["damage", "block", "energy", "draw", "stars"], PickState.Need)) ==
+            "[gold]A[/gold]: strong pick for damage scaling; strong pick for Block scaling; " +
+            "strong pick for card draw; strong pick for Stars");
         Check("words: cards with as many reasons keep the order they were offered in",
-            Words(new CardReasons("A", [], ["draw"]), new CardReasons("B", ["x"], [])) ==
-            "[gold]A[/gold]: solves a card draw issue\n[gold]B[/gold]: synergizes with x");
+            Words(R("A", [], ["draw"], PickState.Need), link) ==
+            "[gold]A[/gold]: strong pick for card draw\n[gold]B[/gold]: synergizes with x");
+        Check("words: speculative then too late, after the green cards",
+            Words(late, spec, link) ==
+            "[gold]B[/gold]: synergizes with x\n[gold]S[/gold]: nothing in your deck uses it yet\n" +
+            "[gold]L[/gold]: too late for this card");
 
         Console.WriteLine(ok ? "Advice self-test passed." : "Advice self-test FAILED.");
         return ok ? 0 : 1;

@@ -105,7 +105,18 @@ public static class LiveRun
         return SlayMyStatsCode.Synergy.Of(data, player.Character.Id.Entry, item, owned, leaveOut);
     }
 
-    private static SynergyItem? Item(AbstractModel model) => model switch
+    /// <summary>The card needs a resource nothing in the local player's deck and relics makes; false outside a run.</summary>
+    public static bool Unfed(JsonObject data, AbstractModel model, Func<string, bool> boost,
+        IReadOnlySet<string>? leaveOut = null)
+    {
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state || Item(model) is not { } item) return false;
+        var player = state.Players[LocalPlayer()];
+        List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Concat(player.Relics)
+            .Select(Item).OfType<SynergyItem>().ToList();
+        return SlayMyStatsCode.Synergy.Unfed(data, item, owned, boost, leaveOut);
+    }
+
+    internal static SynergyItem? Item(AbstractModel model) => model switch
     {
         CardModel card => new(card.Id.ToString(), card.Title, Upgraded: card.IsUpgraded),
         RelicModel relic => new(relic.Id.ToString(), relic.Title.GetFormattedText(), Relic: true),

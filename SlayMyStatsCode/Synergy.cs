@@ -57,6 +57,29 @@ public sealed record Synergy(
         return wants.Count + gives.Count + archetypes.Count == 0 ? null : new Synergy(wants, gives, archetypes);
     }
 
+    /// <summary>True when the item makes or needs something another card or relic could link with.</summary>
+    /// <param name="leaveOut">Keys that make no link here.</param>
+    public static bool CanLink(JsonObject data, SynergyItem item, IReadOnlySet<string>? leaveOut = null) =>
+        data["synergy"] is { } table && Row(table, item) is { } row &&
+        Strings(row[Makes]).Concat(Strings(row[Needs])).Any(key => leaveOut?.Contains(key) != true);
+
+    /// <summary>
+    /// True when the item needs a resource and nothing supplies anything it needs: not the owned cards and relics,
+    /// and not the item itself.
+    /// </summary>
+    /// <param name="boost">Keys that make an item better but that it works without; alone they never count.</param>
+    /// <param name="leaveOut">Keys that make no link here.</param>
+    public static bool Unfed(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned,
+        Func<string, bool> boost, IReadOnlySet<string>? leaveOut = null)
+    {
+        if (data["synergy"] is not { } table || Row(table, item) is not { } row) return false;
+        List<string> needs = Strings(row[Needs]).Where(key => leaveOut?.Contains(key) != true).ToList();
+        if (needs.All(boost)) return false;
+        HashSet<string> made = owned.SelectMany(o => Strings(Row(table, o)?[Makes])).Concat(Strings(row[Makes]))
+            .ToHashSet();
+        return !needs.Any(made.Contains);
+    }
+
     private static JsonArray? Row(JsonNode table, SynergyItem item) => (item.Relic
         ? table["relics"]?[item.Id]
         : table["cardVariants"]?[item.Id]?[item.Upgraded ? 1 : 0] ?? table["cards"]?[item.Id]) as JsonArray;
