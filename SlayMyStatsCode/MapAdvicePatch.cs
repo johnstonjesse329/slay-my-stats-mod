@@ -28,6 +28,10 @@ public static class MapAdvicePatch
     /// <summary>The dots of the route with the fewest fights: the game's own green (<see cref="StsColors.green"/>).</summary>
     internal static readonly Color SafeColor = StsColors.green;
 
+    /// <summary>The dots of the way to the nearest shop: the yellow the elite warnings and soft card marks use
+    /// (owner, 2026-12-01: "at least be a yellow path recommendation").</summary>
+    internal static readonly Color ShopColor = NCardHighlight.gold;
+
     /// <summary>The player's switch (<see cref="DisplaySettings.PathHints"/>): off, the map offers nothing.</summary>
     private static bool SwitchedOff => LiveRun.Settings is { PathHints: false };
 
@@ -57,6 +61,7 @@ public static class MapAdvicePatch
         List<(NNormalMapPoint Point, Color Tint)> tinted = [];
         List<TextureRect> dots = [];
         List<TextureRect> safeDots = [];
+        List<TextureRect> shopDots = [];
         SceneTree? tree = null;
 
         void Hold()
@@ -66,6 +71,8 @@ public static class MapAdvicePatch
             foreach (TextureRect dot in dots)
                 // The game turns a dot dark when the player walks it; leave that be.
                 if (GodotObject.IsInstanceValid(dot) && dot.Modulate != StsColors.pathDotTraveled) dot.Modulate = RouteColor;
+            foreach (TextureRect dot in shopDots)
+                if (GodotObject.IsInstanceValid(dot) && dot.Modulate != StsColors.pathDotTraveled) dot.Modulate = ShopColor;
             foreach (TextureRect dot in safeDots)
                 if (GodotObject.IsInstanceValid(dot) && dot.Modulate != StsColors.pathDotTraveled) dot.Modulate = SafeColor;
         }
@@ -78,13 +85,15 @@ public static class MapAdvicePatch
             {
                 foreach (var (point, _) in tinted)
                     if (GodotObject.IsInstanceValid(point)) Outline(point).Modulate = state.Act.MapBgColor;
-                foreach (TextureRect dot in dots.Concat(safeDots))
-                    if (GodotObject.IsInstanceValid(dot) && (dot.Modulate == RouteColor || dot.Modulate == SafeColor))
+                foreach (TextureRect dot in dots.Concat(safeDots).Concat(shopDots))
+                    if (GodotObject.IsInstanceValid(dot) &&
+                        (dot.Modulate == RouteColor || dot.Modulate == SafeColor || dot.Modulate == ShopColor))
                         dot.Modulate = state.Act.MapUntraveledColor;
             }
             tinted.Clear();
             dots.Clear();
             safeDots.Clear();
+            shopDots.Clear();
             words = null;
         }
 
@@ -111,8 +120,12 @@ public static class MapAdvicePatch
             for (int i = 0; paths != null && i + 1 < result.SafeRoute.Count; i++)
                 if (paths.TryGetValue((Coord(result.SafeRoute[i]), Coord(result.SafeRoute[i + 1])), out var edge))
                     safeDots.AddRange(edge);
-            // A step both routes take is drawn once, as the easier route.
-            dots.RemoveAll(safeDots.Contains);
+            for (int i = 0; paths != null && i + 1 < result.ShopRoute.Count; i++)
+                if (paths.TryGetValue((Coord(result.ShopRoute[i]), Coord(result.ShopRoute[i + 1])), out var edge))
+                    shopDots.AddRange(edge);
+            // A shared step is drawn once: the easier route first, then the way to the shop.
+            shopDots.RemoveAll(safeDots.Contains);
+            dots.RemoveAll(d => safeDots.Contains(d) || shopDots.Contains(d));
             tree = screen.GetTree();
             tree.ProcessFrame += Hold;
             Hold();
@@ -176,6 +189,7 @@ public static class MapAdvicePatch
             MapPointType.Unknown => HintKind.Unknown,
             MapPointType.RestSite => HintKind.Rest,
             MapPointType.Boss => HintKind.Boss,
+            MapPointType.Shop => HintKind.Shop,
             _ => HintKind.Other,
         };
         IEnumerable<MapPoint> all = map.GetAllMapPoints().Append(map.BossMapPoint).Append(map.StartingMapPoint);
@@ -186,6 +200,6 @@ public static class MapAdvicePatch
         return PathHints.Compute(state.CurrentActIndex + 1, state.AscensionLevel, me.Creature.CurrentHp,
             me.Creature.MaxHp, me.Deck.Cards.Select(c => c.Id.ToString()), me.Relics.Select(r => r.Id.ToString()),
             solves.Cards(SolveLists.Multi), graph, state.CurrentMapPoint is { } here ? Id(here) : null,
-            state.Odds.UnknownMapPoint.MonsterOdds);
+            state.Odds.UnknownMapPoint.MonsterOdds, me.Gold);
     }
 }
