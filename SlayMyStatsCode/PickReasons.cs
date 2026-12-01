@@ -55,6 +55,14 @@ public sealed class SolveLists
     /// <summary>The list of cards that cost less for each Attack played; a file may leave it out.</summary>
     public const string AttackCount = "attackCount";
 
+    /// <summary>The list of cards that pay out only when they land the kill (Fatal); a file may leave it out.</summary>
+    public const string Kill = "kill";
+
+    /// <summary>A card that pays out on the kill is offered: the deck's cards that grow its damage, which make the
+    /// kill easier to land (owner, 2026-12-01). Empty for any other card.</summary>
+    public IEnumerable<string> KillHelpers(string card, IEnumerable<string> deck) =>
+        OnList(Kill, card) ? deck.Where(Cards(Gaps[0]).Contains).Distinct() : [];
+
     // Draft number, for the owner to approve: an Attack of at least this base energy cost is worth a discount.
     public const int CostlyAttack = 3;
 
@@ -131,6 +139,7 @@ public sealed class SolveLists
             cards[Attack] = root.TryGetProperty(Attack, out JsonElement attack) ? Ids(attack) : [];
             cards[Discount] = root.TryGetProperty(Discount, out JsonElement discount) ? Ids(discount) : [];
             cards[AttackCount] = root.TryGetProperty(AttackCount, out JsonElement count) ? Ids(count) : [];
+            cards[Kill] = root.TryGetProperty(Kill, out JsonElement kill) ? Ids(kill) : [];
             foreach (string gap in RelicGaps) relics[gap] = Ids(root.GetProperty("relics").GetProperty(gap));
             return new SolveLists(cards, relics, Ids(root.GetProperty("strong")), Ids(root.GetProperty("costly")));
         }
@@ -141,7 +150,7 @@ public sealed class SolveLists
     }
 
     /// <summary>True when the card is on a need list (energy too), whether or not that need is open.</summary>
-    public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount) && list.Value.Contains(card));
+    public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount or Kill) && list.Value.Contains(card));
 
     /// <summary>The needs this card would fill for this deck in this act.</summary>
     /// <param name="character">"REGENT" or "CHARACTER.REGENT". Stars are only the Regent's.</param>

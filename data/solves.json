@@ -411,6 +411,11 @@
     "CARD.EXPECT_A_FIGHT",
     "CARD.UNRELENTING"
   ],
+  "kill": [
+    "CARD.FEED",
+    "CARD.HAND_OF_GREED",
+    "CARD.THE_HUNT"
+  ],
   "attackCount": [
     "CARD.STOMP"
   ],

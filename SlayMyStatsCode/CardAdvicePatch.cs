@@ -87,8 +87,12 @@ public static class CardAdvicePatch
             string id = card.Id.ToString();
             IReadOnlyList<string> needs = Solves?.Solved(character, id, act, deck, relics) ?? [];
             Synergy? links = table != null ? LiveRun.Synergy(table, card, PickReasons.NotALink) : null;
+            // A card that pays out on the kill also pairs with the deck's cards that grow its damage.
+            HashSet<string> helpers = Solves?.KillHelpers(id, deck).ToHashSet() ?? [];
+            IReadOnlyList<string> with = PickReasons.With(links).Concat(me.Deck.Cards
+                .Where(c => helpers.Contains(c.Id.ToString())).Select(c => c.Title)).Distinct().ToList();
             return (card, PickReasons.Judge(card.Title,
-                PickReasons.With(links),
+                with,
                 needs,
                 Solves?.Covered(id, deck, relics) ?? false,
                 // Without the lists nothing can be called too late.

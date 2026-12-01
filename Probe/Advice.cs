@@ -58,8 +58,10 @@ public static class Advice
             int cost = text.Contains('@') ? int.Parse(text.Split('@')[1]) : 1;
             IReadOnlyList<string> needs = lists?.Solved(character, card.Id, act, deck, relics) ?? [];
             Synergy? links = Synergy.Of(table, character, card, have, PickReasons.NotALink);
+            HashSet<string> helpers = lists?.KillHelpers(card.Id, deck).ToHashSet() ?? [];
             return PickReasons.Judge(card.Name,
-                PickReasons.With(links),
+                PickReasons.With(links).Concat(have.Where(i => !i.Relic && helpers.Contains(i.Id))
+                    .Select(i => i.Name)).Distinct().ToList(),
                 needs,
                 lists?.Covered(card.Id, deck, relics) ?? false, lists?.Listed(card.Id) ?? false, cost >= 2,
                 Synergy.CanLink(table, card, PickReasons.NotALink), act,
@@ -245,6 +247,12 @@ public static class Advice
                 PickState.PaysOff &&
             PickReasons.Judge("A", ["x"], ["block"], true, true, false, true, 1, fed: 1).State == PickState.Plain);
 
+        // Kill: a card that pays out on the kill pairs with the deck's cards that grow its damage.
+        SolveLists fatal = SolveLists.Parse(Encoding.UTF8.GetBytes(file.Replace("\"multi\"", "\"kill\":[\"FEED\"],\"multi\"")))!;
+        Check("kill: pairs with the deck's damage growers only, and only for a card on the list; not Listed by it",
+            fatal.KillHelpers("FEED", ["INFLAME", "INFLAME", "PLATE", "DEMON"]).SequenceEqual(["INFLAME", "DEMON"]) &&
+            !fatal.KillHelpers("FEED", ["PLATE"]).Any() && !fatal.KillHelpers("CLAP", ["INFLAME"]).Any() &&
+            !lists.KillHelpers("FEED", ["INFLAME"]).Any() && !fatal.Listed("FEED"));
         // No costly attack: a discount card is yellow in any act while the deck holds no Attack costing 3 or more.
         SolveLists extra = SolveLists.Parse(Encoding.UTF8.GetBytes(
             file.Replace("\"multi\"", "\"discount\":[\"UNREL\"],\"attackCount\":[\"STOMP\"],\"multi\"")))!;
