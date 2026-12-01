@@ -89,6 +89,7 @@ public static class CardAdvicePatch
         int addedBlock = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic &&
             (c.GainsBlock || (Solves?.OnList("block", c.Id.ToString()) ?? false)));
         int blockCards = me.Deck.Cards.Count(c => c.GainsBlock);
+        bool thinTarget = me.Deck.Cards.Any(c => PickReasons.ThinTarget(c.Id.ToString(), c.Type == CardType.Curse));
         return new Judged(act, cards.Select(card =>
         {
             string id = card.Id.ToString();
@@ -138,7 +139,8 @@ public static class CardAdvicePatch
                 id == PickReasons.VoidForm,
                 PickReasons.Situational.Contains(id),
                 deck.Contains(id),
-                PickReasons.Gambles.Contains(id)));
+                PickReasons.Gambles.Contains(id),
+                thinTarget && PickReasons.Thinners.Contains(id)));
         }).ToList());
     }
 
@@ -146,7 +148,7 @@ public static class CardAdvicePatch
     {
         PickState.Need or PickState.PaysOff => new Color(StsColors.green, NCardHighlight.gold.A),
         PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.BarelyFed or
-            PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble => NCardHighlight.gold,
+            PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin => NCardHighlight.gold,
         PickState.TooLate => NCardHighlight.red,
         _ => null,
     };
@@ -156,7 +158,7 @@ public static class CardAdvicePatch
     {
         PickState.Need or PickState.PaysOff => "green",
         PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.BarelyFed or
-            PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble => "yellow",
+            PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin => "yellow",
         PickState.TooLate => "red",
         _ => null,
     };
