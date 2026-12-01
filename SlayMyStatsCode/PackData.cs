@@ -67,7 +67,7 @@ public sealed class Lane
     [JsonPropertyName("relics")] public Dictionary<string, int[]> Relics { get; init; } = [];
     [JsonPropertyName("picks")] public Dictionary<string, CharacterPicks> Picks { get; init; } = [];
 
-    /// <summary>First-page event choices by event id, all characters together.</summary>
+    /// <summary>Event choices by event id, all characters together: first page in "o", later pages in "s".</summary>
     [JsonPropertyName("events")] public Dictionary<string, EventChoices> Events { get; init; } = [];
 }
 
@@ -78,6 +78,15 @@ public sealed class EventChoices
 
     /// <summary>[times taken, wins] by option.</summary>
     [JsonPropertyName("o")] public Dictionary<string, int[]> Options { get; init; } = [];
+
+    /// <summary>Visits to the event ("h"); newer packs only. Unused by the mod so far.</summary>
+    [JsonPropertyName("h")] public int? History { get; init; }
+
+    /// <summary>
+    /// Later pages: [times taken, wins] by option, by stage. The stage is the page in the choice key (Endless
+    /// Conveyor: "ALL"), as the site's run.py _event_choice_history names it. Missing in an old pack.
+    /// </summary>
+    [JsonPropertyName("s")] public Dictionary<string, Dictionary<string, int[]>>? Stages { get; init; }
 }
 
 /// <summary>[picks, wins when picked, offers, wins when skipped] by id.</summary>

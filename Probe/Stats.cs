@@ -149,9 +149,38 @@ public static class Stats
         Check("events: pick and win rate", Choice("EVENT.A", Key("X")) == new EventRates(25, 45, 20));
         Check("events: no visit count, no pick rate", Choice("EVENT.B", Key("X")) == new EventRates(null, 25, 40));
         Check("events: under 20 takes shows nothing", Choice("EVENT.A", Key("Y")) == null);
-        Check("events: a later page, other key, unknown event or missing lane shows nothing",
-            Choice("EVENT.A", Key("X", "ALL")) == null && Choice("EVENT.A", "PROCEED") == null &&
-            Choice("EVENT.Z", Key("X")) == null && Choice("EVENT.A", Key("X"), true) == null);
+        Check("events: other key, unknown event or missing lane shows nothing",
+            Choice("EVENT.A", "PROCEED") == null && Choice("EVENT.Z", Key("X")) == null &&
+            Choice("EVENT.A", Key("X"), true) == null);
+        Check("events: a later page without stages (old pack) shows nothing", Choice("EVENT.A", Key("X", "P")) == null);
+
+        PackData staged = JsonSerializer.Deserialize<PackData>("""
+            {"v":1,"lanes":{"solo":{"events":{
+              "EVENT.A":{"h":90,"s":{"P":{"P.X":[30,15],"P.Y":[10,5],"P.Z":[5,5]},"Q":{"Q.ONLY":[40,20]}}},
+              "EVENT.ENDLESS_CONVEYOR":{"s":{"ALL":{"ALL.CAVIAR":[30,12],"OBSERVE_CHEF":[25,5]},"ALL.2":{"ALL.CAVIAR":[10,8]}}},
+              "EVENT.SLIPPERY_BRIDGE":{"o":{"OVERCOME":[50,25],"HOLD_ON_1":[50,10]},
+                "s":{"HOLD_ON_2":{"OVERCOME":[30,24],"HOLD_ON_2.HOLD_ON_3":[30,6]},"HOLD_ON_2.2":{"OVERCOME":[10,8],"HOLD_ON_2.HOLD_ON_3":[10,2]}}},
+              "EVENT.TABLET_OF_TRUTH":{"s":{"DECIPHER_2":{"DECIPHER.GIVE_UP":[40,10],"DECIPHER_2.DECIPHER_3":[40,30]}}}}}}}
+            """)!;
+        EventRates? Later(string id, string key) => EventRates.Of(staged, false, id, key);
+        Check("events: later page pick rate over the page's takes, win rate over takes",
+            Later("EVENT.A", Key("X", "P")) == new EventRates(67, 50, 30));
+        Check("events: later page under 20 takes shows nothing", Later("EVENT.A", Key("Y", "P")) == null);
+        Check("events: a page with one choice shows nothing", Later("EVENT.A", Key("ONLY", "Q")) == null);
+        Check("events: Endless Conveyor courses and Observe Chef read stage ALL, win rate only",
+            Later("EVENT.ENDLESS_CONVEYOR", Key("CAVIAR", "ALL")) == new EventRates(null, 50, 40) &&
+            Later("EVENT.ENDLESS_CONVEYOR", Key("OBSERVE_CHEF")) == new EventRates(null, 20, 25));
+        EventRates? Screen(string id, string key, params string[] siblings) =>
+            EventRates.Of(staged, false, id, key, siblings);
+        string Bridge(string option, string page) => $"SLIPPERY_BRIDGE.pages.{page}.options.{option}.title";
+        Check("events: repeat stages (ALL.2) add into their stage", Later("EVENT.ENDLESS_CONVEYOR", Key("CAVIAR", "ALL")) is { Taken: 40, Win: 50 });
+        Check("events: bridge first page keeps the first-page rate",
+            Screen("EVENT.SLIPPERY_BRIDGE", Bridge("OVERCOME", "INITIAL"), Bridge("HOLD_ON_1", "INITIAL")) == new EventRates(null, 50, 50));
+        Check("events: bridge Overcome after a HOLD_ON takes that prompt's stage, repeats merged",
+            Screen("EVENT.SLIPPERY_BRIDGE", Bridge("OVERCOME", "INITIAL"), Bridge("HOLD_ON_3", "HOLD_ON_2")) == new EventRates(50, 80, 40));
+        Check("events: tablet Give Up takes its DECIPHER_n sibling's stage",
+            Screen("EVENT.TABLET_OF_TRUTH", "TABLET_OF_TRUTH.pages.DECIPHER.options.GIVE_UP.title",
+                "TABLET_OF_TRUTH.pages.DECIPHER_2.options.DECIPHER_3.title") == new EventRates(50, 25, 40));
 
         RulerData ruler = new()
         {
