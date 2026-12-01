@@ -133,8 +133,7 @@ public static class MapAdvicePatch
     {
         try
         {
-            if (RunManager.Instance.DebugOnlyGetState() is not { } state ||
-                CardAdvicePatch.DeckCounts() is not { } deck) return;
+            if (RunManager.Instance.DebugOnlyGetState() is not { } state) return;
             ActMap map = Traverse.Create(screen).Field("_map").GetValue<ActMap>();
             IEnumerable<MapPoint> next = state.CurrentMapPoint is { } here ? here.Children : map.startMapPoints;
             List<string> ids = next.Select(p => $"{p.coord.col},{p.coord.row}").ToList();
@@ -144,7 +143,7 @@ public static class MapAdvicePatch
                 .Select(e => (At(e.Id).Row, At(e.Id).Col, e.Tint == HintTint.Red ? "red" : "yellow")).ToList();
             RunCheckpoint.EnsureLoaded();
             if (HelpLog.Map(state.TotalFloor, state.CurrentActIndex, ids.Select(At).ToList(), First(result.Route),
-                    First(result.SafeRoute), warned, deck))
+                    First(result.SafeRoute), warned))
                 RunCheckpoint.Save();
         }
         catch (Exception e)

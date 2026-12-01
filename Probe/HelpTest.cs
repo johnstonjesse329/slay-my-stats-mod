@@ -42,9 +42,9 @@ public static class HelpTest
         Check("card: same ids with another kind are a new entry",
             HelpLog.Card("grid", 12, [O("CARD.A"), O("CARD.B"), O("CARD.C")], true, Deck(deck)));
         Check("card: skip is kept for kind card only", Json(HelpLog.Take()?[1]).Contains("skip") == false);
-        // The first reward entry is unresolved until another entry was made after it: the grid ask resolved it.
-        Check("resolve: a reward with nothing gained is SKIP, and _had is gone",
-            Json(HelpLog.Take()?[0]).Contains("\"taken\":[\"SKIP\"]") && !Json(HelpLog.Snapshot()?[0]).Contains("_had"));
+        // A reward that gained nothing is not called skipped while the player is still on the floor.
+        Check("resolve: a reward with nothing gained waits for the move",
+            !Json(HelpLog.Take()?[0]).Contains("taken") && Json(HelpLog.Snapshot()?[0]).Contains("_had"));
 
         // A reroll (different options) is a new entry; the deck gained B in the meantime.
         deck["CARD.B"] = 1;
@@ -54,6 +54,19 @@ public static class HelpTest
         Check("card: no skip key when skipping was not the suggestion", !Json(HelpLog.Take()?[2]).Contains("skip"));
         Check("resolve: an entry not yet worked out is sent without taken",
             !Json(HelpLog.Take()?[2]).Contains("taken") && !Json(HelpLog.Take()?[2]).Contains("_had"));
+
+        // Moving on: the last reward asked about on a floor is SKIP when nothing was gained; one before it
+        // (rerolled away) gets no taken. Opening the map alone settles nothing.
+        HelpLog.Reset();
+        HelpLog.Card("card", 5, [O("CARD.X"), O("CARD.Y")], false, Deck(deck));
+        HelpLog.Map(5, 0, [(1, 1)], null, null, []);
+        Check("resolve: opening the map does not settle a reward", !Json(HelpLog.Take()?[0]).Contains("taken"));
+        HelpLog.Card("card", 5, [O("CARD.Z"), O("CARD.W")], false, Deck(deck));
+        HelpLog.Resolve(Deck(deck), moved: true);
+        Check("resolve: a rerolled reward has no taken and no _had",
+            !Json(HelpLog.Take()?[0]).Contains("taken") && !Json(HelpLog.Snapshot()?[0]).Contains("_had"));
+        Check("resolve: the last reward of the floor with nothing gained is SKIP",
+            Json(HelpLog.Take()?[2]).Contains("\"taken\":[\"SKIP\"]") && !Json(HelpLog.Snapshot()?[2]).Contains("_had"));
 
         // Shop: [] when nothing was bought, the cards gained otherwise.
         HelpLog.Reset();
@@ -68,12 +81,12 @@ public static class HelpTest
         // Map: once per floor and act.
         HelpLog.Reset();
         Check("map: first ask is added",
-            HelpLog.Map(12, 0, [(5, 2), (5, 4)], (5, 4), (5, 2), [(7, 3, "red")], Deck(deck)));
+            HelpLog.Map(12, 0, [(5, 2), (5, 4)], (5, 4), (5, 2), [(7, 3, "red")]));
         Check("map: shape",
             Json(HelpLog.Take()) == """[{"kind":"map","floor":12,"act":0,"options":[[5,2],[5,4]],"elites":[5,4],"safe":[5,2],"warned":[[7,3,"red"]]}]""");
         Check("map: a second ask on the same floor and act adds nothing",
-            !HelpLog.Map(12, 0, [(5, 2)], null, null, [], Deck(deck)));
-        Check("map: the same floor in another act is new", HelpLog.Map(12, 1, [(1, 1)], null, null, [], Deck(deck)));
+            !HelpLog.Map(12, 0, [(5, 2)], null, null, []));
+        Check("map: the same floor in another act is new", HelpLog.Map(12, 1, [(1, 1)], null, null, []));
         Check("map: elites and safe are left out when there is no step",
             !Json(HelpLog.Take()?[1]).Contains("elites") && !Json(HelpLog.Take()?[1]).Contains("safe"));
 
@@ -111,7 +124,7 @@ public static class HelpTest
         Check("cap: at most 300 entries", HelpLog.Take()?.Count == 300);
         Check("cap: further asks of either kind are dropped",
             !HelpLog.Card("shop", 999, [O("CARD.Z")], false, Deck(deck)) &&
-            !HelpLog.Map(999, 0, [(1, 1)], null, null, [], Deck(deck)));
+            !HelpLog.Map(999, 0, [(1, 1)], null, null, []));
 
         HelpLog.Reset();
         Console.WriteLine(ok ? "help: all ok" : "help: FAILED");

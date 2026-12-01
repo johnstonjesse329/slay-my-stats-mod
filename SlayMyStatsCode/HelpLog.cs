@@ -15,8 +15,10 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 /// when skipping was the suggestion. "taken" is the card taken (["SKIP"] on a reward when none was), or every
 /// offered card the deck gained on a shop or grid screen (maybe none). The game says nothing about what was taken,
 /// so it is worked out from the deck: each entry keeps how many of every offered card the deck held when it was
-/// made ("_had"), and the next entry, or the next map node entered, compares that with the deck then. An entry not
-/// yet worked out is sent without "taken". "_had" is kept in the checkpoint and never sent.
+/// made ("_had"), and the next screen of cards asked about, or the next map node entered, compares that with the
+/// deck then. A reward that gained nothing is only called skipped once the player has moved on, and only when it
+/// was the last reward asked about on its floor: an earlier one may have been rerolled away, so it gets no
+/// "taken". An entry not yet worked out is sent without "taken". "_had" is kept in the checkpoint and never sent.
 ///
 /// A map entry is { kind: "map", floor, act, options: [[row, col]], elites, safe, warned: [[row, col, tint]],
 /// taken }: the nodes the player could move to, the first step of the route with the most elites and of the one
@@ -115,12 +117,11 @@ public static class HelpLog
     /// <param name="safe">The first step of the route with the fewest fights, or null.</param>
     /// <param name="warned">The elites worth a warning, with "red" or "yellow".</param>
     public static bool Map(int floor, int act, IReadOnlyList<(int Row, int Col)> options, (int Row, int Col)? elites,
-        (int Row, int Col)? safe, IReadOnlyList<(int Row, int Col, string Tint)> warned, Func<string, int> deckCount)
+        (int Row, int Col)? safe, IReadOnlyList<(int Row, int Col, string Tint)> warned)
     {
         if (Entries.Count >= MaxEntries) return false;
         if (Entries.Any(e => (string?)e["kind"] == "map" && (int?)e["floor"] == floor && (int?)e["act"] == act))
             return false;
-        Resolve(deckCount);
 
         JsonArray next = [];
         foreach (var (row, col) in options) next.Add(new JsonArray(row, col));
@@ -144,19 +145,28 @@ public static class HelpLog
         return true;
     }
 
-    /// <summary>Works out "taken" for every card entry that has none yet, from the cards the deck gained since it
-    /// was made, and drops its "_had".</summary>
-    public static void Resolve(Func<string, int> deckCount)
+    /// <summary>Works out "taken" for the card entries that have none yet, from the cards the deck gained since
+    /// each was made, and drops their "_had". A reward that gained nothing waits for the move.</summary>
+    /// <param name="moved">The player entered the next map node, so every screen asked about is behind them.</param>
+    public static void Resolve(Func<string, int> deckCount, bool moved = false)
     {
-        foreach (JsonObject e in Entries)
+        for (int i = 0; i < Entries.Count; i++)
         {
+            JsonObject e = Entries[i];
             if (e[Had] is not JsonObject had) continue;
-            string kind = (string?)e["kind"] ?? "";
             JsonArray taken = [];
             foreach (var (id, was) in had)
                 if (deckCount(id) > (int?)was) taken.Add(id);
-            if (taken.Count == 0 && kind == "card") taken.Add("SKIP");
-            e["taken"] = taken;
+            if (taken.Count == 0 && (string?)e["kind"] == "card")
+            {
+                if (!moved) continue;
+                bool last = !Entries.Skip(i + 1).Any(o => (string?)o["kind"] == "card" && (int?)o["floor"] == (int?)e["floor"]);
+                if (last) e["taken"] = new JsonArray("SKIP");
+            }
+            else
+            {
+                e["taken"] = taken;
+            }
             e.Remove(Had);
         }
     }
