@@ -114,7 +114,8 @@ public static class Advice
                 Synergy.NoPayoff(table, card, have, PickReasons.Shiv),
                 PickReasons.LateCommon((string?)cardData?[card.Id]?["rarity"] == "Common", floor),
                 PickReasons.FreePower((string?)cardData?[card.Id]?["type"] == "Power", sly, fed),
-                Synergy.StarStarved(table, card, have),
+                Synergy.StarStarved(table, card, have, (int)(cardData?[card.Id]?["stars"] ?? 0),
+                    SolveLists.StarsPerMaker),
                 Synergy.ForgeEarly(table, card, have, SolveLists.ForgeCommitted));
         }).ToList();
     }
@@ -210,6 +211,9 @@ public static class Advice
             !Synergy.StarStarved(regent, RC("SMITH"), [RC("FALL"), RC("GAMMA"), RC("VEN"), RC("SOLAR"), right]) &&
             Synergy.StarStarved(regent, RC("FALL"), []) && !Synergy.StarStarved(regent, RC("GAMBLE"), []) &&
             !Synergy.StarStarved(regent, RC("VEN"), []) &&
+            Synergy.StarStarved(regent, RC("SMITH"), [RC("VEN"), RC("SOLAR"), right], 6) &&
+            !Synergy.StarStarved(regent, RC("SMITH"), [RC("VEN"), RC("SOLAR"), right], 5) &&
+            !Synergy.StarStarved(regent, RC("SMITH"), [RC("VEN"), RC("VEN"), RC("SOLAR"), right], 6) &&
             PickReasons.Judge("A", ["x"], ["damage"], false, true, false, true, 1, starStarved: true).State == PickState.Plain);
         Check("forge: a Forge card is speculative until 2 other owned cards Forge or use the blade",
             Synergy.ForgeEarly(regent, RC("SPOILS"), [], 2) && Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("REFINE")], 2) &&

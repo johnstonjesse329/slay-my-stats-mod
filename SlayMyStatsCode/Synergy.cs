@@ -140,14 +140,17 @@ public sealed record Synergy(
 
     /// <summary>True when the item costs Stars, makes none itself, and the deck's Star-cost cards (this one
     /// included) outnumber the owned cards and relics that make Stars, or its own cost is <paramref name="perMaker"/>
-    /// generation and I can't play enough of them consistently"). Draft rule.</summary>
-    public static bool StarStarved(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned)
+    /// Stars or more for each of those makers. Draft rule.</summary>
+    /// <param name="cost">The Stars the item costs; 0 when unknown.</param>
+    public static bool StarStarved(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned, int cost = 0,
+        int perMaker = 2)
     {
         if (data["synergy"] is not { } table || Row(table, item) is not { } row) return false;
         bool Costs(JsonArray? r) => Strings(r?[Makes]).Contains(StarCost);
         bool Gains(JsonArray? r) => Strings(r?[Makes]).Contains(StarGain);
         if (!Costs(row) || Gains(row)) return false;
-        return owned.Count(o => Costs(Row(table, o))) + 1 > owned.Count(o => Gains(Row(table, o)));
+        int makers = owned.Count(o => Gains(Row(table, o)));
+        return owned.Count(o => Costs(Row(table, o))) + 1 > makers || cost >= perMaker * makers;
     }
 
     private const string StarCost = "star-cost cards", StarGain = "star gain";
