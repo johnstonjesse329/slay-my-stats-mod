@@ -73,6 +73,10 @@ public static class Program
                 var cardData])
             return Advice.Preview(solveFile4, synergyFile4, who4, owned4, offered4, int.Parse(act4), int.Parse(asc4),
                 cardData);
+        if (args is ["advice", var solveFile5, var synergyFile5, var who5, var owned5, var offered5, var act5, var asc5,
+                var cardData5, var floor])
+            return Advice.Preview(solveFile5, synergyFile5, who5, owned5, offered5, int.Parse(act5), int.Parse(asc5),
+                cardData5, int.Parse(floor));
 
         if (args is ["stats", var cache, var packUrl]) return await Stats.Fetch(cache, new Uri(packUrl));
 

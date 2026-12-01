@@ -28,7 +28,7 @@ public static class Advice
     /// upgraded card and @2 after an offered card is its energy cost (1 when left off); names are the ids, as there
     /// is no game here to ask.</summary>
     public static int Preview(string solvesFile, string synergyFile, string character, string owned, string offered,
-        int act = 1, int ascension = 0, string? cardDataFile = null)
+        int act = 1, int ascension = 0, string? cardDataFile = null, int floor = 0)
     {
         // Card types and costs come from the site's card_data.json when given; without it the two rules that need
         // them (no costly attack, cheap with attacks) are left out.
@@ -65,6 +65,8 @@ public static class Advice
             Synergy? links = Synergy.Of(table, character, card, have, PickReasons.NotALink);
             HashSet<string> helpers = lists?.KillHelpers(card.Id, deck).ToHashSet() ?? [];
             string? ring = have.FirstOrDefault(i => i.Id == PickReasons.RainbowRing)?.Name;
+            int fed = Synergy.Feeders(table, card, have, PickReasons.Boost, PickReasons.NotALink);
+            bool sly = cardData?[card.Id]?["keywords"] is JsonArray words && words.Any(w => (string?)w == "Sly");
             return PickReasons.Judge(card.Name,
                 PickReasons.RingFit(PickReasons.With(links).Concat(have.Where(i => !i.Relic && helpers.Contains(i.Id))
                     .Select(i => i.Name)).Distinct().ToList(), ring,
@@ -79,12 +81,15 @@ public static class Advice
                     have.Where(i => !i.Relic).ToList())) ||
                 (lists?.PlentyMulti(card.Id, deck, (string?)cardData?[card.Id]?["rarity"] == "Common") ?? false) ||
                 (lists?.AttackSurplus(card.Id, (string?)cardData?[card.Id]?["type"] == "Attack", deck, act) ?? false),
-                Synergy.Feeders(table, card, have, PickReasons.Boost, PickReasons.NotALink),
+                fed,
                 cardData != null && (lists?.NoTarget(card.Id, costlyAttacks) ?? false),
                 cardData != null && (lists?.CheapWithAttacks(card.Id, act, attacks, deck.Count) ?? false),
                 (string?)cardData?[card.Id]?["type"] == "Power" && deck.Contains(card.Id),
                 lists?.XStarved((bool)(cardData?[card.Id]?["costsX"] ?? false), deck, relics) ?? false,
-                deck.Count(c => c == card.Id) >= PickReasons.CopiesPlenty);
+                deck.Count(c => c == card.Id) >= PickReasons.CopiesPlenty,
+                Synergy.NoPayoff(table, card, have, PickReasons.Shiv),
+                PickReasons.LateCommon((string?)cardData?[card.Id]?["rarity"] == "Common", floor),
+                PickReasons.FreePower((string?)cardData?[card.Id]?["type"] == "Power", sly, fed));
         }).ToList();
         foreach (CardReasons card in judged) Console.WriteLine($"{card.Name}: {card.State}");
         Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
@@ -117,9 +122,9 @@ public static class Advice
         Check("needs: a card on no list fills nothing", Solved("STRIKE") == "" && !lists.Listed("STRIKE"));
         Check("needs: damage is open until the deck holds 4, copies counted",
             Solved("INFLAME", deck: Many("INFLAME", 3)) == "damage" && Solved("INFLAME", deck: Many("INFLAME", 4)) == "");
-        Check("needs: block is open until 5, draw until 6",
+        Check("needs: block is open until 5, draw until 3",
             Solved("PLATE", deck: Many("PLATE", 4)) == "block" && Solved("PLATE", deck: Many("PLATE", 5)) == "" &&
-            Solved("TRANCE", 2, deck: Many("TRANCE", 5)) == "draw" && Solved("TRANCE", 2, deck: Many("TRANCE", 6)) == "");
+            Solved("TRANCE", 2, deck: Many("TRANCE", 2)) == "draw" && Solved("TRANCE", 2, deck: Many("TRANCE", 3)) == "");
         Check("needs: relics on the list count toward the target",
             Solved("INFLAME", deck: Many("INFLAME", 3), relics: ["VAJRA"]) == "" &&
             Solved("INFLAME", deck: Many("INFLAME", 3), relics: ["SAI"]) == "damage" &&
@@ -160,6 +165,21 @@ public static class Advice
             PickReasons.Judge("A", ["x", "y"], ["draw"], true, true, true, true, 2, fed: 2).State == PickState.Need &&
             PickReasons.Judge("A", ["x"], ["draw"], true, true, true, true, 2, fed: 1).State == PickState.Plain &&
             PickReasons.Judge("A", [], ["damage"], true, true, true, true, 2).State == PickState.Plain);
+        Check("free power: a Sly Power with 3 discard cards behind it keeps its mark as a second copy",
+            PickReasons.FreePower(true, true, 3) && !PickReasons.FreePower(true, true, 2) &&
+            !PickReasons.FreePower(false, true, 3) && !PickReasons.FreePower(true, false, 3) &&
+            PickReasons.Judge("A", ["x"], [], false, true, true, true, 2, enough: true, fed: 3, ownedPower: true,
+                freePower: true).State == PickState.PaysOff &&
+            PickReasons.Judge("A", ["x"], [], false, true, true, true, 2, fed: 3, ownedPower: true, freePower: true,
+                manyCopies: true).State == PickState.Plain);
+        Check("shivs: a Shiv maker with no payoff owned is never marked",
+            PickReasons.Judge("A", ["x"], ["draw"], false, true, false, true, 2, noPayoff: true).State == PickState.Plain);
+        Check("late: a Common that only fills a need is too late from floor 25; a pairing keeps its mark",
+            PickReasons.LateCommon(true, 25) && !PickReasons.LateCommon(true, 24) && !PickReasons.LateCommon(false, 40) &&
+            PickReasons.Judge("A", [], ["draw"], false, true, true, true, 2, lateCommon: true).State == PickState.TooLate &&
+            PickReasons.Judge("A", ["x"], ["draw"], false, true, true, true, 2, lateCommon: true).State == PickState.Need &&
+            PickReasons.Judge("A", [], [], false, true, false, true, 2, lateCommon: true).State == PickState.Plain &&
+            PickReasons.Judge("A", [], [], false, true, true, true, 2, lateCommon: true).State == PickState.TooLate);
         Check("copies: a card the deck holds 2 of is never marked",
             PickReasons.Judge("A", ["x"], ["draw"], false, true, false, true, 2, manyCopies: true).State == PickState.Plain);
         Check("ring: Rainbow Ring pairs with a cheap Power and nothing else",

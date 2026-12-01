@@ -31,7 +31,9 @@ public sealed class SolveLists
     {
         ["damage"] = (4, 1, 1),
         ["block"] = (5, 1, 3),
-        ["draw"] = (6, 2, 3),
+        // Draw was 6 until the owner's run of 2026-12-01: with Backflip and two Acrobatics held, "I already have
+        // multiple cards with card draw".
+        ["draw"] = (3, 2, 3),
         ["stars"] = (1, 1, 3),
     };
 
@@ -249,7 +251,7 @@ public enum PickState
     Unfed,
     /// <summary>Fills only a soft need (<see cref="SolveLists.Soft"/>) and links with nothing owned (yellow).</summary>
     SoftNeed,
-    /// <summary>Act 2 or 3, can't link with anything and is on no need list (red).</summary>
+    /// <summary>Act 2 or 3, can't link with anything and is on no need list; or a late Common that only fills a need (red).</summary>
     TooLate,
     /// <summary>Only 1 deck card or relic makes what it depends on (<see cref="PickReasons.FedSources"/>); yellow.</summary>
     BarelyFed,
@@ -344,6 +346,10 @@ public static class PickReasons
     /// -1 when it depends on nothing or is unknown. 1 to <see cref="FedSources"/> - 1 makes it barely fed.</param>
     /// <param name="noTarget">A discount card with no costly Attack in the deck (<see cref="SolveLists.NoTarget"/>).</param>
     /// <param name="attackCheap">Gets cheaper with Attacks, act 1, Attack-heavy deck (<see cref="SolveLists.CheapWithAttacks"/>).</param>
+    /// <param name="noPayoff">Makes Shivs and nothing owned pays out for them (<see cref="Synergy.NoPayoff"/>): no mark.</param>
+    /// <param name="lateCommon">A Common late in the run (<see cref="LateCommon"/>): a need alone makes it too late.</param>
+    /// <param name="freePower">A Sly Power the deck discards freely (<see cref="FreePower"/>): a copy held or enough
+    /// of its pairings no longer take its mark away.</param>
     /// <param name="manyCopies">The deck already holds <see cref="CopiesPlenty"/> copies of it: no mark.</param>
     /// <param name="xStarved">An X-cost card with too little energy behind it (<see cref="SolveLists.XStarved"/>): no mark.</param>
     /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
@@ -351,7 +357,8 @@ public static class PickReasons
     public static CardReasons Judge(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
         bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed = false, bool soft = false,
         bool enough = false, int fed = -1, bool noTarget = false, bool attackCheap = false, bool ownedPower = false,
-        bool xStarved = false, bool manyCopies = false)
+        bool xStarved = false, bool manyCopies = false, bool noPayoff = false, bool lateCommon = false,
+        bool freePower = false)
     {
         // A third copy is never marked (owner, 2026-12-01: "I already have two acrobatics").
         if (manyCopies) return new(name, [], []);
@@ -360,11 +367,18 @@ public static class PickReasons
         if (covered && fed < FedSources) return new(name, [], []);
         // An X-cost card with little energy behind it is not a candidate, whatever it pairs with.
         if (xStarved) return new(name, [], []);
-        // A second copy of a Power the deck already holds is never marked, whatever it would fill.
-        if (ownedPower) return new(name, [], []);
+        // A second copy of a Power the deck already holds is never marked, whatever it would fill, unless it is a
+        // Sly one the deck plays for free.
+        if (ownedPower && !freePower) return new(name, [], []);
+        // A card that makes Shivs is no candidate until something owned pays out for them (owner, 2026-12-01:
+        // "No power scaling for blade dance like accuracy or knife trap").
+        if (noPayoff) return new(name, [], []);
         if (noTarget) return new(name, [], [], PickState.NoTarget);
-        if (needs.Count == 0 && enough && with.Count > 0) return new(name, [], []);
+        if (needs.Count == 0 && enough && !freePower && with.Count > 0) return new(name, [], []);
         if (needs.Count > 0 && soft && enough) with = [];
+        // Late in the run a Common that fills a need and pairs with nothing is too late (owner, 2026-12-01: "it's
+        // late in the game for commons like predator").
+        if (lateCommon && needs.Count > 0 && with.Count == 0) return new(name, [], [], PickState.TooLate);
         if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
         if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < FedSources)
             return new(name, [], [], PickState.BarelyFed);
@@ -374,9 +388,29 @@ public static class PickReasons
         if (with.Count > 0) return new(name, with, [], PickState.PaysOff);
         if (attackCheap && act == 1) return new(name, [], [], PickState.AttackCheap);
         if (act < 2) return new(name, [], []);
-        if (canLink) return new(name, [], [], costsTwoOrMore ? PickState.Speculative : PickState.Plain);
+        // A costly Common nothing owned uses is too late to build around once the run is late.
+        if (canLink)
+            return new(name, [], [], !costsTwoOrMore ? PickState.Plain : lateCommon ? PickState.TooLate : PickState.Speculative);
         return new(name, [], [], listed ? PickState.Plain : PickState.TooLate);
     }
+
+    // Draft number, for the owner to approve (owner, 2026-12-01: "another abrasive is good since I have lots of draw
+    // and discard for sly (effectively free power)"): "lots" is this many deck cards that discard.
+    public const int SlyFedSources = 3;
+
+    /// <summary>A Sly Power the deck can discard freely: a second copy is still a candidate.</summary>
+    /// <param name="fed">How many owned cards and relics make what it depends on (<see cref="Synergy.Feeders"/>).</param>
+    public static bool FreePower(bool power, bool sly, int fed) => power && sly && fed >= SlyFedSources;
+
+    /// <summary>What a Shiv maker makes; a card that makes it wants something owned that pays out for it.</summary>
+    public const string Shiv = "shiv";
+
+    // Draft number, for the owner to approve: from this floor of the run (counted across acts) a Common is late.
+    // The owner called Predator late on floor 29 and took Backflip as a fair pick on floor 19.
+    public const int LateFloor = 25;
+
+    /// <summary>A Common offered on or after <see cref="LateFloor"/>.</summary>
+    public static bool LateCommon(bool common, int floor) => common && floor >= LateFloor;
 
     // Draft number, for the owner to approve: with this many copies in the deck, another copy gets no mark.
     public const int CopiesPlenty = 2;
