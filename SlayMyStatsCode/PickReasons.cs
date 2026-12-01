@@ -62,6 +62,12 @@ public sealed class SolveLists
 
     public int RelicCount(string gap) => _relics.TryGetValue(gap, out var relics) ? relics.Count : 0;
 
+    /// <summary>True when the card is on this list ("damage", "multi", ...), whether or not that need is open.</summary>
+    public bool OnList(string gap, string card) => _cards.TryGetValue(gap, out var cards) && cards.Contains(card);
+
+    /// <summary>Every card on a list; empty when the list is missing.</summary>
+    public IReadOnlySet<string> Cards(string gap) => _cards.TryGetValue(gap, out var cards) ? cards : new HashSet<string>();
+
     public int StrongCount => _strong.Count;
 
     public int CostlyCount => _costly.Count;

@@ -181,25 +181,28 @@ public static class CardAdvicePatch
         return ResourceLoader.Load<Texture2D>(ImageHelper.GetImagePath(SpareIconPath));
     }
 
+    /// <summary>The bare bottle: picture, size and cursor, with no tip or click yet (also used on the map screen).</summary>
+    internal static TextureRect NewBottle() => new()
+    {
+        Name = IconName,
+        Texture = IconTexture(),
+        // The drawing is larger than it is shown, so shrink it smoothly.
+        TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps,
+        CustomMinimumSize = new Vector2(IconSize, IconSize),
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+        StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+        MouseFilter = Control.MouseFilterEnum.Stop,
+        MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+        SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+    };
+
     internal static TextureRect MakeIcon(List<CardModel> cards) => MakeIcon(() => cards);
 
     /// <param name="cards">Asked on each click, for a screen whose cards change while it is open (the shop).</param>
     /// <param name="paint">Draws what was found on the screen; null takes it away again. Left out, only the tip speaks.</param>
     internal static TextureRect MakeIcon(Func<List<CardModel>> cards, Action<Judged?>? paint = null)
     {
-        TextureRect icon = new()
-        {
-            Name = IconName,
-            Texture = IconTexture(),
-            // The drawing is larger than it is shown, so shrink it smoothly.
-            TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps,
-            CustomMinimumSize = new Vector2(IconSize, IconSize),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            MouseFilter = Control.MouseFilterEnum.Stop,
-            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
-            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-        };
+        TextureRect icon = NewBottle();
         string? words = null;
 
         void Show()

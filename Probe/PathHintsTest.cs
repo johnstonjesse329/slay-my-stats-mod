@@ -1,0 +1,113 @@
+using SlayMyStats.SlayMyStatsCode;
+
+namespace SlayMyStats.Probe;
+
+/// <summary>Path hints (PathHints), without the game.</summary>
+public static class PathHintsTest
+{
+    private static HintNode N(string id, HintKind kind, params string[] to) => new(id, kind, to);
+
+    // s -> r(est) -> e1 -> m;  s -> e0 -> m;  r -> o -> m;  m -> e2 -> boss.
+    // e0 and e1 can be walked around (through o), e2 can't. Only e1 and e2 have a rest before them.
+    private static readonly HintGraph Map = new(
+    [
+        N("s", HintKind.Other, "r", "e0"), N("r", HintKind.Rest, "e1", "o"), N("e0", HintKind.Elite, "m"),
+        N("e1", HintKind.Elite, "m"), N("o", HintKind.Other, "m"), N("m", HintKind.Other, "e2"),
+        N("e2", HintKind.Elite, "b"), N("b", HintKind.Boss),
+    ], ["s"]);
+
+    private static readonly HashSet<string> Multi = ["CARD.WHIRL"];
+    private static readonly string[] Plain = ["CARD.STRIKE"], Whirl = ["CARD.STRIKE", "CARD.WHIRL"];
+    private static readonly string[] None = [];
+
+    private static HintResult Run(string? at, int hp = 100, int max = 100, int act = 3, int asc = 0, string[]? deck = null,
+        string[]? relics = null, HintGraph? graph = null) =>
+        PathHints.Compute(act, asc, hp, max, deck ?? Plain, relics ?? None, Multi, graph ?? Map, at);
+
+    private static string Ids(HintResult r) => string.Join(",", r.Elites.Select(e => e.Id).OrderBy(i => i));
+
+    public static int SelfTest()
+    {
+        bool ok = true;
+        void Check(string what, bool passed)
+        {
+            Console.WriteLine($"{(passed ? "ok  " : "FAIL")} {what}");
+            ok &= passed;
+        }
+
+        EliteHint Elite(HintResult r, string id) => r.Elites.Single(e => e.Id == id);
+
+        Check("reach: from the start every elite", Ids(Run(null)) == "e0,e1,e2");
+        Check("reach: from a mid-map node, elites behind are ignored", Ids(Run("r")) == "e1,e2" && Ids(Run("m")) == "e2");
+        Check("reach: the current node itself is not ahead", Ids(Run("e1")) == "e2" && Ids(Run("e2")) == "");
+        Check("reach: an unknown current node falls back to the start points", Ids(Run("zzz")) == "e0,e1,e2");
+
+        HintResult start = Run(null);
+        Check("rest: a rest site on some path before the elite", Elite(start, "e1").RestBefore && Elite(start, "e2").RestBefore);
+        Check("rest: none on any path", !Elite(start, "e0").RestBefore);
+        HintResult atRest = Run("r");
+        Check("rest: the node you stand on doesn't count", !Elite(atRest, "e1").RestBefore && !Elite(atRest, "e2").RestBefore);
+        Check("around: a path to the boss that skips the elite", Elite(start, "e0").WayAround && Elite(start, "e1").WayAround);
+        Check("around: every path goes through it", !Elite(start, "e2").WayAround && !Elite(Run("m"), "e2").WayAround);
+        Check("around: judged from where you stand", !Elite(Run("e1"), "e2").WayAround && Elite(atRest, "e1").WayAround);
+
+        Check("band: low under 40%", PathHints.Band(39, 100, 0) == HpBand.Low && PathHints.Band(40, 100, 0) == HpBand.Risky);
+        Check("band: risky up to 50% below Ascension 8",
+            PathHints.Band(49, 100, 7) == HpBand.Risky && PathHints.Band(50, 100, 7) == HpBand.Fine);
+        Check("band: risky up to 60% from Ascension 8",
+            PathHints.Band(59, 100, 8) == HpBand.Risky && PathHints.Band(60, 100, 8) == HpBand.Fine &&
+            PathHints.Band(39, 100, 8) == HpBand.Low && PathHints.Band(40, 100, 8) == HpBand.Risky);
+        Check("band: no max health is fine", PathHints.Band(0, 0, 0) == HpBand.Fine);
+        EliteHint low = Elite(start, "e0");
+        Check("ease: no rest keeps the band, a rest eases it one step",
+            Elite(Run(null, hp: 30), "e0").Eased == HpBand.Low && Elite(Run(null, hp: 30), "e1").Eased == HpBand.Risky &&
+            Elite(Run(null, hp: 45), "e1").Eased == HpBand.Fine && Elite(Run(null, hp: 45), "e0").Eased == HpBand.Risky &&
+            Elite(Run(null), "e1").Eased == HpBand.Fine && low.Eased == HpBand.Fine);
+
+        Check("gap: act 1 a multi card closes it, none leaves it",
+            !Run(null, act: 1, deck: Whirl).Elites[0].DeckGap && Run(null, act: 1).Elites[0].DeckGap);
+        foreach (string relic in PathHints.MultiRelics)
+            Check($"gap: act 1 {relic} closes it", !Run(null, act: 1, relics: [relic]).Elites[0].DeckGap);
+        Check("gap: act 1 another relic doesn't", Run(null, act: 1, relics: ["RELIC.VAJRA"]).Elites[0].DeckGap);
+        Check("gap: act 2 a card closes it, a relic doesn't",
+            !Run(null, act: 2, deck: Whirl).Elites[0].DeckGap && Run(null, act: 2).Elites[0].DeckGap &&
+            Run(null, act: 2, relics: [PathHints.MultiRelics[0]]).Elites[0].DeckGap);
+        Check("gap: act 3 never", !Run(null, act: 3).Elites[0].DeckGap);
+
+        Check("colour: none when fine and no gap", Run(null).Elites.All(e => e.Tint == HintTint.None));
+        Check("colour: yellow for a gap alone", Run(null, act: 1).Elites.All(e => e.Tint == HintTint.Yellow));
+        Check("colour: yellow for risky alone", Run(null, hp: 45).Elites.Single(e => e.Id == "e0").Tint == HintTint.Yellow);
+        Check("colour: red for risky with a gap", Run(null, hp: 45, act: 1).Elites.Single(e => e.Id == "e0").Tint == HintTint.Red);
+        Check("colour: red for low", Run(null, hp: 10).Elites.Single(e => e.Id == "e0").Tint == HintTint.Red);
+        Check("colour: a rest eases it (low -> yellow, risky -> none)",
+            Elite(Run(null, hp: 30), "e1").Tint == HintTint.Yellow && Elite(Run(null, hp: 45), "e1").Tint == HintTint.None &&
+            Elite(Run(null, hp: 45, act: 1), "e1").Tint == HintTint.Yellow);
+
+        string[] Lines(HintResult r) => r.Words.Split('\n');
+        Check("words: no elites ahead", Run("e2").Words == PathHints.NoElites);
+        HintResult clearOfWorries = Run("o", graph: new HintGraph(
+            [N("o", HintKind.Other, "e", "b"), N("e", HintKind.Elite, "b"), N("b", HintKind.Boss)], ["o"]));
+        Check("words: elites ahead, none to warn about", clearOfWorries.Words == PathHints.AllClear);
+        HintResult low1 = Run(null, hp: 30, max: 80, act: 1);
+        Check("words: low, gap, rests and unavoidable, in that order",
+            low1.Words == "HP 30/80: low for an elite\nNo card that hits all enemies\n" +
+                          "2 of 3 elites ahead have a rest site before them\n1 elite ahead can't be avoided");
+        Check("words: risky line uses the un-eased band",
+            Lines(Run(null, hp: 45, act: 3))[0] == "HP 45/100: risky for an elite" &&
+            Lines(Run("r", hp: 30, act: 3))[0] == "HP 30/100: low for an elite");
+        Check("words: the rest line needs another line first",
+            !Run(null, act: 3).Words.Contains("rest site"));
+        HintGraph twoStuck = new(
+        [
+            N("a", HintKind.Other, "e1"), N("e1", HintKind.Elite, "e2"), N("e2", HintKind.Elite, "b"), N("b", HintKind.Boss),
+        ], ["a"]);
+        Check("words: plural unavoidable",
+            Run(null, graph: twoStuck).Words == "2 elites ahead can't be avoided");
+        Check("words: a gap alone", Run("o", act: 2, graph: new HintGraph(
+            [N("o", HintKind.Other, "e", "b"), N("e", HintKind.Elite, "b"), N("b", HintKind.Boss)], ["o"])).Words ==
+            "No card that hits all enemies\n0 of 1 elites ahead have a rest site before them");
+
+        Console.WriteLine(ok ? "Path hints self-test passed." : "Path hints self-test FAILED.");
+        return ok ? 0 : 1;
+    }
+}
