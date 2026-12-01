@@ -79,6 +79,19 @@ public sealed record Synergy(
         Strings(row[Makes]).Concat(Strings(row[Needs])).Any(key => leaveOut?.Contains(key) != true);
 
     /// <summary>
+    /// What the item depends on: what its row says it needs, plus Forge for a card that changes the Sovereign Blade.
+    /// The blade only exists once something has Forged, and the table leaves that out for some of these cards (Parry).
+    /// </summary>
+    private static List<string> Depends(JsonNode row)
+    {
+        List<string> needs = Strings(row[Needs]).ToList();
+        if (Strings(row[Makes]).Contains(BladeUpgrades) && !needs.Contains(Forge)) needs.Add(Forge);
+        return needs;
+    }
+
+    private const string BladeUpgrades = "blade upgrades", Forge = "forge";
+
+    /// <summary>
     /// True when the item needs a resource and nothing supplies anything it needs: not the owned cards and relics,
     /// and not the item itself.
     /// </summary>
@@ -88,7 +101,7 @@ public sealed record Synergy(
         Func<string, bool> boost, IReadOnlySet<string>? leaveOut = null)
     {
         if (data["synergy"] is not { } table || Row(table, item) is not { } row) return false;
-        List<string> needs = Strings(row[Needs]).Where(key => leaveOut?.Contains(key) != true).ToList();
+        List<string> needs = Depends(row).Where(key => leaveOut?.Contains(key) != true).ToList();
         if (needs.All(boost)) return false;
         HashSet<string> made = owned.SelectMany(o => Strings(Row(table, o)?[Makes])).Concat(Strings(row[Makes]))
             .ToHashSet();
@@ -105,7 +118,7 @@ public sealed record Synergy(
         Func<string, bool> boost, IReadOnlySet<string>? leaveOut = null)
     {
         if (data["synergy"] is not { } table || Row(table, item) is not { } row) return -1;
-        HashSet<string> needs = Strings(row[Needs]).Where(key => leaveOut?.Contains(key) != true && !boost(key))
+        HashSet<string> needs = Depends(row).Where(key => leaveOut?.Contains(key) != true && !boost(key))
             .ToHashSet();
         if (needs.Count == 0) return -1;
         return owned.Count(o => o.Id != item.Id && Strings(Row(table, o)?[Makes]).Any(needs.Contains));
