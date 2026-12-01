@@ -141,14 +141,15 @@ public static class Stats
             Rates.Of(rated, false, "Z", false) == null && Rates.Of(rated, true, "A", false) == null);
 
         PackData chosen = JsonSerializer.Deserialize<PackData>("""
-            {"v":1,"lanes":{"solo":{"events":{"EVENT.A":{"v":80,"o":{"X":[20,9],"Y":[19,19]}},
-                                              "EVENT.B":{"o":{"X":[40,10]}}}}}}
+            {"v":1,"lanes":{"solo":{"events":{"EVENT.A":{"v":80,"o":{"X":[20,9],"Y":[9,9]}},
+                                              "EVENT.B":{"o":{"X":[40,10]}},"EVENT.C":{"o":{"X":[10,5]}}}}}}
             """)!;
         string Key(string option, string page = "INITIAL") => $"A.pages.{page}.options.{option}.title";
         EventRates? Choice(string id, string key, bool multi = false) => EventRates.Of(chosen, multi, id, key);
         Check("events: pick and win rate", Choice("EVENT.A", Key("X")) == new EventRates(25, 45, 20));
         Check("events: no visit count, no pick rate", Choice("EVENT.B", Key("X")) == new EventRates(null, 25, 40));
-        Check("events: under 20 takes shows nothing", Choice("EVENT.A", Key("Y")) == null);
+        Check("events: 10 takes is enough", Choice("EVENT.C", Key("X")) == new EventRates(null, 50, 10));
+        Check("events: under 10 takes shows nothing", Choice("EVENT.A", Key("Y")) == null);
         Check("events: other key, unknown event or missing lane shows nothing",
             Choice("EVENT.A", "PROCEED") == null && Choice("EVENT.Z", Key("X")) == null &&
             Choice("EVENT.A", Key("X"), true) == null);
@@ -156,7 +157,7 @@ public static class Stats
 
         PackData staged = JsonSerializer.Deserialize<PackData>("""
             {"v":1,"lanes":{"solo":{"events":{
-              "EVENT.A":{"h":90,"s":{"P":{"P.X":[30,15],"P.Y":[10,5],"P.Z":[5,5]},"Q":{"Q.ONLY":[40,20]}}},
+              "EVENT.A":{"h":90,"s":{"P":{"P.X":[30,15],"P.Y":[9,5],"P.Z":[6,5]},"Q":{"Q.ONLY":[40,20]}}},
               "EVENT.ENDLESS_CONVEYOR":{"s":{"ALL":{"ALL.CAVIAR":[30,12],"OBSERVE_CHEF":[25,5]},"ALL.2":{"ALL.CAVIAR":[10,8]}}},
               "EVENT.SLIPPERY_BRIDGE":{"o":{"OVERCOME":[50,25],"HOLD_ON_1":[50,10]},
                 "s":{"HOLD_ON_2":{"OVERCOME":[30,24],"HOLD_ON_2.HOLD_ON_3":[30,6]},"HOLD_ON_2.2":{"OVERCOME":[10,8],"HOLD_ON_2.HOLD_ON_3":[10,2]}}},
@@ -165,7 +166,7 @@ public static class Stats
         EventRates? Later(string id, string key) => EventRates.Of(staged, false, id, key);
         Check("events: later page pick rate over the page's takes, win rate over takes",
             Later("EVENT.A", Key("X", "P")) == new EventRates(67, 50, 30));
-        Check("events: later page under 20 takes shows nothing", Later("EVENT.A", Key("Y", "P")) == null);
+        Check("events: later page under 10 takes shows nothing", Later("EVENT.A", Key("Y", "P")) == null);
         Check("events: a page with one choice shows nothing", Later("EVENT.A", Key("ONLY", "Q")) == null);
         Check("events: Endless Conveyor courses and Observe Chef read stage ALL, win rate only",
             Later("EVENT.ENDLESS_CONVEYOR", Key("CAVIAR", "ALL")) == new EventRates(null, 50, 40) &&
