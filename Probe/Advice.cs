@@ -255,6 +255,10 @@ public static class Advice
             PickReasons.Judge("A", [], [], false, false, false, false, 3).State == PickState.TooLate &&
             PickReasons.Judge("A", [], [], false, false, false, false, 2, gamble: true, manyCopies: true).State == PickState.Plain &&
             PickReasons.Words([new CardReasons("A", [], [], PickState.Gamble)]).EndsWith("[gold]A[/gold]: " + PickReasons.GambleLine));
+        Check("block: a Block card that Exhausts does not count toward enough Block",
+            SolveLists.CountsAsBlock(true, false) && !SolveLists.CountsAsBlock(true, true) &&
+            !SolveLists.CountsAsBlock(false, false) &&
+            SolveLists.NeedsMoreBlock(true, 9 - 4) && !SolveLists.NeedsMoreBlock(true, 9));
         Check("thin: BEGONE! is yellow while the deck holds a Strike or a curse, late too; a green mark stays",
             PickReasons.Thinners.Contains("CARD.BEGONE") && PickReasons.ThinTarget("CARD.STRIKE_REGENT", false) &&
             PickReasons.ThinTarget("CARD.CLUMSY", true) && !PickReasons.ThinTarget("CARD.DEFEND_REGENT", false) &&

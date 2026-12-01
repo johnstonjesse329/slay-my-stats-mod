@@ -88,7 +88,8 @@ public static class CardAdvicePatch
         string? planner = me.Deck.Cards.FirstOrDefault(c => c.Id.ToString() == PickReasons.MasterPlanner)?.Title;
         int addedBlock = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic &&
             (c.GainsBlock || (Solves?.OnList("block", c.Id.ToString()) ?? false)));
-        int blockCards = me.Deck.Cards.Count(c => c.GainsBlock);
+        int blockCards = me.Deck.Cards.Count(c =>
+            SolveLists.CountsAsBlock(c.GainsBlock, c.Keywords.Contains(CardKeyword.Exhaust)));
         bool thinTarget = me.Deck.Cards.Any(c => PickReasons.ThinTarget(c.Id.ToString(), c.Type == CardType.Curse));
         return new Judged(act, cards.Select(card =>
         {
