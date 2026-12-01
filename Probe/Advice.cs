@@ -69,7 +69,8 @@ public static class Advice
                     have.Where(i => !i.Relic).ToList())),
                 Synergy.Feeders(table, card, have, PickReasons.Boost, PickReasons.NotALink),
                 cardData != null && (lists?.NoTarget(card.Id, costlyAttacks) ?? false),
-                cardData != null && (lists?.CheapWithAttacks(card.Id, act, attacks, deck.Count) ?? false));
+                cardData != null && (lists?.CheapWithAttacks(card.Id, act, attacks, deck.Count) ?? false),
+                (string?)cardData?[card.Id]?["type"] == "Power" && deck.Contains(card.Id));
         }).ToList();
         foreach (CardReasons card in judged) Console.WriteLine($"{card.Name}: {card.State}");
         Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
@@ -134,6 +135,10 @@ public static class Advice
             PickReasons.Judge("A", ["x"], ["multi"], false, true, false, true, 1, soft: true).State == PickState.PaysOff &&
             PickReasons.Judge("A", [], ["multi"], false, true, false, true, 1).State == PickState.Need &&
             PickReasons.Judge("A", [], [], false, true, false, true, 1, soft: true).State == PickState.Plain);
+        Check("state: a Power the deck already holds is never marked, a need or a link or not",
+            PickReasons.Judge("A", [], ["damage"], false, true, false, true, 1, ownedPower: true).State == PickState.Plain &&
+            PickReasons.Judge("A", ["x"], [], false, true, false, true, 1, ownedPower: true).State == PickState.Plain &&
+            PickReasons.Judge("A", [], ["damage"], false, true, true, true, 3, ownedPower: true).State == PickState.Plain);
         // Early damage: the attack list in act 1, until the deck holds 3 of them.
         SolveLists early = SolveLists.Parse(Encoding.UTF8.GetBytes(
             file.Replace("\"multi\"", "\"attack\":[\"HEMO\",\"CINDER\",\"FEED\",\"RAMP\"],\"multi\"")))!;

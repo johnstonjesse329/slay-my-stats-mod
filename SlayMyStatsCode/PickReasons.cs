@@ -285,9 +285,11 @@ public static class PickReasons
     /// reason is a pairing then gets no mark. A need it fills keeps its mark.</param>
     public static CardReasons Judge(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
         bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed = false, bool soft = false,
-        bool enough = false, int fed = -1, bool noTarget = false, bool attackCheap = false)
+        bool enough = false, int fed = -1, bool noTarget = false, bool attackCheap = false, bool ownedPower = false)
     {
         if (covered) return new(name, [], []);
+        // A second copy of a Power the deck already holds is never marked, whatever it would fill.
+        if (ownedPower) return new(name, [], []);
         if (noTarget) return new(name, [], [], PickState.NoTarget);
         if (needs.Count == 0 && enough && with.Count > 0) return new(name, [], []);
         if (needs.Count > 0 && soft && enough) with = [];
