@@ -174,6 +174,10 @@ public sealed class SolveLists
     // have a lot of ways to generate X or have the chemical X relic"): "a lot" is this many energy cards and relics.
     public const int XEnergySources = 3;
 
+    /// <summary>Draft number, for the owner to approve: a Forge card stops being speculative once this many other
+    /// owned cards and relics Forge or depend on the Sovereign Blade.</summary>
+    public const int ForgeCommitted = 2;
+
     /// <summary>An X-cost card offered to a deck without Chemical X and with fewer than
     /// <see cref="XEnergySources"/> cards and relics from the energy lists: it gets no mark.</summary>
     public bool XStarved(bool costsX, IEnumerable<string> deck, IEnumerable<string> relics)
@@ -382,6 +386,9 @@ public static class PickReasons
     /// <param name="freePower">A Sly Power the deck discards freely (<see cref="FreePower"/>): a copy held or enough
     /// of its pairings no longer take its mark away.</param>
     /// <param name="manyCopies">The deck already holds <see cref="CopiesPlenty"/> copies of it: no mark.</param>
+    /// <param name="starStarved">A Star-cost card with too few Star makers behind it (<see cref="Synergy.StarStarved"/>): no mark.</param>
+    /// <param name="forgeEarly">A Forge card in a deck that does not lean on Forge yet (<see cref="Synergy.ForgeEarly"/>):
+    /// speculative.</param>
     /// <param name="xStarved">An X-cost card with too little energy behind it (<see cref="SolveLists.XStarved"/>): no mark.</param>
     /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
     /// reason is a pairing then gets no mark. A need it fills keeps its mark.</param>
@@ -389,7 +396,7 @@ public static class PickReasons
         bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed = false, bool soft = false,
         bool enough = false, int fed = -1, bool noTarget = false, bool attackCheap = false, bool ownedPower = false,
         bool xStarved = false, bool manyCopies = false, bool noPayoff = false, bool lateCommon = false,
-        bool freePower = false)
+        bool freePower = false, bool starStarved = false, bool forgeEarly = false)
     {
         // A third copy is never marked (owner, 2026-12-01: "I already have two acrobatics").
         if (manyCopies) return new(name, [], []);
@@ -398,12 +405,18 @@ public static class PickReasons
         if (covered && fed < FedSources) return new(name, [], []);
         // An X-cost card with little energy behind it is not a candidate, whatever it pairs with.
         if (xStarved) return new(name, [], []);
+        // A Star-cost card the deck cannot pay for often enough is not a candidate either (owner, 2026-12-01: "very
+        // low on star generation and I can't play enough of them consistently").
+        if (starStarved) return new(name, [], []);
         // A second copy of a Power the deck already holds is never marked, whatever it would fill, unless it is a
         // Sly one the deck plays for free.
         if (ownedPower && !freePower) return new(name, [], []);
         // A card that makes Shivs is no candidate until something owned pays out for them (owner, 2026-12-01:
         // "No power scaling for blade dance like accuracy or knife trap").
         if (noPayoff) return new(name, [], []);
+        // A Forge card is speculative until the deck leans on Forge, whatever need it would fill (owner, 2026-12-01:
+        // "Forge is speculative right now").
+        if (forgeEarly) return new(name, [], [], PickState.Speculative);
         if (noTarget) return new(name, [], [], PickState.NoTarget);
         if (needs.Count == 0 && enough && !freePower && with.Count > 0) return new(name, [], []);
         if (needs.Count > 0 && soft && enough) with = [];

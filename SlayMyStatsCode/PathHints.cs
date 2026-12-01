@@ -156,7 +156,7 @@ public static class PathHints
     }
 
     /// <summary>The route from one of the entry points to the end of the map with the fewest fights to expect, ties
-    /// going to more rest sites, then to the first found. An enemy or elite counts 1 (the boss is on every route); a
+    /// going to more rest sites, then to the sooner rest site, then to the first found. An enemy or elite counts 1 (the boss is on every route); a
     /// mystery room counts its chance of being a fight, which starts at <paramref name="mysteryFight"/> and goes up
     /// by <see cref="MysteryStep"/> for each mystery room already on the route (as if none of them was a fight). With
     /// <paramref name="fewest"/> false it is the other end: the most fights, ties going to fewer rest sites.</summary>
@@ -169,7 +169,8 @@ public static class PathHints
         bool Better((double Fights, int Rests, List<string> Path) a, (double Fights, int Rests, List<string> Path) b)
         {
             if (Math.Abs(a.Fights - b.Fights) > 1e-9) return fewest ? a.Fights < b.Fights : a.Fights > b.Fights;
-            return fewest ? a.Rests > b.Rests : a.Rests < b.Rests;
+            if (a.Rests != b.Rests) return fewest ? a.Rests > b.Rests : a.Rests < b.Rests;
+            return fewest && FirstRest(nodes, a.Path) < FirstRest(nodes, b.Path);
         }
 
         // mysteries: the mystery rooms already passed on the way to this point.
@@ -208,13 +209,20 @@ public static class PathHints
     }
 
     /// <summary>The route from one of the entry points to the end of the map with the most elites; ties go to the
-    /// route with more rest sites, then to the first found (entries and children in their given order). The map is a
+    /// route with more rest sites, then to the sooner rest site, then to the first found (entries and children in their given order). The map is a
     /// DAG, so each point's best way on is worked out once.</summary>
     private static (int Elites, int Rests, List<string> Path) BestRoute(Dictionary<string, HintNode> nodes,
         List<string> entries)
     {
         Dictionary<string, (int Elites, int Rests, List<string> Path)> memo = [];
         HashSet<string> open = [];
+
+        bool Better((int Elites, int Rests, List<string> Path) a, (int Elites, int Rests, List<string> Path) b)
+        {
+            if (a.Elites != b.Elites) return a.Elites > b.Elites;
+            if (a.Rests != b.Rests) return a.Rests > b.Rests;
+            return FirstRest(nodes, a.Path) < FirstRest(nodes, b.Path);
+        }
 
         (int Elites, int Rests, List<string> Path) From(string id)
         {
@@ -227,9 +235,7 @@ public static class PathHints
                 foreach (string child in node.Children.Where(nodes.ContainsKey))
                 {
                     var way = From(child);
-                    if (best == null || way.Elites > best.Value.Elites ||
-                        (way.Elites == best.Value.Elites && way.Rests > best.Value.Rests))
-                        best = way;
+                    if (best == null || Better(way, best.Value)) best = way;
                 }
                 open.Remove(id);
             }
@@ -243,11 +249,18 @@ public static class PathHints
         foreach (string entry in entries)
         {
             var way = From(entry);
-            if (top == null || way.Elites > top.Value.Elites ||
-                (way.Elites == top.Value.Elites && way.Rests > top.Value.Rests))
-                top = way;
+            if (top == null || Better(way, top.Value)) top = way;
         }
         return top ?? (0, 0, []);
+    }
+
+    /// <summary>How many steps into the route its first rest site is; a route with none comes last. Between routes
+    /// with the same fights and rest sites the one that rests sooner wins (owner, 2026-12-01: "why not fire first
+    /// here for safety or upgrades? It's the same nodes to the chest but different and better order").</summary>
+    private static int FirstRest(Dictionary<string, HintNode> nodes, List<string> path)
+    {
+        int at = path.FindIndex(id => nodes[id].Kind == HintKind.Rest);
+        return at < 0 ? int.MaxValue : at;
     }
 
     /// <summary>True when some path from the entry points reaches a boss without passing this point.</summary>

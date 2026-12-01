@@ -138,6 +138,31 @@ public sealed record Synergy(
         return !owned.Any(o => Strings(Row(table, o)?[Needs]).Contains(key));
     }
 
+    /// <summary>True when the item costs Stars, makes none itself, and the deck's Star-cost cards (this one
+    /// included) outnumber the owned cards and relics that make Stars (owner, 2026-12-01: "very low on star
+    /// generation and I can't play enough of them consistently"). Draft rule, for the owner to approve.</summary>
+    public static bool StarStarved(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned)
+    {
+        if (data["synergy"] is not { } table || Row(table, item) is not { } row) return false;
+        bool Costs(JsonArray? r) => Strings(r?[Makes]).Contains(StarCost);
+        bool Gains(JsonArray? r) => Strings(r?[Makes]).Contains(StarGain);
+        if (!Costs(row) || Gains(row)) return false;
+        return owned.Count(o => Costs(Row(table, o))) + 1 > owned.Count(o => Gains(Row(table, o)));
+    }
+
+    private const string StarCost = "star-cost cards", StarGain = "star gain";
+
+    /// <summary>True when the item Forges and fewer than <paramref name="enough"/> other owned cards and relics
+    /// Forge or depend on the Sovereign Blade: the deck does not lean on Forge yet (owner, 2026-12-01: "Forge is
+    /// speculative right now").</summary>
+    public static bool ForgeEarly(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned, int enough)
+    {
+        if (data["synergy"] is not { } table || Row(table, item) is not { } row) return false;
+        if (!Strings(row[Makes]).Contains(Forge)) return false;
+        return owned.Count(o => o.Id != item.Id && Row(table, o) is { } other &&
+            (Strings(other[Makes]).Contains(Forge) || Depends(other).Contains(Forge))) < enough;
+    }
+
     private static JsonArray? Row(JsonNode table, SynergyItem item) => (item.Relic
         ? table["relics"]?[item.Id]
         : table["cardVariants"]?[item.Id]?[item.Upgraded ? 1 : 0] ?? table["cards"]?[item.Id]) as JsonArray;
