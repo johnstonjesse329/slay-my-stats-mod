@@ -46,13 +46,16 @@ public static class Advice
             SynergyItem card = Item(text);
             int cost = text.Contains('@') ? int.Parse(text.Split('@')[1]) : 1;
             IReadOnlyList<string> needs = lists?.Solved(character, card.Id, act, deck, relics) ?? [];
+            Synergy? links = Synergy.Of(table, character, card, have, PickReasons.NotALink);
             return PickReasons.Judge(card.Name,
-                PickReasons.With(Synergy.Of(table, character, card, have, PickReasons.NotALink)),
+                PickReasons.With(links),
                 needs,
                 lists?.Covered(card.Id, deck, relics) ?? false, lists?.Listed(card.Id) ?? false, cost >= 2,
                 Synergy.CanLink(table, card, PickReasons.NotALink), act,
                 Synergy.Unfed(table, card, have, PickReasons.Boost, PickReasons.NotALink),
-                needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension)));
+                needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension)),
+                PickReasons.Enough(deck.Contains(card.Id), Synergy.Supply(table, links,
+                    have.Where(i => !i.Relic).ToList())));
         }).ToList();
         foreach (CardReasons card in judged) Console.WriteLine($"{card.Name}: {card.State}");
         Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
@@ -116,6 +119,20 @@ public static class Advice
             PickReasons.Judge("A", ["x"], ["multi"], false, true, false, true, 1, soft: true).State == PickState.PaysOff &&
             PickReasons.Judge("A", [], ["multi"], false, true, false, true, 1).State == PickState.Need &&
             PickReasons.Judge("A", [], [], false, true, false, true, 1, soft: true).State == PickState.Plain);
+        // Early damage: the attack list in act 1, until the deck holds 3 of them.
+        SolveLists early = SolveLists.Parse(Encoding.UTF8.GetBytes(
+            file.Replace("\"multi\"", "\"attack\":[\"HEMO\",\"CINDER\",\"FEED\",\"RAMP\"],\"multi\"")))!;
+        string Early(string card, int act = 1, params string[] deck) =>
+            string.Join(",", early.Solved("IRONCLAD", card, act, deck, []));
+        Check("attack: early damage is open in act 1 until the deck holds 3 cards from the list",
+            Early("HEMO") == "attack" && Early("HEMO", 1, "CINDER", "FEED") == "attack" &&
+            Early("HEMO", 1, "CINDER", "FEED", "RAMP") == "" && Early("HEMO", 1, "HEMO", "HEMO", "HEMO") == "");
+        Check("attack: closed in acts 2 and 3, and a card off the list never fills it",
+            Early("HEMO", 2) == "" && Early("HEMO", 3) == "" && Early("STRIKE") == "");
+        Check("attack: the list is no gap, leaves no card listed, and a file without it still loads",
+            !SolveLists.Gaps.Contains("attack") && early.OnList("attack", "HEMO") && !early.Listed("HEMO") &&
+            !SolveLists.Soft("attack", 1, 0) && !lists.OnList("attack", "HEMO") &&
+            lists.Solved("IRONCLAD", "HEMO", 1, [], []).Count == 0);
         Check("costly: held back once a strong card or relic from its list is owned",
             !lists.Covered("DEMON", [], []) && !lists.Covered("DEMON", ["PROWESS", "PLATE"], ["SAI"]) &&
             lists.Covered("DEMON", ["INFLAME"], []) && lists.Covered("DEMON", [], ["VAJRA"]));
@@ -181,6 +198,42 @@ public static class Advice
             State([], [], 1) == PickState.Plain && State([], [], 2) == PickState.TooLate &&
             State([], [], 3, two: true) == PickState.TooLate && State([], [], 2, listed: true) == PickState.Plain);
 
+        // "Enough already": a pairing alone stops being a reason when the deck has the card or enough givers.
+        JsonObject vuln = JsonNode.Parse("""
+            {"basic":[],
+             "synergy":{"cards":{"BASH":[["power:Vulnerable"],[]],"THUNDER":[["power:Vulnerable"],[]],
+                          "TREMBLE":[["power:Vulnerable"],[]],"BULLY":[[],["power:Vulnerable"]]},
+                        "relics":{"PHROG":[[],["power:Vulnerable"]]}}}
+            """)!.AsObject();
+        SynergyItem phrog = new("PHROG", "phrog", Relic: true);
+        CardReasons Judged(string id, int act, bool holdsCopy, params SynergyItem[] owned)
+        {
+            SynergyItem card = Card(id);
+            List<SynergyItem> have = [.. owned];
+            Synergy? found = Synergy.Of(vuln, "IRONCLAD", card, have, PickReasons.NotALink);
+            IReadOnlyList<string> needs = early.Solved("IRONCLAD", id, act, have.Where(i => !i.Relic).Select(i => i.Id),
+                []);
+            return PickReasons.Judge(id, PickReasons.With(found), needs, false, true, false, true, act,
+                enough: PickReasons.Enough(holdsCopy, Synergy.Supply(vuln, found, have.Where(i => !i.Relic).ToList())));
+        }
+        Check("enough: the first Tremble with Paper Phrog and only Bash giving Vulnerable still pays off",
+            Judged("TREMBLE", 1, false, phrog, Card("BASH")).State == PickState.PaysOff);
+        Check("enough: with Bash, Thunderclap and a Tremble owned it is plain, no line",
+            Judged("TREMBLE", 1, true, phrog, Card("BASH"), Card("THUNDER"), Card("TREMBLE")) is
+                { State: PickState.Plain, Count: 0 } &&
+            Judged("TREMBLE", 1, false, phrog, Card("BASH"), Card("THUNDER")).State == PickState.Plain &&
+            Judged("TREMBLE", 1, false, phrog, Card("BASH"), Card("BASH")).State == PickState.Plain);
+        Check("enough: a copy alone is enough, a card that is fed by the deck is never dropped for supply",
+            Judged("TREMBLE", 1, true, phrog).State == PickState.Plain &&
+            Judged("BULLY", 1, false, Card("BASH"), Card("THUNDER"), Card("TREMBLE")).State == PickState.PaysOff);
+        Check("enough: a duplicate that fills a need keeps its need mark",
+            PickReasons.Judge("A", ["x"], ["attack"], false, true, false, true, 1, enough: true).State == PickState.Need &&
+            PickReasons.Judge("A", [], ["attack"], false, true, false, true, 1, enough: true).State == PickState.Need);
+        Check("enough: the threshold and the empty case",
+            PickReasons.EnoughSources == 2 && !PickReasons.Enough(false, []) && PickReasons.Enough(true, []) &&
+            !PickReasons.Enough(false, [2, 1]) && PickReasons.Enough(false, [2, 5]) &&
+            PickReasons.Judge("A", ["x"], [], false, true, false, true, 2, enough: true).State == PickState.Plain);
+
         CardReasons R(string name, string[] with, string[] needs, PickState state) => new(name, with, needs, state);
         CardReasons plain = R("P", [], [], PickState.Plain), late = R("L", [], [], PickState.TooLate),
             spec = R("S", [], [], PickState.Speculative), link = R("B", ["x"], [], PickState.PaysOff);
@@ -190,6 +243,8 @@ public static class Advice
             !PickReasons.SkipIsGood(3, [R("N", [], ["block"], PickState.Need)]));
 
         string Words(params CardReasons[] cards) => PickReasons.Words(cards);
+        Check("words: the early damage line",
+            Words(R("A", [], ["attack"], PickState.Need)) == "[gold]A[/gold]: strong pick for early damage");
         Check("words: nothing to say", Words(plain, R("Q", [], [], PickState.Plain)) == PickReasons.Nothing);
         Check("words: a plain card gets no line, and the most reasons come first",
             Words(plain, link, R("C", ["x", "y"], ["damage"], PickState.Need)) ==

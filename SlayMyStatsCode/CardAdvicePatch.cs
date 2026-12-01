@@ -75,6 +75,7 @@ public static class CardAdvicePatch
         List<string> deck = me.Deck.Cards.Select(c => c.Id.ToString()).ToList();
         List<string> relics = me.Relics.Select(r => r.Id.ToString()).ToList();
         string character = me.Character.Id.Entry;
+        List<SynergyItem> owned = me.Deck.Cards.Select(c => LiveRun.Item(c)).OfType<SynergyItem>().ToList();
         int act = state.CurrentActIndex + 1;
         JsonObject? table = LiveRun.Pack?.Synergy;
         int ascension = state.AscensionLevel;
@@ -82,8 +83,9 @@ public static class CardAdvicePatch
         {
             string id = card.Id.ToString();
             IReadOnlyList<string> needs = Solves?.Solved(character, id, act, deck, relics) ?? [];
+            Synergy? links = table != null ? LiveRun.Synergy(table, card, PickReasons.NotALink) : null;
             return (card, PickReasons.Judge(card.Title,
-                table != null ? PickReasons.With(LiveRun.Synergy(table, card, PickReasons.NotALink)) : [],
+                PickReasons.With(links),
                 needs,
                 Solves?.Covered(id, deck, relics) ?? false,
                 // Without the lists nothing can be called too late.
@@ -93,7 +95,8 @@ public static class CardAdvicePatch
                 table == null || (LiveRun.Item(card) is { } item && Synergy.CanLink(table, item, PickReasons.NotALink)),
                 table == null ? 1 : act,
                 table != null && LiveRun.Unfed(table, card, PickReasons.Boost, PickReasons.NotALink),
-                needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension))));
+                needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension)),
+                table != null && PickReasons.Enough(deck.Contains(id), Synergy.Supply(table, links, owned))));
         }).ToList());
     }
 
