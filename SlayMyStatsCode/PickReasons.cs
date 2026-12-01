@@ -465,8 +465,10 @@ public static class PickReasons
         // late in the game for commons like predator").
         // A deck short on Block cards still wants a Common one (owner, 2026-12-01, Backflip+ on floor 35: "I do
         // agree because I'm lacking block").
+        // So does a deck short on multi-enemy damage (owner, 2026-12-01, Crush Under red on floor 27 after an
+        // elite left him on 4 HP: "Not enough multi-enemy damage for millipede fight and I got beat up bad").
         if (lateCommon && needs.Count > 0 && with.Count == 0 &&
-            !needs.Any(n => n is SolveLists.PlainBlock or SolveLists.FewBlock))
+            !needs.Any(n => n is SolveLists.PlainBlock or SolveLists.FewBlock or SolveLists.Multi))
             return new(name, [], [], PickState.TooLate);
         if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
         if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < FedSources)

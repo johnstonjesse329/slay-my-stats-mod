@@ -241,6 +241,10 @@ public static class Advice
             PickReasons.Situational.Contains("CARD.RESTLESSNESS") &&
             PickReasons.Words([new CardReasons("A", [], [], PickState.Situational), new CardReasons("B", [], [], PickState.SecondCopy)])
                 .Contains("[gold]A[/gold]: " + PickReasons.SituationalLine + "\n[gold]B[/gold]: " + PickReasons.SecondCopyLine));
+        Check("late: a Common that fills the multi-enemy need is still green late in the run",
+            PickReasons.Judge("A", [], ["multi"], false, true, false, true, 2, lateCommon: true).State == PickState.Need &&
+            PickReasons.Judge("A", [], ["multi"], false, true, false, true, 3, lateCommon: true).State == PickState.Need &&
+            PickReasons.Judge("A", [], ["draw"], false, true, false, true, 2, lateCommon: true).State == PickState.TooLate);
         Check("forge: a Forge card is speculative until 2 other owned cards Forge or use the blade",
             Synergy.ForgeEarly(regent, RC("SPOILS"), [], 2) && Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("REFINE")], 2) &&
             Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("SPOILS"), RC("REFINE")], 2) &&
