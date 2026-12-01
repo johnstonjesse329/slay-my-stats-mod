@@ -236,7 +236,7 @@ public static class Advice
             PickReasons.Judge("A", [], ["draw"], false, true, false, true, 2, situational: true).State == PickState.Situational &&
             PickReasons.Judge("A", ["x"], [], false, true, false, true, 2, heldCopy: true).State == PickState.SecondCopy &&
             PickReasons.Judge("A", [], ["draw"], false, true, false, true, 2, situational: true, heldCopy: true).State == PickState.Situational &&
-            PickReasons.Judge("A", [], [], false, false, false, true, 2, situational: true, heldCopy: true).State == PickState.TooLate &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 2, situational: true, heldCopy: true).State == PickState.TooLate &&
             PickReasons.Judge("A", ["x"], ["draw"], false, true, false, true, 2, heldCopy: true, manyCopies: true).State == PickState.Plain &&
             PickReasons.Situational.Contains("CARD.RESTLESSNESS") &&
             PickReasons.Words([new CardReasons("A", [], [], PickState.Situational), new CardReasons("B", [], [], PickState.SecondCopy)])
