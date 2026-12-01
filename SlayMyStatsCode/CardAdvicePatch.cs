@@ -78,6 +78,9 @@ public static class CardAdvicePatch
         List<SynergyItem> owned = me.Deck.Cards.Select(c => LiveRun.Item(c)).OfType<SynergyItem>().ToList();
         int act = state.CurrentActIndex + 1;
         JsonObject? table = LiveRun.Pack?.Synergy;
+        int attacks = me.Deck.Cards.Count(c => c.Type == CardType.Attack);
+        int costlyAttacks = me.Deck.Cards.Count(c => c.Type == CardType.Attack && !c.EnergyCost.CostsX &&
+                                                     c.EnergyCost.Canonical >= SolveLists.CostlyAttack);
         int ascension = state.AscensionLevel;
         return new Judged(act, cards.Select(card =>
         {
@@ -96,14 +99,18 @@ public static class CardAdvicePatch
                 table == null ? 1 : act,
                 table != null && LiveRun.Unfed(table, card, PickReasons.Boost, PickReasons.NotALink),
                 needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension)),
-                table != null && PickReasons.Enough(deck.Contains(id), Synergy.Supply(table, links, owned))));
+                table != null && PickReasons.Enough(deck.Contains(id), Synergy.Supply(table, links, owned)),
+                table != null ? LiveRun.Feeders(table, card, PickReasons.Boost, PickReasons.NotALink) : -1,
+                Solves?.NoTarget(id, costlyAttacks) ?? false,
+                Solves?.CheapWithAttacks(id, act, attacks, deck.Count) ?? false));
         }).ToList());
     }
 
     private static Color? Outline(PickState state) => state switch
     {
         PickState.Need or PickState.PaysOff => new Color(StsColors.green, NCardHighlight.gold.A),
-        PickState.Speculative or PickState.Unfed or PickState.SoftNeed => NCardHighlight.gold,
+        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.BarelyFed or
+            PickState.NoTarget or PickState.AttackCheap => NCardHighlight.gold,
         PickState.TooLate => NCardHighlight.red,
         _ => null,
     };
