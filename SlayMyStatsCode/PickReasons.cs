@@ -164,8 +164,14 @@ public sealed class SolveLists
 
     /// <summary>True for an offered card that gains Block while the deck holds fewer than
     /// <see cref="BlockCardsTarget"/> cards that gain Block.</summary>
-    /// <param name="blockCards">Deck cards that gain Block, the Basic ones included.</param>
+    /// <param name="blockCards">Deck cards that gain Block (<see cref="CountsAsBlock"/>), the Basic ones included.</param>
     public static bool NeedsMoreBlock(bool gainsBlock, int blockCards) => gainsBlock && blockCards < BlockCardsTarget;
+
+    /// <summary>True for a deck card that counts toward <see cref="BlockCardsTarget"/>: it gains Block and does not
+    /// Exhaust, so it comes back each pass through the deck. Draft rule, for the owner to approve (owner, 2026-12-01,
+    /// on Defends an Ancient made Exhaust: "that's not typical but certainly matters. If you finish fights fast
+    /// enough, it shoulnd't matter as much"). Fight speed is not looked at.</summary>
+    public static bool CountsAsBlock(bool gainsBlock, bool exhausts) => gainsBlock && !exhausts;
 
     /// <summary>The relic that adds 2 to every X.</summary>
     public const string ChemicalX = "RELIC.CHEMICAL_X";
