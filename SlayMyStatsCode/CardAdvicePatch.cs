@@ -104,7 +104,8 @@ public static class CardAdvicePatch
                 table != null && LiveRun.Unfed(table, card, PickReasons.Boost, PickReasons.NotALink),
                 needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension)),
                 (table != null && PickReasons.Enough(deck.Contains(id), Synergy.Supply(table, links, owned))) ||
-                (Solves?.PlentyMulti(id, deck, card.Rarity == CardRarity.Common) ?? false),
+                (Solves?.PlentyMulti(id, deck, card.Rarity == CardRarity.Common) ?? false) ||
+                (Solves?.AttackSurplus(id, card.Type == CardType.Attack, deck, act) ?? false),
                 table != null ? LiveRun.Feeders(table, card, PickReasons.Boost, PickReasons.NotALink) : -1,
                 Solves?.NoTarget(id, costlyAttacks) ?? false,
                 Solves?.CheapWithAttacks(id, act, attacks, deck.Count) ?? false,
