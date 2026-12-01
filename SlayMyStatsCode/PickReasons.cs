@@ -455,6 +455,22 @@ public static class PickReasons
         return kept;
     }
 
+    /// <summary>The Power that makes a played Skill Sly, so a later discard plays it for free.</summary>
+    public const string MasterPlanner = "CARD.MASTER_PLANNER";
+
+    // Draft number, for the owner to approve (owner, 2026-12-01, Outbreak at 3 energy: "synergizes very well with
+    // poison and master planner"): a Skill pairs with Master Planner when it costs this much or more.
+    public const int PlannerSkillCost = 2;
+
+    /// <summary>The pairings with Master Planner added: a costly Skill pairs with it, named first.</summary>
+    /// <param name="planner">Master Planner's name as the pairings show it; null when the deck doesn't hold it.</param>
+    public static IReadOnlyList<string> PlannerFit(IReadOnlyList<string> with, string? planner, bool skill,
+        bool costsX, int cost)
+    {
+        if (planner == null || !skill || costsX || cost < PlannerSkillCost || with.Contains(planner)) return with;
+        return [planner, .. with];
+    }
+
     /// <summary>Skipping is the suggestion when the act is 2 or 3 and no offered card is green.</summary>
     public static bool SkipIsGood(int act, IEnumerable<CardReasons> offered) => act >= 2 && !offered.Any(c => c.Green);
 
