@@ -60,10 +60,26 @@ public sealed class SolveLists
     /// <summary>The list of cards that pay out only when they land the kill (Fatal); a file may leave it out.</summary>
     public const string Kill = "kill";
 
-    /// <summary>A card that pays out on the kill is offered: the deck's cards that grow its damage, which make the
-    /// kill easier to land (owner, 2026-12-01). Empty for any other card.</summary>
-    public IEnumerable<string> KillHelpers(string card, IEnumerable<string> deck) =>
-        OnList(Kill, card) ? deck.Where(Cards(Gaps[0]).Contains).Distinct() : [];
+    /// <summary>What grows an Attack's own hit, as the synergy file writes it. Poison and draw are left out: a
+    /// Poison kill doesn't pay a Fatal card (owner, 2026-12-01, Hand of Greed paired with Haze and Snakebite).</summary>
+    public static readonly IReadOnlySet<string> HitGrowers = new HashSet<string> { "power:Strength", "power:Vigor" };
+
+    /// <summary>Doubles Attack damage on Weak enemies: it grows the hit, but the synergy file lists nothing it makes.</summary>
+    public const string Tracking = "CARD.TRACKING";
+
+    /// <summary>A card that pays out on the kill is offered: the names of the owned cards and relics that grow its
+    /// own hit (<see cref="HitGrowers"/>, <see cref="Tracking"/>), which make the kill easier to land (owner,
+    /// 2026-12-01). Empty for any other card.</summary>
+    /// <param name="owned">The deck and relics.</param>
+    /// <param name="table">The synergy file; null leaves only <see cref="Tracking"/>.</param>
+    public IEnumerable<string> KillHelpers(string card, IReadOnlyList<SynergyItem> owned,
+        System.Text.Json.Nodes.JsonObject? table)
+    {
+        if (!OnList(Kill, card)) return [];
+        HashSet<string> makers = table == null ? [] : Synergy.Makers(table, owned, HitGrowers).Select(o => o.Id).ToHashSet();
+        return owned.Where(o => o.Id != card && (makers.Contains(o.Id) || (!o.Relic && o.Id == Tracking)))
+            .Select(o => o.Name).Distinct();
+    }
 
     /// <summary>Damage is solved (owner, 2026-12-01: "forever scaling strength, strong single target attacks,
     /// multi-attack"): the deck holds a card that grows its damage, the act's count of multi-enemy cards and

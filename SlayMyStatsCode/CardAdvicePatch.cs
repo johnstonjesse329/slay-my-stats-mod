@@ -96,10 +96,9 @@ public static class CardAdvicePatch
             if (SolveLists.NeedsPlainBlock(card.GainsBlock, addedBlock)) needs = [.. needs, SolveLists.PlainBlock];
             else if (SolveLists.NeedsMoreBlock(card.GainsBlock, blockCards)) needs = [.. needs, SolveLists.FewBlock];
             Synergy? links = table != null ? LiveRun.Synergy(table, card, PickReasons.NotALink) : null;
-            // A card that pays out on the kill also pairs with the deck's cards that grow its damage.
-            HashSet<string> helpers = Solves?.KillHelpers(id, deck).ToHashSet() ?? [];
-            IReadOnlyList<string> with = PickReasons.With(links).Concat(me.Deck.Cards
-                .Where(c => helpers.Contains(c.Id.ToString())).Select(c => c.Title)).Distinct().ToList();
+            // A card that pays out on the kill also pairs with what grows its own hit.
+            IReadOnlyList<string> with = PickReasons.With(links)
+                .Concat(Solves?.KillHelpers(id, held, table) ?? []).Distinct().ToList();
             bool unfed = table != null && LiveRun.Unfed(table, card, PickReasons.Boost, PickReasons.NotALink);
             with = PickReasons.RingFit(with, ring, card.Type == CardType.Power, card.EnergyCost.CostsX,
                 card.EnergyCost.Canonical, unfed);

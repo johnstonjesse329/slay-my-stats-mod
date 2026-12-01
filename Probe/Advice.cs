@@ -66,15 +66,14 @@ public static class Advice
             else if (cardData != null && SolveLists.NeedsMoreBlock(Blocks(card.Id), blockCards))
                 needs = [.. needs, SolveLists.FewBlock];
             Synergy? links = Synergy.Of(table, character, card, have, PickReasons.NotALink);
-            HashSet<string> helpers = lists?.KillHelpers(card.Id, deck).ToHashSet() ?? [];
             string? ring = have.FirstOrDefault(i => i.Id == PickReasons.RainbowRing)?.Name;
             int fed = Synergy.Feeders(table, card, have, PickReasons.Boost, PickReasons.NotALink);
             bool sly = cardData?[card.Id]?["keywords"] is JsonArray words && words.Any(w => (string?)w == "Sly");
             bool unfed = Synergy.Unfed(table, card, have, PickReasons.Boost, PickReasons.NotALink);
             string? planner = have.FirstOrDefault(i => i.Id == PickReasons.MasterPlanner)?.Name;
             return PickReasons.Judge(card.Name,
-                PickReasons.PlannerFit(PickReasons.RingFit(PickReasons.With(links).Concat(have.Where(i => !i.Relic && helpers.Contains(i.Id))
-                    .Select(i => i.Name)).Distinct().ToList(), ring,
+                PickReasons.PlannerFit(PickReasons.RingFit(PickReasons.With(links)
+                    .Concat(lists?.KillHelpers(card.Id, have, table) ?? []).Distinct().ToList(), ring,
                     (string?)cardData?[card.Id]?["type"] == "Power", (bool)(cardData?[card.Id]?["costsX"] ?? false),
                     (int)(cardData?[card.Id]?["energy"] ?? cost), unfed), planner,
                     (string?)cardData?[card.Id]?["type"] == "Skill", (bool)(cardData?[card.Id]?["costsX"] ?? false),
@@ -317,12 +316,15 @@ public static class Advice
                 PickState.PaysOff &&
             PickReasons.Judge("A", ["x"], ["block"], true, true, false, true, 1, fed: 1).State == PickState.Plain);
 
-        // Kill: a card that pays out on the kill pairs with the deck's cards that grow its damage.
+        // Kill: a card that pays out on the kill pairs with what grows its own hit.
         SolveLists fatal = SolveLists.Parse(Encoding.UTF8.GetBytes(file.Replace("\"multi\"", "\"kill\":[\"FEED\"],\"multi\"")))!;
-        Check("kill: pairs with the deck's damage growers only, and only for a card on the list; not Listed by it",
-            fatal.KillHelpers("FEED", ["INFLAME", "INFLAME", "PLATE", "DEMON"]).SequenceEqual(["INFLAME", "DEMON"]) &&
-            !fatal.KillHelpers("FEED", ["PLATE"]).Any() && !fatal.KillHelpers("CLAP", ["INFLAME"]).Any() &&
-            !lists.KillHelpers("FEED", ["INFLAME"]).Any() && !fatal.Listed("FEED"));
+        Check("kill: pairs with Strength and Vigor makers and Tracking only (relics too), and only for a card on the list",
+            fatal.KillHelpers("FEED", [Card("INFLAME"), Card("INFLAME"), Card("BLEED"), vajra, Card("CARD.TRACKING")],
+                links).SequenceEqual(["inflame", "vajra", "card.tracking"]) &&
+            !fatal.KillHelpers("FEED", [Card("BLEED"), Card("SHIV")], links).Any() &&
+            fatal.KillHelpers("FEED", [Card("INFLAME"), Card("CARD.TRACKING")], null).SequenceEqual(["card.tracking"]) &&
+            !fatal.KillHelpers("CLAP", [Card("INFLAME")], links).Any() &&
+            !lists.KillHelpers("FEED", [Card("INFLAME")], links).Any() && !fatal.Listed("FEED"));
         SolveLists solved = SolveLists.Parse(Encoding.UTF8.GetBytes(
             file.Replace("\"multi\"", "\"attack\":[\"HEMO\",\"FEED\"],\"kill\":[\"FEED\"],\"multi\"")))!;
         string[] full = ["INFLAME", "CLAP", "WHIRL", "HEMO", "HEMO", "FEED"];
