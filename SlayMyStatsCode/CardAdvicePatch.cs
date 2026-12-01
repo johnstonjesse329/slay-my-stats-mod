@@ -82,6 +82,7 @@ public static class CardAdvicePatch
         int costlyAttacks = me.Deck.Cards.Count(c => c.Type == CardType.Attack && !c.EnergyCost.CostsX &&
                                                      c.EnergyCost.Canonical >= SolveLists.CostlyAttack);
         int ascension = state.AscensionLevel;
+        string? ring = me.Relics.FirstOrDefault(r => r.Id.ToString() == PickReasons.RainbowRing)?.Title.GetFormattedText();
         int addedBlock = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic &&
             (c.GainsBlock || (Solves?.OnList("block", c.Id.ToString()) ?? false)));
         return new Judged(act, cards.Select(card =>
@@ -94,6 +95,8 @@ public static class CardAdvicePatch
             HashSet<string> helpers = Solves?.KillHelpers(id, deck).ToHashSet() ?? [];
             IReadOnlyList<string> with = PickReasons.With(links).Concat(me.Deck.Cards
                 .Where(c => helpers.Contains(c.Id.ToString())).Select(c => c.Title)).Distinct().ToList();
+            with = PickReasons.RingFit(with, ring, card.Type == CardType.Power, card.EnergyCost.CostsX,
+                card.EnergyCost.Canonical);
             return (card, PickReasons.Judge(card.Title,
                 with,
                 needs,

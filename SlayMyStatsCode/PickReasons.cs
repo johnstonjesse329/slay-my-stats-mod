@@ -369,6 +369,25 @@ public static class PickReasons
         return new(name, [], [], listed ? PickState.Plain : PickState.TooLate);
     }
 
+    /// <summary>The relic that pays out for an Attack, a Skill and a Power played in one turn.</summary>
+    public const string RainbowRing = "RELIC.RAINBOW_RING";
+
+    // Draft number, for the owner to approve (owner, 2026-12-01: the ring wants "low energy powers to go with your
+    // low energy attacks and skills"): a Power pairs with the ring when it costs this much or less.
+    public const int RingPowerCost = 1;
+
+    /// <summary>The pairings with Rainbow Ring put right: the Strength it gives pairs with nothing, and the ring
+    /// pairs only with a Power cheap enough to play beside an Attack and a Skill.</summary>
+    /// <param name="ring">The ring's name as the pairings show it; null when the player doesn't hold it.</param>
+    public static IReadOnlyList<string> RingFit(IReadOnlyList<string> with, string? ring, bool power, bool costsX,
+        int cost)
+    {
+        if (ring == null) return with;
+        List<string> kept = with.Where(name => name != ring).ToList();
+        if (power && !costsX && cost <= RingPowerCost) kept.Add(ring);
+        return kept;
+    }
+
     /// <summary>Skipping is the suggestion when the act is 2 or 3 and no offered card is green.</summary>
     public static bool SkipIsGood(int act, IEnumerable<CardReasons> offered) => act >= 2 && !offered.Any(c => c.Green);
 

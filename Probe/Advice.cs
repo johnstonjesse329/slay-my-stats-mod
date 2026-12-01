@@ -64,9 +64,12 @@ public static class Advice
                 needs = [.. needs, SolveLists.PlainBlock];
             Synergy? links = Synergy.Of(table, character, card, have, PickReasons.NotALink);
             HashSet<string> helpers = lists?.KillHelpers(card.Id, deck).ToHashSet() ?? [];
+            string? ring = have.FirstOrDefault(i => i.Id == PickReasons.RainbowRing)?.Name;
             return PickReasons.Judge(card.Name,
-                PickReasons.With(links).Concat(have.Where(i => !i.Relic && helpers.Contains(i.Id))
-                    .Select(i => i.Name)).Distinct().ToList(),
+                PickReasons.RingFit(PickReasons.With(links).Concat(have.Where(i => !i.Relic && helpers.Contains(i.Id))
+                    .Select(i => i.Name)).Distinct().ToList(), ring,
+                    (string?)cardData?[card.Id]?["type"] == "Power", (bool)(cardData?[card.Id]?["costsX"] ?? false),
+                    (int)(cardData?[card.Id]?["energy"] ?? cost)),
                 needs,
                 lists?.Covered(card.Id, deck, relics) ?? false, lists?.Listed(card.Id) ?? false, cost >= 2,
                 Synergy.CanLink(table, card, PickReasons.NotALink), act,
@@ -152,6 +155,12 @@ public static class Advice
         Check("state: an X-cost card with little energy behind it is never marked",
             PickReasons.Judge("A", ["x"], ["damage"], false, true, true, true, 2, xStarved: true).State == PickState.Plain &&
             PickReasons.Judge("A", ["x"], [], false, true, true, true, 2).State == PickState.PaysOff);
+        Check("ring: Rainbow Ring pairs with a cheap Power and nothing else",
+            PickReasons.RingFit(["Ring", "x"], "Ring", false, false, 0).SequenceEqual(["x"]) &&
+            PickReasons.RingFit([], "Ring", true, false, 1).SequenceEqual(["Ring"]) &&
+            PickReasons.RingFit(["Ring"], "Ring", true, false, 2).Count == 0 &&
+            PickReasons.RingFit([], "Ring", true, true, 0).Count == 0 &&
+            PickReasons.RingFit(["Ring"], null, false, false, 0).SequenceEqual(["Ring"]));
         Check("plain block: a Block card fills a need until the deck has added one",
             SolveLists.NeedsPlainBlock(true, 0) && !SolveLists.NeedsPlainBlock(true, 1) &&
             !SolveLists.NeedsPlainBlock(false, 0) &&
