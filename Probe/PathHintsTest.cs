@@ -21,8 +21,8 @@ public static class PathHintsTest
     private static readonly string[] None = [];
 
     private static HintResult Run(string? at, int hp = 100, int max = 100, int act = 3, int asc = 0, string[]? deck = null,
-        string[]? relics = null, HintGraph? graph = null) =>
-        PathHints.Compute(act, asc, hp, max, deck ?? Plain, relics ?? None, Multi, graph ?? Map, at);
+        string[]? relics = null, HintGraph? graph = null, int gold = 0) =>
+        PathHints.Compute(act, asc, hp, max, deck ?? Plain, relics ?? None, Multi, graph ?? Map, at, gold: gold);
 
     private static string Ids(HintResult r) => string.Join(",", r.Elites.Select(e => e.Id).OrderBy(i => i));
 
@@ -112,6 +112,35 @@ public static class PathHintsTest
             "No card that hits all enemies\nMost elites on one route: 1\nForks to a rest site on that route: 0");
 
         string R(HintResult r) => string.Join(",", r.Route);
+        string Shop(HintResult r) => string.Join(",", r.ShopRoute);
+        // From a: a far shop behind an enemy on the left, a nearer one behind a mystery room on the right.
+        HintGraph shops = new(
+        [
+            N("a", HintKind.Other, "f", "q"), N("f", HintKind.Fight, "o"), N("o", HintKind.Other, "s2"),
+            N("s2", HintKind.Shop, "b"), N("q", HintKind.Unknown, "s1"), N("s1", HintKind.Shop, "x"),
+            N("x", HintKind.Other, "b"), N("b", HintKind.Boss),
+        ], ["a"]);
+        Check("shop: over 300 gold the way to the nearest shop is shown, from where you stand; at 300 it is not",
+            Shop(Run(null, graph: shops, gold: 301)) == "a,q,s1" && Shop(Run("a", graph: shops, gold: 301)) == "a,q,s1" &&
+            Shop(Run("f", graph: shops, gold: 301)) == "f,o,s2" && Shop(Run(null, graph: shops, gold: 300)) == "" &&
+            Shop(Run("s1", graph: shops, gold: 999)) == "" &&
+            Run("a", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: nearest shop in 2 steps") &&
+            Run("q", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: a shop is the next step"));
+        // Two elites in a row before the shop on one map, a rest site between them on the other.
+        HintGraph twoElites = new(
+        [
+            N("a", HintKind.Other, "e1"), N("e1", HintKind.Elite, "e2"), N("e2", HintKind.Elite, "s"),
+            N("s", HintKind.Shop, "b"), N("b", HintKind.Boss),
+        ], ["a"]);
+        HintGraph restBetween = new(
+        [
+            N("a", HintKind.Other, "e1"), N("e1", HintKind.Elite, "r"), N("r", HintKind.Rest, "e2"),
+            N("e2", HintKind.Elite, "s"), N("s", HintKind.Shop, "b"), N("b", HintKind.Boss),
+        ], ["a"]);
+        Check("shop: no way is shown through two elites with no rest between, or through an elite at low health",
+            Shop(Run("a", graph: twoElites, gold: 400)) == "" && Shop(Run("a", graph: restBetween, gold: 400)) == "a,e1,r,e2,s" &&
+            Shop(Run("e1", graph: twoElites, gold: 400)) == "e1,e2,s" && Shop(Run("e1", hp: 30, graph: twoElites, gold: 400)) == "" &&
+            Shop(Run("a", hp: 30, graph: restBetween, gold: 400)) == "" && Shop(Run("a", hp: 45, graph: restBetween, gold: 400)) == "a,e1,r,e2,s");
         Check("route: from the start the most elites, ties go to more rest sites",
             Run(null).MostElites == 2 && R(Run(null)) == "s,r,e1,m,e2,b");
         Check("route: from a node it starts at that node and goes on to the boss",
