@@ -83,7 +83,8 @@ public static class Advice
                 cardData != null && (lists?.NoTarget(card.Id, costlyAttacks) ?? false),
                 cardData != null && (lists?.CheapWithAttacks(card.Id, act, attacks, deck.Count) ?? false),
                 (string?)cardData?[card.Id]?["type"] == "Power" && deck.Contains(card.Id),
-                lists?.XStarved((bool)(cardData?[card.Id]?["costsX"] ?? false), deck, relics) ?? false);
+                lists?.XStarved((bool)(cardData?[card.Id]?["costsX"] ?? false), deck, relics) ?? false,
+                deck.Count(c => c == card.Id) >= PickReasons.CopiesPlenty);
         }).ToList();
         foreach (CardReasons card in judged) Console.WriteLine($"{card.Name}: {card.State}");
         Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
@@ -159,6 +160,8 @@ public static class Advice
             PickReasons.Judge("A", ["x", "y"], ["draw"], true, true, true, true, 2, fed: 2).State == PickState.Need &&
             PickReasons.Judge("A", ["x"], ["draw"], true, true, true, true, 2, fed: 1).State == PickState.Plain &&
             PickReasons.Judge("A", [], ["damage"], true, true, true, true, 2).State == PickState.Plain);
+        Check("copies: a card the deck holds 2 of is never marked",
+            PickReasons.Judge("A", ["x"], ["draw"], false, true, false, true, 2, manyCopies: true).State == PickState.Plain);
         Check("ring: Rainbow Ring pairs with a cheap Power and nothing else",
             PickReasons.RingFit(["Ring", "x"], "Ring", false, false, 0).SequenceEqual(["x"]) &&
             PickReasons.RingFit([], "Ring", true, false, 1).SequenceEqual(["Ring"]) &&
