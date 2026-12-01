@@ -13,7 +13,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// Path hints on the map screen, offered to the hot sauce bottle in the top bar (<see cref="AdviceBottle"/>). Nothing
 /// is said or drawn until the bottle is clicked. A click works out <see cref="PathHints"/> from the live run, puts the
 /// words in the tip, tints the outline of each elite ahead that is worth a warning, red or yellow, using the game's own
-/// card highlight colours, and colours the dots of the route with the most elites (<see cref="RouteColor"/>). The game
+/// card highlight colours, and colours the dots of the route with the most elites (<see cref="RouteColor"/>) and of
+/// the route with the fewest fights (<see cref="SafeColor"/>, which wins where the two share a step). The game
 /// tweens the outlines when the mouse moves over them, so the tints are set again every frame while the hints are on.
 /// A second click, a new map or closing the screen puts the act's colours back.
 /// </summary>
@@ -22,6 +23,9 @@ public static class MapAdvicePatch
 {
     /// <summary>The route's dots: the game's own light blue (<see cref="StsColors.blue"/>), which no warning uses.</summary>
     internal static readonly Color RouteColor = StsColors.blue;
+
+    /// <summary>The dots of the route with the fewest fights: the game's own green (<see cref="StsColors.green"/>).</summary>
+    internal static readonly Color SafeColor = StsColors.green;
 
     /// <summary>The player's switch (<see cref="DisplaySettings.PathHints"/>): off, the map offers nothing.</summary>
     private static bool SwitchedOff => LiveRun.Settings is { PathHints: false };
@@ -51,6 +55,7 @@ public static class MapAdvicePatch
         string? words = null;
         List<(NNormalMapPoint Point, Color Tint)> tinted = [];
         List<TextureRect> dots = [];
+        List<TextureRect> safeDots = [];
         SceneTree? tree = null;
 
         void Hold()
@@ -60,6 +65,8 @@ public static class MapAdvicePatch
             foreach (TextureRect dot in dots)
                 // The game turns a dot dark when the player walks it; leave that be.
                 if (GodotObject.IsInstanceValid(dot) && dot.Modulate != StsColors.pathDotTraveled) dot.Modulate = RouteColor;
+            foreach (TextureRect dot in safeDots)
+                if (GodotObject.IsInstanceValid(dot) && dot.Modulate != StsColors.pathDotTraveled) dot.Modulate = SafeColor;
         }
 
         void Off()
@@ -70,12 +77,13 @@ public static class MapAdvicePatch
             {
                 foreach (var (point, _) in tinted)
                     if (GodotObject.IsInstanceValid(point)) Outline(point).Modulate = state.Act.MapBgColor;
-                foreach (TextureRect dot in dots)
-                    if (GodotObject.IsInstanceValid(dot) && dot.Modulate == RouteColor)
+                foreach (TextureRect dot in dots.Concat(safeDots))
+                    if (GodotObject.IsInstanceValid(dot) && (dot.Modulate == RouteColor || dot.Modulate == SafeColor))
                         dot.Modulate = state.Act.MapUntraveledColor;
             }
             tinted.Clear();
             dots.Clear();
+            safeDots.Clear();
             words = null;
         }
 
@@ -98,6 +106,11 @@ public static class MapAdvicePatch
                 // An edge the screen has no dots for is skipped.
                 if (paths.TryGetValue((Coord(result.Route[i]), Coord(result.Route[i + 1])), out var edge))
                     dots.AddRange(edge);
+            for (int i = 0; paths != null && i + 1 < result.SafeRoute.Count; i++)
+                if (paths.TryGetValue((Coord(result.SafeRoute[i]), Coord(result.SafeRoute[i + 1])), out var edge))
+                    safeDots.AddRange(edge);
+            // A step both routes take is drawn once, as the easier route.
+            dots.RemoveAll(safeDots.Contains);
             tree = screen.GetTree();
             tree.ProcessFrame += Hold;
             Hold();
@@ -130,6 +143,7 @@ public static class MapAdvicePatch
         static HintKind Kind(MapPoint p) => p.PointType switch
         {
             MapPointType.Elite => HintKind.Elite,
+            MapPointType.Monster => HintKind.Fight,
             MapPointType.RestSite => HintKind.Rest,
             MapPointType.Boss => HintKind.Boss,
             _ => HintKind.Other,
