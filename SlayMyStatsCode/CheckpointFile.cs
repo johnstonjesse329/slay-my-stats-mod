@@ -10,14 +10,15 @@ namespace SlayMyStats.SlayMyStatsCode;
 ///
 /// - <c>&lt;start&gt;.ndjson</c>, the event log, one event per line. It only ever grows: a save adds the
 ///   events since the last one to the end, so saving after a fight costs that fight, not the whole run.
-/// - <c>&lt;start&gt;.json</c>, the maps, the mods and which fight came last. Small, so it is written whole.
+/// - <c>&lt;start&gt;.json</c>, the maps, the help asked for, the mods and which fight came last. Small, so it is written whole.
 ///
 /// Checkpoints from before the split keep the log inside the .json as "telemetry"; they still read, and the
 /// next save moves the log out. No game types here, so the probe can link it.
 /// </summary>
 public static class CheckpointFile
 {
-    public sealed record Saved(JsonArray? Maps, JsonObject? Telemetry, string? LastFight, JsonArray? Mods, bool LogInOwnFile);
+    public sealed record Saved(JsonArray? Maps, JsonObject? Telemetry, string? LastFight, JsonArray? Mods, bool LogInOwnFile,
+        JsonArray? Help = null);
 
     public static string LogPath(string path) => Path.ChangeExtension(path, ".ndjson");
 
@@ -32,7 +33,7 @@ public static class CheckpointFile
         // Debug only: what the health checks had found, kept in the small file.
         if (telemetry != null && meta?["health"] is JsonObject health) telemetry["health"] = health.DeepClone();
         return new Saved(meta?["maps"]?.DeepClone() as JsonArray, telemetry, (string?)meta?["lastFight"],
-            meta?["mods"]?.DeepClone() as JsonArray, own);
+            meta?["mods"]?.DeepClone() as JsonArray, own, meta?["help"]?.DeepClone() as JsonArray);
     }
 
     /// <summary>The log in the upload's shape. A line a crash cut short is skipped, as is any line that

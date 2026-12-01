@@ -26,7 +26,7 @@ public static class CardGridAdvicePatch
             Control prompt = screen.Field("_bottomTextContainer").GetValue<Control>();
 
             List<CardModel> cards = offered.Select(o => o.Card).ToList();
-            CardAdvicePatch.Offer(__instance, () => prompt.Visible, () => cards);
+            CardAdvicePatch.Offer(__instance, "grid", () => prompt.Visible, () => cards);
         }
         catch (Exception e)
         {

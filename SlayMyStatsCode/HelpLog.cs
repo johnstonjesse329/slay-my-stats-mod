@@ -1,0 +1,166 @@
+using System.Text.Json.Nodes;
+
+namespace SlayMyStats.SlayMyStatsCode;
+
+/// <summary>One card on offer when the player asked for help: its id, how far it is upgraded and the colour the
+/// suggestions gave it ("green", "yellow", "red"), null when they said nothing about it.</summary>
+public sealed record HelpOption(string Id, int Upgrade, string? Mark);
+
+/// <summary>
+/// Each time the player asked for help through the hot sauce bottle, sent with the run as "help" beside the maps.
+/// An entry is made when a click turns the suggestions on for a screen; turning them off or hovering makes none.
+///
+/// A card entry (kind "card" for a card reward, "shop", "grid" for a choose-cards screen) is
+/// { kind, floor, options: [id or { id, upgrade, mark }], skip, taken: [id] }. "skip" is there only on a reward
+/// when skipping was the suggestion. "taken" is the card taken (["SKIP"] on a reward when none was), or every
+/// offered card the deck gained on a shop or grid screen (maybe none). The game says nothing about what was taken,
+/// so it is worked out from the deck: each entry keeps how many of every offered card the deck held when it was
+/// made ("_had"), and the next entry, or the next map node entered, compares that with the deck then. An entry not
+/// yet worked out is sent without "taken". "_had" is kept in the checkpoint and never sent.
+///
+/// A map entry is { kind: "map", floor, act, options: [[row, col]], elites, safe, warned: [[row, col, tint]],
+/// taken }: the nodes the player could move to, the first step of the route with the most elites and of the one
+/// with the fewest fights (each left out when there is none), the elites worth a warning, and the node moved to.
+///
+/// One entry per kind, floor and exact list of offered cards (asking again on the same cards adds nothing, a
+/// reroll or a shop purchase changes the list and so adds one); one map entry per floor and act. At most
+/// <see cref="MaxEntries"/> in a run. No Godot or game code, so the probe can link it.
+/// </summary>
+public static class HelpLog
+{
+    public const int MaxEntries = 300;
+    public const int MaxOptions = 12;
+    private const string Had = "_had";
+
+    private static readonly List<JsonObject> Entries = [];
+
+    public static void Reset() => Entries.Clear();
+
+    /// <summary>The entries as they are sent (no "_had"), or null when there are none.</summary>
+    public static JsonArray? Take() => Strip(Entries);
+
+    /// <summary>A saved copy of <paramref name="help"/> made fit to send, or null when it holds nothing.</summary>
+    public static JsonArray? ForUpload(JsonArray? help) => help == null ? null : Strip(help.OfType<JsonObject>());
+
+    /// <summary>The entries as the checkpoint keeps them, "_had" included, or null when there are none.</summary>
+    public static JsonArray? Snapshot()
+    {
+        if (Entries.Count == 0) return null;
+        JsonArray all = [];
+        foreach (JsonObject e in Entries) all.Add(e.DeepClone());
+        return all;
+    }
+
+    internal static void Restore(JsonArray? help)
+    {
+        if (help == null) return;
+        foreach (JsonObject e in help.OfType<JsonObject>())
+            if (Entries.Count < MaxEntries) Entries.Add((JsonObject)e.DeepClone());
+    }
+
+    private static JsonArray? Strip(IEnumerable<JsonObject> entries)
+    {
+        JsonArray all = [];
+        foreach (JsonObject e in entries)
+        {
+            JsonObject copy = (JsonObject)e.DeepClone();
+            copy.Remove(Had);
+            all.Add(copy);
+        }
+        return all.Count == 0 ? null : all;
+    }
+
+    /// <summary>Notes that help was asked for on a screen of cards. Returns false when it adds nothing (the same
+    /// cards were asked about already on this floor, or the run's entries are full).</summary>
+    /// <param name="kind">"card", "shop" or "grid".</param>
+    /// <param name="skip">Skipping was the suggestion; kept for "card" only.</param>
+    /// <param name="deckCount">How many of a card the deck holds now.</param>
+    public static bool Card(string kind, int floor, IReadOnlyList<HelpOption> options, bool skip,
+        Func<string, int> deckCount)
+    {
+        if (Entries.Count >= MaxEntries) return false;
+        List<HelpOption> shown = options.Take(MaxOptions).ToList();
+        string key = string.Join("|", shown.Select(o => o.Id));
+        if (Entries.Any(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor && Key(e) == key)) return false;
+        Resolve(deckCount);
+
+        JsonArray list = [];
+        JsonObject had = [];
+        foreach (HelpOption o in shown)
+        {
+            if (o.Upgrade <= 0 && o.Mark == null)
+            {
+                list.Add(o.Id);
+            }
+            else
+            {
+                JsonObject one = new() { ["id"] = o.Id };
+                if (o.Upgrade > 0) one["upgrade"] = o.Upgrade;
+                if (o.Mark != null) one["mark"] = o.Mark;
+                list.Add(one);
+            }
+            had[o.Id] = deckCount(o.Id);
+        }
+        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list };
+        if (skip && kind == "card") entry["skip"] = true;
+        entry[Had] = had;
+        Entries.Add(entry);
+        return true;
+    }
+
+    /// <summary>Notes that help was asked for on the map. Returns false when this floor of this act has an entry
+    /// already, or the run's entries are full.</summary>
+    /// <param name="options">The nodes the player can move to, as (row, col).</param>
+    /// <param name="elites">The first step of the route with the most elites, or null.</param>
+    /// <param name="safe">The first step of the route with the fewest fights, or null.</param>
+    /// <param name="warned">The elites worth a warning, with "red" or "yellow".</param>
+    public static bool Map(int floor, int act, IReadOnlyList<(int Row, int Col)> options, (int Row, int Col)? elites,
+        (int Row, int Col)? safe, IReadOnlyList<(int Row, int Col, string Tint)> warned, Func<string, int> deckCount)
+    {
+        if (Entries.Count >= MaxEntries) return false;
+        if (Entries.Any(e => (string?)e["kind"] == "map" && (int?)e["floor"] == floor && (int?)e["act"] == act))
+            return false;
+        Resolve(deckCount);
+
+        JsonArray next = [];
+        foreach (var (row, col) in options) next.Add(new JsonArray(row, col));
+        JsonArray warnings = [];
+        foreach (var (row, col, tint) in warned) warnings.Add(new JsonArray(row, col, tint));
+        JsonObject entry = new() { ["kind"] = "map", ["floor"] = floor, ["act"] = act, ["options"] = next };
+        if (elites is { } e) entry["elites"] = new JsonArray(e.Row, e.Col);
+        if (safe is { } s) entry["safe"] = new JsonArray(s.Row, s.Col);
+        entry["warned"] = warnings;
+        Entries.Add(entry);
+        return true;
+    }
+
+    /// <summary>The player moved to a node: it is what the latest map entry led to, if that one is of this act and
+    /// has no answer yet. Returns whether it was filled.</summary>
+    public static bool Moved(int act, int row, int col)
+    {
+        JsonObject? last = Entries.LastOrDefault(e => (string?)e["kind"] == "map");
+        if (last == null || (int?)last["act"] != act || last["taken"] != null) return false;
+        last["taken"] = new JsonArray(row, col);
+        return true;
+    }
+
+    /// <summary>Works out "taken" for every card entry that has none yet, from the cards the deck gained since it
+    /// was made, and drops its "_had".</summary>
+    public static void Resolve(Func<string, int> deckCount)
+    {
+        foreach (JsonObject e in Entries)
+        {
+            if (e[Had] is not JsonObject had) continue;
+            string kind = (string?)e["kind"] ?? "";
+            JsonArray taken = [];
+            foreach (var (id, was) in had)
+                if (deckCount(id) > (int?)was) taken.Add(id);
+            if (taken.Count == 0 && kind == "card") taken.Add("SKIP");
+            e["taken"] = taken;
+            e.Remove(Had);
+        }
+    }
+
+    private static string Key(JsonObject e) => string.Join("|",
+        (e["options"] as JsonArray ?? []).Select(o => o is JsonObject one ? (string?)one["id"] : (string?)o));
+}

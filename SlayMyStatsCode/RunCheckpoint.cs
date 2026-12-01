@@ -34,6 +34,7 @@ internal static class RunCheckpoint
         if (path == _path) return;
 
         MapLog.Reset();
+        HelpLog.Reset();
         EventLog.Reset();
         _path = path;
         _lastFight = null;
@@ -45,6 +46,7 @@ internal static class RunCheckpoint
             _writes.Wait();     // a save from before the quit may still be on its way to the files
             CheckpointFile.Saved saved = CheckpointFile.Read(path);
             MapLog.Restore(saved.Maps);
+            HelpLog.Restore(saved.Help);
             EventLog.Restore(saved.Telemetry, saved.LogInOwnFile);
             _lastFight = saved.LastFight;
         }
@@ -84,6 +86,7 @@ internal static class RunCheckpoint
             JsonObject small = new()
             {
                 ["maps"] = MapLog.Take(),
+                ["help"] = HelpLog.Snapshot(),
                 ["lastFight"] = _lastFight,
                 ["truncated"] = EventLog.Truncated,
                 ["mods"] = mods?.DeepClone()
