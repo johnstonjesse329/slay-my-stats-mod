@@ -85,6 +85,7 @@ public static class CardAdvicePatch
                                                      c.EnergyCost.Canonical >= SolveLists.CostlyAttack);
         int ascension = state.AscensionLevel;
         string? ring = me.Relics.FirstOrDefault(r => r.Id.ToString() == PickReasons.RainbowRing)?.Title.GetFormattedText();
+        string? planner = me.Deck.Cards.FirstOrDefault(c => c.Id.ToString() == PickReasons.MasterPlanner)?.Title;
         int addedBlock = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic &&
             (c.GainsBlock || (Solves?.OnList("block", c.Id.ToString()) ?? false)));
         int blockCards = me.Deck.Cards.Count(c => c.GainsBlock);
@@ -102,6 +103,8 @@ public static class CardAdvicePatch
             bool unfed = table != null && LiveRun.Unfed(table, card, PickReasons.Boost, PickReasons.NotALink);
             with = PickReasons.RingFit(with, ring, card.Type == CardType.Power, card.EnergyCost.CostsX,
                 card.EnergyCost.Canonical, unfed);
+            with = PickReasons.PlannerFit(with, planner, card.Type == CardType.Skill, card.EnergyCost.CostsX,
+                card.EnergyCost.Canonical);
             int fed = table != null ? LiveRun.Feeders(table, card, PickReasons.Boost, PickReasons.NotALink) : -1;
             return (card, PickReasons.Judge(card.Title,
                 with,

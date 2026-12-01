@@ -71,11 +71,14 @@ public static class Advice
             int fed = Synergy.Feeders(table, card, have, PickReasons.Boost, PickReasons.NotALink);
             bool sly = cardData?[card.Id]?["keywords"] is JsonArray words && words.Any(w => (string?)w == "Sly");
             bool unfed = Synergy.Unfed(table, card, have, PickReasons.Boost, PickReasons.NotALink);
+            string? planner = have.FirstOrDefault(i => i.Id == PickReasons.MasterPlanner)?.Name;
             return PickReasons.Judge(card.Name,
-                PickReasons.RingFit(PickReasons.With(links).Concat(have.Where(i => !i.Relic && helpers.Contains(i.Id))
+                PickReasons.PlannerFit(PickReasons.RingFit(PickReasons.With(links).Concat(have.Where(i => !i.Relic && helpers.Contains(i.Id))
                     .Select(i => i.Name)).Distinct().ToList(), ring,
                     (string?)cardData?[card.Id]?["type"] == "Power", (bool)(cardData?[card.Id]?["costsX"] ?? false),
-                    (int)(cardData?[card.Id]?["energy"] ?? cost), unfed),
+                    (int)(cardData?[card.Id]?["energy"] ?? cost), unfed), planner,
+                    (string?)cardData?[card.Id]?["type"] == "Skill", (bool)(cardData?[card.Id]?["costsX"] ?? false),
+                    (int)(cardData?[card.Id]?["energy"] ?? cost)),
                 needs,
                 lists?.Covered(card.Id, deck, relics) ?? false, lists?.Listed(card.Id) ?? false, cost >= 2,
                 Synergy.CanLink(table, card, PickReasons.NotALink), act,
@@ -193,6 +196,12 @@ public static class Advice
             PickReasons.RingFit([], "Ring", true, true, 0).Count == 0 &&
             PickReasons.RingFit([], "Ring", true, false, 1, unfed: true).Count == 0 &&
             PickReasons.RingFit(["Ring"], null, false, false, 0).SequenceEqual(["Ring"]));
+        Check("planner: a Skill costing 2 or more pairs with Master Planner, named first",
+            PickReasons.PlannerFit(["x"], "Planner", true, false, 3).SequenceEqual(["Planner", "x"]) &&
+            PickReasons.PlannerFit(["x"], "Planner", true, false, 1).SequenceEqual(["x"]) &&
+            PickReasons.PlannerFit(["x"], "Planner", false, false, 3).SequenceEqual(["x"]) &&
+            PickReasons.PlannerFit(["x"], "Planner", true, true, 3).SequenceEqual(["x"]) &&
+            PickReasons.PlannerFit(["x"], null, true, false, 3).SequenceEqual(["x"]));
         Check("plain block: a Block card fills a need until the deck has added one",
             SolveLists.NeedsPlainBlock(true, 0) && !SolveLists.NeedsPlainBlock(true, 1) &&
             !SolveLists.NeedsPlainBlock(false, 0) &&
