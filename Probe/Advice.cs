@@ -74,6 +74,7 @@ public static class Advice
         int addedBlock = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" &&
                                           (Blocks(id) || (lists?.OnList("block", id) ?? false)));
         int blockCards = deck.Count(Blocks);
+        bool thinTarget = deck.Any(id => PickReasons.ThinTarget(id, (string?)cardData?[id]?["type"] == "Curse"));
         return offered.Select(o =>
         {
             SynergyItem card = o.Card;
@@ -121,7 +122,8 @@ public static class Advice
                 card.Id == PickReasons.VoidForm,
                 PickReasons.Situational.Contains(card.Id),
                 deck.Contains(card.Id),
-                PickReasons.Gambles.Contains(card.Id));
+                PickReasons.Gambles.Contains(card.Id),
+                thinTarget && PickReasons.Thinners.Contains(card.Id));
         }).ToList();
     }
 
@@ -253,6 +255,15 @@ public static class Advice
             PickReasons.Judge("A", [], [], false, false, false, false, 3).State == PickState.TooLate &&
             PickReasons.Judge("A", [], [], false, false, false, false, 2, gamble: true, manyCopies: true).State == PickState.Plain &&
             PickReasons.Words([new CardReasons("A", [], [], PickState.Gamble)]).EndsWith("[gold]A[/gold]: " + PickReasons.GambleLine));
+        Check("thin: BEGONE! is yellow while the deck holds a Strike or a curse, late too; a green mark stays",
+            PickReasons.Thinners.Contains("CARD.BEGONE") && PickReasons.ThinTarget("CARD.STRIKE_REGENT", false) &&
+            PickReasons.ThinTarget("CARD.CLUMSY", true) && !PickReasons.ThinTarget("CARD.DEFEND_REGENT", false) &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 1, thin: true).State == PickState.Thin &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 3, thin: true).State == PickState.Thin &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 3).State == PickState.TooLate &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 3, thin: true, manyCopies: true).State != PickState.Thin &&
+            PickReasons.Judge("A", ["x"], ["damage"], false, true, false, true, 1, thin: true).Green &&
+            PickReasons.Words([new CardReasons("A", [], [], PickState.Thin)]).EndsWith("[gold]A[/gold]: " + PickReasons.ThinLine));
         Check("forge: a Forge card is speculative until 2 other owned cards Forge or use the blade",
             Synergy.ForgeEarly(regent, RC("SPOILS"), [], 2) && Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("REFINE")], 2) &&
             Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("SPOILS"), RC("REFINE")], 2) &&

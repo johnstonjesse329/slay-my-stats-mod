@@ -307,6 +307,8 @@ public enum PickState
     SecondCopy,
     /// <summary>A gamble at any point of the run, never too late (yellow).</summary>
     Gamble,
+    /// <summary>Nothing else marks it, but it turns a weak card the deck still holds into a better one (yellow).</summary>
+    Thin,
 }
 
 /// <summary>Why an offered card might be picked: the deck's cards and relics it links with, and the needs it fills.</summary>
@@ -357,6 +359,15 @@ public static class PickReasons
     // Draft wording, for the owner to approve (owner, 2026-12-01, Hidden Gem: "That's a speculative (risk) any time
     // card. Better with smaller decks under 30 cards for sure. Probably 25 even").
     public const string GambleLine = "a gamble; better in a small deck";
+    // Draft wording, for the owner to approve (owner, 2026-12-01: "Begone is good to thin the deck to play better
+    // cards faster when you still have basic strikes, curses, or fight enemies where they put damaging cards into
+    // your deck like wither").
+    public const string ThinLine = "swaps a Strike or curse for a better card";
+    /// <summary>Cards that thin the deck in a fight. Only the ones the owner named so far.</summary>
+    public static readonly HashSet<string> Thinners = ["CARD.BEGONE"];
+    /// <summary>True for a card worth thinning away: a starting Strike or a curse. Cards an enemy adds in a fight
+    /// cannot be known at a reward.</summary>
+    public static bool ThinTarget(string id, bool curse) => curse || id.StartsWith("CARD.STRIKE_");
     /// <summary>Cards the owner called a gamble worth a look at any time. Only the ones named so far.</summary>
     public static readonly HashSet<string> Gambles = ["CARD.HIDDEN_GEM"];
     /// <summary>Cards the owner called situational for their play condition. Only the ones named so far.</summary>
@@ -417,6 +428,8 @@ public static class PickReasons
     /// <param name="manyCopies">The deck already holds <see cref="CopiesPlenty"/> copies of it: no mark.</param>
     /// <param name="situational">Only works under a play condition (<see cref="Situational"/>): green becomes yellow.</param>
     /// <param name="gamble">A gamble at any time (<see cref="Gambles"/>): always yellow.</param>
+    /// <param name="thin">A thinning card (<see cref="Thinners"/>) offered to a deck that still holds a Strike or a
+    /// curse (<see cref="ThinTarget"/>): yellow when nothing else marks it.</param>
     /// <param name="heldCopy">The deck already holds a copy: green becomes yellow.</param>
     /// <param name="starStarved">A Star-cost card with too few Star makers behind it (<see cref="Synergy.StarStarved"/>): no mark.</param>
     /// <param name="forgeEarly">A Forge card in a deck that does not lean on Forge yet (<see cref="Synergy.ForgeEarly"/>):
@@ -429,7 +442,8 @@ public static class PickReasons
         bool enough = false, int fed = -1, bool noTarget = false, bool attackCheap = false, bool ownedPower = false,
         bool xStarved = false, bool manyCopies = false, bool noPayoff = false, bool lateCommon = false,
         bool freePower = false, bool starStarved = false, bool forgeEarly = false,
-        bool voidForm = false, bool situational = false, bool heldCopy = false, bool gamble = false)
+        bool voidForm = false, bool situational = false, bool heldCopy = false, bool gamble = false,
+        bool thin = false)
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark (owner,
         // 2026-12-01: "It's definitely not too late for hidden gem. That's a speculative (risk) any time card").
@@ -439,7 +453,10 @@ public static class PickReasons
             forgeEarly, voidForm);
         // A green card drops to a soft recommendation when it only works under a play condition, or when the deck
         // already holds one (owner, 2026-12-01: "Yellow for both I think").
-        if (!found.Green) return found;
+        if (!found.Green)
+            return thin && !manyCopies && found.State is PickState.Plain or PickState.TooLate
+                ? new(name, [], [], PickState.Thin)
+                : found;
         if (situational) return new(name, [], [], PickState.Situational);
         return heldCopy ? new(name, [], [], PickState.SecondCopy) : found;
     }
@@ -577,6 +594,7 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.Situational).Select(c => Line(c.Name, SituationalLine)))
             .Concat(cards.Where(c => c.State == PickState.SecondCopy).Select(c => Line(c.Name, SecondCopyLine)))
             .Concat(cards.Where(c => c.State == PickState.Gamble).Select(c => Line(c.Name, GambleLine)))
+            .Concat(cards.Where(c => c.State == PickState.Thin).Select(c => Line(c.Name, ThinLine)))
             .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, TooLateLine)))
             .ToList();
         return lines.Count == 0 ? Nothing : string.Join("\n", lines);
