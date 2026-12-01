@@ -155,6 +155,10 @@ public static class Advice
         Check("state: an X-cost card with little energy behind it is never marked",
             PickReasons.Judge("A", ["x"], ["damage"], false, true, true, true, 2, xStarved: true).State == PickState.Plain &&
             PickReasons.Judge("A", ["x"], [], false, true, true, true, 2).State == PickState.PaysOff);
+        Check("covered: a covered card the deck feeds from 2 sources keeps its mark",
+            PickReasons.Judge("A", ["x", "y"], ["draw"], true, true, true, true, 2, fed: 2).State == PickState.Need &&
+            PickReasons.Judge("A", ["x"], ["draw"], true, true, true, true, 2, fed: 1).State == PickState.Plain &&
+            PickReasons.Judge("A", [], ["damage"], true, true, true, true, 2).State == PickState.Plain);
         Check("ring: Rainbow Ring pairs with a cheap Power and nothing else",
             PickReasons.RingFit(["Ring", "x"], "Ring", false, false, 0).SequenceEqual(["x"]) &&
             PickReasons.RingFit([], "Ring", true, false, 1).SequenceEqual(["Ring"]) &&
