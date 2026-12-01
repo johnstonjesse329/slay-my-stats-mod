@@ -114,7 +114,7 @@ public static class MapVisitPatch
                 MapCoord to = state.VisitedMapCoords[^1];
                 HelpLog.Moved(state.CurrentActIndex, to.row, to.col);
             }
-            if (CardAdvicePatch.DeckCounts() is { } deck) HelpLog.Resolve(deck);
+            if (CardAdvicePatch.DeckCounts() is { } deck) HelpLog.Resolve(deck, moved: true);
         }
         catch (Exception e) { MainFile.Logger.Error($"Help log couldn't note the move: {e}"); }
     }
