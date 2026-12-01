@@ -57,7 +57,8 @@ public static class CardTipPatch
                     is { } choice)
                 blocks.Add(Words(choice));
             else if (model != null && settings.CardStats &&
-                Rates.Of(pack.Data, multiplayer, model.Id.ToString(), model is RelicModel) is { } rates)
+                Rates.Of(pack.Data, multiplayer, model.Id.ToString(), model is RelicModel,
+                    RunManager.Instance.DebugOnlyGetState()?.CurrentActIndex + 1) is { } rates)
                 blocks.Add(Words(rates));
             if (model != null && settings.SynergyHints && pack.Synergy is { } table && LiveRun.Synergy(table, model) is { } synergy)
                 blocks.Add(Words(synergy));
@@ -128,6 +129,7 @@ public static class CardTipPatch
         List<string> lines = [];
         if (rates.Win is { } win) lines.Add($"Win rate: [blue]{win}%[/blue]");
         if (rates.Pick is { } pick) lines.Add($"Pick rate: [blue]{pick}%[/blue]");
+        if (rates.ActPick is { } actPick) lines.Add($"Act {rates.Act} pick rate: [blue]{actPick}%[/blue]");
         return string.Join("\n", lines);
     }
 

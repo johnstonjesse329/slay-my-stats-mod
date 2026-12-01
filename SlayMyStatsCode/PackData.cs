@@ -67,6 +67,11 @@ public sealed class Lane
     [JsonPropertyName("relics")] public Dictionary<string, int[]> Relics { get; init; } = [];
     [JsonPropertyName("picks")] public Dictionary<string, CharacterPicks> Picks { get; init; } = [];
 
+    /// <summary>The same picks split by act ("1" to "3"), counting only the offers made in that act. Empty in a
+    /// snapshot from before the split.</summary>
+    [JsonPropertyName("actPicks")]
+    public Dictionary<string, Dictionary<string, CharacterPicks>> ActPicks { get; init; } = [];
+
     /// <summary>Event choices by event id, all characters together: first page in "o", later pages in "s".</summary>
     [JsonPropertyName("events")] public Dictionary<string, EventChoices> Events { get; init; } = [];
 }

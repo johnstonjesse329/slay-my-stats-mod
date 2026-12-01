@@ -132,10 +132,17 @@ public static class Stats
         PackData rated = JsonSerializer.Deserialize<PackData>("""
             {"v":1,"lanes":{"solo":{"cards":{"A":[200,81],"B":[19,19]},"relics":{"R":[20,5]},
               "picks":{"X":{"cards":{"A":[3,0,15,0],"B":[1,0,19,0]},"relics":{}},
-                       "Y":{"cards":{"A":[7,0,25,0]},"relics":{}}}}}}
+                       "Y":{"cards":{"A":[7,0,25,0]},"relics":{}}},
+              "actPicks":{"1":{"X":{"cards":{"A":[2,0,10,0]},"relics":{}},"Y":{"cards":{"A":[6,0,10,0]},"relics":{}}},
+                          "2":{"X":{"cards":{"A":[1,0,5,0]},"relics":{}}}}}}}
             """)!;
         Check("rates: wins and picks summed over characters", Rates.Of(rated, false, "A", false) == new Rates(41, 25));
         Check("rates: under 20 runs and offers shows nothing", Rates.Of(rated, false, "B", false) == null);
+        Check("rates: an act's pick rate from that act's offers, summed over characters",
+            Rates.Of(rated, false, "A", false, 1) == new Rates(41, 25, 40, 1));
+        Check("rates: an act with under 20 offers, or none in the snapshot, adds nothing",
+            Rates.Of(rated, false, "A", false, 2) == new Rates(41, 25) &&
+            Rates.Of(rated, false, "A", false, 3) == new Rates(41, 25));
         Check("rates: a relic with no offers shows its win rate", Rates.Of(rated, false, "R", true) == new Rates(25, null));
         Check("rates: an unknown id or missing lane shows nothing",
             Rates.Of(rated, false, "Z", false) == null && Rates.Of(rated, true, "A", false) == null);
@@ -353,12 +360,14 @@ public static class Stats
         string user = Path.Combine(root, "user");
         string config = Path.Combine(user, "config.json");
         DisplaySettings Read() => DisplaySettings.Read(user, log.Add);
-        Check("new config: everything on", Read() == new DisplaySettings(true, true, true, true) &&
+        Check("new config: everything on", Read() == new DisplaySettings(true, true, true, true, true) &&
                                            File.ReadAllText(config).Contains("\"showSynergyHints\": true"));
         File.WriteAllText(config, "{\"uploadsEnabled\": true}");
-        Check("a config from before these keys: everything on", Read() == new DisplaySettings(true, true, true, true));
+        Check("a config from before these keys: everything on", Read() == new DisplaySettings(true, true, true, true, true));
         File.WriteAllText(config, "{// mine\n\"uploadsEnabled\": false, \"showRunStrength\": false,}");
-        Check("one switched off, uploads off", Read() == new DisplaySettings(true, false, true, true));
+        Check("one switched off, uploads off", Read() == new DisplaySettings(true, false, true, true, true));
+        File.WriteAllText(config, "{\"showCardSuggestions\": false}");
+        Check("card suggestions switched off, the rest on", Read() == new DisplaySettings(true, true, true, true, false));
         File.WriteAllText(config, "{\"showCardStats\": \"no\"}");
         Check("wrong kind of value: all off, with the notice", !Read().Any && UploadSettings.Notice != null);
         File.WriteAllText(config, "{,,");
