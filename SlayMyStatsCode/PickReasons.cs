@@ -344,14 +344,17 @@ public static class PickReasons
     /// -1 when it depends on nothing or is unknown. 1 to <see cref="FedSources"/> - 1 makes it barely fed.</param>
     /// <param name="noTarget">A discount card with no costly Attack in the deck (<see cref="SolveLists.NoTarget"/>).</param>
     /// <param name="attackCheap">Gets cheaper with Attacks, act 1, Attack-heavy deck (<see cref="SolveLists.CheapWithAttacks"/>).</param>
+    /// <param name="manyCopies">The deck already holds <see cref="CopiesPlenty"/> copies of it: no mark.</param>
     /// <param name="xStarved">An X-cost card with too little energy behind it (<see cref="SolveLists.XStarved"/>): no mark.</param>
     /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
     /// reason is a pairing then gets no mark. A need it fills keeps its mark.</param>
     public static CardReasons Judge(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
         bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed = false, bool soft = false,
         bool enough = false, int fed = -1, bool noTarget = false, bool attackCheap = false, bool ownedPower = false,
-        bool xStarved = false)
+        bool xStarved = false, bool manyCopies = false)
     {
+        // A third copy is never marked (owner, 2026-12-01: "I already have two acrobatics").
+        if (manyCopies) return new(name, [], []);
         // A covered card the deck feeds well is still a candidate (owner, 2026-12-01: Reflex with plenty of discard
         // and one strong draw card held). One that depends on nothing (Demon Form) stays unmarked.
         if (covered && fed < FedSources) return new(name, [], []);
@@ -374,6 +377,9 @@ public static class PickReasons
         if (canLink) return new(name, [], [], costsTwoOrMore ? PickState.Speculative : PickState.Plain);
         return new(name, [], [], listed ? PickState.Plain : PickState.TooLate);
     }
+
+    // Draft number, for the owner to approve: with this many copies in the deck, another copy gets no mark.
+    public const int CopiesPlenty = 2;
 
     /// <summary>The relic that pays out for an Attack, a Skill and a Power played in one turn.</summary>
     public const string RainbowRing = "RELIC.RAINBOW_RING";

@@ -116,7 +116,8 @@ public static class CardAdvicePatch
                 Solves?.NoTarget(id, costlyAttacks) ?? false,
                 Solves?.CheapWithAttacks(id, act, attacks, deck.Count) ?? false,
                 card.Type == CardType.Power && deck.Contains(id),
-                Solves?.XStarved(card.EnergyCost.CostsX, deck, relics) ?? false));
+                Solves?.XStarved(card.EnergyCost.CostsX, deck, relics) ?? false,
+                deck.Count(c => c == id) >= PickReasons.CopiesPlenty));
         }).ToList());
     }
 
