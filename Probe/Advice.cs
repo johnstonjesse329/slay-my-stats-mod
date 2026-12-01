@@ -42,6 +42,24 @@ public static class Advice
                 Relic: id.StartsWith("RELIC.", StringComparison.Ordinal), Upgraded: id.EndsWith('+'));
         }
         List<SynergyItem> have = owned.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Item).ToList();
+        List<CardReasons> judged = Judge(lists, table, cardData, character, have,
+            offered.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(text => (Item(text), text.Contains('@') ? int.Parse(text.Split('@')[1]) : 1)).ToList(),
+            act, ascension, floor);
+        foreach (CardReasons card in judged) Console.WriteLine($"{card.Name}: {card.State}");
+        Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
+        Console.WriteLine(PickReasons.Words(judged));
+        if (cardData == null) Console.WriteLine("(no card_data.json given: no-costly-attack and cheap-with-attacks rules not checked)");
+        return 0;
+    }
+
+    /// <summary>What the suggestions say about each offered card for a deck and relics, as the mod judges a reward
+    /// screen in the game (CardAdvicePatch), with card facts read from card_data.json instead of the game.</summary>
+    /// <param name="have">The deck and relics.</param>
+    /// <param name="offered">Each offered card and its energy cost, used when card_data has no cost for it.</param>
+    public static List<CardReasons> Judge(SolveLists? lists, JsonObject table, JsonObject? cardData, string character,
+        List<SynergyItem> have, IReadOnlyList<(SynergyItem Card, int Cost)> offered, int act, int ascension, int floor)
+    {
         List<string> deck = have.Where(i => !i.Relic).Select(i => i.Id).ToList();
         List<string> relics = have.Where(i => i.Relic).Select(i => i.Id).ToList();
         int attacks = 0, costlyAttacks = 0;
@@ -56,10 +74,10 @@ public static class Advice
         int addedBlock = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" &&
                                           (Blocks(id) || (lists?.OnList("block", id) ?? false)));
         int blockCards = deck.Count(Blocks);
-        List<CardReasons> judged = offered.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(text =>
+        return offered.Select(o =>
         {
-            SynergyItem card = Item(text);
-            int cost = text.Contains('@') ? int.Parse(text.Split('@')[1]) : 1;
+            SynergyItem card = o.Card;
+            int cost = o.Cost;
             IReadOnlyList<string> needs = lists?.Solved(character, card.Id, act, deck, relics) ?? [];
             if (cardData != null && SolveLists.NeedsPlainBlock(Blocks(card.Id), addedBlock))
                 needs = [.. needs, SolveLists.PlainBlock];
@@ -97,11 +115,6 @@ public static class Advice
                 PickReasons.LateCommon((string?)cardData?[card.Id]?["rarity"] == "Common", floor),
                 PickReasons.FreePower((string?)cardData?[card.Id]?["type"] == "Power", sly, fed));
         }).ToList();
-        foreach (CardReasons card in judged) Console.WriteLine($"{card.Name}: {card.State}");
-        Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
-        Console.WriteLine(PickReasons.Words(judged));
-        if (cardData == null) Console.WriteLine("(no card_data.json given: no-costly-attack and cheap-with-attacks rules not checked)");
-        return 0;
     }
 
     public static int SelfTest()
