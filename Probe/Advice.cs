@@ -78,7 +78,8 @@ public static class Advice
         {
             SynergyItem card = o.Card;
             int cost = o.Cost;
-            IReadOnlyList<string> needs = lists?.Solved(character, card.Id, act, deck, relics) ?? [];
+            IReadOnlyList<string> needs = lists?.Solved(character, card.Id, act, deck, relics,
+                Synergy.StarShort(table, have)) ?? [];
             if (cardData != null && SolveLists.NeedsPlainBlock(Blocks(card.Id), addedBlock))
                 needs = [.. needs, SolveLists.PlainBlock];
             else if (cardData != null && SolveLists.NeedsMoreBlock(Blocks(card.Id), blockCards))
@@ -215,6 +216,13 @@ public static class Advice
             !Synergy.StarStarved(regent, RC("SMITH"), [RC("VEN"), RC("SOLAR"), right], 5) &&
             !Synergy.StarStarved(regent, RC("SMITH"), [RC("VEN"), RC("VEN"), RC("SOLAR"), right], 6) &&
             PickReasons.Judge("A", ["x"], ["damage"], false, true, false, true, 1, starStarved: true).State == PickState.Plain);
+        Check("stars: a deck with as many Star-cost cards as Star makers is short, and the Stars need reopens",
+            Synergy.StarShort(regent, [RC("FALL"), RC("GAMMA"), RC("VEN"), right]) &&
+            !Synergy.StarShort(regent, [RC("FALL"), RC("GAMMA"), RC("VEN"), RC("SOLAR"), right]) &&
+            !Synergy.StarShort(regent, [RC("VEN")]) && !Synergy.StarShort(regent, []) &&
+            string.Join(",", lists.Solved("REGENT", "GENESIS", 1, ["GENESIS"], [])) == "" &&
+            string.Join(",", lists.Solved("REGENT", "GENESIS", 1, ["GENESIS"], [], starShort: true)) == "stars" &&
+            string.Join(",", lists.Solved("IRONCLAD", "GENESIS", 1, ["GENESIS"], [], starShort: true)) == "");
         Check("forge: a Forge card is speculative until 2 other owned cards Forge or use the blade",
             Synergy.ForgeEarly(regent, RC("SPOILS"), [], 2) && Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("REFINE")], 2) &&
             Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("SPOILS"), RC("REFINE")], 2) &&
