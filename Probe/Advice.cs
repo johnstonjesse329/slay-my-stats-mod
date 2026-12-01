@@ -117,7 +117,8 @@ public static class Advice
                 PickReasons.FreePower((string?)cardData?[card.Id]?["type"] == "Power", sly, fed),
                 Synergy.StarStarved(table, card, have, (int)(cardData?[card.Id]?["stars"] ?? 0),
                     SolveLists.StarsPerMaker),
-                Synergy.ForgeEarly(table, card, have, SolveLists.ForgeCommitted));
+                Synergy.ForgeEarly(table, card, have, SolveLists.ForgeCommitted),
+                card.Id == PickReasons.VoidForm);
         }).ToList();
     }
 
@@ -223,6 +224,12 @@ public static class Advice
             string.Join(",", lists.Solved("REGENT", "GENESIS", 1, ["GENESIS"], [])) == "" &&
             string.Join(",", lists.Solved("REGENT", "GENESIS", 1, ["GENESIS"], [], starShort: true)) == "stars" &&
             string.Join(",", lists.Solved("IRONCLAD", "GENESIS", 1, ["GENESIS"], [], starShort: true)) == "");
+        Check("void form: yellow with its own line when nothing else marks it; a held copy stays unmarked",
+            PickReasons.Judge("V", [], [], false, true, true, true, 1, voidForm: true).State == PickState.FreePlays &&
+            PickReasons.Judge("V", [], [], false, true, true, true, 3, voidForm: true).State == PickState.FreePlays &&
+            PickReasons.Judge("V", ["x"], [], false, true, true, true, 1, voidForm: true).State == PickState.PaysOff &&
+            PickReasons.Judge("V", [], [], false, true, true, true, 1, voidForm: true, ownedPower: true).State == PickState.Plain &&
+            PickReasons.Words([new CardReasons("V", [], [], PickState.FreePlays)]).EndsWith("[gold]V[/gold]: " + PickReasons.FreePlaysLine));
         Check("forge: a Forge card is speculative until 2 other owned cards Forge or use the blade",
             Synergy.ForgeEarly(regent, RC("SPOILS"), [], 2) && Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("REFINE")], 2) &&
             Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("SPOILS"), RC("REFINE")], 2) &&

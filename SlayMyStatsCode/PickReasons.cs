@@ -299,6 +299,8 @@ public enum PickState
     NoTarget,
     /// <summary>Act 1, gets cheaper with Attacks and the deck is mostly Attacks; otherwise plain (yellow).</summary>
     AttackCheap,
+    /// <summary>Void Form with no other reason to take it: free plays against a whole turn to play it (yellow).</summary>
+    FreePlays,
 }
 
 /// <summary>Why an offered card might be picked: the deck's cards and relics it links with, and the needs it fills.</summary>
@@ -338,6 +340,10 @@ public static class PickReasons
     public const string BarelyFedLine = "only 1 card in your deck feeds it";
     public const string NoTargetLine = "no costly attack for it yet";
     public const string AttackCheapLine = "cheap with your attacks";
+    // Draft wording, for the owner to approve (owner, 2026-12-01: "The benefit of void form is having 2 completely
+    // free cards. The challenge is like all character powers - 3 energy (all a standard turn) to get it into play").
+    public const string FreePlaysLine = "2 free cards each turn, but a whole turn to play";
+    public const string VoidForm = "CARD.VOID_FORM";
     private static readonly Dictionary<string, string> Solve = new()
     {
         ["damage"] = "strong pick for damage scaling",
@@ -402,7 +408,8 @@ public static class PickReasons
         bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed = false, bool soft = false,
         bool enough = false, int fed = -1, bool noTarget = false, bool attackCheap = false, bool ownedPower = false,
         bool xStarved = false, bool manyCopies = false, bool noPayoff = false, bool lateCommon = false,
-        bool freePower = false, bool starStarved = false, bool forgeEarly = false)
+        bool freePower = false, bool starStarved = false, bool forgeEarly = false,
+        bool voidForm = false)
     {
         // A third copy is never marked (owner, 2026-12-01: "I already have two acrobatics").
         if (manyCopies) return new(name, [], []);
@@ -441,6 +448,8 @@ public static class PickReasons
         if (needs.Count > 0) return new(name, with, needs, PickState.Need);
         if (with.Count > 0) return new(name, with, [], PickState.PaysOff);
         if (attackCheap && act == 1) return new(name, [], [], PickState.AttackCheap);
+        // Void Form with nothing else going for it is a soft recommendation (owner, 2026-12-01: "Yellow mark").
+        if (voidForm) return new(name, [], [], PickState.FreePlays);
         if (act < 2) return new(name, [], []);
         // A costly Common nothing owned uses is too late to build around once the run is late.
         if (canLink)
@@ -523,6 +532,7 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.NoTarget).Select(c => Line(c.Name, NoTargetLine)))
             .Concat(cards.Where(c => c.State == PickState.SoftNeed).Select(c => Line(c.Name, SoftLine)))
             .Concat(cards.Where(c => c.State == PickState.AttackCheap).Select(c => Line(c.Name, AttackCheapLine)))
+            .Concat(cards.Where(c => c.State == PickState.FreePlays).Select(c => Line(c.Name, FreePlaysLine)))
             .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, TooLateLine)))
             .ToList();
         return lines.Count == 0 ? Nothing : string.Join("\n", lines);
