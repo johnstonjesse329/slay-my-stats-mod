@@ -178,6 +178,10 @@ public sealed class SolveLists
     /// owned cards and relics Forge or depend on the Sovereign Blade.</summary>
     public const int ForgeCommitted = 2;
 
+    /// <summary>Draft number, for the owner to approve: a Star-cost card needs one Star maker for every this many
+    /// Stars it costs, and one more (6 Stars: 4 makers).</summary>
+    public const int StarsPerMaker = 2;
+
     /// <summary>An X-cost card offered to a deck without Chemical X and with fewer than
     /// <see cref="XEnergySources"/> cards and relics from the energy lists: it gets no mark.</summary>
     public bool XStarved(bool costsX, IEnumerable<string> deck, IEnumerable<string> relics)
