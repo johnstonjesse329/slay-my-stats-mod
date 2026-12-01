@@ -315,6 +315,18 @@ public static class Advice
             Feeders("FNP") == 0 && Feeders("FNP", Card("TREM")) == 1 && Feeders("FNP", Card("TREM"), Card("BURN")) == 2 &&
             Feeders("FNP", Card("TREM"), new SynergyItem("CHARON", "charon", Relic: true)) == 2 &&
             Feeders("SELF", Card("SELF")) == 0 && Feeders("COLOSSUS", Card("BASH")) == -1 && Feeders("BASH") == -1);
+        // A card that changes the Sovereign Blade depends on Forge, whatever its row says it needs.
+        JsonObject blade = JsonNode.Parse("""
+            {"basic":[],
+             "synergy":{"cards":{"PARRY":[["blade upgrades"],[]],"REFINE":[["forge"],[]],
+                          "EDGE":[["blade upgrades","forge"],["forge"]]},"relics":{}}}
+            """)!.AsObject();
+        bool BladeUnfed(string id, params SynergyItem[] owned) =>
+            Synergy.Unfed(blade, Card(id), owned, PickReasons.Boost, PickReasons.NotALink);
+        Check("fed: a Sovereign Blade card is unfed with no Forge in the deck, fed with one, and feeds itself if it Forges",
+            BladeUnfed("PARRY") && !BladeUnfed("PARRY", Card("REFINE")) && !BladeUnfed("EDGE") && !BladeUnfed("REFINE") &&
+            Synergy.Feeders(blade, Card("PARRY"), [], PickReasons.Boost, PickReasons.NotALink) == 0 &&
+            Synergy.Feeders(blade, Card("PARRY"), [Card("REFINE")], PickReasons.Boost, PickReasons.NotALink) == 1);
         CardReasons Barely(string[] with, string[] needs, int fed, int act = 1, bool unfed = false) =>
             PickReasons.Judge("A", with, needs, false, true, false, true, act, unfed: unfed, fed: fed);
         Check("fed: exactly 1 feeder makes a need or pairing card barely fed, overriding Need and PaysOff",
