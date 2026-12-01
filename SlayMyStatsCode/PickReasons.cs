@@ -3,11 +3,12 @@ using System.Text.Json;
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// The cards and relics that count toward a deck need (data/solves.json, built into the .dll): lasting damage,
-/// lasting Block, card draw, and Stars for the Regent. A need is a count: an offered card fills it while the deck's
-/// cards from that list (every copy) plus its relics from that list are under the need's target, in the acts the
-/// need is live. Energy lists are kept in the file but energy is never a need for a card. The file also grades the
-/// listed items: "strong" ones, and "costly" cards that are held back once a strong one is owned (see
+/// The cards that count toward a deck need (data/solves.json, built into the .dll): lasting damage, lasting Block,
+/// card draw, and Stars for the Regent. A need is a count: an offered card fills it while the deck's cards from
+/// that list (every copy) are under the need's target, in the acts the need is live. Relics count toward nothing,
+/// the file's relic lists included: a relic supports strong cards, it doesn't replace them (owner, 2026-12-01),
+/// so its only say is through a synergy link. Energy lists are kept in the file but energy is never a need for a card. The file also grades the
+/// listed items: "strong" ones, and "costly" cards that are held back once a strong card is owned (see
 /// <see cref="Covered"/>). Frost cards count without checking for a free Orb slot. The optional "multi" list is the
 /// attacks that hit every enemy: its target changes by act, and in act 1 below Ascension 8 the need is only a soft
 /// one (<see cref="Soft"/>). No Godot or game code.
@@ -95,36 +96,36 @@ public sealed class SolveLists
     /// <param name="character">"REGENT" or "CHARACTER.REGENT". Stars are only the Regent's.</param>
     /// <param name="act">1 to 3.</param>
     /// <param name="deck">Every card, copies included.</param>
+    /// <param name="relics">Not used: relics don't count toward a target.</param>
     public IReadOnlyList<string> Solved(string character, string card, int act, IEnumerable<string> deck,
         IEnumerable<string> relics)
     {
-        List<string> cards = deck.ToList(), held = relics.ToList();
+        List<string> cards = deck.ToList();
         bool regent = character == "REGENT" || character.EndsWith(".REGENT", StringComparison.Ordinal);
         List<string> open = Gaps.Where(gap => Needs.TryGetValue(gap, out var need) && (gap != "stars" || regent) &&
                                  _cards[gap].Contains(card) && act >= need.FirstAct && act <= need.LastAct &&
-                                 Held(gap, cards, held) < need.Target)
+                                 Held(gap, cards) < need.Target)
             .ToList();
-        if (_cards[Multi].Contains(card) && Held(Multi, cards, held) < MultiTarget[Math.Clamp(act, 1, 3) - 1])
+        if (_cards[Multi].Contains(card) && Held(Multi, cards) < MultiTarget[Math.Clamp(act, 1, 3) - 1])
             open.Add(Multi);
         return open;
     }
 
     /// <summary>
-    /// True for a costly card when, for every list it is on, the deck or relics already hold a strong item from
-    /// that list: the card then gets no suggestion at all.
+    /// True for a costly card when, for every list it is on, the deck already holds a strong card from that list:
+    /// the card then gets no suggestion at all. A relic never holds a card back, a strong one included: it helps
+    /// the deck with the problem, it doesn't do the job for it (owner, 2026-12-01: Kunai adds Block 1 at a time).
     /// </summary>
+    /// <param name="relics">Not used.</param>
     public bool Covered(string card, IEnumerable<string> deck, IEnumerable<string> relics)
     {
         if (!_costly.Contains(card)) return false;
-        List<string> cards = deck.ToList(), held = relics.ToList();
+        List<string> cards = deck.ToList();
         List<string> on = Gaps.Append(Multi).Where(gap => _cards[gap].Contains(card)).ToList();
-        return on.Count > 0 && on.All(gap =>
-            cards.Any(c => _strong.Contains(c) && _cards[gap].Contains(c)) ||
-            (_relics.TryGetValue(gap, out var list) && held.Any(r => _strong.Contains(r) && list.Contains(r))));
+        return on.Count > 0 && on.All(gap => cards.Any(c => _strong.Contains(c) && _cards[gap].Contains(c)));
     }
 
-    private int Held(string gap, List<string> deck, List<string> relics) =>
-        deck.Count(_cards[gap].Contains) + (_relics.TryGetValue(gap, out var list) ? relics.Count(list.Contains) : 0);
+    private int Held(string gap, List<string> deck) => deck.Count(_cards[gap].Contains);
 }
 
 /// <summary>What the suggestions say about an offered card; the outline drawn on it follows from this.</summary>

@@ -73,7 +73,7 @@ public static class Advice
             {"v":2,"damage":["INFLAME","PROWESS","DEMON"],"block":["PROWESS","PLATE"],"energy":["PYRE","DEMON2"],
              "draw":["TRANCE"],"stars":["GENESIS"],"multi":["CLAP","WHIRL"],
              "relics":{"damage":["VAJRA"],"block":["SAI"],"energy":["BREAD"],"draw":["FIDDLE"]},
-             "strong":["INFLAME","VAJRA","BREAD"],"costly":["DEMON","DEMON2"]}
+             "strong":["INFLAME","PYRE","VAJRA","BREAD"],"costly":["DEMON","DEMON2"]}
             """;
         SolveLists lists = SolveLists.Parse(Encoding.UTF8.GetBytes(file))!;
         string[] Many(string id, int n) => Enumerable.Repeat(id, n).ToArray();
@@ -87,10 +87,9 @@ public static class Advice
         Check("needs: block is open until 5, draw until 6",
             Solved("PLATE", deck: Many("PLATE", 4)) == "block" && Solved("PLATE", deck: Many("PLATE", 5)) == "" &&
             Solved("TRANCE", 2, deck: Many("TRANCE", 5)) == "draw" && Solved("TRANCE", 2, deck: Many("TRANCE", 6)) == "");
-        Check("needs: relics on the list count toward the target",
-            Solved("INFLAME", deck: Many("INFLAME", 3), relics: ["VAJRA"]) == "" &&
-            Solved("INFLAME", deck: Many("INFLAME", 3), relics: ["SAI"]) == "damage" &&
-            Solved("PLATE", deck: Many("PLATE", 4), relics: ["SAI"]) == "");
+        Check("needs: a relic never counts toward the target, listed or strong",
+            Solved("INFLAME", deck: Many("INFLAME", 3), relics: ["VAJRA"]) == "damage" &&
+            Solved("PLATE", deck: Many("PLATE", 4), relics: ["SAI"]) == "block");
         Check("needs: damage is live in act 1 only",
             Solved("INFLAME", 1) == "damage" && Solved("INFLAME", 2) == "" && Solved("INFLAME", 3) == "");
         Check("needs: block is live in every act",
@@ -116,11 +115,12 @@ public static class Advice
             PickReasons.Judge("A", ["x"], ["multi"], false, true, false, true, 1, soft: true).State == PickState.PaysOff &&
             PickReasons.Judge("A", [], ["multi"], false, true, false, true, 1).State == PickState.Need &&
             PickReasons.Judge("A", [], [], false, true, false, true, 1, soft: true).State == PickState.Plain);
-        Check("costly: held back once a strong card or relic from its list is owned",
+        Check("costly: held back once a strong card from its list is owned, never by a relic",
             !lists.Covered("DEMON", [], []) && !lists.Covered("DEMON", ["PROWESS", "PLATE"], ["SAI"]) &&
-            lists.Covered("DEMON", ["INFLAME"], []) && lists.Covered("DEMON", [], ["VAJRA"]));
-        Check("costly: a strong item from another list doesn't hold it back",
-            !lists.Covered("DEMON", [], ["BREAD"]) && lists.Covered("DEMON2", [], ["BREAD"]) &&
+            lists.Covered("DEMON", ["INFLAME"], []) && !lists.Covered("DEMON", [], ["VAJRA"]) &&
+            !lists.Covered("DEMON2", [], ["BREAD"]));
+        Check("costly: a strong card from another list doesn't hold it back",
+            !lists.Covered("DEMON", ["PYRE"], []) && lists.Covered("DEMON2", ["PYRE"], []) &&
             !lists.Covered("DEMON2", ["INFLAME"], []));
         Check("costly: a card that isn't costly is never held back", !lists.Covered("PROWESS", ["INFLAME"], ["VAJRA"]));
         Check("file: rubbish, another version or a missing list gives null",
