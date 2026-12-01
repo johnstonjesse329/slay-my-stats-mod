@@ -28,8 +28,11 @@ public static class Advice
     /// upgraded card and @2 after an offered card is its energy cost (1 when left off); names are the ids, as there
     /// is no game here to ask.</summary>
     public static int Preview(string solvesFile, string synergyFile, string character, string owned, string offered,
-        int act = 1, int ascension = 0)
+        int act = 1, int ascension = 0, string? cardDataFile = null)
     {
+        // Card types and costs come from the site's card_data.json when given; without it the two rules that need
+        // them (no costly attack, cheap with attacks) are left out.
+        JsonObject? cardData = cardDataFile == null ? null : JsonNode.Parse(File.ReadAllText(cardDataFile))!.AsObject();
         SolveLists? lists = SolveLists.Parse(File.ReadAllBytes(solvesFile));
         JsonObject table = JsonNode.Parse(File.ReadAllText(synergyFile))!.AsObject();
         SynergyItem Item(string id)
@@ -41,6 +44,14 @@ public static class Advice
         List<SynergyItem> have = owned.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Item).ToList();
         List<string> deck = have.Where(i => !i.Relic).Select(i => i.Id).ToList();
         List<string> relics = have.Where(i => i.Relic).Select(i => i.Id).ToList();
+        int attacks = 0, costlyAttacks = 0;
+        foreach (string id in deck)
+            if (cardData?[id] is { } data && (string?)data["type"] == "Attack")
+            {
+                attacks++;
+                if (!(bool)(data["costsX"] ?? false) && (int)(data["energy"] ?? 0) >= SolveLists.CostlyAttack)
+                    costlyAttacks++;
+            }
         List<CardReasons> judged = offered.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(text =>
         {
             SynergyItem card = Item(text);
@@ -55,11 +66,15 @@ public static class Advice
                 Synergy.Unfed(table, card, have, PickReasons.Boost, PickReasons.NotALink),
                 needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension)),
                 PickReasons.Enough(deck.Contains(card.Id), Synergy.Supply(table, links,
-                    have.Where(i => !i.Relic).ToList())));
+                    have.Where(i => !i.Relic).ToList())),
+                Synergy.Feeders(table, card, have, PickReasons.Boost, PickReasons.NotALink),
+                cardData != null && (lists?.NoTarget(card.Id, costlyAttacks) ?? false),
+                cardData != null && (lists?.CheapWithAttacks(card.Id, act, attacks, deck.Count) ?? false));
         }).ToList();
         foreach (CardReasons card in judged) Console.WriteLine($"{card.Name}: {card.State}");
         Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
         Console.WriteLine(PickReasons.Words(judged));
+        if (cardData == null) Console.WriteLine("(no card_data.json given: no-costly-attack and cheap-with-attacks rules not checked)");
         return 0;
     }
 
@@ -191,6 +206,60 @@ public static class Advice
             PickReasons.Judge("A", [], [], false, false, false, true, 1, unfed: true).State == PickState.Plain &&
             PickReasons.Judge("A", ["x"], [], false, false, false, true, 2, unfed: true).State == PickState.PaysOff &&
             PickReasons.Judge("A", ["x"], ["damage"], true, true, false, true, 2, unfed: true).State == PickState.Plain);
+        // Barely fed: exactly one deck card or relic makes what the card depends on.
+        JsonObject feed = JsonNode.Parse("""
+            {"basic":[],
+             "synergy":{"cards":{"FNP":[["power:Strength"],["exhaust"]],"TREM":[["exhaust"],[]],"BURN":[["exhaust"],[]],
+                          "COLOSSUS":[[],["power:Vulnerable"]],"BASH":[["power:Vulnerable"],[]],
+                          "THUND":[["power:Vulnerable"],[]],"TREM2":[["power:Vulnerable"],[]],"SELF":[["exhaust"],["exhaust"]]},
+                        "relics":{"CHARON":[["exhaust"],[]]}}}
+            """)!.AsObject();
+        int Feeders(string id, params SynergyItem[] owned) =>
+            Synergy.Feeders(feed, Card(id), owned, PickReasons.Boost, PickReasons.NotALink);
+        Check("fed: counts owned cards and relics that give what it wants, not itself, not a boost",
+            Feeders("FNP") == 0 && Feeders("FNP", Card("TREM")) == 1 && Feeders("FNP", Card("TREM"), Card("BURN")) == 2 &&
+            Feeders("FNP", Card("TREM"), new SynergyItem("CHARON", "charon", Relic: true)) == 2 &&
+            Feeders("SELF", Card("SELF")) == 0 && Feeders("COLOSSUS", Card("BASH")) == -1 && Feeders("BASH") == -1);
+        CardReasons Barely(string[] with, string[] needs, int fed, int act = 1, bool unfed = false) =>
+            PickReasons.Judge("A", with, needs, false, true, false, true, act, unfed: unfed, fed: fed);
+        Check("fed: exactly 1 feeder makes a need or pairing card barely fed, overriding Need and PaysOff",
+            PickReasons.FedSources == 2 && Barely(["x"], ["block"], 1).State == PickState.BarelyFed &&
+            Barely(["x"], [], 1, 2).State == PickState.BarelyFed && Barely([], ["block"], 1).State == PickState.BarelyFed &&
+            Barely(["x"], ["block"], 2).State == PickState.Need && Barely(["x"], [], 3).State == PickState.PaysOff &&
+            Barely(["x"], ["block"], -1).State == PickState.Need && Barely([], [], 1, 2).State != PickState.BarelyFed);
+        Check("fed: zero feeders stays unfed, and a card that depends on nothing (Colossus-like, 3 suppliers) pays off",
+            Barely([], ["block"], 0, unfed: true).State == PickState.Unfed &&
+            Barely(["x"], ["block"], 1, unfed: true).State == PickState.Unfed &&
+            Barely(["a", "b", "c"], [], Feeders("COLOSSUS", Card("BASH"), Card("THUND"), Card("TREM2"))).State ==
+                PickState.PaysOff &&
+            PickReasons.Judge("A", ["x"], ["block"], true, true, false, true, 1, fed: 1).State == PickState.Plain);
+
+        // No costly attack: a discount card is yellow in any act while the deck holds no Attack costing 3 or more.
+        SolveLists extra = SolveLists.Parse(Encoding.UTF8.GetBytes(
+            file.Replace("\"multi\"", "\"discount\":[\"UNREL\"],\"attackCount\":[\"STOMP\"],\"multi\"")))!;
+        CardReasons Target(int costly, int act = 1, string[]? needs = null) => PickReasons.Judge("A", ["x"], needs ?? [],
+            false, true, false, true, act, noTarget: extra.NoTarget("UNREL", costly));
+        Check("discount: yellow with no costly attack, in every act, over Need and PaysOff; judged as before with one",
+            SolveLists.CostlyAttack == 3 && Target(0).State == PickState.NoTarget &&
+            Target(0, 3, ["block"]).State == PickState.NoTarget && Target(1).State == PickState.PaysOff &&
+            Target(1, 2, ["block"]).State == PickState.Need && !extra.NoTarget("INFLAME", 0) && !lists.NoTarget("UNREL", 0) &&
+            !extra.Listed("UNREL") && !extra.Listed("STOMP"));
+        Check("discount: a file without the lists still loads",
+            lists.Cards("discount").Count == 0 && lists.Cards("attackCount").Count == 0);
+
+        // Cheap with attacks: act 1 only, an attack-heavy deck (half or more), only for a card that is otherwise plain.
+        Check("attackCount: half the deck being Attacks is the line, act 1 only",
+            SolveLists.AttackHeavy == 0.5 && extra.CheapWithAttacks("STOMP", 1, 5, 10) &&
+            !extra.CheapWithAttacks("STOMP", 1, 4, 10) && !extra.CheapWithAttacks("STOMP", 2, 9, 10) &&
+            !extra.CheapWithAttacks("STOMP", 3, 9, 10) && !extra.CheapWithAttacks("STOMP", 1, 0, 0) &&
+            !extra.CheapWithAttacks("INFLAME", 1, 9, 10) && !lists.CheapWithAttacks("STOMP", 1, 9, 10));
+        Check("attackCount: yellow only when otherwise plain; green and unfed states stay",
+            PickReasons.Judge("A", [], [], false, true, false, true, 1, attackCheap: true).State == PickState.AttackCheap &&
+            PickReasons.Judge("A", [], [], false, true, false, false, 1, attackCheap: true).State == PickState.AttackCheap &&
+            PickReasons.Judge("A", [], ["multi"], false, true, false, true, 1, attackCheap: true).State == PickState.Need &&
+            PickReasons.Judge("A", ["x"], [], false, true, false, true, 1, attackCheap: true).State == PickState.PaysOff &&
+            PickReasons.Judge("A", [], [], false, true, false, true, 2, attackCheap: true).State == PickState.Plain &&
+            !PickReasons.Judge("A", [], [], false, true, false, true, 1, attackCheap: true).Green);
         Check("boost: Strength, Focus and orb slots are boosts, Exhaust and Shivs are not",
             PickReasons.Boost("power:Strength") && PickReasons.Boost("frost focus") && PickReasons.Boost("dark slots") &&
             !PickReasons.Boost("exhaust") && !PickReasons.Boost("shiv") && !PickReasons.Boost("power:Poison"));
@@ -262,6 +331,15 @@ public static class Advice
             Words(late, spec, link) ==
             "[gold]B[/gold]: synergizes with x\n[gold]S[/gold]: nothing in your deck uses it yet\n" +
             "[gold]L[/gold]: too late for this card");
+
+        Check("words: the three new yellow lines come after the green ones",
+            Words(R("C", [], [], PickState.AttackCheap), R("B", [], [], PickState.BarelyFed), R("N", [], [], PickState.NoTarget),
+                link) ==
+            "[gold]B[/gold]: synergizes with x\n[gold]B[/gold]: only 1 card in your deck feeds it\n" +
+            "[gold]N[/gold]: no costly attack for it yet\n[gold]C[/gold]: cheap with your attacks");
+        Check("skip: the new yellow states are not green",
+            PickReasons.SkipIsGood(2, [R("A", [], [], PickState.BarelyFed), R("N", [], [], PickState.NoTarget),
+                R("C", [], [], PickState.AttackCheap)]));
 
         Console.WriteLine(ok ? "Advice self-test passed." : "Advice self-test FAILED.");
         return ok ? 0 : 1;

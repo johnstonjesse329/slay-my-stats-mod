@@ -407,6 +407,13 @@
     "CARD.VEILPIERCER",
     "CARD.WAH_HAMMER"
   ],
+  "discount": [
+    "CARD.EXPECT_A_FIGHT",
+    "CARD.UNRELENTING"
+  ],
+  "attackCount": [
+    "CARD.STOMP"
+  ],
   "strong": [
     "CARD.ACCELERANT",
     "CARD.ACCURACY",

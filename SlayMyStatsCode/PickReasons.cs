@@ -12,7 +12,10 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// attacks that hit every enemy: its target changes by act, and in act 1 below Ascension 8 the need is only a soft
 /// one (<see cref="Soft"/>). The optional "attack" list is the good early attacks: a need live in act 1 only, open
 /// while the deck holds fewer than <see cref="EarlyAttackTarget"/> of them (cards only, no relics). It is not one of
-/// <see cref="Gaps"/>, and a card on it only is not <see cref="Listed"/>. No Godot or game code.
+/// <see cref="Gaps"/>, and a card on it only is not <see cref="Listed"/>. The optional "discount" list is the cards that
+/// make a later Attack cheaper or free (see <see cref="NoTarget"/>), and the optional "attackCount" list the cards that
+/// cost less for each Attack played (see <see cref="CheapWithAttacks"/>); neither is a need and neither makes a card
+/// <see cref="Listed"/>. No Godot or game code.
 /// </summary>
 public sealed class SolveLists
 {
@@ -45,6 +48,29 @@ public sealed class SolveLists
     // Draft number, for the owner to approve: the deck stops needing early damage once it holds this many cards
     // from the attack list. The need is live in act 1 only.
     public const int EarlyAttackTarget = 3;
+
+    /// <summary>The list of cards that make a later Attack cheaper or free; a file may leave it out.</summary>
+    public const string Discount = "discount";
+
+    /// <summary>The list of cards that cost less for each Attack played; a file may leave it out.</summary>
+    public const string AttackCount = "attackCount";
+
+    // Draft number, for the owner to approve: an Attack of at least this base energy cost is worth a discount.
+    public const int CostlyAttack = 3;
+
+    // Draft number, for the owner to approve: the share of the deck's cards that must be Attacks for a card that
+    // gets cheaper with Attacks to be worth a look.
+    public const double AttackHeavy = 0.5;
+
+    /// <summary>A discount card is offered and the deck holds no Attack costing <see cref="CostlyAttack"/> or more.</summary>
+    /// <param name="costlyAttacks">How many of the deck's cards are Attacks of that cost.</param>
+    public bool NoTarget(string card, int costlyAttacks) => costlyAttacks == 0 && OnList(Discount, card);
+
+    /// <summary>Act 1 only: a card that gets cheaper with Attacks, in a deck at least <see cref="AttackHeavy"/> Attacks.</summary>
+    /// <param name="attacks">How many of the deck's cards are Attacks.</param>
+    /// <param name="deckSize">How many cards the deck holds.</param>
+    public bool CheapWithAttacks(string card, int act, int attacks, int deckSize) =>
+        act == 1 && OnList(AttackCount, card) && deckSize > 0 && attacks >= AttackHeavy * deckSize;
 
     /// <summary>From this Ascension the act 1 elites punish a deck with no attack that hits every enemy.</summary>
     public const int HardAscension = 8;
@@ -95,6 +121,8 @@ public sealed class SolveLists
             foreach (string gap in Gaps) cards[gap] = Ids(root.GetProperty(gap));
             cards[Multi] = root.TryGetProperty(Multi, out JsonElement multi) ? Ids(multi) : [];
             cards[Attack] = root.TryGetProperty(Attack, out JsonElement attack) ? Ids(attack) : [];
+            cards[Discount] = root.TryGetProperty(Discount, out JsonElement discount) ? Ids(discount) : [];
+            cards[AttackCount] = root.TryGetProperty(AttackCount, out JsonElement count) ? Ids(count) : [];
             foreach (string gap in RelicGaps) relics[gap] = Ids(root.GetProperty("relics").GetProperty(gap));
             return new SolveLists(cards, relics, Ids(root.GetProperty("strong")), Ids(root.GetProperty("costly")));
         }
@@ -105,7 +133,7 @@ public sealed class SolveLists
     }
 
     /// <summary>True when the card is on a need list (energy too), whether or not that need is open.</summary>
-    public bool Listed(string card) => _cards.Any(list => list.Key != Attack && list.Value.Contains(card));
+    public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount) && list.Value.Contains(card));
 
     /// <summary>The needs this card would fill for this deck in this act.</summary>
     /// <param name="character">"REGENT" or "CHARACTER.REGENT". Stars are only the Regent's.</param>
@@ -162,6 +190,12 @@ public enum PickState
     SoftNeed,
     /// <summary>Act 2 or 3, can't link with anything and is on no need list (red).</summary>
     TooLate,
+    /// <summary>Only 1 deck card or relic makes what it depends on (<see cref="PickReasons.FedSources"/>); yellow.</summary>
+    BarelyFed,
+    /// <summary>Makes a later Attack cheaper and the deck holds no costly Attack; any act (yellow).</summary>
+    NoTarget,
+    /// <summary>Act 1, gets cheaper with Attacks and the deck is mostly Attacks; otherwise plain (yellow).</summary>
+    AttackCheap,
 }
 
 /// <summary>Why an offered card might be picked: the deck's cards and relics it links with, and the needs it fills.</summary>
@@ -198,6 +232,9 @@ public static class PickReasons
     public const string UnfedLine = "nothing in your deck feeds it yet";
     public const string SoftLine = "would help against multiple enemies";
     public const string TooLateLine = "too late for this card";
+    public const string BarelyFedLine = "only 1 card in your deck feeds it";
+    public const string NoTargetLine = "no costly attack for it yet";
+    public const string AttackCheapLine = "cheap with your attacks";
     private static readonly Dictionary<string, string> Solve = new()
     {
         ["damage"] = "strong pick for damage scaling",
@@ -217,6 +254,10 @@ public static class PickReasons
     // already holds this many cards that give what the pairing rests on.
     public const int EnoughSources = 2;
 
+    // Draft number, for the owner to approve: a card that depends on a resource is only barely fed while fewer than
+    // this many deck cards or relics make it (and at least one does).
+    public const int FedSources = 2;
+
     /// <summary>
     /// True when a pairing is no reason any more: the deck already holds a copy of the card, or every link behind
     /// its pairings is already given by <see cref="EnoughSources"/> or more deck cards.
@@ -226,7 +267,7 @@ public static class PickReasons
     public static bool Enough(bool haveCopy, IReadOnlyList<int> supply) =>
         haveCopy || (supply.Count > 0 && supply.All(n => n >= EnoughSources));
 
-    /// <summary>One offered card's state, checked in this order: covered, need (unfed, soft or not), pays off, speculative, too late.</summary>
+    /// <summary>One offered card's state, checked in this order: covered, no target, need (unfed, soft or not), pays off, speculative, too late.</summary>
     /// <param name="with">The owned cards and relics it links with.</param>
     /// <param name="needs">The needs it fills now (<see cref="SolveLists.Solved"/>).</param>
     /// <param name="covered">A costly card whose needs a strong item already covers (<see cref="SolveLists.Covered"/>).</param>
@@ -236,20 +277,28 @@ public static class PickReasons
     /// <param name="act">1 to 3.</param>
     /// <param name="unfed">Needs a resource nothing owned makes (<see cref="Synergy.Unfed"/>).</param>
     /// <param name="soft">Every need it fills is a soft one (<see cref="SolveLists.Soft"/>).</param>
+    /// <param name="fed">How many owned cards and relics make what it depends on (<see cref="Synergy.Feeders"/>);
+    /// -1 when it depends on nothing or is unknown. 1 to <see cref="FedSources"/> - 1 makes it barely fed.</param>
+    /// <param name="noTarget">A discount card with no costly Attack in the deck (<see cref="SolveLists.NoTarget"/>).</param>
+    /// <param name="attackCheap">Gets cheaper with Attacks, act 1, Attack-heavy deck (<see cref="SolveLists.CheapWithAttacks"/>).</param>
     /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
     /// reason is a pairing then gets no mark. A need it fills keeps its mark.</param>
     public static CardReasons Judge(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
         bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed = false, bool soft = false,
-        bool enough = false)
+        bool enough = false, int fed = -1, bool noTarget = false, bool attackCheap = false)
     {
         if (covered) return new(name, [], []);
+        if (noTarget) return new(name, [], [], PickState.NoTarget);
         if (needs.Count == 0 && enough && with.Count > 0) return new(name, [], []);
         if (needs.Count > 0 && soft && enough) with = [];
         if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
+        if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < FedSources)
+            return new(name, [], [], PickState.BarelyFed);
         if (needs.Count > 0 && soft)
             return with.Count > 0 ? new(name, with, [], PickState.PaysOff) : new(name, [], [], PickState.SoftNeed);
         if (needs.Count > 0) return new(name, with, needs, PickState.Need);
         if (with.Count > 0) return new(name, with, [], PickState.PaysOff);
+        if (attackCheap && act == 1) return new(name, [], [], PickState.AttackCheap);
         if (act < 2) return new(name, [], []);
         if (canLink) return new(name, [], [], costsTwoOrMore ? PickState.Speculative : PickState.Plain);
         return new(name, [], [], listed ? PickState.Plain : PickState.TooLate);
@@ -268,7 +317,10 @@ public static class PickReasons
         List<string> lines = cards.Where(c => c.Green && c.Count > 0).OrderByDescending(c => c.Count).Select(Line)
             .Concat(cards.Where(c => c.State == PickState.Speculative).Select(c => Line(c.Name, SpeculativeLine)))
             .Concat(cards.Where(c => c.State == PickState.Unfed).Select(c => Line(c.Name, UnfedLine)))
+            .Concat(cards.Where(c => c.State == PickState.BarelyFed).Select(c => Line(c.Name, BarelyFedLine)))
+            .Concat(cards.Where(c => c.State == PickState.NoTarget).Select(c => Line(c.Name, NoTargetLine)))
             .Concat(cards.Where(c => c.State == PickState.SoftNeed).Select(c => Line(c.Name, SoftLine)))
+            .Concat(cards.Where(c => c.State == PickState.AttackCheap).Select(c => Line(c.Name, AttackCheapLine)))
             .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, TooLateLine)))
             .ToList();
         return lines.Count == 0 ? Nothing : string.Join("\n", lines);

@@ -116,6 +116,18 @@ public static class LiveRun
         return SlayMyStatsCode.Synergy.Unfed(data, item, owned, boost, leaveOut);
     }
 
+    /// <summary>How many of the local player's deck cards and relics make what the card depends on
+    /// (<see cref="SlayMyStatsCode.Synergy.Feeders"/>); -1 outside a run or when it depends on nothing.</summary>
+    public static int Feeders(JsonObject data, AbstractModel model, Func<string, bool> boost,
+        IReadOnlySet<string>? leaveOut = null)
+    {
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state || Item(model) is not { } item) return -1;
+        var player = state.Players[LocalPlayer()];
+        List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Concat(player.Relics)
+            .Select(Item).OfType<SynergyItem>().ToList();
+        return SlayMyStatsCode.Synergy.Feeders(data, item, owned, boost, leaveOut);
+    }
+
     internal static SynergyItem? Item(AbstractModel model) => model switch
     {
         CardModel card => new(card.Id.ToString(), card.Title, Upgraded: card.IsUpgraded),

@@ -24,7 +24,7 @@ namespace SlayMyStats.Probe;
 ///   SlayMyStatsProbe advice [<solves.json>]
 ///       Self-test of the card suggestions words (PickReasons); with a file, checks it loads and counts its lists.
 ///
-///   SlayMyStatsProbe advice <solves.json> <synergy.json> <CHARACTER> <deck and relic ids> <offered ids> [act] [ascension]
+///   SlayMyStatsProbe advice <solves.json> <synergy.json> <CHARACTER> <deck and relic ids> <offered ids> [act] [ascension] [card_data.json]
 ///       The tip's words for that deck and offer. Ids are comma separated; the synergy file is the site's, unzipped.
 ///
 ///   SlayMyStatsProbe ticket
@@ -69,6 +69,10 @@ public static class Program
             return Advice.Preview(solveFile2, synergyFile2, who2, owned2, offered2, int.Parse(act));
         if (args is ["advice", var solveFile3, var synergyFile3, var who3, var owned3, var offered3, var act3, var asc])
             return Advice.Preview(solveFile3, synergyFile3, who3, owned3, offered3, int.Parse(act3), int.Parse(asc));
+        if (args is ["advice", var solveFile4, var synergyFile4, var who4, var owned4, var offered4, var act4, var asc4,
+                var cardData])
+            return Advice.Preview(solveFile4, synergyFile4, who4, owned4, offered4, int.Parse(act4), int.Parse(asc4),
+                cardData);
 
         if (args is ["stats", var cache, var packUrl]) return await Stats.Fetch(cache, new Uri(packUrl));
 

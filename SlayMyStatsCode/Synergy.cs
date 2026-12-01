@@ -95,6 +95,22 @@ public sealed record Synergy(
         return !needs.Any(made.Contains);
     }
 
+    /// <summary>
+    /// How many owned cards and relics make at least one resource the item depends on (what it wants that is not a
+    /// boost and not left out); the item itself, and other copies of it, never count. -1 when it depends on nothing.
+    /// </summary>
+    /// <param name="boost">Keys that make an item better but that it works without; they are no dependency.</param>
+    /// <param name="leaveOut">Keys that make no link here.</param>
+    public static int Feeders(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned,
+        Func<string, bool> boost, IReadOnlySet<string>? leaveOut = null)
+    {
+        if (data["synergy"] is not { } table || Row(table, item) is not { } row) return -1;
+        HashSet<string> needs = Strings(row[Needs]).Where(key => leaveOut?.Contains(key) != true && !boost(key))
+            .ToHashSet();
+        if (needs.Count == 0) return -1;
+        return owned.Count(o => o.Id != item.Id && Strings(Row(table, o)?[Makes]).Any(needs.Contains));
+    }
+
     private static JsonArray? Row(JsonNode table, SynergyItem item) => (item.Relic
         ? table["relics"]?[item.Id]
         : table["cardVariants"]?[item.Id]?[item.Upgraded ? 1 : 0] ?? table["cards"]?[item.Id]) as JsonArray;
