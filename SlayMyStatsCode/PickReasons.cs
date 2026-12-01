@@ -224,7 +224,10 @@ public sealed class SolveLists
         List<string> on = Gaps.Append(Multi).Where(gap => _cards[gap].Contains(card)).ToList();
         return on.Count > 0 && on.All(gap =>
             cards.Any(c => _strong.Contains(c) && _cards[gap].Contains(c)) ||
-            (_relics.TryGetValue(gap, out var list) && held.Any(r => _strong.Contains(r) && list.Contains(r))));
+            // Rainbow Ring pays out only on turns with an Attack, a Skill and a Power, so it covers nothing
+            // (owner, 2026-12-01: Abrasive is still a good Block pick with the ring held).
+            (_relics.TryGetValue(gap, out var list) &&
+             held.Any(r => r != PickReasons.RainbowRing && _strong.Contains(r) && list.Contains(r))));
     }
 
     private int Held(string gap, List<string> deck, List<string> relics) =>
