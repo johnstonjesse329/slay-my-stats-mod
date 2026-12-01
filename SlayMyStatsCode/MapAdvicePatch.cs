@@ -94,6 +94,7 @@ public static class MapAdvicePatch
             Off();
             if (was || Judge(screen) is not { } result) return null;
             words = result.Words;
+            NoteAsk(screen, result);
             Traverse fields = Traverse.Create(screen);
             var byCoord = fields.Field("_mapPointDictionary").GetValue<Dictionary<MapCoord, NMapPoint>>();
             foreach (EliteHint elite in result.Elites)
@@ -122,6 +123,34 @@ public static class MapAdvicePatch
             () => !SwitchedOff && CardAdvicePatch.Solves != null && screen.IsVisibleInTree() &&
                   RunManager.Instance.DebugOnlyGetState() != null,
             Toggle, Off);
+    }
+
+    /// <summary>Notes that the player turned the hints on here (<see cref="HelpLog"/>): the nodes they can move to
+    /// next, the first step of each route (the first point of the route that is one of those nodes, since a route
+    /// starts with the point the player stands on), and the elites tinted. A failure here never stops the hints
+    /// from showing.</summary>
+    private static void NoteAsk(NMapScreen screen, HintResult result)
+    {
+        try
+        {
+            if (RunManager.Instance.DebugOnlyGetState() is not { } state ||
+                CardAdvicePatch.DeckCounts() is not { } deck) return;
+            ActMap map = Traverse.Create(screen).Field("_map").GetValue<ActMap>();
+            IEnumerable<MapPoint> next = state.CurrentMapPoint is { } here ? here.Children : map.startMapPoints;
+            List<string> ids = next.Select(p => $"{p.coord.col},{p.coord.row}").ToList();
+            static (int Row, int Col) At(string id) { MapCoord c = Coord(id); return (c.row, c.col); }
+            (int, int)? First(IReadOnlyList<string> route) => route.FirstOrDefault(ids.Contains) is { } id ? At(id) : null;
+            List<(int Row, int Col, string Tint)> warned = result.Elites.Where(e => e.Tint != HintTint.None)
+                .Select(e => (At(e.Id).Row, At(e.Id).Col, e.Tint == HintTint.Red ? "red" : "yellow")).ToList();
+            RunCheckpoint.EnsureLoaded();
+            if (HelpLog.Map(state.TotalFloor, state.CurrentActIndex, ids.Select(At).ToList(), First(result.Route),
+                    First(result.SafeRoute), warned, deck))
+                RunCheckpoint.Save();
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Help log couldn't note the path hints: {e}");
+        }
     }
 
     private static MapCoord Coord(string id)

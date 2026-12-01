@@ -82,7 +82,9 @@ public sealed class Uploader
     /// </summary>
     /// <param name="mods">The loaded mods, or null for a run from history, which went unwatched: it is sent like a
     /// run uploaded from files, saying nothing about mods.</param>
-    public void Enqueue(string runJson, JsonArray? mods, JsonObject? telemetry = null, JsonArray? maps = null, string? profile = null)
+    /// <param name="help">The times the player asked the hot sauce bottle for help (<see cref="HelpLog"/>).</param>
+    public void Enqueue(string runJson, JsonArray? mods, JsonObject? telemetry = null, JsonArray? maps = null, string? profile = null,
+        JsonArray? help = null)
     {
         JsonObject run = JsonNode.Parse(runJson)?.AsObject() ?? throw new JsonException("not a run");
         // Which profile played it, for the config's profile list when the run is sent; removed before then.
@@ -91,6 +93,7 @@ public sealed class Uploader
         {
             JsonObject note = new() { ["version"] = _modVersion, ["mods"] = mods.DeepClone() };
             if (maps != null) note["maps"] = maps.DeepClone();
+            if (HelpLog.ForUpload(help) is { } asked) note["help"] = asked;
             run["slay_my_stats_mod"] = note;
         }
         // What the deck actually did, when this session watched the run. Runs
@@ -299,7 +302,7 @@ public sealed class Uploader
                     .FirstOrDefault(file => ProfileOf(accountDir, file) == profile
                         && Path.GetFileName(Path.GetDirectoryName(file)) == "history");
                 if (history == null) continue;
-                Enqueue(File.ReadAllText(history), mods, checkpoint.Telemetry, checkpoint.Maps, profile);
+                Enqueue(File.ReadAllText(history), mods, checkpoint.Telemetry, checkpoint.Maps, profile, checkpoint.Help);
                 skip.Add(start.ToString());
                 _checkpointQueued?.Invoke(path, profile, start);
             }

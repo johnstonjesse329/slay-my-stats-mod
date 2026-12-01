@@ -20,7 +20,7 @@ public static class ShopAdvicePatch
         {
             if (CardAdvicePatch.Solves == null && LiveRun.Pack?.Synergy == null) return;
             if (!inventory.CharacterCardEntries.Concat(inventory.ColorlessCardEntries).Any()) return;
-            CardAdvicePatch.Offer(__instance, () => __instance.IsOpen, () => inventory.CharacterCardEntries
+            CardAdvicePatch.Offer(__instance, "shop", () => __instance.IsOpen, () => inventory.CharacterCardEntries
                 .Concat(inventory.ColorlessCardEntries)
                 .Where(e => e.CreationResult != null).Select(e => e.CreationResult!.Card).ToList(),
                 CardAdvicePatch.Painter(() => __instance.GetAllSlots().OfType<NMerchantCard>()

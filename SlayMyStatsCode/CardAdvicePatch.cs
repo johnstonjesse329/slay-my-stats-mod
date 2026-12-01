@@ -44,7 +44,7 @@ public static class CardAdvicePatch
                 AdviceBottle.Withdraw(__instance);
                 return;
             }
-            Offer(__instance, null, () => cards, RewardPainter(__instance));
+            Offer(__instance, "card", null, () => cards, RewardPainter(__instance));
         }
         catch (Exception e)
         {
@@ -142,6 +142,45 @@ public static class CardAdvicePatch
         _ => null,
     };
 
+    /// <summary>The outline's colour by name, as the help log keeps it; null where no outline is drawn.</summary>
+    private static string? Mark(PickState state) => state switch
+    {
+        PickState.Need or PickState.PaysOff => "green",
+        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.BarelyFed or
+            PickState.NoTarget or PickState.AttackCheap => "yellow",
+        PickState.TooLate => "red",
+        _ => null,
+    };
+
+    /// <summary>How many of a card the local player's deck holds, as the help log asks it; null outside a run.</summary>
+    internal static Func<string, int>? DeckCounts()
+    {
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) is not { } me)
+            return null;
+        Dictionary<string, int> counts = me.Deck.Cards.GroupBy(c => c.Id.ToString()).ToDictionary(g => g.Key, g => g.Count());
+        return id => counts.GetValueOrDefault(id);
+    }
+
+    /// <summary>Notes that the player turned the suggestions on for these cards (<see cref="HelpLog"/>). A failure
+    /// here never stops the suggestions from showing.</summary>
+    private static void NoteAsk(string kind, Judged judged)
+    {
+        try
+        {
+            if (DeckCounts() is not { } deck || RunManager.Instance.DebugOnlyGetState() is not { } state) return;
+            RunCheckpoint.EnsureLoaded();
+            List<HelpOption> options = judged.Cards
+                .Select(c => new HelpOption(c.Card.Id.ToString(), c.Card.CurrentUpgradeLevel, Mark(c.Reasons.State)))
+                .ToList();
+            bool skip = PickReasons.SkipIsGood(judged.Act, judged.Cards.Select(c => c.Reasons));
+            if (HelpLog.Card(kind, state.TotalFloor, options, skip, deck)) RunCheckpoint.Save();
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Help log couldn't note the card suggestions: {e}");
+        }
+    }
+
     /// <summary>Draws the outlines and the Skip colour for a reward screen; called with null it puts back what
     /// the game had.</summary>
     private static Action<Judged?> RewardPainter(NCardRewardSelectionScreen screen)
@@ -203,10 +242,11 @@ public static class CardAdvicePatch
 
     /// <summary>Offers card suggestions for a screen to the top bar's bottle (<see cref="AdviceBottle"/>).</summary>
     /// <param name="screen">The screen; it is live while visible and the player's switch is on.</param>
+    /// <param name="kind">What the screen is for the help log: "card" (a reward), "shop" or "grid".</param>
     /// <param name="live">Anything more the screen needs to be live.</param>
     /// <param name="cards">Asked on each click, for a screen whose cards change while it is open (the shop).</param>
     /// <param name="paint">Draws what was found on the screen; null takes it away again. Left out, only the tip speaks.</param>
-    internal static void Offer(Control screen, Func<bool>? live, Func<List<CardModel>> cards,
+    internal static void Offer(Control screen, string kind, Func<bool>? live, Func<List<CardModel>> cards,
         Action<Judged?>? paint = null)
     {
         string? words = null;
@@ -218,6 +258,7 @@ public static class CardAdvicePatch
                 Judged? judged = words == null ? Judge(cards()) : null;
                 words = words == null ? judged?.Words ?? PickReasons.Nothing : null;
                 paint?.Invoke(judged);
+                if (judged != null) NoteAsk(kind, judged);
                 return words;
             },
             () =>
