@@ -82,10 +82,13 @@ public static class CardAdvicePatch
         int costlyAttacks = me.Deck.Cards.Count(c => c.Type == CardType.Attack && !c.EnergyCost.CostsX &&
                                                      c.EnergyCost.Canonical >= SolveLists.CostlyAttack);
         int ascension = state.AscensionLevel;
+        int addedBlock = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic &&
+            (c.GainsBlock || (Solves?.OnList("block", c.Id.ToString()) ?? false)));
         return new Judged(act, cards.Select(card =>
         {
             string id = card.Id.ToString();
             IReadOnlyList<string> needs = Solves?.Solved(character, id, act, deck, relics) ?? [];
+            if (SolveLists.NeedsPlainBlock(card.GainsBlock, addedBlock)) needs = [.. needs, SolveLists.PlainBlock];
             Synergy? links = table != null ? LiveRun.Synergy(table, card, PickReasons.NotALink) : null;
             // A card that pays out on the kill also pairs with the deck's cards that grow its damage.
             HashSet<string> helpers = Solves?.KillHelpers(id, deck).ToHashSet() ?? [];
@@ -109,7 +112,8 @@ public static class CardAdvicePatch
                 table != null ? LiveRun.Feeders(table, card, PickReasons.Boost, PickReasons.NotALink) : -1,
                 Solves?.NoTarget(id, costlyAttacks) ?? false,
                 Solves?.CheapWithAttacks(id, act, attacks, deck.Count) ?? false,
-                card.Type == CardType.Power && deck.Contains(id)));
+                card.Type == CardType.Power && deck.Contains(id),
+                Solves?.XStarved(card.EnergyCost.CostsX, deck, relics) ?? false));
         }).ToList());
     }
 

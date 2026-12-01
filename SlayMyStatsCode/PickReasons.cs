@@ -122,6 +122,34 @@ public sealed class SolveLists
     public bool OnList(string gap, string card) => _cards.TryGetValue(gap, out var cards) && cards.Contains(card);
 
     /// <summary>Every card on a list; empty when the list is missing.</summary>
+    /// <summary>The need a plain Block card fills while the deck has added none; not a list in the file.</summary>
+    public const string PlainBlock = "plainBlock";
+
+    // Draft number, for the owner to approve (owner, 2026-12-01: "I have no block cards added so dodge and roll is
+    // looking good"): a card that gains Block fills a need until the deck holds this many added Block cards.
+    public const int PlainBlockTarget = 1;
+
+    /// <summary>True for an offered card that gains Block while the deck holds fewer than
+    /// <see cref="PlainBlockTarget"/> Block cards beyond the starting ones.</summary>
+    /// <param name="addedBlock">Deck cards that gain Block or are on the block list, the Basic ones aside.</param>
+    public static bool NeedsPlainBlock(bool gainsBlock, int addedBlock) => gainsBlock && addedBlock < PlainBlockTarget;
+
+    /// <summary>The relic that adds 2 to every X.</summary>
+    public const string ChemicalX = "RELIC.CHEMICAL_X";
+
+    // Draft number, for the owner to approve (owner, 2026-12-01: X-cost cards "should only be candidates when you
+    // have a lot of ways to generate X or have the chemical X relic"): "a lot" is this many energy cards and relics.
+    public const int XEnergySources = 3;
+
+    /// <summary>An X-cost card offered to a deck without Chemical X and with fewer than
+    /// <see cref="XEnergySources"/> cards and relics from the energy lists: it gets no mark.</summary>
+    public bool XStarved(bool costsX, IEnumerable<string> deck, IEnumerable<string> relics)
+    {
+        if (!costsX) return false;
+        List<string> held = relics.ToList();
+        return !held.Contains(ChemicalX) && Held("energy", deck.ToList(), held) < XEnergySources;
+    }
+
     // Draft number, for the owner to approve (owner, 2026-12-01: a fourth multi-enemy Common "doesn't make sense").
     public const int MultiPlenty = 3;
 
@@ -273,6 +301,7 @@ public static class PickReasons
         ["stars"] = "strong pick for Stars",
         [SolveLists.Multi] = "strong pick against multiple enemies",
         [SolveLists.Attack] = "strong pick for early damage",
+        [SolveLists.PlainBlock] = "your deck has no added Block cards",
     };
 
     /// <summary>The deck's cards and relics an item links with: what feeds it first, then what it feeds.</summary>
@@ -311,13 +340,17 @@ public static class PickReasons
     /// -1 when it depends on nothing or is unknown. 1 to <see cref="FedSources"/> - 1 makes it barely fed.</param>
     /// <param name="noTarget">A discount card with no costly Attack in the deck (<see cref="SolveLists.NoTarget"/>).</param>
     /// <param name="attackCheap">Gets cheaper with Attacks, act 1, Attack-heavy deck (<see cref="SolveLists.CheapWithAttacks"/>).</param>
+    /// <param name="xStarved">An X-cost card with too little energy behind it (<see cref="SolveLists.XStarved"/>): no mark.</param>
     /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
     /// reason is a pairing then gets no mark. A need it fills keeps its mark.</param>
     public static CardReasons Judge(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
         bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed = false, bool soft = false,
-        bool enough = false, int fed = -1, bool noTarget = false, bool attackCheap = false, bool ownedPower = false)
+        bool enough = false, int fed = -1, bool noTarget = false, bool attackCheap = false, bool ownedPower = false,
+        bool xStarved = false)
     {
         if (covered) return new(name, [], []);
+        // An X-cost card with little energy behind it is not a candidate, whatever it pairs with.
+        if (xStarved) return new(name, [], []);
         // A second copy of a Power the deck already holds is never marked, whatever it would fill.
         if (ownedPower) return new(name, [], []);
         if (noTarget) return new(name, [], [], PickState.NoTarget);
