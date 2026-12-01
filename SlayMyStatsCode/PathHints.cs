@@ -1,7 +1,7 @@
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>What a map point is, as far as path hints care.</summary>
-public enum HintKind { Other, Elite, Rest, Boss }
+public enum HintKind { Other, Elite, Rest, Boss, Fight }
 
 /// <summary>One map point: an id, its kind and the ids of the points it leads to.</summary>
 public sealed record HintNode(string Id, HintKind Kind, IReadOnlyList<string> Children);
@@ -25,14 +25,18 @@ public sealed record EliteHint(string Id, bool RestBefore, bool WayAround, HpBan
 /// <param name="MostElites">The most elites on any one route from here to the boss (0 when none are ahead).</param>
 /// <param name="Route">That route as node ids in order: the current node first when the player stands on one,
 /// then each step ahead down to the boss. Empty when the map has no route. Each neighbouring pair is a map edge.</param>
+/// <param name="FewestFights">The fewest fights (enemies and elites, the boss aside) on any one route from here.</param>
+/// <param name="SafeRests">The rest sites on that route.</param>
+/// <param name="SafeRoute">That route, laid out as <paramref name="Route"/> is. Empty when every route from here
+/// holds the same fights and rest sites, so there is nothing to choose.</param>
 public sealed record HintResult(IReadOnlyList<EliteHint> Elites, string Words, int MostElites,
-    IReadOnlyList<string> Route);
+    IReadOnlyList<string> Route, int FewestFights, int SafeRests, IReadOnlyList<string> SafeRoute);
 
 /// <summary>
 /// Path hints for the map screen: for each elite still reachable it asks whether health is low for it, whether the
 /// deck has no answer to several enemies at once, whether a rest site can come first and whether the elite can be
 /// walked around, and turns that into a colour for the elite's map point (from health alone) and a few lines of
-/// words. It also finds the route with the most elites. No Godot or game code.
+/// words. It also finds the route with the most elites and the one with the fewest fights. No Godot or game code.
 /// </summary>
 public static class PathHints
 {
@@ -56,6 +60,7 @@ public static class PathHints
     public const string UnavoidableLine = "{0} elites ahead can't be avoided";
     public const string UnavoidableOne = "1 elite ahead can't be avoided";
     public const string MostLine = "Most elites on one route: {0}";
+    public const string SafeLine = "Fewest fights on one route: {0} (rest sites: {1})";
     public const string NoElites = "No elites ahead.";
     public const string AllClear = "Nothing to warn about.";
 
@@ -122,10 +127,60 @@ public static class PathHints
             return new EliteHint(id, rest, WayAround(nodes, entries, id), band, eased, gap, tint);
         }).ToList();
         (int most, _, List<string> path) = BestRoute(nodes, entries);
-        List<string> route = current != null && nodes.ContainsKey(current) && path.Count > 0
-            ? [current, .. path]
-            : path;
-        return new HintResult(elites, Words(elites, hp, maxHp, most), most, route);
+        List<string> Whole(List<string> ahead) => current != null && nodes.ContainsKey(current) && ahead.Count > 0
+            ? [current, .. ahead]
+            : ahead;
+        var safe = FightRoute(nodes, entries, fewest: true);
+        var rough = FightRoute(nodes, entries, fewest: false);
+        // With the same fights and rest sites whichever way you go, there is no easier route to point at.
+        bool choice = (safe.Fights, safe.Rests) != (rough.Fights, rough.Rests);
+        string words = Words(elites, hp, maxHp, most);
+        if (choice) words += "\n" + string.Format(SafeLine, safe.Fights, safe.Rests);
+        return new HintResult(elites, words, most, Whole(path), safe.Fights, safe.Rests,
+            choice ? Whole(safe.Path) : []);
+    }
+
+    /// <summary>The route from one of the entry points to the end of the map with the fewest fights (enemies and
+    /// elites; the boss is on every route), ties going to more rest sites, then to the first found. With
+    /// <paramref name="fewest"/> false it is the other end: the most fights, ties going to fewer rest sites.</summary>
+    private static (int Fights, int Rests, List<string> Path) FightRoute(Dictionary<string, HintNode> nodes,
+        List<string> entries, bool fewest)
+    {
+        Dictionary<string, (int Fights, int Rests, List<string> Path)> memo = [];
+        HashSet<string> open = [];
+
+        bool Better((int Fights, int Rests, List<string> Path) a, (int Fights, int Rests, List<string> Path) b) =>
+            fewest
+                ? a.Fights < b.Fights || (a.Fights == b.Fights && a.Rests > b.Rests)
+                : a.Fights > b.Fights || (a.Fights == b.Fights && a.Rests < b.Rests);
+
+        (int Fights, int Rests, List<string> Path) From(string id)
+        {
+            if (memo.TryGetValue(id, out var known)) return known;
+            HintNode node = nodes[id];
+            (int Fights, int Rests, List<string> Path)? best = null;
+            // A point already being worked out is a loop in a map that should have none; don't follow it.
+            if (open.Add(id))
+            {
+                foreach (string child in node.Children.Where(nodes.ContainsKey))
+                {
+                    var way = From(child);
+                    if (best == null || Better(way, best.Value)) best = way;
+                }
+                open.Remove(id);
+            }
+            var tail = best ?? (0, 0, []);
+            return memo[id] = (tail.Fights + (node.Kind is HintKind.Elite or HintKind.Fight ? 1 : 0),
+                tail.Rests + (node.Kind == HintKind.Rest ? 1 : 0), new List<string>([id, .. tail.Path]));
+        }
+
+        (int Fights, int Rests, List<string> Path)? top = null;
+        foreach (string entry in entries)
+        {
+            var way = From(entry);
+            if (top == null || Better(way, top.Value)) top = way;
+        }
+        return top ?? (0, 0, []);
     }
 
     /// <summary>The route from one of the entry points to the end of the map with the most elites; ties go to the
