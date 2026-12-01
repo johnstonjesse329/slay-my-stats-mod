@@ -66,7 +66,8 @@ public static class Advice
                 Synergy.Unfed(table, card, have, PickReasons.Boost, PickReasons.NotALink),
                 needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension)),
                 PickReasons.Enough(deck.Contains(card.Id), Synergy.Supply(table, links,
-                    have.Where(i => !i.Relic).ToList())),
+                    have.Where(i => !i.Relic).ToList())) ||
+                (lists?.PlentyMulti(card.Id, deck, (string?)cardData?[card.Id]?["rarity"] == "Common") ?? false),
                 Synergy.Feeders(table, card, have, PickReasons.Boost, PickReasons.NotALink),
                 cardData != null && (lists?.NoTarget(card.Id, costlyAttacks) ?? false),
                 cardData != null && (lists?.CheapWithAttacks(card.Id, act, attacks, deck.Count) ?? false),
@@ -139,6 +140,11 @@ public static class Advice
             PickReasons.Judge("A", [], ["damage"], false, true, false, true, 1, ownedPower: true).State == PickState.Plain &&
             PickReasons.Judge("A", ["x"], [], false, true, false, true, 1, ownedPower: true).State == PickState.Plain &&
             PickReasons.Judge("A", [], ["damage"], false, true, true, true, 3, ownedPower: true).State == PickState.Plain);
+        Check("plenty: a Common multi-enemy card is enough already once the deck holds 3, an Uncommon is not",
+            lists.PlentyMulti("CLAP", ["CLAP", "WHIRL", "WHIRL"], true) &&
+            !lists.PlentyMulti("CLAP", ["CLAP", "WHIRL"], true) &&
+            !lists.PlentyMulti("CLAP", ["CLAP", "WHIRL", "WHIRL"], false) &&
+            !lists.PlentyMulti("BASH", ["CLAP", "WHIRL", "WHIRL"], true));
         // Early damage: the attack list in act 1, until the deck holds 3 of them.
         SolveLists early = SolveLists.Parse(Encoding.UTF8.GetBytes(
             file.Replace("\"multi\"", "\"attack\":[\"HEMO\",\"CINDER\",\"FEED\",\"RAMP\"],\"multi\"")))!;

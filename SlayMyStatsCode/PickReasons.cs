@@ -101,6 +101,14 @@ public sealed class SolveLists
     public bool OnList(string gap, string card) => _cards.TryGetValue(gap, out var cards) && cards.Contains(card);
 
     /// <summary>Every card on a list; empty when the list is missing.</summary>
+    // Draft number, for the owner to approve (owner, 2026-12-01: a fourth multi-enemy Common "doesn't make sense").
+    public const int MultiPlenty = 3;
+
+    /// <summary>A Common multi-enemy card offered to a deck that already holds <see cref="MultiPlenty"/> multi-enemy
+    /// cards: a pairing alone no longer marks it. Uncommon and Rare cards are left to the other rules.</summary>
+    public bool PlentyMulti(string id, IEnumerable<string> deck, bool common) =>
+        common && Cards(Multi).Contains(id) && deck.Count(Cards(Multi).Contains) >= MultiPlenty;
+
     public IReadOnlySet<string> Cards(string gap) => _cards.TryGetValue(gap, out var cards) ? cards : new HashSet<string>();
 
     public int StrongCount => _strong.Count;
