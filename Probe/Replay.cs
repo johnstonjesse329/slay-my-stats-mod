@@ -1,0 +1,194 @@
+using System.IO.Compression;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using SlayMyStats.SlayMyStatsCode;
+
+namespace SlayMyStats.Probe;
+
+/// <summary>
+/// A test set for the card suggestions: the reward screens of the player's own runs that the ruler rates OP. For
+/// each one the deck and relics are rebuilt as they stood on that floor, today's rules judge the offered cards, and
+/// the answer is set against the card the player took. Disagreements are places to look, not proof either way; the
+/// player's picks never feed the suggestions themselves.
+/// </summary>
+public static class Replay
+{
+    private sealed record Screen(string Run, string Character, int Ascension, int Act, int Floor,
+        IReadOnlyList<string> Offered, IReadOnlyList<PickState> States, IReadOnlyList<bool> Picked, bool SkipGood)
+    {
+        public bool Took => Picked.Any(p => p);
+        public bool AnyGreen => States.Any(Green);
+        /// <summary>Agreed: took a green card, or took nothing with no green card on offer.</summary>
+        public bool Agree => Took ? Picked.Zip(States).Any(x => x.First && Green(x.Second)) : !AnyGreen;
+    }
+
+    private static bool Green(PickState s) => s is PickState.Need or PickState.PaysOff;
+
+    /// <summary>Rooms whose card offer is a combat reward. Shops log their stock as an offer too; price decides
+    /// there, so they are left out.</summary>
+    private static readonly HashSet<string> Rewards = ["monster", "elite", "boss"];
+
+    public static int Run(string solvesFile, string synergyFile, string cardDataFile, string packFile, string outFile,
+        IReadOnlyList<string> folders)
+    {
+        SolveLists? lists = SolveLists.Parse(File.ReadAllBytes(solvesFile));
+        JsonObject table = JsonNode.Parse(File.ReadAllText(synergyFile))!.AsObject();
+        JsonObject cardData = JsonNode.Parse(File.ReadAllText(cardDataFile))!.AsObject();
+        using GZipStream zip = new(File.OpenRead(packFile), CompressionMode.Decompress);
+        RulerData? demand = JsonSerializer.Deserialize<PackData>(zip)?.Ruler;
+        if (lists == null || demand == null)
+        {
+            Console.WriteLine("FAIL the solves file or the pack's ruler did not load");
+            return 1;
+        }
+
+        int files = 0, solo = 0, wins = 0, op = 0, broken = 0;
+        List<Screen> screens = [];
+        foreach (string file in folders.SelectMany(f => Directory.EnumerateFiles(f, "*.run")).Order())
+        {
+            files++;
+            string text = File.ReadAllText(file);
+            RunRecord? record = JsonSerializer.Deserialize<RunRecord>(text);
+            if (record?.Players is not { Count: 1 } || record.GameMode is not (null or "standard")) continue;
+            solo++;
+            if (!record.Win) continue;
+            wins++;
+            List<Fight> fights = Ruler.RunFights(record);
+            if (Ruler.ReadRun(Ruler.ActReadings(fights, demand, f => f.Taken, min: Ruler.ActMin), demand.Cuts)
+                is not { Op: true }) continue;
+            op++;
+            List<Screen>? found = Screens(Path.GetFileNameWithoutExtension(file), JsonNode.Parse(text)!.AsObject(),
+                lists, table, cardData);
+            if (found == null) broken++;
+            else screens.AddRange(found);
+        }
+
+        Console.WriteLine($"{files} run files, {solo} solo standard, {wins} won, {op} rated OP" +
+                          (broken > 0 ? $" ({broken} left out: the deck could not be rebuilt)" : ""));
+        Report(screens);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outFile))!);
+        File.WriteAllLines(outFile, new[] { "run\tcharacter\tascension\tact\tfloor\tagree\tskip suggested\toffer (* taken)" }
+            .Concat(screens.Select(s => string.Join('\t', s.Run, s.Character, s.Ascension, s.Act, s.Floor,
+                s.Agree ? "yes" : "NO", s.SkipGood ? "yes" : "",
+                string.Join(", ", s.Offered.Select((c, i) => $"{(s.Picked[i] ? "*" : "")}{c}={s.States[i]}"))))));
+        Console.WriteLine($"Every screen: {outFile}");
+        return 0;
+    }
+
+    private sealed record Held(string Id, int Level);
+
+    /// <summary>The run's combat reward screens, judged; null when undoing the run's logged changes from the final
+    /// deck does not end at a starter deck, so the decks in between can't be trusted.</summary>
+    private static List<Screen>? Screens(string name, JsonObject run, SolveLists lists, JsonObject table,
+        JsonObject cardData)
+    {
+        JsonObject player = run["players"]![0]!.AsObject();
+        string character = ((string)player["character"]!).Split('.')[^1];
+        int ascension = (int)(run["ascension"] ?? 0);
+        List<Held> deck = player["deck"]!.AsArray().Select(c => Card(c!)).ToList();
+        List<(string Id, int Floor)> relics = player["relics"]!.AsArray()
+            .Select(r => ((string)r!["id"]!, (int)(r["floor_added_to_deck"] ?? 0))).ToList();
+
+        List<(int Act, int Floor, JsonObject Point)> points = [];
+        int floor = 0, actNumber = 0;
+        foreach (JsonNode? act in run["map_point_history"]!.AsArray())
+        {
+            actNumber++;
+            foreach (JsonNode? point in act!.AsArray()) points.Add((actNumber, ++floor, point!.AsObject()));
+        }
+
+        bool lost = false;
+        void Take(string id, int? level = null)
+        {
+            int at = level is { } l ? deck.FindIndex(c => c.Id == id && c.Level == l) : -1;
+            if (at < 0) at = deck.FindIndex(c => c.Id == id);
+            if (at < 0) lost = true;
+            else deck.RemoveAt(at);
+        }
+        void Level(string id, int by)
+        {
+            int at = by < 0 ? deck.FindIndex(c => c.Id == id && c.Level > 0) : deck.FindIndex(c => c.Id == id);
+            if (at < 0) lost = true;
+            else deck[at] = deck[at] with { Level = deck[at].Level + by };
+        }
+
+        // Backwards from the final deck: undo each floor's changes to get the deck as it stood on arriving there.
+        List<Screen> screens = [];
+        foreach ((int act, int at, JsonObject point) in Enumerable.Reverse(points))
+        {
+            if (point["player_stats"]?[0] is not JsonObject stats) continue;
+            foreach (JsonNode? id in stats["downgraded_cards"]?.AsArray() ?? []) Level((string)id!, 1);
+            foreach (JsonNode? id in stats["upgraded_cards"]?.AsArray() ?? []) Level((string)id!, -1);
+            foreach (JsonNode? change in stats["cards_transformed"]?.AsArray() ?? [])
+            {
+                Held final = Card(change!["final_card"]!);
+                Take(final.Id, final.Level);
+                deck.Add(Card(change["original_card"]!));
+            }
+            foreach (JsonNode? card in stats["cards_removed"]?.AsArray() ?? []) deck.Add(Card(card!));
+            foreach (JsonNode? card in stats["cards_gained"]?.AsArray() ?? [])
+            {
+                Held gained = Card(card!);
+                Take(gained.Id, card!["current_upgrade_level"] == null ? null : gained.Level);
+            }
+
+            if (stats["card_choices"] is not JsonArray choices || choices.Count == 0 ||
+                !Rewards.Contains((string?)point["map_point_type"] ?? "")) continue;
+            List<SynergyItem> have = deck.Select(c => Item(c)).Concat(relics.Where(r => r.Floor < at)
+                .Select(r => new SynergyItem(r.Id, r.Id[(r.Id.IndexOf('.') + 1)..], Relic: true))).ToList();
+            List<Held> offered = choices.Select(c => Card(c!["card"]!)).ToList();
+            List<CardReasons> judged = Advice.Judge(lists, table, cardData, character, have,
+                offered.Select(c => (Item(c), (int)(cardData[c.Id]?["energy"] ?? 1))).ToList(), act, ascension, at);
+            screens.Add(new Screen(name, character, ascension, act, at, judged.Select(j => j.Name).ToList(),
+                judged.Select(j => j.State).ToList(), choices.Select(c => (bool)c!["was_picked"]!).ToList(),
+                PickReasons.SkipIsGood(act, judged)));
+        }
+
+        // What is left is the deck the run began with. The log misses a change when a card added later is still
+        // there or a card is missing; a starter deck is all Basic cards, give or take what the first floor adds.
+        if (lost || deck.Count(c => (string?)cardData[c.Id]?["rarity"] != "Basic") > 2) return null;
+        screens.Reverse();
+        return screens;
+    }
+
+    private static Held Card(JsonNode card) => new((string)card["id"]!, (int)(card["current_upgrade_level"] ?? 0));
+
+    private static SynergyItem Item(Held card)
+    {
+        string name = card.Id[(card.Id.IndexOf('.') + 1)..];
+        return new(card.Id, card.Level > 0 ? name + "+" : name, Upgraded: card.Level > 0);
+    }
+
+    private static void Report(List<Screen> screens)
+    {
+        static string Share(int part, int whole) => whole == 0 ? "-" : $"{part} of {whole} ({100.0 * part / whole:0}%)";
+        Console.WriteLine($"{screens.Count} combat reward screens, {screens.Select(s => s.Run).Distinct().Count()} runs");
+        Console.WriteLine($"Rules and pick agree: {Share(screens.Count(s => s.Agree), screens.Count)}");
+        foreach (IGrouping<int, Screen> act in screens.GroupBy(s => s.Act).OrderBy(g => g.Key))
+            Console.WriteLine($"  act {act.Key}: {Share(act.Count(s => s.Agree), act.Count())}");
+
+        List<Screen> took = screens.Where(s => s.Took).ToList(), skipped = screens.Where(s => !s.Took).ToList();
+        Console.WriteLine($"Took a card: {took.Count}. A green card: {Share(took.Count(s => s.Agree), took.Count)}");
+        Console.WriteLine($"  took an unmarked card while another was green: {took.Count(s => !s.Agree && s.AnyGreen)}");
+        Console.WriteLine($"  took a card with nothing green on offer: {took.Count(s => !s.AnyGreen)}" +
+                          $" (skip was the suggestion on {took.Count(s => s.SkipGood)})");
+        Console.WriteLine($"Skipped: {skipped.Count}. Nothing green: {Share(skipped.Count(s => s.Agree), skipped.Count)}");
+
+        void Top(string title, IEnumerable<(string Card, PickState State)> rows, Func<string, int> outOf)
+        {
+            Console.WriteLine(title);
+            foreach (var g in rows.GroupBy(r => r.Card.TrimEnd('+')).OrderByDescending(g => g.Count()).Take(25))
+                Console.WriteLine($"  {g.Count(),3} of {outOf(g.Key),3}  {g.Key}  " +
+                                  string.Join(", ", g.GroupBy(r => r.State).OrderByDescending(s => s.Count())
+                                      .Select(s => $"{s.Key} {s.Count()}")));
+        }
+        IEnumerable<(string Card, PickState State, bool Picked)> all = screens.SelectMany(s =>
+            s.Offered.Select((c, i) => (c, s.States[i], s.Picked[i]))).ToList();
+        int Taken(string card) => all.Count(r => r.Picked && r.Card.TrimEnd('+') == card);
+        int Passed(string card) => all.Count(r => !r.Picked && r.Card.TrimEnd('+') == card);
+        Top("Taken but not marked green (times, of times taken, and what the rules said):",
+            all.Where(r => r.Picked && !Green(r.State)).Select(r => (r.Card, r.State)), Taken);
+        Top("Marked green but passed over (times, of times passed over):",
+            all.Where(r => !r.Picked && Green(r.State)).Select(r => (r.Card, r.State)), Passed);
+    }
+}
