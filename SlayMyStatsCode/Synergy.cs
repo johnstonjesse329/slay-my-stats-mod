@@ -111,6 +111,11 @@ public sealed record Synergy(
         return owned.Count(o => o.Id != item.Id && Strings(Row(table, o)?[Makes]).Any(needs.Contains));
     }
 
+    /// <summary>The owned cards and relics that make any of <paramref name="keys"/>, each once.</summary>
+    public static IReadOnlyList<SynergyItem> Makers(JsonObject data, IReadOnlyList<SynergyItem> owned,
+        IReadOnlySet<string> keys) => data["synergy"] is not { } table ? [] :
+        owned.Where(o => Strings(Row(table, o)?[Makes]).Any(keys.Contains)).DistinctBy(o => o.Id).ToList();
+
     /// <summary>True when the item makes <paramref name="key"/>, doesn't use it itself, and no owned card or relic
     /// uses it either.</summary>
     public static bool NoPayoff(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned, string key)
