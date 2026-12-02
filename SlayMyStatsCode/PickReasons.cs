@@ -371,7 +371,8 @@ public static class PickReasons
     public const string VoidForm = "CARD.VOID_FORM";
     // Draft wording, for the owner to approve (owner, 2026-12-01: "Restlessness is very situational - it has a play
     // condition"; "you might be able to take more than one but I doubt you'd want to").
-    public const string SituationalLine = "situational: it has a play condition";
+    // Approved by the owner, 2026-12-01. It is Restlessness's own reason: a second card in Situational needs its own line.
+    public const string SituationalLine = "only pays off when your hand is empty";
     public const string SecondCopyLine = "you already have one";
     // Draft wording, for the owner to approve (owner, 2026-12-01, Hidden Gem: "That's a speculative (risk) any time
     // card. Better with smaller decks under 30 cards for sure. Probably 25 even").
