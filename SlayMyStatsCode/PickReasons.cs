@@ -364,8 +364,9 @@ public static class PickReasons
     public const string VoidForm = "CARD.VOID_FORM";
     public const string SituationalLine = "situational: it has a play condition";
     public const string SecondCopyLine = "you already have one";
+    // Draft wording.
     // The mark stays at every deck size; the line says how often the Replay card comes back.
-    // "it's always good, the point is you want to draw the thing you modified more often to make it worth it").
+    // Both lines.
     public const string GambleLine = "{0} cards, you'll draw the Replay card often";
     public const string GambleLineBig = "{0} cards, you'll draw the Replay card less often";
     /// <summary>From this many cards the deck is no longer small.</summary>
