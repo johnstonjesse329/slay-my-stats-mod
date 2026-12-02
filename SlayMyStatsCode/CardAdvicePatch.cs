@@ -87,8 +87,10 @@ public static class CardAdvicePatch
         string? ring = me.Relics.FirstOrDefault(r => r.Id.ToString() == PickReasons.RainbowRing)?.Title.GetFormattedText();
         string? planner = me.Deck.Cards.FirstOrDefault(c => c.Id.ToString() == PickReasons.MasterPlanner)?.Title;
         // Only cards that gain Block: Frost on the block list didn't count as defense (owner, 2026-12-01: "Not enough
-        // frost or anything to scale it"; the run data showed no gain from counting Frost either).
-        int addedBlock = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic && c.GainsBlock);
+        // frost or anything to scale it"; the run data showed no gain from counting Frost either). One that Exhausts
+        // doesn't count either, as for enough Block (Boot Sequence held, Hologram+ unmarked on floor 19).
+        int addedBlock = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic &&
+            SolveLists.CountsAsBlock(c.GainsBlock, c.Keywords.Contains(CardKeyword.Exhaust)));
         int blockCards = me.Deck.Cards.Count(c =>
             SolveLists.CountsAsBlock(c.GainsBlock, c.Keywords.Contains(CardKeyword.Exhaust)));
         int curses = me.Deck.Cards.Count(c =>

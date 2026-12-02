@@ -71,7 +71,9 @@ public static class Advice
                     costlyAttacks++;
             }
         bool Blocks(string id) => cardData?[id]?["vars"]?["Block"] != null;
-        int addedBlock = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" && Blocks(id));
+        bool Exhausts(string id) => cardData?[id]?["keywords"] is JsonArray kw && kw.Any(w => (string?)w == "Exhaust");
+        int addedBlock = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" &&
+                                          SolveLists.CountsAsBlock(Blocks(id), Exhausts(id)));
         int blockCards = deck.Count(Blocks);
         int addedAttacks = cardData == null ? -1 : deck.Count(id => (string?)cardData[id]?["type"] == "Attack" &&
                                                                     (string?)cardData[id]?["rarity"] != "Basic");

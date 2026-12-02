@@ -156,7 +156,7 @@ public sealed class SolveLists
 
     /// <summary>True for an offered card that gains Block while the deck holds fewer than
     /// <see cref="PlainBlockTarget"/> Block cards beyond the starting ones.</summary>
-    /// <param name="addedBlock">Deck cards that gain Block, the Basic ones aside.</param>
+    /// <param name="addedBlock">Deck cards that count as Block (<see cref="CountsAsBlock"/>), the Basic ones aside.</param>
     public static bool NeedsPlainBlock(bool gainsBlock, int addedBlock) => gainsBlock && addedBlock < PlainBlockTarget;
 
     /// <summary>The need a plain Block card fills while the deck holds few cards that gain Block; not a list in the file.</summary>
