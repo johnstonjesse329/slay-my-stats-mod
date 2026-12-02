@@ -264,7 +264,7 @@ public sealed class SolveLists
             (_relics.TryGetValue("energy", out var list) ? held.Count(list.Contains) : 0) < XEnergySources;
     }
 
-    // Draft rule and line, for the owner to approve (owner, 2026-12-01, a won run with two Compile Drivers and no
+    // Rule and line approved by the owner (2026-12-01, "Yes, OK"; from a won run with two Compile Drivers and no
     // energy cards or relics: "My two compile drivers sat in my hand a lot. Lack of energy to leverage the card
     // draw"): a further card-draw card is yellow at most while the deck holds one already and nothing from the
     // energy lists.
