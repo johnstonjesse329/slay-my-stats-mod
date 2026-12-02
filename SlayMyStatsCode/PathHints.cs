@@ -82,6 +82,15 @@ public static class PathHints
     /// floor at 261 gold").</summary>
     public const int ShopGold = 200;
 
+    /// <summary>What a Foul Potion thrown at the merchant gives: the game's FoulPotion gives GoldVar(100)
+    /// (FoulPotion.cs, Core/Models/Potions; owner, 2026-12-02: "Foul potions in hand should count as 100 gold each").</summary>
+    public const int FoulPotionGold = 100;
+    public const string FoulPotionId = "POTION.FOUL_POTION";
+
+    /// <summary>The gold to plan a shop route with: what the player holds plus every held Foul Potion.</summary>
+    public static int PlanningGold(int gold, IEnumerable<string> potionIds) =>
+        gold + FoulPotionGold * potionIds.Count(id => id == FoulPotionId);
+
     /// <summary>Draft wording, for the owner to approve.</summary>
     public const string ShopLine = "{0} gold to spend: shop in {1} steps";
     public const string ShopNext = "{0} gold to spend: a shop is the next step";

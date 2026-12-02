@@ -128,6 +128,13 @@ public static class PathHintsTest
             Shop(Run("s1", graph: shops, gold: 999)) == "" &&
             Run("a", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: shop in 2 steps") &&
             Run("q", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: a shop is the next step"));
+        Check("shop: a held Foul Potion counts as 100 gold, so 120 gold and one reaches the shop and 120 alone does not",
+            PathHints.FoulPotionGold == 100 &&
+            PathHints.PlanningGold(120, ["POTION.FOUL_POTION"]) == 220 && PathHints.PlanningGold(120, []) == 120 &&
+            PathHints.PlanningGold(120, ["POTION.FOUL_POTION"]) >= PathHints.ShopGold &&
+            PathHints.PlanningGold(120, ["POTION.BLOCK_POTION"]) < PathHints.ShopGold &&
+            Shop(Run(null, graph: shops, gold: PathHints.PlanningGold(120, ["POTION.FOUL_POTION"]))) == "a,q,s1" &&
+            Shop(Run(null, graph: shops, gold: PathHints.PlanningGold(120, []))) == "");
         // The most-elites (red) route has two elites with no rest between, so the shop ways follow the green route.
         HintGraph OffRoute(int extra) => new(
         [
