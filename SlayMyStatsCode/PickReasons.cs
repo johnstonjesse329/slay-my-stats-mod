@@ -916,16 +916,23 @@ public static class PickReasons
     public const int VulnerableEnoughWithPayoff = 3;
     public const string VulnerableTag = "power:Vulnerable";
 
+    // Draft number, for the owner to approve: a resource that this many deck cards need is a plan the deck is built
+    // around, so more of it is never "enough" and an Attack that feeds it is exempt from the damage-solved rule.
+    public const int PlanPayoffs = 2;
+
     /// <summary>
     /// True when a pairing is no reason any more: every link behind its pairings is already given by
     /// <see cref="EnoughSources"/> or more deck cards (<see cref="VulnerableEnoughWithPayoff"/> for Vulnerable,
     /// when a deck card pays it off). A held copy no longer counts here: it makes the mark yellow instead (heldCopy).
     /// </summary>
     /// <param name="supply">Per link, how many deck cards give the same thing (<see cref="Synergy.Supply"/>).</param>
+    /// <param name="plans">Tags the card gives that <see cref="PlanPayoffs"/> or more deck cards need
+    /// (<see cref="Synergy.PlanTags"/>): a deck built around a resource keeps wanting more, so never enough.</param>
     /// <param name="links">The card's links, in the order <paramref name="supply"/> counts them (wants, then gives).</param>
-    public static bool Enough(IReadOnlyList<int> supply, Synergy? links = null)
+    public static bool Enough(IReadOnlyList<int> supply, Synergy? links = null, IReadOnlySet<string>? plans = null)
     {
         if (supply.Count == 0) return false;
+        if (plans is { Count: > 0 }) return false;
         int wants = links?.Wants.Count ?? 0;
         for (int i = 0; i < supply.Count; i++)
         {

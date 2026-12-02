@@ -130,6 +130,22 @@ public sealed record Synergy(
     public static bool MakesBesides(JsonObject data, SynergyItem item, Func<string, bool> ignore) =>
         data["synergy"] is { } table && Row(table, item) is { } row && Strings(row[Makes]).Any(key => !ignore(key));
 
+    /// <summary>
+    /// The tags the item gives that at least <paramref name="min"/> distinct deck cards (relics not counted, the item's
+    /// own id aside) need: a deck built around that resource (owner, 2026-12-02: "Fiend fire good for exhaust deck too").
+    /// </summary>
+    public static HashSet<string> PlanTags(JsonObject data, Synergy? links, IReadOnlyList<SynergyItem> deck,
+        string itemId, int min)
+    {
+        HashSet<string> plans = [];
+        if (links == null || data["synergy"] is not { } table) return plans;
+        foreach (SynergyLink link in links.Gives)
+            if (deck.Where(d => !d.Relic && d.Id != itemId && Strings(Row(table, d)?[Needs]).Contains(link.Tag))
+                    .DistinctBy(d => d.Id).Count() >= min)
+                plans.Add(link.Tag);
+        return plans;
+    }
+
     /// <summary>True when the item is a payoff: what its row depends on holds at least one key that is not left out and
     /// not a boost (the same dependency <see cref="Unfed"/> and <see cref="Feeders"/> read).</summary>
     /// <param name="boost">Keys that make an item better but that it works without; alone they never count.</param>

@@ -130,6 +130,7 @@ public static class CardJudge
             // surplus rule leaves alone (owner, 2026-12-02: Ashen Strike with Stoke, Thrash, Forgotten Ritual and 2 Tremble).
             int feedCards = table != null ? Synergy.FeederCards(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1;
             bool fedPayoff = links is { Wants.Count: > 0 } && feedCards >= PickReasons.FeedersNeeded(cards.Count);
+            HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
             int fed = table != null ? Synergy.Feeders(table, item, held, PickReasons.Boost, PickReasons.NotALink) : -1;
             return PickReasons.Detailed(PickReasons.Judge(card.Name,
                 with,
@@ -144,9 +145,9 @@ public static class CardJudge
                 unfed,
                 needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension,
                     SolveLists.AppliesWeakToAll(card.AllEnemies, card.HasVar("WeakPower")))),
-                (table != null && PickReasons.Enough(Synergy.Supply(table, links, owned), links)) ||
+                (table != null && PickReasons.Enough(Synergy.Supply(table, links, owned), links, plans)) ||
                 (solves?.PlentyMulti(id, deck, card.Rarity == "Common") ?? false) ||
-                (solves?.AttackSurplus(id, card.Is("Attack"), deck, act, fedPayoff) ?? false),
+                (solves?.AttackSurplus(id, card.Is("Attack"), deck, act, fedPayoff || plans.Count > 0) ?? false),
                 fed,
                 solves?.NoTarget(id, costlyAttacks, card.Cost, run.MaxEnergy, card.Vars.GetValueOrDefault("Energy"),
                     cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost == card.Vars.GetValueOrDefault("Energy"))) ?? false,
