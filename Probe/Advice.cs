@@ -96,6 +96,11 @@ public static class Advice
             (string?)cardData[id]?["rarity"] == "Basic", (string?)cardData[id]?["type"] == "Attack", DoomOrPoison(id)));
         int curseCards = deck.Count(id => (string?)cardData?[id]?["type"] == "Curse");
         int summonCards = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" && Var(id, "Summon"));
+        // Energy per turn as the game reads it: base 3, +1 per energy relic, the Energy var of each deck card (upgraded
+        // copies read varsUpgraded) averaged over a 5-card hand.
+        double CardEnergy(SynergyItem i) => (double?)cardData?[i.Id]?[i.Upgraded ? "varsUpgraded" : "vars"]?["Energy"] ?? 0;
+        double energyPerTurn = PickReasons.EnergyPerTurn(3, relics.Count(r => lists?.OnRelicList("energy", r) ?? false),
+            have.Where(i => !i.Relic).Select(i => (int)CardEnergy(i)), deck.Count);
         List<string> worthFetching = have.Where(i => !i.Relic && PickReasons.WorthFetching(
                 (string?)cardData?[i.Id]?["rarity"] == "Basic", Exhausts(i.Id),
                 Synergy.IsPayoff(table, i, PickReasons.Boost, PickReasons.NotALink)))
@@ -177,7 +182,8 @@ public static class Advice
                 PickReasons.FewSummons(card.Id, summonCards),
                 PickReasons.EnergyWords(card.Id, lists?.OnList("energy", card.Id) ?? false, costly),
                 lists?.IsStrong(card.Id) ?? false,
-                Synergy.Users(table, card, have, PickReasons.Boost, PickReasons.NotALink)), strikes, curses, costly, deck.Count());
+                Synergy.Users(table, card, have, PickReasons.Boost, PickReasons.NotALink),
+                PickReasons.SummonEnergyWords(Var(card.Id, "Summon"), energyPerTurn)), strikes, curses, costly, deck.Count());
         }).ToList();
     }
 
@@ -913,6 +919,37 @@ public static class Advice
                 R("A", [], [], PickState.AttackCheap)])
                 == "[gold]S[/gold]: would help against multiple enemies\n[gold]F[/gold]: good Osty block, but few Summon cards in your deck yet\n[gold]A[/gold]: cheap with your attacks" &&
             PickReasons.SkipIsGood(2, [R("F", [], [], PickState.FewSummons)]));
+
+        // Owner's rule (2026-12-02): another Summon card is worth a slot at 4+ energy per turn.
+        {
+            double Four = PickReasons.EnergyPerTurn(3, 1, [], 20), Three = PickReasons.EnergyPerTurn(3, 0, [], 20);
+            string? Up = PickReasons.SummonEnergyWords(true, Four);
+            CardReasons Second(double energy, string? strong = null, bool soft = false, bool fewer = false, int act = 1) =>
+                PickReasons.Judge("Reanimate", [], [], false, true, true, true, act, heldCopy: true, strong: strong,
+                    fewSummons: fewer, summonEnergy: PickReasons.SummonEnergyWords(true, energy));
+            // Delay-like next-turn card (Energy 1) and a now card (Energy 2) in a 20-card deck: 3 * 5 / 20 = 0.75.
+            double fixture = PickReasons.EnergyPerTurn(3, 1, [0, 1, 0, 2, 0], 20);
+            Check("summon energy: energy per turn = base + relics + card energy over a 5-card hand",
+                Three == 3 && Four == 4 && Math.Abs(fixture - 4.75) < 1e-9 &&
+                PickReasons.EnergyPerTurn(3, 0, [1, 1, 1, 1], 20) == 4 && PickReasons.EnergyPerTurn(3, 2, [], 0) == 5 &&
+                PickReasons.EnergyPerTurn(3, 0, [0, -1], 10) == 3 && PickReasons.EnergyPerTurnForSummon == 4);
+            Check("summon energy: second Reanimate is yellow with the new line at 4+ energy, unchanged below 4",
+                Second(4).State == PickState.SummonEnergy && !Second(4).Green &&
+                PickReasons.Words([Second(4)]) == "[gold]Reanimate[/gold]: you have the energy for another Summon" &&
+                Second(3.9).State == PickState.Plain && PickReasons.SummonEnergyWords(true, 3.9) == null &&
+                PickReasons.SummonEnergyWords(false, 6) == null &&
+                PickReasons.Judge("Reanimate", [], [], false, true, true, true, 1, summonEnergy: Up).State == PickState.SummonEnergy &&
+                Second(3.9, strong: "s").State == PickState.SecondCopy &&
+                Second(4, strong: "s").State == PickState.SummonEnergy);
+            Check("summon energy: a green Summon stays green, too late stays red, another yellow stays, a third copy stays unmarked",
+                PickReasons.Judge("Reanimate", ["x"], [], false, true, true, true, 1, summonEnergy: Up).State == PickState.PaysOff &&
+                PickReasons.Judge("Reanimate", [], ["block"], false, true, true, true, 1, summonEnergy: Up).State == PickState.Need &&
+                PickReasons.Judge("Reanimate", [], [], false, true, true, true, 1, strong: "s", summonEnergy: Up).State == PickState.Strong &&
+                PickReasons.Judge("Reanimate", [], [], false, false, false, false, 3, summonEnergy: Up).State == PickState.TooLate &&
+                PickReasons.Judge("Reanimate", [], [], false, true, true, true, 1, fewSummons: true, summonEnergy: Up).State == PickState.FewSummons &&
+                PickReasons.Judge("Reanimate", [], [], false, true, true, true, 1, gamble: true, summonEnergy: Up).State == PickState.Gamble &&
+                PickReasons.Judge("Reanimate", [], [], false, true, true, true, 1, manyCopies: true, summonEnergy: Up).State == PickState.Plain);
+        }
 
         Check("energy: an energy card is yellow, a strong one green, with 3 cards costing 2+ behind it; Supercritical unchanged",
             PickReasons.EnergyWords("PYRE", true, 4) == "4 of your cards cost 2 or more" &&

@@ -114,6 +114,11 @@ public static class CardAdvicePatch
         // Curse cards in the deck (game card type; Status cards never sit in the deck).
         int curseCards = me.Deck.Cards.Count(c => c.Type == CardType.Curse);
         int summonCards = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic && c.DynamicVars.ContainsKey("Summon"));
+        // Energy per turn: the character's max energy, +1 per held relic on the energy list (the game gives each an
+        // EnergyVar of 1), and the Energy var of every deck card, now or next turn (Delay), averaged over a 5-card hand.
+        double energyPerTurn = PickReasons.EnergyPerTurn(me.Character.MaxEnergy,
+            me.Relics.Count(r => Solves?.OnRelicList("energy", r.Id.ToString()) ?? false),
+            me.Deck.Cards.Select(c => c.DynamicVars.TryGetValue("Energy", out var e) ? e.IntValue : 0), me.Deck.Cards.Count());
         // Cards worth fetching: non-Basic payoffs without Exhaust (game keywords), each card once by name.
         List<string> worthFetching = table == null ? [] : me.Deck.Cards
             .Where(c => LiveRun.Item(c) is { } it && PickReasons.WorthFetching(c.Rarity == CardRarity.Basic,
@@ -202,14 +207,15 @@ public static class CardAdvicePatch
                 PickReasons.FewSummons(id, summonCards),
                 PickReasons.EnergyWords(id, Solves?.OnList("energy", id) ?? false, costly),
                 Solves?.IsStrong(id) ?? false,
-                table != null ? LiveRun.Users(table, card, PickReasons.Boost, PickReasons.NotALink) : -1), strikes, curses, costly, me.Deck.Cards.Count()));
+                table != null ? LiveRun.Users(table, card, PickReasons.Boost, PickReasons.NotALink) : -1,
+                PickReasons.SummonEnergyWords(card.DynamicVars.ContainsKey("Summon"), energyPerTurn)), strikes, curses, costly, me.Deck.Cards.Count()));
         }).ToList());
     }
 
     private static Color? Outline(PickState state) => state switch
     {
         PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong => new Color(StsColors.green, NCardHighlight.gold.A),
-        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.BarelyFed or
+        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.SummonEnergy or PickState.BarelyFed or
             PickState.NoTarget or PickState.BarelyUsed or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => NCardHighlight.gold,
         PickState.TooLate => NCardHighlight.red,
         _ => null,
@@ -219,7 +225,7 @@ public static class CardAdvicePatch
     private static string? Mark(PickState state) => state switch
     {
         PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong => "green",
-        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.BarelyFed or
+        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.SummonEnergy or PickState.BarelyFed or
             PickState.NoTarget or PickState.BarelyUsed or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => "yellow",
         PickState.TooLate => "red",
         _ => null,

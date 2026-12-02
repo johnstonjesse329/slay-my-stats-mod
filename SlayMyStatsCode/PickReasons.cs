@@ -174,6 +174,9 @@ public sealed class SolveLists
 
     public int RelicCount(string gap) => _relics.TryGetValue(gap, out var relics) ? relics.Count : 0;
 
+    /// <summary>True when the relic is on this relic list ("energy", ...).</summary>
+    public bool OnRelicList(string gap, string relic) => _relics.TryGetValue(gap, out var relics) && relics.Contains(relic);
+
     /// <summary>True when the card is on this list ("damage", "multi", ...), whether or not that need is open.</summary>
     public bool OnList(string gap, string card) => _cards.TryGetValue(gap, out var cards) && cards.Contains(card);
 
@@ -449,6 +452,9 @@ public enum PickState
     SecondCopy,
     /// <summary>Reanimate, with too few Summon cards in the deck to feed it (<see cref="PickReasons.FewSummons"/>; yellow).</summary>
     FewSummons,
+    /// <summary>A Summon card nothing else marks, offered to a deck with the energy per turn to play another
+    /// (<see cref="PickReasons.EnergyPerTurnForSummon"/>; yellow).</summary>
+    SummonEnergy,
     /// <summary>A gamble at any point of the run, never too late (yellow).</summary>
     Gamble,
     /// <summary>Nothing else marks it, but it turns a weak card the deck still holds into a better one (yellow).</summary>
@@ -564,6 +570,26 @@ public static class PickReasons
     /// <summary>True for Reanimate offered to a deck with fewer than <see cref="SummonCardsTarget"/> Summon cards.</summary>
     /// <param name="summonCards">Deck cards with a Summon var, the Basic ones aside.</param>
     public static bool FewSummons(string id, int summonCards) => id == Reanimate && summonCards < SummonCardsTarget;
+    // Rule given by the owner (2026-12-02): energy per turn decides whether another Summon card is worth a slot.
+    public const int EnergyPerTurnForSummon = 4; // owner's draft cut-off
+    public const string SummonEnergyLine = "you have the energy for another Summon"; // owner-pending draft
+    /// <summary>The hand an energy card is averaged over: each deck card is in a 5-card hand 5 times in deck size.</summary>
+    public const int EnergyHand = 5;
+
+    /// <summary>Energy per turn: the character's base energy, plus 1 for each per-turn energy relic (the "energy" relic
+    /// list; the game gives each of them an EnergyVar of 1 added to max energy, some only on certain turns, and this
+    /// counts them all as +1), plus the energy the deck's cards give, averaged over a <see cref="EnergyHand"/>-card hand.</summary>
+    /// <param name="baseEnergy">The character's max energy (3 unless the game says otherwise).</param>
+    /// <param name="energyRelics">Held relics on the energy relic list.</param>
+    /// <param name="cardEnergy">The Energy var (now or next turn) of each deck card; 0 or less for the ones without.</param>
+    /// <param name="deckSize">All the cards in the deck.</param>
+    public static double EnergyPerTurn(int baseEnergy, int energyRelics, IEnumerable<int> cardEnergy, int deckSize) =>
+        baseEnergy + energyRelics + (deckSize > 0 ? cardEnergy.Where(e => e > 0).Sum() * (double)EnergyHand / deckSize : 0);
+
+    /// <summary>The line for an offered Summon card (a SummonVar) when the energy per turn is
+    /// <see cref="EnergyPerTurnForSummon"/> or more; null otherwise.</summary>
+    public static string? SummonEnergyWords(bool summon, double energyPerTurn) =>
+        summon && energyPerTurn >= EnergyPerTurnForSummon ? SummonEnergyLine : null;
     public const string TooLateLine = "too late for this card";
     public const string BarelyFedLine = "only 1 card in your deck feeds it";
     // Line and rule given by the owner, 2026-12-02 (Calcify with Unleash the only Osty attack held).
@@ -856,6 +882,8 @@ public static class PickReasons
     /// <param name="energyStrong">With <paramref name="energy"/>, the card is also a strong one: green, not yellow.</param>
     /// <param name="fewSummons">Reanimate with fewer than <see cref="SummonCardsTarget"/> Summon cards in the deck
     /// (<see cref="FewSummons"/>): yellow unless something makes it green.</param>
+    /// <param name="summonEnergy">The line of an offered Summon card when the deck has the energy per turn for another
+    /// (<see cref="SummonEnergyWords"/>): replaces no mark or a second-copy yellow, never a green, too-late or other yellow.</param>
     /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
     /// reason is a pairing then gets no mark. A need it fills keeps its mark.</param>
     public static CardReasons Judge(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
@@ -866,17 +894,21 @@ public static class PickReasons
         bool voidForm = false, bool situational = false, bool heldCopy = false, bool gamble = false,
         bool thin = false, bool thinStrong = false, string? always = null, string? hungry = null,
         string? enoughBlock = null, string? strong = null, bool strongAgain = false, string? plenty = null,
-        string? dicey = null, bool fewSummons = false, string? energy = null, bool energyStrong = false, int users = -1)
+        string? dicey = null, bool fewSummons = false, string? energy = null, bool energyStrong = false, int users = -1,
+        string? summonEnergy = null)
     {
+        CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
+            ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
         // A further copy of a card that is green twice is a soft recommendation with its own line.
         if (plenty != null) return new(name, [], [], PickState.BarelyFed, plenty);
         // A third copy still gets no mark, and a second one stays a soft recommendation unless the card is green twice.
         if (strong != null && !manyCopies)
-            return heldCopy && !strongAgain ? new(name, [], [], PickState.SecondCopy) : new(name, [], [], PickState.Strong, strong);
+            return heldCopy && !strongAgain ? Lift(new(name, [], [], PickState.SecondCopy)) : new(name, [], [], PickState.Strong, strong);
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
             forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons, energy,
             energyStrong, users);
+        marked = Lift(marked);
         // In act 3 a card nothing feeds is too late, not a maybe (owner, 2026-12-01, Iteration yellow on floor 39:
         // "Nothing in your deck feeds it is a signal in act 3 we probably don't want it this late").
         if (marked.State == PickState.Unfed && act >= UnfedLateAct) marked = new(name, [], [], PickState.TooLate);
@@ -1062,6 +1094,7 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.NoTarget).Select(c => Line(c.Name, NoTargetLine)))
             .Concat(cards.Where(c => c.State == PickState.SoftNeed).Select(c => Line(c.Name, SoftLine)))
             .Concat(cards.Where(c => c.State == PickState.FewSummons).Select(c => Line(c.Name, FewSummonsLine)))
+            .Concat(cards.Where(c => c.State == PickState.SummonEnergy).Select(c => Line(c.Name, c.Detail ?? SummonEnergyLine)))
             .Concat(cards.Where(c => c.State == PickState.AttackCheap).Select(c => Line(c.Name, AttackCheapLine)))
             .Concat(cards.Where(c => c.State == PickState.FreePlays).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Situational).Select(c => Line(c.Name, SituationalLine)))
