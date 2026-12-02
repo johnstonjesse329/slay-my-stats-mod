@@ -153,7 +153,9 @@ public static class CardAdvicePatch
                 deck.Contains(id),
                 PickReasons.Gambles.Contains(id),
                 thinLevel > 0 && PickReasons.Thinners.Contains(id), thinLevel > 1,
-                PickReasons.AlwaysGood.GetValueOrDefault(id)), strikes, curses, costly, me.Deck.Cards.Count()));
+                PickReasons.AlwaysLine(id, costly, me.Deck.Cards.Any(c => c.EnergyCost.CostsX)),
+                table != null && LiveRun.Item(card) is { } eater && PickReasons.Hungry.TryGetValue(id, out var hungry)
+                    ? PickReasons.HungryWords(id, Synergy.MakerCount(table, eater, held, hungry.Key)) : null), strikes, curses, costly, me.Deck.Cards.Count()));
         }).ToList());
     }
 

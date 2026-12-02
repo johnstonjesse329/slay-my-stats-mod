@@ -124,6 +124,11 @@ public sealed record Synergy(
         return owned.Count(o => o.Id != item.Id && Strings(Row(table, o)?[Makes]).Any(needs.Contains));
     }
 
+    /// <summary>How many owned cards and relics, copies counted and the item's own aside, make <paramref name="key"/>.</summary>
+    public static int MakerCount(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned, string key) =>
+        data["synergy"] is not { } table ? 0 :
+        owned.Count(o => o.Id != item.Id && Strings(Row(table, o)?[Makes]).Contains(key));
+
     /// <summary>The owned cards and relics that make any of <paramref name="keys"/>, each once.</summary>
     public static IReadOnlyList<SynergyItem> Makers(JsonObject data, IReadOnlyList<SynergyItem> owned,
         IReadOnlySet<string> keys) => data["synergy"] is not { } table ? [] :

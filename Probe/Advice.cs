@@ -134,7 +134,9 @@ public static class Advice
                 deck.Contains(card.Id),
                 PickReasons.Gambles.Contains(card.Id),
                 thinLevel > 0 && PickReasons.Thinners.Contains(card.Id), thinLevel > 1,
-                PickReasons.AlwaysGood.GetValueOrDefault(card.Id)), strikes, curses, costly, deck.Count());
+                PickReasons.AlwaysLine(card.Id, costly, deck.Any(id => (bool)(cardData?[id]?["costsX"] ?? false))),
+                PickReasons.Hungry.TryGetValue(card.Id, out var hungry)
+                    ? PickReasons.HungryWords(card.Id, Synergy.MakerCount(table, card, have, hungry.Key)) : null), strikes, curses, costly, deck.Count());
         }).ToList();
     }
 
@@ -294,7 +296,15 @@ public static class Advice
             PickReasons.Judge("A", [], [], false, false, false, false, 2, always: "x", manyCopies: true).State == PickState.Plain &&
             PickReasons.Words([PickReasons.Detailed(PickReasons.Judge("A", [], [], false, false, false, false, 3, always: "why"), 0, 0, 0)])
                 .EndsWith("[gold]A[/gold]: why") &&
-            PickReasons.AlwaysGood.ContainsKey("CARD.WHITE_NOISE") && PickReasons.AlwaysGood.ContainsKey("CARD.SUPERCRITICAL") &&
+            PickReasons.AlwaysLine("CARD.WHITE_NOISE", 0, false) == "a free Power every fight" &&
+            PickReasons.AlwaysLine(PickReasons.Supercritical, 2, false) == null &&
+            PickReasons.AlwaysLine(PickReasons.Supercritical, 3, false) == "3 of your cards cost 2 or more" &&
+            PickReasons.AlwaysLine(PickReasons.Supercritical, 0, true) == PickReasons.XCostLine &&
+            PickReasons.HungryWords("CARD.VOLTAIC", 3) == "only 3 Lightning sources in your deck" &&
+            PickReasons.HungryWords("CARD.VOLTAIC", 4) == null && PickReasons.HungryWords("CARD.VOLTAIC", 0) == null &&
+            PickReasons.HungryWords("CARD.ZAP", 1) == null &&
+            PickReasons.Judge("A", ["y"], [], false, false, false, true, 2, hungry: "h") is { Green: false, State: PickState.BarelyFed, Detail: "h" } &&
+            PickReasons.Words([PickReasons.Judge("A", ["y"], [], false, false, false, true, 2, hungry: "h")]).EndsWith("[gold]A[/gold]: h") &&
             !PickReasons.SkipIsGood(3, [new CardReasons("A", [], [], PickState.AlwaysGood)]) &&
             PickReasons.SkipIsGood(3, [new CardReasons("A", [], [], PickState.Gamble)]));
         Check("block: a Block card that Exhausts does not count toward enough Block",
