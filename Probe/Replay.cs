@@ -24,7 +24,7 @@ public static class Replay
         public bool Agree => Took ? Picked.Zip(States).Any(x => x.First && Green(x.Second)) : !AnyGreen;
     }
 
-    private static bool Green(PickState s) => s is PickState.Need or PickState.PaysOff;
+    private static bool Green(PickState s) => s is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong;
 
     /// <summary>Rooms whose card offer is a combat reward. Shops log their stock as an offer too; price decides
     /// there, so they are left out.</summary>
