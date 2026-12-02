@@ -171,7 +171,7 @@ public static class PathHints
         string words = Words(elites, hp, maxHp, most, forks);
         if (elites.Count > 0)
             words += "\n" + string.Format(ModerateLine, moderate.Elites, moderate.Rests);
-        List<string> shop = gold >= ShopGold ? ShopRoute(nodes, entries, band, moderate.Path) : [];
+        List<string> shop = gold >= ShopGold ? ShopRoute(nodes, entries, band, moderate.Path, gold) : [];
         if (shop.Count == 1) words += "\n" + string.Format(ShopNext, gold);
         else if (shop.Count > 1) words += "\n" + string.Format(ShopLine, gold, shop.Count);
         return new HintResult(elites, words, most, route, moderate.Elites, moderate.Rests, Whole(moderate.Path),
@@ -193,6 +193,67 @@ public static class PathHints
     /// the filter hid the last shops before the boss), the shortest way to the nearest shop is shown anyway. Empty only
     /// when no shop is left ahead.</summary>
     private static List<string> ShopRoute(Dictionary<string, HintNode> nodes, List<string> entries, HpBand band,
+        IReadOnlyList<string> eliteRoute, int gold)
+    {
+        List<string> first = FirstShopRoute(nodes, entries, band, eliteRoute);
+        return gold >= ShopSpendGold || first.Count == 0 ? first : PastCloseShop(nodes, entries, band, eliteRoute, first);
+    }
+
+    // Draft numbers, for the owner to approve (owner, 2026-12-02, act 2 floor 34, 355 gold: "this path makes me take two
+    // shops back to back pretty much. Should dodge the first shop with less than 400 gold typically"): below this much
+    // gold, a first shop with another shop at most this many steps after it is skipped for the later one.
+    public const int ShopSpendGold = 400;
+    public const int ShopPairSteps = 3;
+
+    /// <summary>Below <see cref="ShopSpendGold"/>, when another shop is at most <see cref="ShopPairSteps"/> steps after the
+    /// first one: the way to the nearest such shop, one that skips the first shop and is not dangerous if there is one,
+    /// else one through it that is not dangerous. Otherwise the way to the first shop, unchanged.</summary>
+    private static List<string> PastCloseShop(Dictionary<string, HintNode> nodes, List<string> entries, HpBand band,
+        IReadOnlyList<string> eliteRoute, List<string> first)
+    {
+        string shop = first[^1];
+        // The nearest shop after the first one, breadth first.
+        Dictionary<string, int> dist = new() { [shop] = 0 };
+        Queue<string> queue = new([shop]);
+        string? later = null;
+        while (queue.Count > 0 && later == null)
+        {
+            string id = queue.Dequeue();
+            if (dist[id] >= ShopPairSteps) continue;
+            foreach (string child in nodes[id].Children)
+            {
+                if (!nodes.ContainsKey(child) || dist.ContainsKey(child)) continue;
+                dist[child] = dist[id] + 1;
+                if (nodes[child].Kind == HintKind.Shop) { later = child; break; }
+                queue.Enqueue(child);
+            }
+        }
+        if (later == null) return first;
+
+        // Every way from an entry point to that shop, shops on the way allowed.
+        List<List<string>> ways = [];
+        List<string> trail = [];
+        void Walk(string id)
+        {
+            if (!nodes.TryGetValue(id, out HintNode? node) || trail.Contains(id)) return;
+            trail.Add(id);
+            if (id == later) ways.Add([.. trail]);
+            else foreach (string child in node.Children) Walk(child);
+            trail.RemoveAt(trail.Count - 1);
+        }
+        foreach (string entry in entries) Walk(entry);
+        List<List<string>> safe = ways.Where(w => !IsDangerous(nodes, w, band)).ToList();
+        int Shared(List<string> way)
+        {
+            int n = 0;
+            while (n < way.Count && n < eliteRoute.Count && way[n] == eliteRoute[n]) n++;
+            return n;
+        }
+        List<string>? Pick(IEnumerable<List<string>> from) => from.OrderByDescending(Shared).ThenBy(w => w.Count).FirstOrDefault();
+        return Pick(safe.Where(w => !w.Contains(shop))) ?? Pick(safe) ?? first;
+    }
+
+    private static List<string> FirstShopRoute(Dictionary<string, HintNode> nodes, List<string> entries, HpBand band,
         IReadOnlyList<string> eliteRoute)
     {
         // Steps to the nearest shop, breadth first.
