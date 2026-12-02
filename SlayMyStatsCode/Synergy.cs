@@ -93,6 +93,17 @@ public sealed record Synergy(
         return needs;
     }
 
+    /// <summary>
+    /// Whether a key the row depends on counts as a real dependency rather than a boost. Vulnerable is a real one when
+    /// counting the deck cards that feed the card (<paramref name="feeding"/>: Bully, Cruelty), and for <see cref="Unfed"/>
+    /// only on a card that makes nothing and just multiplies it (Cruelty does nothing alone); a card that makes something
+    /// works without it. Strength, Dexterity, Focus and Weak stay boosts.
+    /// </summary>
+    private static bool Real(JsonNode row, string key, Func<string, bool> boost, bool feeding) =>
+        !boost(key) || (key == VulnerableKey && (feeding || Strings(row[Makes]).Count() == 0));
+
+    private const string VulnerableKey = "power:Vulnerable";
+
     private const string BladeUpgrades = "blade upgrades", Forge = "forge";
 
     /// <summary>
@@ -106,11 +117,11 @@ public sealed record Synergy(
     {
         if (data["synergy"] is not { } table || Row(table, item) is not { } row) return false;
         List<string> needs = Depends(row).Where(key => leaveOut?.Contains(key) != true).ToList();
-        if (needs.All(boost)) return false;
+        if (!needs.Any(k => Real(row, k, boost, false))) return false;
         HashSet<string> made = owned.SelectMany(o => Strings(Row(table, o)?[Makes])).Concat(Strings(row[Makes]))
             .ToHashSet();
         // A boost on hand feeds nothing the card depends on.
-        return !needs.Where(key => !boost(key)).Any(made.Contains);
+        return !needs.Where(key => Real(row, key, boost, false)).Any(made.Contains);
     }
 
     /// <summary>True when the item makes at least one key that is not <paramref name="ignore"/>d.</summary>
@@ -136,8 +147,8 @@ public sealed record Synergy(
         Func<string, bool> boost, IReadOnlySet<string>? leaveOut = null)
     {
         if (data["synergy"] is not { } table || Row(table, item) is not { } row) return -1;
-        HashSet<string> needs = Depends(row).Where(key => leaveOut?.Contains(key) != true && !boost(key))
-            .ToHashSet();
+        HashSet<string> needs = Depends(row)
+            .Where(key => leaveOut?.Contains(key) != true && Real(row, key, boost, true)).ToHashSet();
         if (needs.Count == 0) return -1;
         return owned.Count(o => o.Id != item.Id && Strings(Row(table, o)?[Makes]).Any(needs.Contains));
     }
@@ -152,8 +163,8 @@ public sealed record Synergy(
         Func<string, bool> boost, IReadOnlySet<string>? leaveOut = null)
     {
         if (data["synergy"] is not { } table || Row(table, item) is not { } row) return -1;
-        HashSet<string> needs = Depends(row).Where(key => leaveOut?.Contains(key) != true && !boost(key))
-            .ToHashSet();
+        HashSet<string> needs = Depends(row)
+            .Where(key => leaveOut?.Contains(key) != true && Real(row, key, boost, true)).ToHashSet();
         if (needs.Count == 0) return -1;
         return owned.Where(o => !o.Relic && o.Id != item.Id && Strings(Row(table, o)?[Makes]).Any(needs.Contains))
             .DistinctBy(o => o.Id).Count();
