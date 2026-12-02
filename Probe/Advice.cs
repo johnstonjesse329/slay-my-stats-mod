@@ -897,20 +897,18 @@ public static class Advice
         Check("fetch: a payoff needs a key that is not a boost and not a non-link (Strength, Vigor leave it out)",
             Payoff("DOOMA") && Payoff("DOOMB") && Payoff("EXH") && !Payoff("STR") && !Payoff("VIG") && !Payoff("FREE") &&
             !Synergy.IsPayoff(fetchTable, new("NONE", "none"), PickReasons.Boost, PickReasons.NotALink));
-        Check("fetch: Graveblast is green with 2 non-Exhaust payoffs held, naming them, and beats too late",
-            PickReasons.FetchTargets == 2 && two.Count == 2 && Fetched("CARD.GRAVEBLAST", two).State == PickState.Strong &&
-            Fetched("CARD.GRAVEBLAST", two).Green &&
+        Check("fetch: Graveblast is green with 1 built-up non-Exhaust payoff (FetchTargets), naming it, and beats too late",
+            PickReasons.FetchTargets == 1 && two.Count == 2 && Fetched("CARD.GRAVEBLAST", two).State == PickState.Strong &&
+            Fetched("CARD.GRAVEBLAST", one).Green &&
             Words(Fetched("CARD.GRAVEBLAST", two)) == "[gold]Graveblast[/gold]: brings back DOOMA, DOOMB");
-        Check("fetch: not green with 1 payoff; an Exhaust payoff or a Basic one is not counted",
-            one.Count == 1 && !Fetched("CARD.GRAVEBLAST", one).Green &&
+        Check("fetch: nothing built up is no green; an Exhaust payoff or a Basic one is not worth fetching",
+            one.Count == 1 && !Fetched("CARD.GRAVEBLAST", []).Green &&
             Worth(("DOOMA", false, false), ("EXH", false, true)).Count == 1 &&
             Worth(("DOOMA", false, false), ("DOOMB", true, false)).Count == 1 &&
-            !Fetched("CARD.GRAVEBLAST", Worth(("DOOMA", false, false), ("EXH", false, true))).Green &&
-            Fetched("CARD.GRAVEBLAST", one).State == PickState.TooLate);
-        Check("fetch: Powers are not worth bringing back (a played Power leaves combat): no line with only Powers, still one with 2 others",
+            Fetched("CARD.GRAVEBLAST", []).State == PickState.TooLate);
+        Check("fetch: Powers are not worth bringing back (a played Power leaves combat): none with only Powers, still the others",
             Payoff("PWRA") && Payoff("PWRB") && Worth(("PWRA", false, false), ("PWRB", false, false)).Count == 0 &&
             Fetched("CARD.GRAVEBLAST", Worth(("PWRA", false, false), ("PWRB", false, false))).State == PickState.TooLate &&
-            !Fetched("CARD.GRAVEBLAST", Worth(("PWRA", false, false), ("PWRB", false, false), ("DOOMA", false, false))).Green &&
             Fetched("CARD.GRAVEBLAST", Worth(("PWRA", false, false), ("DOOMA", false, false), ("DOOMB", false, false))).Green &&
             Words(Fetched("CARD.GRAVEBLAST", Worth(("PWRA", false, false), ("DOOMA", false, false), ("DOOMB", false, false)))) ==
                 "[gold]Graveblast[/gold]: brings back DOOMA, DOOMB");
@@ -1054,38 +1052,42 @@ public static class Advice
             !notYet.Green && PickReasons.SituationalLines.Count == 1 && notYet3.State == PickState.Plain &&
             PickReasons.AlwaysGood.ContainsKey("CARD.ALCHEMIZE"));
 
-        // Fetch targets need buildup (owner, 2026-12-02, Headbutt on floor 18: Body Slam and Perfected Strike with little
-        // behind them): green only when 2+ payoffs each have FeedersNeeded non-Basic feeders, else yellow with its own line.
+        // Fetch targets need real scaling (owner, 2026-12-02, Headbutt on floor 18: Body Slam and Perfected Strike with little
+        // behind them; "Real scaling only"): green only when a target has a Power that gives what it needs (or Barricade),
+        // else yellow with its own line. Plain Block cards and Strikes are no buildup.
         JsonObject buildTable = JsonNode.Parse("""
             {"basic":[],"synergy":{"cards":{"BODYSLAM":[[],["block"]],"PERFSTRIKE":[[],["strike"]],"BLK":[["block"],[]],
               "STK":[["strike"],[]],"BLK2":[["block"],[]],"STK2":[["strike"],[]],"BLK3":[["block"],[]],"STK3":[["strike"],[]],"BASICDEF":[["block"],[]],"BASICSTK":[["strike"],[]],"NOPE":[[],[]],
-              "STRENGTHY":[[],["power:Strength"]],"STRMAKER":[["power:Strength"],[]]},"relics":{}}}
+              "CARD.BARRICADE":[[],["block"]],"MANTLE":[["block"],[]],"STKPOWER":[["strike"],[]]},"relics":{}}}
             """)!.AsObject();
         CardFacts Built(string id, string rarity = "Common", string type = "Attack") => new(new SynergyItem(id, id), id, type, rarity,
             false, 1, -1, false, false, false, new HashSet<string>(), new Dictionary<string, int>());
         string[] basics = ["BASICDEF", "BASICDEF", "BASICDEF", "BASICDEF", "BASICSTK", "BASICSTK", "BASICSTK", "BASICSTK"];
         CardReasons Headbutt2(params string[] deck) => CardJudge.Judge(
             new RunFacts("IRONCLAD", 3, 1, 18, 0,
-                deck.Select(d => Built(d, d.StartsWith("BASIC") ? "Basic" : "Common")).ToList(), [], buildTable, fetchLists, null, null),
+                deck.Select(d => Built(d, d.StartsWith("BASIC") ? "Basic" : "Common", d is "MANTLE" or "CARD.BARRICADE" or "STKPOWER" ? "Power" : "Attack")).ToList(),
+                [], buildTable, fetchLists, null, null),
             [Built("CARD.GRAVEBLAST")])[0];
-        CardReasons built = Headbutt2([.. basics, "BODYSLAM", "PERFSTRIKE", "BLK", "BLK2", "BLK3", "STK", "STK2", "STK3"]);
-        CardReasons little = Headbutt2([.. basics, "BODYSLAM", "PERFSTRIKE", "BLK", "BLK2", "STK", "STK2"]);
-        CardReasons halfBuilt = Headbutt2([.. basics, "BODYSLAM", "PERFSTRIKE", "BLK", "BLK2", "BLK3", "STK", "STK2"]);
+        CardReasons little = Headbutt2([.. basics, "BODYSLAM", "PERFSTRIKE", "BLK", "BLK2", "BLK3", "STK", "STK2", "STK3"]);
+        CardReasons barricade = Headbutt2([.. basics, "BODYSLAM", "PERFSTRIKE", "BLK", "CARD.BARRICADE", "STK"]);
+        CardReasons mantle = Headbutt2([.. basics, "BODYSLAM", "PERFSTRIKE", "BLK", "MANTLE", "STK"]);
+        CardReasons strikePower = Headbutt2([.. basics, "PERFSTRIKE", "STKPOWER"]);
         CardReasons thirdCopy = CardJudge.Judge(
             new RunFacts("IRONCLAD", 3, 1, 18, 0, new[] { "BODYSLAM", "PERFSTRIKE", "BLK", "STK", "CARD.GRAVEBLAST", "CARD.GRAVEBLAST" }
                 .Select(d => Built(d)).ToList(), [], buildTable, fetchLists, null, null), [Built("CARD.GRAVEBLAST")])[0];
         CardReasons noTargets = Headbutt2([.. basics, "BLK", "NOPE"]);
-        Check("fetch buildup: Basic cards are no buildup, so Headbutt is yellow with the draft line naming the targets",
+        Check("fetch buildup: only plain Block and Strike cards behind the targets is no buildup, so Headbutt is yellow with the draft line",
             little is { State: PickState.AlwaysGood, Green: false } &&
             Words(little) == "[gold]CARD.GRAVEBLAST[/gold]: brings back BODYSLAM, PERFSTRIKE, but your deck has little buildup for them" &&
             PickReasons.FetchLittleLine == "brings back {0}, but your deck has little buildup for them");
-        Check("fetch buildup: green when 2 targets each have 3 non-Basic feeders (FeedersNeeded 2 + 1); one well built target is still yellow",
-            built is { State: PickState.Strong, Green: true } && Words(built) == "[gold]CARD.GRAVEBLAST[/gold]: brings back BODYSLAM, PERFSTRIKE" &&
-            halfBuilt is { State: PickState.AlwaysGood, Green: false });
+        Check("fetch buildup: Body Slam with Barricade or a block-scaling Power is green, naming only the built target; a Power giving Strikes is real scaling too",
+            barricade is { State: PickState.Strong, Green: true } && Words(barricade) == "[gold]CARD.GRAVEBLAST[/gold]: brings back BODYSLAM" &&
+            mantle is { State: PickState.Strong, Green: true } && Words(mantle) == "[gold]CARD.GRAVEBLAST[/gold]: brings back BODYSLAM" &&
+            strikePower is { State: PickState.Strong, Green: true } && PickReasons.FetchTargets == 1);
         Check("fetch buildup: a third copy stays unmarked, and no payoff targets leave it unchanged",
             thirdCopy.State == PickState.Plain && !noTargets.Green && noTargets.State != PickState.AlwaysGood &&
             PickReasons.FetchLittleWords(true, [], []) == null && PickReasons.FetchLittleWords(false, ["A"], []) == null &&
-            PickReasons.FetchLittleWords(true, ["A", "B"], ["A", "B"]) == null);
+            PickReasons.FetchLittleWords(true, ["A", "B"], ["A"]) == null && PickReasons.FetchLittleWords(true, ["A"], []) != null);
 
         // Stampede wants costly Attacks (owner, 2026-12-02): too few gives a line and no mark in place of "too late".
         CardFacts Costed(string id, string type, int cost, bool x = false) => new(new SynergyItem(id, id), id, type, "Common",
@@ -1108,7 +1110,7 @@ public static class Advice
         // Pact's End, Stoke and Tear Asunder (owner, 2026-12-02; draft numbers and lines at PickReasons.PactsEnd, FirstCopyLines, GrowsPerHpLoss).
         JsonObject pathTable = JsonNode.Parse("""
             {"basic":[],"synergy":{"cards":{"CARD.PACTS_END":[["attacks"],["exhaust"]],"EXH1":[["exhaust"],[]],"EXH2":[["Skill Exhaust"],[]],
-              "EXH3":[["exhaust skills"],[]],"RUPTURE":[["power:Strength"],[]],"CARD.TEAR_ASUNDER":[["attacks"],["HP loss","power:Strength"]],
+              "EXH3":[["exhaust skills"],[]],"GRIT":[["exhaust skills"],[]],"GRIT2":[["exhaust attacks"],[]],"RUPTURE":[["power:Strength"],[]],"CARD.TEAR_ASUNDER":[["attacks"],["HP loss","power:Strength"]],
               "CARD.STOKE":[[],[]],"PLAIN":[[],[]]},"relics":{}}}
             """)!.AsObject();
         CardFacts Pf(string id, string type, string rarity = "Common", string? keyword = null, Dictionary<string, int>? vars = null) =>
@@ -1119,14 +1121,39 @@ public static class Advice
         CardReasons pactsFew = Path("CARD.PACTS_END", "Attack", null, Pf("EXH1", "Skill"), Pf("EXH2", "Skill"), Pf("PLAIN", "Skill"), Pf("B", "Skill", "Basic", "Exhaust")),
             pactsKeyword = Path("CARD.PACTS_END", "Attack", null, Pf("EXH1", "Skill"), Pf("EXH2", "Skill"), Pf("EXH3", "Skill"), Pf("K", "Skill", "Common", "Exhaust")),
             pactsEnough = Path("CARD.PACTS_END", "Attack", null, Pf("EXH1", "Skill"), Pf("EXH2", "Skill"), Pf("EXH3", "Skill"), Pf("EXH1", "Skill"));
-        Check("pactsend: 3 non-Basic exhausters (a Basic Exhaust card and a plain one do not count) gives no mark and the draft line",
+        Check("pactsend: 2 non-Basic exhausters (a Basic Exhaust card and a plain one do not count) gives no mark and the draft line",
             pactsFew is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewExhaustLine } &&
-            PickReasons.FewExhaustLine == "not enough exhaust in your deck to turn it on" && PickReasons.PactsEndExhausters == 4 &&
+            PickReasons.FewExhaustLine == "not enough exhaust in your deck to turn it on" &&
+            PickReasons.ExhaustSources == 3 && PickReasons.ExhaustOthers == 2 &&
             Words(pactsFew) == "[gold]CARD.PACTS_END[/gold]: not enough exhaust in your deck to turn it on");
-        Check("pactsend: 4 exhausters (the Exhaust keyword counts, so does a repeat copy) leave it as it was; other cards are untouched",
+        Check("pactsend: 3 exhausters (the Exhaust keyword counts, so does a repeat copy) leave it as it was; other cards are untouched",
             pactsKeyword.State != PickState.FewCostly && pactsEnough.State != PickState.FewCostly &&
-            PickReasons.ExhaustWords(PickReasons.PactsEnd, 4) == null && PickReasons.ExhaustWords(PickReasons.PactsEnd, 3) != null &&
-            PickReasons.ExhaustWords("CARD.HEADBUTT", 0) == null);
+            PickReasons.ExhaustWords(PickReasons.PactsEnd, 3, 0) == null && PickReasons.ExhaustWords(PickReasons.PactsEnd, 2, 0) != null &&
+            PickReasons.ExhaustWords(PickReasons.PactsEnd, 2, 2) == null && PickReasons.ExhaustWords(PickReasons.PactsEnd, 2, 1) != null &&
+            PickReasons.ExhaustWords("CARD.HEADBUTT", 0, 0) == null);
+        // Feel No Pain and Dark Embrace need the same exhaust (owner, 2026-12-02: "You'd want at least 3 sources of exhaust
+        // overall or two ways to exhaust cards"): 3 sources green, 2 cards that exhaust others green, the real deck's 2 no mark.
+        CardReasons Fnp(string offer, params CardFacts[] deck) => CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, 2, 18, 0, deck.ToList(), [], pathTable, null, null, null), [Pf(offer, "Power", "Rare")])[0];
+        CardReasons fnp3 = Fnp("CARD.FEEL_NO_PAIN", Pf("EXH1", "Skill"), Pf("EXH2", "Skill"), Pf("EXH3", "Skill")),
+            fnpOthers = Fnp("CARD.FEEL_NO_PAIN", Pf("GRIT", "Skill"), Pf("GRIT2", "Skill")),
+            fnp2 = Fnp("CARD.FEEL_NO_PAIN", Pf("EXH1", "Skill"), Pf("GRIT", "Skill")),
+            embrace2 = Fnp("CARD.DARK_EMBRACE", Pf("EXH1", "Skill"), Pf("GRIT", "Skill"));
+        Check("exhaust payoffs: Feel No Pain and Dark Embrace are unmarked below 3 sources or 2 exhaust-others cards, not above",
+            fnp2 is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewExhaustLine } &&
+            embrace2.State == PickState.FewCostly && fnp3.State != PickState.FewCostly && fnpOthers.State != PickState.FewCostly);
+        // A card that feeds payoffs in the deck stays green however few cards feed it (owner, 2026-12-02, Inferno with
+        // Rupture+ and Tear Asunder held and one Breakthrough behind it): the payoffs win over "only 1 card feeds it".
+        JsonObject feedTable = JsonNode.Parse("""
+            {"basic":[],"synergy":{"cards":{"CARD.INFERNO":[["HP loss"],["HP loss"]],"BREAK":[["HP loss"],[]],
+              "RUPT":[[],["HP loss"]],"TEAR":[[],["HP loss"]],"BASICSELF":[[],["HP loss"]],"PLAIN":[[],[]]},"relics":{}}}
+            """)!.AsObject();
+        CardReasons Feed(params CardFacts[] deck) => CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, 2, 20, 0, deck.ToList(), [], feedTable, null, null, null), [Pf("CARD.INFERNO", "Power", "Rare")])[0];
+        CardReasons infernoFeeds = Feed(Pf("BREAK", "Skill"), Pf("RUPT", "Power"), Pf("TEAR", "Attack"), Pf("PLAIN", "Skill")),
+            infernoBasicOnly = Feed(Pf("BREAK", "Skill"), Pf("BASICSELF", "Skill", "Basic"), Pf("PLAIN", "Skill"));
+        Check("feeds payoffs: Inferno with a feeder and two payoffs in the deck is green, not 'only 1 card feeds it'; a Basic payoff does not count",
+            infernoFeeds.Green && infernoFeeds.State != PickState.BarelyFed && infernoBasicOnly.State == PickState.BarelyFed);
         CardReasons stoke0 = Path("CARD.STOKE", "Skill", null, Pf("PLAIN", "Skill")),
             stokeGreen = Path("CARD.STOKE", "Skill", null, Pf("PLAIN", "Skill"), Pf("RUPTURE", "Power")),
             stoke1 = Path("CARD.STOKE", "Skill", null, Pf("CARD.STOKE", "Skill")),

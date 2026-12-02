@@ -188,6 +188,41 @@ public sealed record Synergy(
             .DistinctBy(o => o.Id).Count();
     }
 
+    /// <summary>
+    /// Like <see cref="FeederCards"/>, but only real scaling counts (owner, 2026-12-02: "Real scaling only"): a distinct
+    /// deck card that is a Power (<paramref name="isPower"/>) making what the item depends on, or one of
+    /// <paramref name="alsoScales"/> (Barricade) whose own row needs it. Plain cards that make the key do not count.
+    /// -1 when the item depends on nothing or is unknown.
+    /// </summary>
+    public static int ScalingCards(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned,
+        Func<string, bool> boost, IReadOnlySet<string>? leaveOut, Func<SynergyItem, bool> isPower,
+        IReadOnlySet<string> alsoScales)
+    {
+        if (data["synergy"] is not { } table || Row(table, item) is not { } row) return -1;
+        HashSet<string> needs = Depends(row)
+            .Where(key => leaveOut?.Contains(key) != true && Real(row, key, boost, true)).ToHashSet();
+        if (needs.Count == 0) return -1;
+        return owned.Where(o => !o.Relic && o.Id != item.Id &&
+                ((isPower(o) && Strings(Row(table, o)?[Makes]).Any(needs.Contains)) ||
+                 (alsoScales.Contains(o.Id) && Strings(Row(table, o)?[Needs]).Any(needs.Contains))))
+            .DistinctBy(o => o.Id).Count();
+    }
+
+    /// <summary>
+    /// How many distinct non-Basic deck cards (relics not counted, the item's own id aside) need something the item
+    /// makes, boosts and left-out keys set aside: the payoffs the item feeds, whatever the item itself depends on.
+    /// </summary>
+    public static int PayoffsFed(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned,
+        Func<string, bool> boost, IReadOnlySet<string>? leaveOut, Func<string, bool> basic)
+    {
+        if (data["synergy"] is not { } table || Row(table, item) is not { } row) return 0;
+        HashSet<string> makes = Strings(row[Makes])
+            .Where(k => leaveOut?.Contains(k) != true && !boost(k)).ToHashSet();
+        if (makes.Count == 0) return 0;
+        return owned.Where(o => !o.Relic && o.Id != item.Id && !basic(o.Id) &&
+                Strings(Row(table, o)?[Needs]).Any(makes.Contains)).DistinctBy(o => o.Id).Count();
+    }
+
     /// <summary>True when some owned card needs <paramref name="key"/> (a payoff for it).</summary>
     public static bool AnyNeeds(JsonObject data, IReadOnlyList<SynergyItem> owned, string key) =>
         data["synergy"] is { } table && owned.Any(o => !o.Relic && Strings(Row(table, o)?[Needs]).Contains(key));

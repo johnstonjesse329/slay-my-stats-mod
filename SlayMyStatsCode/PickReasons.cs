@@ -571,15 +571,19 @@ public static class PickReasons
     public const string DoomLine = "adds to your Doom: {0} Doom cards in your deck";
 
     // Draft rule and line, for the owner to approve (owner, 2026-12-02): a fetch card (SolveLists.Fetch) is green once
-    // the deck holds this many cards worth fetching: non-Basic payoffs that do not Exhaust. Like the Doom rule it is a
-    // green line (a Strong state), so it outranks the yellows and too-late of the other rules.
-    public const int FetchTargets = 2;
+    // the deck holds a card worth fetching that it builds up with real scaling (see FetchLittleLine below): non-Basic
+    // payoffs that do not Exhaust. Like the Doom rule it is a green line (a Strong state), so it outranks the yellows
+    // and too-late of the other rules.
+    // Judgement call: one built-up target is enough (owner: "body slam when you have barricade or large block per turn
+    // would make more sense"), since real scaling is rare; it was 2 targets when any feeder counted.
+    public const int FetchTargets = 1;
     public const string FetchLine = "brings back {0}";
 
     /// <summary>The green line of a fetch card offered to a deck holding <see cref="FetchTargets"/> or more cards worth
-    /// fetching; null otherwise. Names up to <see cref="MaxNames"/> of them, then "+n", as the pairing line does.</summary>
+    /// fetching that it builds up (built up); null otherwise. Names up to <see cref="MaxNames"/> of them,
+    /// then "+n", as the pairing line does.</summary>
     /// <param name="fetch">The offered card is on the fetch list.</param>
-    /// <param name="worth">Names of the distinct deck cards worth fetching (<see cref="WorthFetching"/>).</param>
+    /// <param name="worth">Names of the distinct deck cards worth fetching and built up .</param>
     public static string? FetchWords(bool fetch, IReadOnlyList<string> worth) =>
         fetch && worth.Count >= FetchTargets ? string.Format(FetchLine, FetchNames(worth)) : null;
 
@@ -589,19 +593,17 @@ public static class PickReasons
     // Draft wording, for the owner to approve (owner, 2026-12-02, Headbutt on floor 18 with Body Slam and Perfected
     // Strike in the deck): "Headbutt should be yellow here because the things we're pulling back aren't hyper-scaled
     // options. i.e. body slam when you have barricade or large block per turn would make more sense but perfected strike
-    // is expensive to pull back for little buildup cards in the deck." A fetch card is green only for targets the deck
-    // builds up well: payoffs that FetchFeedersNeeded or more distinct non-Basic deck cards make what they depend on.
-    // Judgement call: FeedersNeeded alone (2 at a 26-card deck) left the owner's Headbutt green, since Body Slam has
-    // Shrug It Off and Expect a Fight and Perfected Strike has Pommel Strike and Setup Strike behind it; so a target
-    // needs this many more non-Basic feeders than a pairing does.
-    public const int FetchExtraFeeders = 1;
-    public static int FetchFeedersNeeded(int deckSize) => FeedersNeeded(deckSize) + FetchExtraFeeders;
+    // is expensive to pull back for little buildup cards in the deck." And: "Real scaling only." A fetch card is green only
+    // for targets with real scaling behind them: a Power (card type) that gives what the target depends on (Crimson
+    // Mantle, Feel No Pain, Stone Armor for Body Slam's block scaling), or Barricade. Plain Block cards, and Strikes for
+    // Perfected Strike, are no buildup. This replaces the earlier count of non-Basic feeders (FetchExtraFeeders).
+    public const string Barricade = "CARD.BARRICADE";
     public const string FetchLittleLine = "brings back {0}, but your deck has little buildup for them";
 
     /// <summary>The yellow line of a fetch card offered to a deck that holds payoffs to bring back, but fewer than
-    /// <see cref="FetchTargets"/> of them well built up; null otherwise (then <see cref="FetchWords"/> or nothing).</summary>
+    /// <see cref="FetchTargets"/> of them with real scaling; null otherwise (then <see cref="FetchWords"/> or nothing).</summary>
     /// <param name="worth">Names of all the distinct payoffs worth fetching.</param>
-    /// <param name="built">Names of those the deck builds up well (<see cref="FetchFeedersNeeded"/> non-Basic feeders).</param>
+    /// <param name="built">Names of those the deck builds up with real scaling (<see cref="Synergy.ScalingCards"/>).</param>
     public static string? FetchLittleWords(bool fetch, IReadOnlyList<string> worth, IReadOnlyList<string> built) =>
         fetch && worth.Count > 0 && built.Count < FetchTargets ? string.Format(FetchLittleLine, FetchNames(worth)) : null;
 
@@ -825,18 +827,30 @@ public static class PickReasons
     public static bool GrowsPerHpLoss(bool isAttack, bool hasCalculatedHits, bool hasRepeat) =>
         isAttack && hasCalculatedHits && hasRepeat;
     // Draft number and line, for the owner to approve (owner, 2026-12-02, Pact's End offered in act 2 floor 18: "I don't
-    // have enough exhaust for pacts end to be worth it (can't even play it until 3 cards are exhausted)."): it needs 3
-    // cards in the Exhaust Pile to play, so the deck wants this many non-Basic cards that put cards there (a card with
-    // the Exhaust keyword, or one the synergy table says makes exhaust); fewer gives a line and no mark, even over a pairing green.
+    // have enough exhaust for pacts end to be worth it (can't even play it until 3 cards are exhausted)."). Draft rule,
+    // for the owner to approve, widened to every exhaust payoff (owner, 2026-12-02, Feel No Pain with Forgotten Ritual
+    // and True Grit: "One card has exhaust when played and one card has exhaust when I play it in hand. That's not enough
+    // to make this green. You'd want at least 3 sources of exhaust overall or two ways to exhaust cards."): an exhaust
+    // payoff needs ExhaustSources non-Basic deck cards that exhaust anything (the Exhaust keyword, or a synergy row that
+    // makes exhaust), or ExhaustOthers cards that exhaust other cards (the "exhaust attacks"/"exhaust skills" rows: True
+    // Grit, Burning Pact, Second Wind, Fiend Fire, Havoc, Corruption...; they match the game's CardCmd.Exhaust calls on
+    // other cards). Fewer gives a line and no mark, even over a pairing green.
     public const string PactsEnd = "CARD.PACTS_END";
-    public const int PactsEndExhausters = 4;
+    public const int ExhaustSources = 3, ExhaustOthers = 2;
     public const string FewExhaustLine = "not enough exhaust in your deck to turn it on";
+    /// <summary>The offered cards that pay off exhaust, and so need enough of it: Pact's End, Feel No Pain, Dark Embrace.
+    /// (Not Ashen Strike, Howl from Beyond, Evil Eye, Drum of Battle, Midnight or Forgotten Ritual: they work without it.)</summary>
+    public static readonly IReadOnlySet<string> ExhaustPayoffs =
+        new HashSet<string> { PactsEnd, "CARD.FEEL_NO_PAIN", "CARD.DARK_EMBRACE" };
     /// <summary>Synergy keys that mean a card puts other cards in the Exhaust Pile.</summary>
     public static readonly HashSet<string> ExhaustKeys = ["exhaust", "Skill Exhaust", "exhaust attacks", "exhaust skills"];
-    /// <summary>The line of Pact's End when the deck has too few exhausters; null when it does not apply.</summary>
+    /// <summary>Synergy keys that mean a card exhausts cards other than itself.</summary>
+    public static readonly HashSet<string> ExhaustOtherKeys = ["exhaust attacks", "exhaust skills"];
+    /// <summary>The line of an exhaust payoff when the deck has too little exhaust; null when it does not apply.</summary>
     /// <param name="exhausters">Non-Basic deck cards with the Exhaust keyword or a synergy row that makes exhaust.</param>
-    public static string? ExhaustWords(string id, int exhausters) =>
-        id == PactsEnd && exhausters < PactsEndExhausters ? FewExhaustLine : null;
+    /// <param name="others">Non-Basic deck cards that exhaust other cards (<see cref="ExhaustOtherKeys"/>).</param>
+    public static string? ExhaustWords(string id, int exhausters, int others) =>
+        ExhaustPayoffs.Contains(id) && exhausters < ExhaustSources && others < ExhaustOthers ? FewExhaustLine : null;
     // Draft line, for the owner to approve (owner, 2026-12-02, Stoke: "Stoke is always a speculative pick at least for the
     // first one - gets rid of junk cards for new ones which can be good/bad even without other synergies."): the first
     // copy is at least yellow with this line; a green it earns otherwise stays, a second copy is judged as before.
@@ -1109,7 +1123,7 @@ public static class PickReasons
         string? dicey = null, bool fewSummons = false, string? energy = null, bool energyStrong = false, int users = -1,
         string? summonEnergy = null, int feederCards = -1, int deckSize = 0, bool otherScaling = false,
         bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
-        string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null)
+        string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
@@ -1137,12 +1151,15 @@ public static class PickReasons
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
             forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons, energy,
-            energyStrong, users);
+            energyStrong, users, feedsPayoffs);
         // Rule B outranks Rule A: in a Doom deck a pairing green from another damage-scaling plan is yellow.
         if (otherScaling && !manyCopies && (marked.State == PickState.PaysOff || marked is { State: PickState.Need, With.Count: > 0 }))
             return new(name, [], [], PickState.OtherScaling, OtherScalingLine);
         // Rule A: a pairing green needs enough feeding deck cards; exactly 1 keeps its own line, none (relics only) is left alone.
-        if (marked.State == PickState.PaysOff && feederCards >= 1 && feederCards < FeedersNeeded(deckSize))
+        // Draft rule, for the owner to approve (owner, 2026-12-02, Inferno with Rupture+ and Tear Asunder held: "With tear
+        // asunder in my deck inferno is a great scaling option. I also have a breakthrough already to make it work and a
+        // rupture."): a card that feeds a payoff already in the deck keeps its pairing green however few cards feed it.
+        if (marked.State == PickState.PaysOff && feederCards >= 1 && feederCards < FeedersNeeded(deckSize) && feedsPayoffs < 1)
             return feederCards == 1 ? new(name, [], [], PickState.BarelyFed, BarelyFedLine)
                 : new(name, [], [], PickState.FewFeeders, string.Format(FewFeedersLine, feederCards, deckSize));
         marked = Lift(marked);
@@ -1166,14 +1183,14 @@ public static class PickReasons
         bool xStarved, bool manyCopies, bool noPayoff, bool lateCommon,
         bool freePower, bool starStarved, bool forgeEarly,
         bool voidForm, bool situational, bool heldCopy, bool gamble,
-        bool thin, bool thinStrong, string? always, string? hungry, string? dicey, bool fewSummons, string? energy, bool energyStrong, int users)
+        bool thin, bool thinStrong, string? always, string? hungry, string? dicey, bool fewSummons, string? energy, bool energyStrong, int users, int feedsPayoffs = 0)
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark (owner,
         // 2026-12-01: "It's definitely not too late for hidden gem. That's a speculative (risk) any time card").
         if (gamble) return new(name, [], [], manyCopies ? PickState.Plain : PickState.Gamble);
         CardReasons found = Decide(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
-            forgeEarly, voidForm, users);
+            forgeEarly, voidForm, users, feedsPayoffs);
         // A green card drops to a soft recommendation when it only works under a play condition, or when the deck
         // already holds one (owner, 2026-12-01: "Yellow for both I think").
         if (hungry != null && found.State != PickState.Plain)
@@ -1202,7 +1219,7 @@ public static class PickReasons
         bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed, bool soft,
         bool enough, int fed, bool noTarget, bool attackCheap, bool ownedPower,
         bool xStarved, bool manyCopies, bool noPayoff, bool lateCommon,
-        bool freePower, bool starStarved, bool forgeEarly, bool voidForm, int users)
+        bool freePower, bool starStarved, bool forgeEarly, bool voidForm, int users, int feedsPayoffs = 0)
     {
         // A third copy is never marked (owner, 2026-12-01: "I already have two acrobatics").
         if (manyCopies) return new(name, [], []);
@@ -1239,7 +1256,7 @@ public static class PickReasons
         // pairing would make it green (owner, 2026-12-02: Calcify with Unleash the only Osty attack held).
         if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0)) return new(name, [], [], PickState.BarelyUsed);
         if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
-        if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < FedSources)
+        if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < FedSources && feedsPayoffs < 1)
             return new(name, [], [], PickState.BarelyFed);
         if (needs.Count > 0 && soft)
             return with.Count > 0 ? new(name, with, [], PickState.PaysOff) : new(name, [], [], PickState.SoftNeed);

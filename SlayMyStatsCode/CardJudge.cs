@@ -69,6 +69,9 @@ public static class CardJudge
         HashSet<string> exhaustKeys = PickReasons.ExhaustKeys;
         int exhausters = cards.Count(c => c.Rarity != "Basic" &&
             (c.Has("Exhaust") || (table != null && Synergy.Makers(table, [c.Item], exhaustKeys).Count > 0)));
+        // Of those, the ones that exhaust other cards (True Grit, Burning Pact, Havoc, Corruption...): two are enough.
+        int exhaustOthers = cards.Count(c => c.Rarity != "Basic" &&
+            table != null && Synergy.Makers(table, [c.Item], PickReasons.ExhaustOtherKeys).Count > 0);
         int ascension = run.Ascension;
         string? ring = run.Relics.FirstOrDefault(r => r.Id == PickReasons.RainbowRing)?.Name;
         string? planner = cards.FirstOrDefault(c => c.Id == PickReasons.MasterPlanner)?.Name;
@@ -107,15 +110,18 @@ public static class CardJudge
             .Where(c => PickReasons.WorthFetching(c.Rarity == "Basic", c.Has("Exhaust"),
                 Synergy.IsPayoff(table, c.Item, PickReasons.Boost, PickReasons.NotALink), c.Is("Power")))
             .GroupBy(c => c.Id).Select(g => g.First().Name).ToList();
-        // Of those, the ones the deck builds up well (owner, 2026-12-02, Headbutt with Body Slam and Perfected Strike
-        // and little behind them): FetchFeedersNeeded or more distinct non-Basic deck cards make what the target depends on.
-        // Boosts count here (nothing is set aside as a boost), unlike the payoff test; Basic cards never do.
+        // Of those, the ones the deck builds up with real scaling (owner, 2026-12-02: "Real scaling only"; Body Slam with
+        // Barricade or a Power that keeps adding Block, not with plain Block cards): see Synergy.ScalingCards. Basic never.
+        HashSet<string> powerIds = cards.Where(c => c.Is("Power")).Select(c => c.Id).ToHashSet();
+        HashSet<string> alsoScales = [PickReasons.Barricade];
         List<SynergyItem> built = cards.Where(c => c.Rarity != "Basic").Select(c => c.Item).ToList();
         List<string> wellBuilt = table == null ? [] : cards
             .Where(c => PickReasons.WorthFetching(c.Rarity == "Basic", c.Has("Exhaust"),
                 Synergy.IsPayoff(table, c.Item, PickReasons.Boost, PickReasons.NotALink), c.Is("Power")) &&
-                Synergy.FeederCards(table, c.Item, built, _ => false, PickReasons.NotALink) >= PickReasons.FetchFeedersNeeded(cards.Count))
-            .GroupBy(c => c.Id).Select(g => g.First().Name).ToList();        // A Doom deck: enough Doom cards and a card that needs Doom (a payoff for it).
+                Synergy.ScalingCards(table, c.Item, built, PickReasons.Boost, PickReasons.NotALink,
+                    o => powerIds.Contains(o.Id), alsoScales) >= 1)
+            .GroupBy(c => c.Id).Select(g => g.First().Name).ToList();
+        // A Doom deck: enough Doom cards and a card that needs Doom (a payoff for it).
         bool doomDeck = table != null && PickReasons.DoomDeck(doomCards, Synergy.AnyNeeds(table, owned, PickReasons.DoomTag));
         (double Took, double Winners)? actDamage = run.ActDamage;
         RecentFights? recent = run.Recent;
@@ -230,8 +236,10 @@ public static class CardJudge
                 deck.Count(c => c == id),
                 strengthSolve, PickReasons.SituationalLines.GetValueOrDefault(id),
                 PickReasons.FetchLittleWords(solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching, wellBuilt),
-                fewCostly: PickReasons.CostlyWords(id, stampedeAttacks) ?? PickReasons.ExhaustWords(id, exhausters),
-                firstCopyLine: deck.Contains(id) ? null : PickReasons.FirstCopyLines.GetValueOrDefault(id)), strikes, curses, costly, cards.Count);
+                fewCostly: PickReasons.CostlyWords(id, stampedeAttacks) ?? PickReasons.ExhaustWords(id, exhausters, exhaustOthers),
+                firstCopyLine: deck.Contains(id) ? null : PickReasons.FirstCopyLines.GetValueOrDefault(id),
+                feedsPayoffs: table != null ? Synergy.PayoffsFed(table, item, owned, PickReasons.Boost, PickReasons.NotALink,
+                    bid => cards.Any(c => c.Id == bid && c.Rarity == "Basic")) : 0), strikes, curses, costly, cards.Count);
         }).ToList();
     }
 }
