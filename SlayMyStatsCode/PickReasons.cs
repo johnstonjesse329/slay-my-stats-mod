@@ -365,7 +365,7 @@ public static class PickReasons
     // Draft wording, for the owner to approve (owner, 2026-12-01, Hidden Gem: "That's a speculative (risk) any time
     // card. Better with smaller decks under 30 cards for sure. Probably 25 even").
     public const string GambleLine = "a gamble; better in a small deck";
-    // Draft wording, for the owner to approve (owner, 2026-12-01: "Begone is good to thin the deck to play better
+    // Wording approved by the owner, 2026-12-01 (owner: "Begone is good to thin the deck to play better
     // cards faster when you still have basic strikes, curses, or fight enemies where they put damaging cards into
     // your deck like wither").
     public const string ThinLine = "swaps a Strike or curse for a better card";
