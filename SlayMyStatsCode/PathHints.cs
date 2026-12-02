@@ -81,7 +81,7 @@ public static class PathHints
     public const int ShopGold = 200;
 
     /// <summary>Draft wording, for the owner to approve.</summary>
-    public const string ShopLine = "{0} gold to spend: nearest shop in {1} steps";
+    public const string ShopLine = "{0} gold to spend: shop in {1} steps";
     public const string ShopNext = "{0} gold to spend: a shop is the next step";
     public const string AllClear = "Nothing to warn about.";
 

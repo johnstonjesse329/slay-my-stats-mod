@@ -125,7 +125,7 @@ public static class PathHintsTest
             Shop(Run("f", graph: shops, gold: 301)) == "f,o,s2" && Shop(Run(null, graph: shops, gold: 199)) == "" &&
             Shop(Run(null, graph: shops, gold: 200)) == "a,q,s1" && Shop(Run(null, graph: shops, gold: 261)) == "a,q,s1" &&
             Shop(Run("s1", graph: shops, gold: 999)) == "" &&
-            Run("a", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: nearest shop in 2 steps") &&
+            Run("a", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: shop in 2 steps") &&
             Run("q", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: a shop is the next step"));
         // The owner's act 1 map: the nearest shop is off the most-elites route, another is one step later just off it.
         HintGraph OffRoute(int extra) => new(
