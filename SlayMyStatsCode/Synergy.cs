@@ -3,7 +3,9 @@ using System.Text.Json.Nodes;
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>A card or relic, with the name its tips show.</summary>
-public sealed record SynergyItem(string Id, string Name, bool Relic = false, bool Upgraded = false);
+/// <param name="Roll">For a card whose text is rolled per copy (Mad Science), the two saved numbers as "type.rider";
+/// its row is then that roll's, never the card's every-roll row.</param>
+public sealed record SynergyItem(string Id, string Name, bool Relic = false, bool Upgraded = false, string? Roll = null);
 
 /// <summary>Something one item gives and another uses, with the names of the items at the other end.</summary>
 /// <param name="Tag">The key as the file writes it ("power:Vulnerable"); <c>Key</c> is its label.</param>
@@ -211,8 +213,12 @@ public sealed record Synergy(
         return owned.Count(o => o.Id != item.Id && Row(table, o) is { } other && Depends(other).Any(Focus)) >= enough;
     }
 
+    // A rolled card reads only its own roll: the card's plain row is every roll at once, which made a Skill
+    // Mad Science an Attack source (owner, 2026-12-01, Calamity "synergizes with Mad Science": "Huh about the
+    // calamity one"). A roll the table does not list links with nothing.
     private static JsonArray? Row(JsonNode table, SynergyItem item) => (item.Relic
         ? table["relics"]?[item.Id]
+        : item.Roll != null ? table["cardRolls"]?[item.Id]?[$"{item.Id}.{item.Roll}"]?[item.Upgraded ? 1 : 0]
         : table["cardVariants"]?[item.Id]?[item.Upgraded ? 1 : 0] ?? table["cards"]?[item.Id]) as JsonArray;
 
     private static IEnumerable<string> Strings(JsonNode? list) =>

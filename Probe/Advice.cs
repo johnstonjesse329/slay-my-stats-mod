@@ -30,9 +30,9 @@ public static class Advice
     public static int Preview(string solvesFile, string synergyFile, string character, string owned, string offered,
         int act = 1, int ascension = 0, string? cardDataFile = null, int floor = 0, string? recentDamage = null)
     {
-        // The damage of the last fights and what winners took on them, as "took/winners"; the game reads it from the run.
-        (double, double)? recent = recentDamage?.Split('/') is [var took, var winners]
-            ? (double.Parse(took), double.Parse(winners)) : null;
+        // The last fights and what they cost winners, as "took/winners/turns/winnersTurns"; the game reads it from the run.
+        RecentFights? recent = recentDamage?.Split('/') is [var took, var winners, var turns, var winTurns]
+            ? new(double.Parse(took), double.Parse(winners), double.Parse(turns), double.Parse(winTurns)) : null;
         // Card types and costs come from the site's card_data.json when given; without it the two rules that need
         // them (no costly attack, cheap with attacks) are left out.
         JsonObject? cardData = cardDataFile == null ? null : JsonNode.Parse(File.ReadAllText(cardDataFile))!.AsObject();
@@ -41,8 +41,11 @@ public static class Advice
         SynergyItem Item(string id)
         {
             id = id.Split('@')[0];
+            // "CARD.MAD_SCIENCE#2.5" is the copy rolled type 2, rider 5.
+            string? roll = id.Split('#') is [var bare, var rolled] ? rolled : null;
+            id = id.Split('#')[0];
             return new(id.TrimEnd('+'), id[(id.IndexOf('.') + 1)..],
-                Relic: id.StartsWith("RELIC.", StringComparison.Ordinal), Upgraded: id.EndsWith('+'));
+                Relic: id.StartsWith("RELIC.", StringComparison.Ordinal), Upgraded: id.EndsWith('+'), Roll: roll);
         }
         List<SynergyItem> have = owned.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Item).ToList();
         List<CardReasons> judged = Judge(lists, table, cardData, character, have,
@@ -62,7 +65,7 @@ public static class Advice
     /// <param name="offered">Each offered card and its energy cost, used when card_data has no cost for it.</param>
     public static List<CardReasons> Judge(SolveLists? lists, JsonObject table, JsonObject? cardData, string character,
         List<SynergyItem> have, IReadOnlyList<(SynergyItem Card, int Cost)> offered, int act, int ascension, int floor,
-        (double Took, double Winners)? recent = null)
+        RecentFights? recent = null)
     {
         List<SynergyItem> sources = have.Where(h => !PickReasons.StartOnly.Contains(h.Id)).ToList();
         List<string> deck = have.Where(i => !i.Relic).Select(i => i.Id).ToList();
@@ -98,8 +101,10 @@ public static class Advice
                 needs = [.. needs, SolveLists.PlainBlock];
             else if (cardData != null && SolveLists.NeedsMoreBlock(Blocks(card.Id), blockCards))
                 needs = [.. needs, SolveLists.FewBlock];
-            else if (cardData != null && Blocks(card.Id) && SolveLists.TakingDamage(recent))
-                needs = [.. needs, SolveLists.HurtKey(recent!.Value)];
+            else if (cardData != null && Blocks(card.Id) && SolveLists.WeakBlock(recent))
+                needs = [.. needs, SolveLists.HurtKey(recent!)];
+            if (SolveLists.WeakDamage(recent) && lists?.OnList(SolveLists.DamageList, card.Id) == true)
+                needs = [.. needs, SolveLists.SlowKey(recent!)];
             Synergy? links = Synergy.Of(table, character, card, have, PickReasons.NotALink);
             string? ring = have.FirstOrDefault(i => i.Id == PickReasons.RainbowRing)?.Name;
             int fed = Synergy.Feeders(table, card, have, PickReasons.Boost, PickReasons.NotALink);
@@ -317,8 +322,16 @@ public static class Advice
             !PickReasons.SkipIsGood(3, [new CardReasons("A", [], [], PickState.AlwaysGood)]) &&
             PickReasons.SkipIsGood(3, [new CardReasons("A", [], [], PickState.Gamble)]));
         Check("block: taking 1.25x what winners take makes Block a need; enough Block is said on an unmarked Block card",
-            SolveLists.TakingDamage((50, 40)) && !SolveLists.TakingDamage((49, 40)) && !SolveLists.TakingDamage(null) &&
-            !SolveLists.TakingDamage((5, 0)) && SolveLists.HurtKey((41.4, 22.5)) == "hurt:41:22" &&
+            SolveLists.TakingDamage(new(50, 40, 9, 9)) && !SolveLists.TakingDamage(new(49, 40, 9, 9)) && !SolveLists.TakingDamage(null) &&
+            !SolveLists.TakingDamage(new(5, 0, 9, 9)) && SolveLists.HurtKey(new(41.4, 22.5, 9, 9)) == "hurt:41:22" &&
+            SolveLists.WeakBlock(new(50, 40, 12, 10)) && !SolveLists.WeakDamage(new(50, 40, 12, 10)) &&
+            SolveLists.WeakDamage(new(50, 40, 15, 12)) && !SolveLists.WeakBlock(new(50, 40, 15, 12)) &&
+            !SolveLists.WeakDamage(new(30, 40, 15, 12)) && !SolveLists.TakingLong(new(50, 40, 15, 0)) &&
+            SolveLists.SlowKey(new(50, 40, 15.4, 12.2)) == "slow:15:12" && SolveLists.SlowNeed("slow:15:12") &&
+            PickReasons.SolveWords("slow:15:12") == "15 turns in your last 3 fights, winners take 12" &&
+            PickReasons.Judge("A", [], ["slow:15:12"], false, true, false, true, 3, lateCommon: true).State == PickState.Need &&
+            PickReasons.Judge("A", [], ["x"], false, true, false, true, 3, unfed: true).State == PickState.TooLate &&
+            PickReasons.Judge("A", [], ["x"], false, true, false, true, 2, unfed: true).State == PickState.Unfed &&
             SolveLists.BlockNeed("hurt:41:22") && SolveLists.BlockNeed(SolveLists.PlainBlock) && !SolveLists.BlockNeed("damage") &&
             PickReasons.SolveWords("hurt:41:22") == "41 damage taken in your last 3 fights, winners take 22" &&
             PickReasons.Judge("A", [], ["hurt:41:22"], false, false, false, true, 3, lateCommon: true).State == PickState.Need &&
@@ -458,6 +471,14 @@ public static class Advice
         SynergyItem vajra = new("VAJRA", "vajra", Relic: true);
         Check("links: what feeds the card first, then what it feeds, each name once",
             string.Join(",", With("RUPTURE", null, Card("WHIRL"), Card("BLEED"), Card("BLEED"))) == "bleed,whirl");
+        JsonObject rolled = JsonNode.Parse("""
+            {"synergy":{"cards":{"MAD":[["attacks"],[]],"CAL":[[],["attacks"]]},"relics":{},
+              "cardRolls":{"MAD":{"MAD.1.1":[[["attacks"],[]],[["attacks"],[]]],"MAD.2.5":[[[],[]],[[],[]]]}}}}
+            """)!.AsObject();
+        int Linked(string? roll) =>
+            PickReasons.With(Synergy.Of(rolled, "DEFECT", Card("CAL"), [new SynergyItem("MAD", "mad", Roll: roll)])).Count;
+        Check("links: a rolled card reads only its own roll, and an unlisted roll links with nothing",
+            Linked("1.1") == 1 && Linked("2.5") == 0 && Linked("9.9") == 0 && Linked(null) == 1);
         Check("links: relics count",
             string.Join(",", With("WHIRL", null, vajra, Card("INFLAME"))) == "vajra,inflame");
         Check("links: a key left out makes no link",

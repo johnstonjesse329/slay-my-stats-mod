@@ -99,7 +99,7 @@ public static class CardAdvicePatch
         int thinLevel = PickReasons.ThinLevel(strikes, curses);
         int costly = me.Deck.Cards.Count(c => !c.EnergyCost.CostsX && c.EnergyCost.Canonical >= PickReasons.FreePlayCost);
         int addedAttacks = me.Deck.Cards.Count(c => c.Type == CardType.Attack && c.Rarity != CardRarity.Basic);
-        (double Took, double Winners)? recent = LiveRun.RecentDamage(SolveLists.HurtFights);
+        RecentFights? recent = LiveRun.RecentDamage(SolveLists.HurtFights);
         // A relic that makes one orb as the fight starts is not a source of that orb.
         List<SynergyItem> sources = held.Where(h => !PickReasons.StartOnly.Contains(h.Id)).ToList();
         return new Judged(act, cards.Select(card =>
@@ -109,7 +109,10 @@ public static class CardAdvicePatch
                 table != null && Synergy.StarShort(table, held), addedAttacks) ?? [];
             if (SolveLists.NeedsPlainBlock(card.GainsBlock, addedBlock)) needs = [.. needs, SolveLists.PlainBlock];
             else if (SolveLists.NeedsMoreBlock(card.GainsBlock, blockCards)) needs = [.. needs, SolveLists.FewBlock];
-            else if (card.GainsBlock && SolveLists.TakingDamage(recent)) needs = [.. needs, SolveLists.HurtKey(recent!.Value)];
+            else if (card.GainsBlock && SolveLists.WeakBlock(recent)) needs = [.. needs, SolveLists.HurtKey(recent!)];
+            // Damage taken over fights that ran long asks for damage, not Block.
+            if (SolveLists.WeakDamage(recent) && Solves?.OnList(SolveLists.DamageList, id) == true)
+                needs = [.. needs, SolveLists.SlowKey(recent!)];
             Synergy? links = table != null ? LiveRun.Synergy(table, card, PickReasons.NotALink) : null;
             // A card that pays out on the kill also pairs with what grows its own hit.
             IReadOnlyList<string> with = PickReasons.With(links)

@@ -3,6 +3,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
@@ -130,6 +131,8 @@ public static class LiveRun
 
     internal static SynergyItem? Item(AbstractModel model) => model switch
     {
+        MadScience mad => new(mad.Id.ToString(), mad.Title, Upgraded: mad.IsUpgraded,
+            Roll: $"{(int)mad.TinkerTimeType}.{(int)mad.TinkerTimeRider}"),
         CardModel card => new(card.Id.ToString(), card.Title, Upgraded: card.IsUpgraded),
         RelicModel relic => new(relic.Id.ToString(), relic.Title.GetFormattedText(), Relic: true),
         _ => null,
@@ -156,7 +159,7 @@ public static class LiveRun
 
     /// <summary>What the local player took over the last fights against what winners took on them
     /// (<see cref="Ruler.Recent"/>); null outside a run, without the stats file, or with too few fights.</summary>
-    public static (double Took, double Winners)? RecentDamage(int last)
+    public static RecentFights? RecentDamage(int last)
     {
         if (Pack?.Data.Ruler is not { } demand || Record() is not { } run) return null;
         int player = LocalPlayer();

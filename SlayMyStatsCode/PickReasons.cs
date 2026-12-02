@@ -166,7 +166,34 @@ public sealed class SolveLists
     /// file. In a card's needs it carries its two numbers (<see cref="HurtKey"/>).</summary>
     public const string Hurt = "hurt";
 
-    // Draft numbers, for the owner to approve (owner, 2026-12-01, floor 30: "we should be checking defense card
+    /// <summary>The need a damage card fills while the player takes more damage than winners do over fights that
+    /// also ran longer than theirs; not a list in the file. It carries its two numbers (<see cref="SlowKey"/>).</summary>
+    public const string Slow = "slow";
+
+    // Draft number, for the owner to approve (owner, 2026-12-01: "turns taking too long let monsters scale and do
+    // more damage. Large incoming can signal weak damage as much as weak block. Turns need to be taken into account
+    // to help figure out which"). Damage taken over fights that ran this much longer than winners' reads as weak
+    // damage, and over shorter ones as weak Block. About 1 in 5 of the stretches that cost 1.25x ran 1.25x as long;
+    // how often those runs won does not differ by length (31-35%), so the number only sorts them.
+    public const double SlowRatio = 1.25;
+
+    /// <summary>True when the last fights took at least <see cref="SlowRatio"/> times the turns winners took.</summary>
+    public static bool TakingLong(RecentFights? recent) =>
+        recent is { WinTurns: > 0 } r && r.Turns >= r.WinTurns * SlowRatio;
+
+    /// <summary>Weak Block: taking damage over fights no longer than winners'.</summary>
+    public static bool WeakBlock(RecentFights? recent) => TakingDamage(recent) && !TakingLong(recent);
+
+    /// <summary>Weak damage: taking damage over fights that ran long.</summary>
+    public static bool WeakDamage(RecentFights? recent) => TakingDamage(recent) && TakingLong(recent);
+
+    /// <summary>The list a card must be on to fill <see cref="Slow"/>.</summary>
+    public const string DamageList = "damage";
+
+    /// <summary>The need of a damage card offered to a player whose fights run long, with the two numbers its line says.</summary>
+    public static string SlowKey(RecentFights recent) => $"{Slow}:{Math.Round(recent.Turns)}:{Math.Round(recent.WinTurns)}";
+
+    // Numbers and line approved (owner, 2026-12-01: "OK with the block text"; floor 30: "we should be checking defense card
     // totals and damage taken to know that over the past 3 fights or so vs trend I guess"). The damage is read
     // against what winners took on those same fights, not the player's own average. Over 3 fights, runs win less
     // often the more they took against winners, steadily and with no clear step (act 2: 52% of runs won at
@@ -176,16 +203,19 @@ public sealed class SolveLists
 
     /// <summary>True when the player took at least <see cref="HurtRatio"/> times what winners took over the last
     /// <see cref="HurtFights"/> fights; false with no fights to read.</summary>
-    public static bool TakingDamage((double Took, double Winners)? recent) =>
+    public static bool TakingDamage(RecentFights? recent) =>
         recent is { Winners: > 0 } r && r.Took >= r.Winners * HurtRatio;
 
     /// <summary>The need of a Block card offered to a player who is taking damage, with the two numbers its line says.</summary>
-    public static string HurtKey((double Took, double Winners) recent) =>
+    public static string HurtKey(RecentFights recent) =>
         $"{Hurt}:{Math.Round(recent.Took)}:{Math.Round(recent.Winners)}";
 
     /// <summary>True for a need that keeps a late Common Block card from being called too late.</summary>
     public static bool BlockNeed(string need) =>
         need is PlainBlock or FewBlock || need.StartsWith(Hurt + ":", StringComparison.Ordinal);
+
+    /// <summary>True for the weak-damage need, which also keeps a late Common from being called too late.</summary>
+    public static bool SlowNeed(string need) => need.StartsWith(Slow + ":", StringComparison.Ordinal);
 
     // Draft number, for the owner to approve (owner, 2026-12-01, act 3 with 5 Block cards in 28 after Pandora's Box:
     // "I had to transform all my strikes and defends so now I'm lacking block cards"): a card that gains Block fills
@@ -396,6 +426,8 @@ public static class PickReasons
     public const string Nothing = "Nothing here synergizes with your deck.";
     public const string SpeculativeLine = "nothing in your deck uses it yet";
     public const string UnfedLine = "nothing in your deck feeds it yet";
+    /// <summary>From this act an unfed card is too late.</summary>
+    public const int UnfedLateAct = 3;
     public const string SoftLine = "would help against multiple enemies";
     public const string TooLateLine = "too late for this card";
     public const string BarelyFedLine = "only 1 card in your deck feeds it";
@@ -533,10 +565,12 @@ public static class PickReasons
     /// lightning").</summary>
     public static readonly HashSet<string> StartOnly = ["RELIC.CRACKED_CORE"];
 
-    // Draft lines, for the owner to approve (owner, 2026-12-01, Charge Battery unmarked on floor 30 under "Nothing
-    // here synergizes with your deck.": "Incomplete - sufficient block too").
+    // Approved (owner, 2026-12-01: "OK with the block text"), after Charge Battery went unmarked on floor 30 under
+    // "Nothing here synergizes with your deck." ("Incomplete - sufficient block too").
+    // SlowLine is a draft, for the owner to approve.
     public const string EnoughBlockLine = "{0} Block cards in your deck already";
     public const string HurtLine = "{0} damage taken in your last 3 fights, winners take {1}";
+    public const string SlowLine = "{0} turns in your last 3 fights, winners take {1}";
 
     /// <summary>The line of an unmarked Block card when the deck needs no more Block; null for any other card.</summary>
     /// <param name="blockCards">Deck cards that gain Block (<see cref="SolveLists.CountsAsBlock"/>).</param>
@@ -546,6 +580,7 @@ public static class PickReasons
     /// <summary>The words of a need: its fixed line, or the damage line with its numbers; null for one with no line.</summary>
     public static string? SolveWords(string need) =>
         need.Split(':') is [SolveLists.Hurt, var took, var winners] ? string.Format(HurtLine, took, winners) :
+        need.Split(':') is [SolveLists.Slow, var turns, var winTurns] ? string.Format(SlowLine, turns, winTurns) :
         Solve.GetValueOrDefault(need);
 
     public static string? HungryWords(string id, int makers) =>
@@ -643,6 +678,9 @@ public static class PickReasons
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
             forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry);
+        // In act 3 a card nothing feeds is too late, not a maybe (owner, 2026-12-01, Iteration yellow on floor 39:
+        // "Nothing in your deck feeds it is a signal in act 3 we probably don't want it this late").
+        if (marked.State == PickState.Unfed && act >= UnfedLateAct) marked = new(name, [], [], PickState.TooLate);
         // An unmarked Block card says the deck has enough Block; a third copy says nothing.
         return enoughBlock != null && !manyCopies && marked.State is PickState.Plain or PickState.TooLate && !marked.Green
             ? new(name, [], [], PickState.EnoughBlock, enoughBlock) : marked;
@@ -712,7 +750,7 @@ public static class PickReasons
         // So does a deck short on multi-enemy damage (owner, 2026-12-01, Crush Under red on floor 27 after an
         // elite left him on 4 HP: "Not enough multi-enemy damage for millipede fight and I got beat up bad").
         if (lateCommon && needs.Count > 0 && with.Count == 0 &&
-            !needs.Any(n => SolveLists.BlockNeed(n) || n == SolveLists.Multi))
+            !needs.Any(n => SolveLists.BlockNeed(n) || SolveLists.SlowNeed(n) || n == SolveLists.Multi))
             return new(name, [], [], PickState.TooLate);
         if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
         if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < FedSources)
