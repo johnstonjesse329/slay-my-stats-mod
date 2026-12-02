@@ -803,7 +803,7 @@ public static class Advice
         JsonObject fetchTable = JsonNode.Parse("""
             {"synergy":{"cards":{"DOOMA":[["power:Doom"],["power:Doom"]],"DOOMB":[["attacks"],["power:Doom","power:Vigor"]],
                           "EXH":[["exhaust"],["exhaust"]],"STR":[["attacks"],["power:Strength"]],
-                          "VIG":[["attacks"],["power:Vigor"]],"FREE":[["attacks"],[]]}}}
+                          "VIG":[["attacks"],["power:Vigor"]],"PWRA":[["power:Doom"],["power:Doom"]],"PWRB":[["attacks"],["power:Doom"]],"FREE":[["attacks"],[]]}}}
             """)!.AsObject();
         SolveLists fetchLists = SolveLists.Parse(Encoding.UTF8.GetBytes("""
             {"v":2,"damage":[],"block":[],"energy":[],"draw":[],"stars":[],"fetch":["CARD.GRAVEBLAST"],
@@ -811,7 +811,7 @@ public static class Advice
             """))!;
         bool Payoff(string id) => Synergy.IsPayoff(fetchTable, new(id, id), PickReasons.Boost, PickReasons.NotALink);
         List<string> Worth(params (string Id, bool Basic, bool Exhaust)[] deck) => deck
-            .Where(d => PickReasons.WorthFetching(d.Basic, d.Exhaust, Payoff(d.Id))).Select(d => d.Id).Distinct().ToList();
+            .Where(d => PickReasons.WorthFetching(d.Basic, d.Exhaust, Payoff(d.Id), d.Id.StartsWith("PWR"))).Select(d => d.Id).Distinct().ToList();
         CardReasons Fetched(string id, List<string> worth) => PickReasons.Judge("Graveblast", [], [], false, false, false,
             false, 2, strong: PickReasons.FetchWords(fetchLists.OnList(SolveLists.Fetch, id), worth));
         List<string> two = Worth(("DOOMA", false, false), ("DOOMB", false, false));
@@ -829,6 +829,13 @@ public static class Advice
             Worth(("DOOMA", false, false), ("DOOMB", true, false)).Count == 1 &&
             !Fetched("CARD.GRAVEBLAST", Worth(("DOOMA", false, false), ("EXH", false, true))).Green &&
             Fetched("CARD.GRAVEBLAST", one).State == PickState.TooLate);
+        Check("fetch: Powers are not worth bringing back (a played Power leaves combat): no line with only Powers, still one with 2 others",
+            Payoff("PWRA") && Payoff("PWRB") && Worth(("PWRA", false, false), ("PWRB", false, false)).Count == 0 &&
+            Fetched("CARD.GRAVEBLAST", Worth(("PWRA", false, false), ("PWRB", false, false))).State == PickState.TooLate &&
+            !Fetched("CARD.GRAVEBLAST", Worth(("PWRA", false, false), ("PWRB", false, false), ("DOOMA", false, false))).Green &&
+            Fetched("CARD.GRAVEBLAST", Worth(("PWRA", false, false), ("DOOMA", false, false), ("DOOMB", false, false))).Green &&
+            Words(Fetched("CARD.GRAVEBLAST", Worth(("PWRA", false, false), ("DOOMA", false, false), ("DOOMB", false, false)))) ==
+                "[gold]Graveblast[/gold]: brings back DOOMA, DOOMB");
         Check("fetch: a card off the fetch list is unaffected, and names stop at 3 with +n",
             !Fetched("CARD.INFLAME", two).Green && PickReasons.FetchWords(false, two) == null &&
             PickReasons.FetchWords(true, ["A", "B", "C", "D", "E"]) == "brings back A, B, C +2" &&

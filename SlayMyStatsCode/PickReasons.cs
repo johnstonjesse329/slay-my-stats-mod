@@ -550,8 +550,10 @@ public static class PickReasons
                                        (worth.Count > MaxNames ? $" +{worth.Count - MaxNames}" : ""))
             : null;
 
-    /// <summary>A card worth fetching: non-Basic, without the Exhaust keyword, and a payoff (<see cref="Synergy.IsPayoff"/>).</summary>
-    public static bool WorthFetching(bool basic, bool exhaust, bool payoff) => !basic && !exhaust && payoff;
+    /// <summary>A card worth fetching: non-Basic payoffs (<see cref="Synergy.IsPayoff"/>) that do not Exhaust and are not
+    /// Powers.</summary>
+    public static bool WorthFetching(bool basic, bool exhaust, bool payoff, bool power = false) =>
+        !basic && !exhaust && !power && payoff;
 
     // Draft rule and line: a cleanse card (SolveLists.Cleanse) is green once the deck holds this many Curse cards (CardType.Curse;
     // Status cards are combat-only and never sit in the deck, so they are not counted). Same strong slot as Doom and Fetch.
