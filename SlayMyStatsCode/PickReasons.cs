@@ -894,14 +894,30 @@ public static class PickReasons
     // user is marked; 0 users keeps the existing path.
     public const int UsersEnough = 2;
 
+    // Draft number, for the owner to approve: Vulnerable, with a card that pays it off held, is only enough from this
+    // many supplying deck cards (owner: Bash and one Tremble with Colossus held is not yet enough).
+    public const int VulnerableEnoughWithPayoff = 3;
+    public const string VulnerableTag = "power:Vulnerable";
+
     /// <summary>
-    /// True when a pairing is no reason any more: the deck already holds a copy of the card, or every link behind
-    /// its pairings is already given by <see cref="EnoughSources"/> or more deck cards.
+    /// True when a pairing is no reason any more: every link behind its pairings is already given by
+    /// <see cref="EnoughSources"/> or more deck cards (<see cref="VulnerableEnoughWithPayoff"/> for Vulnerable,
+    /// when a deck card pays it off). A held copy no longer counts here: it makes the mark yellow instead (heldCopy).
     /// </summary>
-    /// <param name="haveCopy">The deck holds a copy of this very card.</param>
     /// <param name="supply">Per link, how many deck cards give the same thing (<see cref="Synergy.Supply"/>).</param>
-    public static bool Enough(bool haveCopy, IReadOnlyList<int> supply) =>
-        haveCopy || (supply.Count > 0 && supply.All(n => n >= EnoughSources));
+    /// <param name="links">The card's links, in the order <paramref name="supply"/> counts them (wants, then gives).</param>
+    public static bool Enough(IReadOnlyList<int> supply, Synergy? links = null)
+    {
+        if (supply.Count == 0) return false;
+        int wants = links?.Wants.Count ?? 0;
+        for (int i = 0; i < supply.Count; i++)
+        {
+            int need = links != null && i >= wants && i - wants < links.Gives.Count &&
+                       links.Gives[i - wants].Tag == VulnerableTag ? VulnerableEnoughWithPayoff : EnoughSources;
+            if (supply[i] < need) return false;
+        }
+        return true;
+    }
 
     /// <summary>One offered card's state, checked in this order: covered, no target, barely used, need (unfed, soft or not), pays off, speculative, too late; then a Doom deck's other-scaling and too-few-feeders yellows replace a pairing green.</summary>
     /// <param name="with">The owned cards and relics it links with.</param>

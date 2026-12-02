@@ -137,7 +137,7 @@ public static class CardJudge
                 unfed,
                 needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension,
                     SolveLists.AppliesWeakToAll(card.AllEnemies, card.HasVar("WeakPower")))),
-                (table != null && PickReasons.Enough(deck.Contains(id), Synergy.Supply(table, links, owned))) ||
+                (table != null && PickReasons.Enough(Synergy.Supply(table, links, owned), links)) ||
                 (solves?.PlentyMulti(id, deck, card.Rarity == "Common") ?? false) ||
                 (solves?.AttackSurplus(id, card.Is("Attack"), deck, act) ?? false),
                 fed,

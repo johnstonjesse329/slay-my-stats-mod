@@ -622,24 +622,31 @@ public static class Advice
             IReadOnlyList<string> needs = early.Solved("IRONCLAD", id, act, have.Where(i => !i.Relic).Select(i => i.Id),
                 []);
             return PickReasons.Judge(id, PickReasons.With(found), needs, false, true, false, true, act,
-                enough: PickReasons.Enough(holdsCopy, Synergy.Supply(vuln, found, have.Where(i => !i.Relic).ToList())));
+                enough: PickReasons.Enough(Synergy.Supply(vuln, found, have.Where(i => !i.Relic).ToList()), found),
+                heldCopy: holdsCopy, manyCopies: have.Count(i => i.Id == id) >= PickReasons.CopiesPlenty);
         }
         Check("enough: the first Tremble with Paper Phrog and only Bash giving Vulnerable still pays off",
             Judged("TREMBLE", 1, false, phrog, Card("BASH")).State == PickState.PaysOff);
-        Check("enough: with Bash, Thunderclap and a Tremble owned it is plain, no line",
+        Check("enough: Vulnerable with a payoff held needs three givers, so Bash, Thunderclap and a Tremble owned is plain",
             Judged("TREMBLE", 1, true, phrog, Card("BASH"), Card("THUNDER"), Card("TREMBLE")) is
                 { State: PickState.Plain, Count: 0 } &&
-            Judged("TREMBLE", 1, false, phrog, Card("BASH"), Card("THUNDER")).State == PickState.Plain &&
-            Judged("TREMBLE", 1, false, phrog, Card("BASH"), Card("BASH")).State == PickState.Plain);
-        Check("enough: a copy alone is enough, a card that is fed by the deck is never dropped for supply",
-            Judged("TREMBLE", 1, true, phrog).State == PickState.Plain &&
+            Judged("TREMBLE", 1, false, phrog, Card("BASH"), Card("THUNDER"), Card("BASH")).State == PickState.Plain &&
+            PickReasons.VulnerableEnoughWithPayoff == 3);
+        Check("enough: two Vulnerable givers and a payoff held is not yet enough",
+            Judged("TREMBLE", 1, false, phrog, Card("BASH"), Card("THUNDER")).State == PickState.PaysOff &&
+            Judged("TREMBLE", 1, false, phrog, Card("BASH"), Card("BASH")).State == PickState.PaysOff);
+        Check("enough: a held copy no longer blanks a pairing, it is yellow; a third copy gets no mark",
+            Judged("TREMBLE", 1, true, phrog).State == PickState.SecondCopy &&
+            Judged("TREMBLE", 1, true, phrog, Card("BASH"), Card("TREMBLE")).State == PickState.SecondCopy &&
+            Judged("TREMBLE", 1, true, phrog, Card("BASH"), Card("TREMBLE"), Card("TREMBLE")) is
+                { State: PickState.Plain, Count: 0 } &&
             Judged("BULLY", 1, false, Card("BASH"), Card("THUNDER"), Card("TREMBLE")).State == PickState.PaysOff);
         Check("enough: a duplicate that fills a need keeps its need mark",
             PickReasons.Judge("A", ["x"], ["attack"], false, true, false, true, 1, enough: true).State == PickState.Need &&
             PickReasons.Judge("A", [], ["attack"], false, true, false, true, 1, enough: true).State == PickState.Need);
         Check("enough: the threshold and the empty case",
-            PickReasons.EnoughSources == 2 && !PickReasons.Enough(false, []) && PickReasons.Enough(true, []) &&
-            !PickReasons.Enough(false, [2, 1]) && PickReasons.Enough(false, [2, 5]) &&
+            PickReasons.EnoughSources == 2 && !PickReasons.Enough([]) &&
+            !PickReasons.Enough([2, 1]) && PickReasons.Enough([2, 5]) &&
             PickReasons.Judge("A", ["x"], [], false, true, false, true, 2, enough: true).State == PickState.Plain);
 
         CardReasons R(string name, string[] with, string[] needs, PickState state) => new(name, with, needs, state);
