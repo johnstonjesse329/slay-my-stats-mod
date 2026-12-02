@@ -328,6 +328,8 @@ public enum PickState
     Gamble,
     /// <summary>Nothing else marks it, but it turns a weak card the deck still holds into a better one (yellow).</summary>
     Thin,
+    /// <summary>Worth a look in any deck, when nothing else marks it green (<see cref="PickReasons.AlwaysGood"/>; yellow).</summary>
+    AlwaysGood,
     /// <summary>A thinning card for a deck with plenty to thin away: a strong recommendation (green).</summary>
     ThinStrong,
 }
@@ -444,6 +446,15 @@ public static class PickReasons
     public static bool ThinTarget(string id, bool curse) => curse || id.StartsWith("CARD.STRIKE_");
     /// <summary>Cards the owner called a gamble worth a look at any time. Only the ones named so far.</summary>
     public static readonly HashSet<string> Gambles = ["CARD.HIDDEN_GEM"];
+    /// <summary>Cards the owner called at least a yellow pick in any deck, each with its own line. Draft wording,
+    /// for the owner to approve (owner, 2026-12-01: "Alchemize is always at least a yellow pick. Free potion is crazy
+    /// good"; "dark shackles is an amazing "block card" where you can fully nullify huge multi-hit damage attacks.
+    /// Yellow too at least"). Only the ones named so far.</summary>
+    public static readonly Dictionary<string, string> AlwaysGood = new()
+    {
+        ["CARD.ALCHEMIZE"] = "a free potion every fight",
+        ["CARD.DARK_SHACKLES"] = "shuts down a big multi-hit attack",
+    };
     /// <summary>Cards that cost the player Focus: no mark in an orb deck (<see cref="Synergy.OrbBuild"/>; owner,
     /// 2026-12-01: "Hyperbeam counters my orb build because it makes me lose focus"). Only the ones named so far.</summary>
     public static readonly HashSet<string> FocusLosers = ["CARD.HYPERBEAM"];
@@ -505,6 +516,8 @@ public static class PickReasons
     /// <param name="manyCopies">The deck already holds <see cref="CopiesPlenty"/> copies of it: no mark.</param>
     /// <param name="situational">Only works under a play condition (<see cref="Situational"/>): green becomes yellow.</param>
     /// <param name="gamble">A gamble at any time (<see cref="Gambles"/>): always yellow.</param>
+    /// <param name="always">The card's own line when it is good in any deck (<see cref="AlwaysGood"/>): yellow with
+    /// that line unless something makes it green; a third copy still gets no mark.</param>
     /// <param name="thin">A thinning card (<see cref="Thinners"/>) offered to a deck with something to thin away
     /// (<see cref="ThinLevel"/> 1 or 2): yellow when nothing else marks it.</param>
     /// <param name="thinStrong">With <paramref name="thin"/>, the deck has plenty to thin away
@@ -523,7 +536,7 @@ public static class PickReasons
         bool xStarved = false, bool manyCopies = false, bool noPayoff = false, bool lateCommon = false,
         bool freePower = false, bool starStarved = false, bool forgeEarly = false,
         bool voidForm = false, bool situational = false, bool heldCopy = false, bool gamble = false,
-        bool thin = false, bool thinStrong = false)
+        bool thin = false, bool thinStrong = false, string? always = null)
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark (owner,
         // 2026-12-01: "It's definitely not too late for hidden gem. That's a speculative (risk) any time card").
@@ -535,6 +548,7 @@ public static class PickReasons
         // already holds one (owner, 2026-12-01: "Yellow for both I think").
         if (!found.Green)
         {
+            if (always != null && !manyCopies) return new(name, [], [], PickState.AlwaysGood, always);
             if (!thin || manyCopies) return found;
             if (thinStrong) return new(name, [], [], PickState.ThinStrong);
             return found.State is PickState.Plain or PickState.TooLate ? new(name, [], [], PickState.Thin) : found;
@@ -677,6 +691,7 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.Situational).Select(c => Line(c.Name, SituationalLine)))
             .Concat(cards.Where(c => c.State == PickState.SecondCopy).Select(c => Line(c.Name, SecondCopyLine)))
             .Concat(cards.Where(c => c.State == PickState.Gamble).Select(c => Line(c.Name, c.Detail ?? "")))
+            .Concat(cards.Where(c => c.State == PickState.AlwaysGood).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Thin).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, TooLateLine)))
             .ToList();

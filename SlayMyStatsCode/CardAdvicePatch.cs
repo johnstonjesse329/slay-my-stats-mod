@@ -152,7 +152,8 @@ public static class CardAdvicePatch
                 PickReasons.Situational.Contains(id),
                 deck.Contains(id),
                 PickReasons.Gambles.Contains(id),
-                thinLevel > 0 && PickReasons.Thinners.Contains(id), thinLevel > 1), strikes, curses, costly, me.Deck.Cards.Count()));
+                thinLevel > 0 && PickReasons.Thinners.Contains(id), thinLevel > 1,
+                PickReasons.AlwaysGood.GetValueOrDefault(id)), strikes, curses, costly, me.Deck.Cards.Count()));
         }).ToList());
     }
 
@@ -160,7 +161,7 @@ public static class CardAdvicePatch
     {
         PickState.Need or PickState.PaysOff or PickState.ThinStrong => new Color(StsColors.green, NCardHighlight.gold.A),
         PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.BarelyFed or
-            PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin => NCardHighlight.gold,
+            PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => NCardHighlight.gold,
         PickState.TooLate => NCardHighlight.red,
         _ => null,
     };
@@ -170,7 +171,7 @@ public static class CardAdvicePatch
     {
         PickState.Need or PickState.PaysOff or PickState.ThinStrong => "green",
         PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.BarelyFed or
-            PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin => "yellow",
+            PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => "yellow",
         PickState.TooLate => "red",
         _ => null,
     };
