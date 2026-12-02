@@ -351,7 +351,9 @@ public static class PickReasons
     public const string BarelyFedLine = "only 1 card in your deck feeds it";
     public const string NoTargetLine = "no costly attack for it yet";
     public const string AttackCheapLine = "cheap with your attacks";
+    // Draft wording.
     // The line says why this deck wants it, not what the card does.
+    // Wording.
     public const string FreePlaysLine = "{0} of your cards cost {1} or more";
     public const string FreePlaysOne = "1 of your cards costs {1} or more";
     /// <summary>Draft number: a card costing this much or more is one Void Form's free
