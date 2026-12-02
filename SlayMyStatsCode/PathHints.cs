@@ -66,9 +66,9 @@ public static class PathHints
     public const string RestLine = "{0} of {1} elites ahead have a rest site before them";
     public const string UnavoidableLine = "{0} elites ahead can't be avoided";
     public const string UnavoidableOne = "1 elite ahead can't be avoided";
-    public const string MostLine = "Most elites on one route: {0}";
-    public const string ForkLine = "Forks to a rest site on that route: {0}";
-    public const string ModerateLine = "Steadier route: {0} elites (rest sites: {1})";
+    public const string MostLine = "[red]Red[/red] route: {0} elites, the most";
+    public const string ForkLine = "Forks to a rest site on the red route: {0}";
+    public const string ModerateLine = "[green]Green[/green] route: {0} elites (rest sites: {1})";
 
     /// <summary>The game's own numbers (UnknownMapPointOdds): a mystery room is a fight 1 time in 10, and each
     /// mystery room that isn't one adds as much again to the next.</summary>
