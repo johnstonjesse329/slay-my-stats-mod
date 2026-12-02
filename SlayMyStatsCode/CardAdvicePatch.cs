@@ -15,8 +15,8 @@ using MegaCrit.Sts2.Core.Runs;
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// Card suggestions on the card reward screen, offered to the hot sauce bottle in the top bar
-/// (<see cref="AdviceBottle"/>). Clicking the bottle fills its tip with a line for each offered card there is something to say about (see <see cref="PickReasons"/>),
+/// Card suggestions on the card reward screen, offered to the question mark in the top bar
+/// (<see cref="AdviceButton"/>). Clicking the button fills its tip with a line for each offered card there is something to say about (see <see cref="PickReasons"/>),
 /// outlines those cards with the game's own card highlight (green: fills a need or synergizes with the deck;
 /// yellow: nothing in the deck uses it yet; red: too late for it) and turns the Skip button green when skipping is
 /// the suggestion. A second click takes it all away. Nothing is said or drawn until the player asks, and a reroll
@@ -41,7 +41,7 @@ public static class CardAdvicePatch
             // starts over.
             if (Offered(__instance) is not { } cards)
             {
-                AdviceBottle.Withdraw(__instance);
+                AdviceButton.Withdraw(__instance);
                 return;
             }
             Offer(__instance, "card", null, () => cards, RewardPainter(__instance));
@@ -194,7 +194,7 @@ public static class CardAdvicePatch
         };
     }
 
-    /// <summary>Offers card suggestions for a screen to the top bar's bottle (<see cref="AdviceBottle"/>).</summary>
+    /// <summary>Offers card suggestions for a screen to the top bar's button (<see cref="AdviceButton"/>).</summary>
     /// <param name="screen">The screen; it is live while visible and the player's switch is on.</param>
     /// <param name="kind">What the screen is for the help log: "card" (a reward), "shop" or "grid".</param>
     /// <param name="live">Anything more the screen needs to be live.</param>
@@ -204,7 +204,7 @@ public static class CardAdvicePatch
         Action<Judged?>? paint = null)
     {
         string? words = null;
-        AdviceBottle.Offer(screen, PickReasons.TipTitle,
+        AdviceButton.Offer(screen, PickReasons.TipTitle,
             () => !SwitchedOff && screen.IsVisibleInTree() && (live?.Invoke() ?? true),
             () =>
             {

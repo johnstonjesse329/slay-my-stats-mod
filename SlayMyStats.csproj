@@ -53,7 +53,7 @@
 
     <!-- The mod's own art. -->
     <ItemGroup>
-        <EmbeddedResource Include="art/advice_bottle.png" LogicalName="advice_bottle.png"/>
+        <EmbeddedResource Include="art/advice_help.png" LogicalName="advice_help.png"/>
     </ItemGroup>
 
     <!-- The manifest id is how the site and the run analysis know a run came from this mod and not from a

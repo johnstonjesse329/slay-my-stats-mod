@@ -7,7 +7,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 
 /// <summary>
-/// Each time the player asked for help through the hot sauce bottle, sent with the run as "help" beside the maps.
+/// Each time the player asked for help through the question mark, sent with the run as "help" beside the maps.
 /// An entry is made when a click turns the suggestions on for a screen; turning them off or hovering makes none.
 ///
 /// A card entry (kind "card" for a card reward, "shop", "grid" for a choose-cards screen) is

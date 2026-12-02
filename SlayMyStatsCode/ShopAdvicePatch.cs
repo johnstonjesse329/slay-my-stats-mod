@@ -7,8 +7,8 @@ using MegaCrit.Sts2.Core.Nodes.Screens.Shops;
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// Card suggestions in the shop, offered to the top bar's bottle (see <see cref="AdviceBottle"/>) while the shop's
-/// inventory is open. Its lines and outlines are for the cards still for sale when the bottle is clicked.
+/// Card suggestions in the shop, offered to the top bar's button (see <see cref="AdviceButton"/>) while the shop's
+/// inventory is open. Its lines and outlines are for the cards still for sale when the button is clicked.
 /// </summary>
 [HarmonyPatch(typeof(NMerchantInventory), nameof(NMerchantInventory.Initialize))]
 public static class ShopAdvicePatch
