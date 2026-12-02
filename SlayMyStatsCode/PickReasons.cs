@@ -131,9 +131,12 @@ public sealed class SolveLists
         deck.Count(Cards(Multi).Contains) >= MultiTarget[Math.Clamp(act, 1, 3) - 1] &&
         deck.Count(Cards(Attack).Contains) >= EarlyAttackTarget;
 
-    /// <summary>An offered Attack that a pairing should no longer mark, as <see cref="DamageSolved"/> sets out.</summary>
-    public bool AttackSurplus(string card, bool isAttack, IReadOnlyCollection<string> deck, int act) =>
-        isAttack && !OnList(Kill, card) && DamageSolved(deck, act);
+    /// <summary>An offered Attack that a pairing should no longer mark, as <see cref="DamageSolved"/> sets out. A well-fed
+    /// payoff (it needs what the deck makes, and <see cref="PickReasons.FeedersNeeded"/> or more deck cards make it) is
+    /// exempt, like a Kill-list card; Attacks that only give things stay under the rule.</summary>
+    /// <param name="fedPayoff">The Attack is a well-fed payoff.</param>
+    public bool AttackSurplus(string card, bool isAttack, IReadOnlyCollection<string> deck, int act, bool fedPayoff = false) =>
+        isAttack && !fedPayoff && !OnList(Kill, card) && DamageSolved(deck, act);
 
     // Draft number, for the owner to approve: an Attack of at least this base energy cost is worth a discount.
     public const int CostlyAttack = 3;

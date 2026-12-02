@@ -126,6 +126,10 @@ public static class CardJudge
                 && solves?.HitsAllAlone(id, card.Is("Attack")) != true;
             with = PickReasons.RingFit(with, ring, card.Is("Power"), card.CostsX, card.Cost, unfed);
             with = PickReasons.PlannerFit(with, planner, card.Is("Skill"), card.CostsX, card.Cost);
+            // An Attack that needs what the deck makes (a Wants link) and is fed by enough deck cards is a payoff the
+            // surplus rule leaves alone (owner, 2026-12-02: Ashen Strike with Stoke, Thrash, Forgotten Ritual and 2 Tremble).
+            int feedCards = table != null ? Synergy.FeederCards(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1;
+            bool fedPayoff = links is { Wants.Count: > 0 } && feedCards >= PickReasons.FeedersNeeded(cards.Count);
             int fed = table != null ? Synergy.Feeders(table, item, held, PickReasons.Boost, PickReasons.NotALink) : -1;
             return PickReasons.Detailed(PickReasons.Judge(card.Name,
                 with,
@@ -142,7 +146,7 @@ public static class CardJudge
                     SolveLists.AppliesWeakToAll(card.AllEnemies, card.HasVar("WeakPower")))),
                 (table != null && PickReasons.Enough(Synergy.Supply(table, links, owned), links)) ||
                 (solves?.PlentyMulti(id, deck, card.Rarity == "Common") ?? false) ||
-                (solves?.AttackSurplus(id, card.Is("Attack"), deck, act) ?? false),
+                (solves?.AttackSurplus(id, card.Is("Attack"), deck, act, fedPayoff) ?? false),
                 fed,
                 solves?.NoTarget(id, costlyAttacks, card.Cost, run.MaxEnergy, card.Vars.GetValueOrDefault("Energy"),
                     cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost == card.Vars.GetValueOrDefault("Energy"))) ?? false,
@@ -188,7 +192,7 @@ public static class CardJudge
                 (solves?.IsStrong(id) ?? false) && !deck.Contains(id),
                 table != null ? Synergy.Users(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1,
                 PickReasons.SummonEnergyWords(card.HasVar("Summon"), energyPerTurn),
-                table != null ? Synergy.FeederCards(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1,
+                feedCards,
                 cards.Count,
                 doomDeck && table != null &&
                 !Synergy.Touches(table, item, PickReasons.DoomKey) &&
