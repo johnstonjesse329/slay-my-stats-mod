@@ -583,6 +583,13 @@ public static class Advice
             Target(0, 3, ["block"]).State == PickState.NoTarget && Target(1).State == PickState.PaysOff &&
             Target(1, 2, ["block"]).State == PickState.Need && !extra.NoTarget("INFLAME", 0) && !lists.NoTarget("UNREL", 0) &&
             !extra.Listed("UNREL") && !extra.Listed("STOMP"));
+        Check("discount: a small discount on a card costing all the energy needs Attacks that go free, those costing exactly that much",
+            extra.NoTarget("UNREL", 2, 3, 3, 1, 0) && !extra.NoTarget("UNREL", 2, 3, 3, 1, 1) &&
+            !extra.NoTarget("UNREL", 0, 3, 3, 1, 1) && extra.NoTarget("UNREL", 0, 2, 3, 0, 0) &&
+            !extra.NoTarget("UNREL", 1, 2, 3, 0, 0) && extra.NoTarget("UNREL", 0, 1, 3, 1, 0) &&
+            !extra.NoTarget("INFLAME", 0, 3, 3, 1, 0));
+        Check("discount: a discount card's Energy var is not energy per turn",
+            PickReasons.EnergyPerTurn(3, 0, [0, 0, 0], 3) == 3 && PickReasons.EnergyPerTurn(3, 0, [1, 0, 0], 3) > 3);
         Check("discount: a file without the lists still loads",
             lists.Cards("discount").Count == 0 && lists.Cards("attackCount").Count == 0);
 
