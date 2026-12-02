@@ -175,6 +175,8 @@ public static class CardJudge
                 PickReasons.DoomWords(AppliesDoom(card), doomCards) ??
                 PickReasons.CurseWords(solves?.OnList(SolveLists.Cleanse, id) ?? false, curseCards) ??
                 PickReasons.FetchWords(solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching) ??
+                PickReasons.EngineWords(card.Is("Power") && !deck.Contains(id) && table != null && Synergy.MakesBesides(table, item, _ => false),
+                    feedCards, cards.Count) ??
                 SolveLists.OverWinnersWords(solves?.OnList("block", id) ?? false, actDamage?.Took, actDamage?.Winners ?? 0) ??
                 (table != null
                     ? PickReasons.KindWords(id, Synergy.OrbKinds(table, item, sources, PickReasons.OrbKinds)) ??

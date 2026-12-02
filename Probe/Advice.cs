@@ -682,6 +682,27 @@ public static class Advice
             solved.AttackSurplus("X", true, full, 2) &&
             !solved.AttackSurplus("X", true, full, 2, Plans("BURN", "BURN2", "EYE", "RITUAL").Count > 0) &&
             solved.AttackSurplus("X", true, full, 2, Plans("BURN", "BURN2").Count > 0));
+        // Engine Power: gives something, depends on something the deck makes, fed by FeedersNeeded or more deck cards.
+        JsonObject eng = JsonNode.Parse("""
+            {"basic":[],
+             "synergy":{"cards":{"VICIOUS":[["card draw"],["power:Vulnerable"]],"CRUELTY":[[],["power:Vulnerable"]],
+                          "BASH":[["power:Vulnerable"],[]],"THUND":[["power:Vulnerable"],[]],"TREM":[["power:Vulnerable"],[]],
+                          "FIST":[["power:Vulnerable"],[]],"INFLAME":[["power:Strength"],[]]},"relics":{}}}
+            """)!.AsObject();
+        string? Engine(string id, bool power, int deckSize, params string[] deck)
+        {
+            SynergyItem item = Card(id);
+            List<SynergyItem> have = deck.Select(Card).ToList();
+            int fedBy = Synergy.FeederCards(eng, item, have, PickReasons.Boost, PickReasons.NotALink);
+            return PickReasons.EngineWords(power && Synergy.MakesBesides(eng, item, _ => false), fedBy, deckSize);
+        }
+        Check("engine: a Power that makes something and is fed by the deck's Vulnerable cards is strong, with the count (l)",
+            PickReasons.EngineLine == "{0} of your cards trigger it" &&
+            Engine("VICIOUS", true, 30, "BASH", "THUND", "TREM", "FIST") == "4 of your cards trigger it");
+        Check("engine: not with too few feeders, a card that makes nothing, or a card that is not a Power (m)",
+            Engine("VICIOUS", true, 30, "INFLAME") == null && Engine("VICIOUS", true, 30, "BASH") == null &&
+            Engine("CRUELTY", true, 30, "BASH", "THUND", "TREM", "FIST") == null &&
+            Engine("VICIOUS", false, 30, "BASH", "THUND", "TREM", "FIST") == null);
         Check("enough: the first Tremble with Paper Phrog and only Bash giving Vulnerable still pays off",
             Judged("TREMBLE", 1, false, phrog, Card("BASH")).State == PickState.PaysOff);
         Check("enough: Vulnerable with a payoff held needs three givers, so Bash, Thunderclap and a Tremble owned is plain",
