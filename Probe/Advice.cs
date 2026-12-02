@@ -288,6 +288,17 @@ public static class Advice
             PickReasons.Words([new CardReasons("A", [], [], PickState.EnoughBlock, "e")]) == PickReasons.Nothing + "\n[gold]A[/gold]: e" &&
             PickReasons.SkipIsGood(2, [new CardReasons("A", [], [], PickState.EnoughBlock, "e")]) &&
             PickReasons.StartOnly.Contains("RELIC.CRACKED_CORE"));
+        // Draft rule (owner, 2026-12-02: "Plating scales. The more the better generally speaking. This is an easy 3rd pickup
+        // for stone armor."): cards that stack Plating are green at any copy count and over the Block surplus line.
+        CardReasons Plating(bool held, bool many, bool block) => PickReasons.Judge("Stone Armor", [], [], false, true, false, true, 2,
+            ownedPower: held, heldCopy: held, manyCopies: many, copies: held ? 2 : 0, enoughBlock: block ? "e" : null,
+            stackingLine: PickReasons.StackingLine);
+        Check("stacking scaler: Stone Armor is green as a first, second and third copy, over the Block surplus; a plain Block card is still EnoughBlock",
+            Plating(false, false, true) is { Green: true, State: PickState.Strong } &&
+            Plating(true, false, true).Green && Plating(true, true, true) is { Green: true, Detail: PickReasons.StackingLine } &&
+            PickReasons.StackingScalers.SetEquals(["CARD.STONE_ARMOR", "CARD.ETERNAL_ARMOR", "CARD.NEUTRON_AEGIS"]) &&
+            PickReasons.Judge("Defend", [], [], false, true, false, true, 2, enoughBlock: "e").State == PickState.EnoughBlock &&
+            PickReasons.Judge("Defend", [], [], false, true, false, true, 2, manyCopies: true, enoughBlock: "e").State == PickState.Plain);
         Check("orb kinds: Compile Driver is green at any floor with 3 kinds of Orb, by its count",
             PickReasons.KindWords("CARD.COMPILE_DRIVER", 4) == "your deck makes 4 kinds of Orb" &&
             PickReasons.KindWords("CARD.COMPILE_DRIVER", 2) == null && PickReasons.KindWords("CARD.ZAP", 5) == null &&

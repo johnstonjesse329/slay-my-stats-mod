@@ -239,7 +239,8 @@ public static class CardJudge
                 fewCostly: PickReasons.CostlyWords(id, stampedeAttacks) ?? PickReasons.ExhaustWords(id, exhausters, exhaustOthers),
                 firstCopyLine: deck.Contains(id) ? null : PickReasons.FirstCopyLines.GetValueOrDefault(id),
                 feedsPayoffs: table != null ? Synergy.PayoffsFed(table, item, owned, PickReasons.Boost, PickReasons.NotALink,
-                    bid => cards.Any(c => c.Id == bid && c.Rarity == "Basic")) : 0), strikes, curses, costly, cards.Count);
+                    bid => cards.Any(c => c.Id == bid && c.Rarity == "Basic")) : 0,
+                stackingLine: PickReasons.StackingScalers.Contains(id) ? PickReasons.StackingLine : null), strikes, curses, costly, cards.Count);
         }).ToList();
     }
 }

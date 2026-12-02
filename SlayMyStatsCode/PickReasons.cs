@@ -1110,6 +1110,8 @@ public static class PickReasons
     /// <param name="stacksPower">The offered Power is already owned and its game power stacks its amount (Rule D); with
     /// <paramref name="feederCards"/> of <see cref="FeedersNeeded"/> or more it is yellow instead of blank.</param>
     /// <param name="copies">How many copies of it the deck holds, for the Rule D line.</param>
+    /// <param name="stackingLine">The line of a card that stacks a permanent scaling Power (<see cref="StackingScalers"/>):
+    /// green whatever the copy count or Block surplus says, a pairing green keeps its own line.</param>
     /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
     /// reason is a pairing then gets no mark. A need it fills keeps its mark.</param>
     public static CardReasons Judge(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
@@ -1123,7 +1125,8 @@ public static class PickReasons
         string? dicey = null, bool fewSummons = false, string? energy = null, bool energyStrong = false, int users = -1,
         string? summonEnergy = null, int feederCards = -1, int deckSize = 0, bool otherScaling = false,
         bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
-        string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0)
+        string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0,
+        string? stackingLine = null)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
@@ -1144,6 +1147,10 @@ public static class PickReasons
         // <see cref="TemporaryStrength"/>): green for the first copy, yellow for the second, whatever the surplus rules say.
         if (strengthSolve && !manyCopies && (with.Count > 0 || heldCopy))
             return heldCopy ? new(name, [], [], PickState.SecondCopy) : new(name, with, [], PickState.PaysOff);
+        // Draft rule, for the owner to approve (owner, 2026-12-02: "Plating scales. The more the better generally speaking.
+        // This is an easy 3rd pickup for stone armor."): every copy of a card in <see cref="StackingScalers"/> adds more,
+        // so a held copy is green at any count, before the copy and Power rules below.
+        if (stackingLine != null && heldCopy) return new(name, [], [], PickState.Strong, stackingLine);
         // Rule D: a Power already owned is blank, unless its power stacks and the deck feeds it enough. It covers the
         // third copy (owner's case: two Shroud held), so it checks the held count, not manyCopies; a fourth stays blank.
         if (ownedPower && !freePower && copies <= CopiesPlenty && stacksPower && feederCards >= FeedersNeeded(deckSize))
@@ -1172,6 +1179,8 @@ public static class PickReasons
         // The first copy of a card that is speculative by nature is at least yellow with its own line; a green stays.
         if (firstCopyLine != null && !manyCopies && !marked.Green && marked.State != PickState.SecondCopy)
             return new(name, [], [], PickState.AlwaysGood, firstCopyLine);
+        // A first copy of a stacking scaler that nothing else marked is green too, ahead of the Block-surplus line.
+        if (stackingLine != null && !marked.Green) return new(name, [], [], PickState.Strong, stackingLine);
         // An unmarked Block card says the deck has enough Block; a third copy says nothing.
         return enoughBlock != null && !manyCopies && marked.State is PickState.Plain or PickState.TooLate && !marked.Green
             ? new(name, [], [], PickState.EnoughBlock, enoughBlock) : marked;
@@ -1292,6 +1301,15 @@ public static class PickReasons
 
     // Draft number, for the owner to approve: with this many copies in the deck, another copy gets no mark.
     public const int CopiesPlenty = 2;
+
+    /// <summary>Cards whose Power stacks its amount (PowerStackType.Counter) and keeps paying out every turn, so each copy
+    /// adds more: from the game code (2026-12-02), the three that apply PlatingPower (Block at the end of each turn).
+    /// Not Strength makers (they keep the multi-hit rules) and not the other Counter Powers, which pay per event or
+    /// once (Noxious Fumes, Juggernaut, Feel No Pain, Demon Form...).</summary>
+    public static readonly HashSet<string> StackingScalers = ["CARD.STONE_ARMOR", "CARD.ETERNAL_ARMOR", "CARD.NEUTRON_AEGIS"];
+
+    // Draft wording, for the owner to approve.
+    public const string StackingLine = "Plating stacks, each copy adds more Block every turn";
 
     /// <summary>The relic that pays out for an Attack, a Skill and a Power played in one turn.</summary>
     public const string RainbowRing = "RELIC.RAINBOW_RING";
