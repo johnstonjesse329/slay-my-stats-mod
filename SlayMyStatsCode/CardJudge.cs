@@ -74,7 +74,7 @@ public static class CardJudge
     static bool KeepsOwnWarning(string? detail) => detail != null &&
         (detail.StartsWith("can eat ", StringComparison.Ordinal) || detail is PickReasons.HaveOneLine or PickReasons.HaveCapLine or PickReasons.WeakLateLine
             or PickReasons.AlreadyScalesLine
-            or PickReasons.FewCheapAttacksLine);
+            or PickReasons.FewCheapAttacksLine or PickReasons.FewCheapForCostLine);
 
     /// <summary>Off only for the probe's side-by-side replay (SMST_NO_SOLVED); always on in the game.</summary>
     public static bool SolvedRuleOn { get; set; } = true;
@@ -233,7 +233,9 @@ public static class CardJudge
             // A card that draws or gains energy does its job with nothing feeding it, so few feeders never take its mark
             // (owner, 2026-12-02, Drum of Battle yellow with "only 1 card in your deck feeds it").
             int feedCards = table != null ? Synergy.FeederCards(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1;
-            bool standsAlone = AddsEnergyOrDraw(card, solves) != null;
+            // Expect a Fight with enough cheap Attacks is fed by those, whatever the pair table counts.
+            bool standsAlone = AddsEnergyOrDraw(card, solves) != null ||
+                (id == PickReasons.ExpectAFight && cheapAttacks >= PickReasons.ExpectCheapAttacks);
             int feedCardsForMark = standsAlone ? -1 : feedCards;
             bool fedPayoff = links is { Wants.Count: > 0 } && feedCards >= PickReasons.FeedersNeeded(cards.Count);
             HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
@@ -314,7 +316,7 @@ public static class CardJudge
                 // A strong energy card is green for the first copy only, as other strong cards are (owner, 2026-12-02: "Yes,
                 // apply it"; winners hold two of most energy cards no more often than of other cards). A held one is yellow.
                 (solves?.IsStrong(id) ?? false) && !deck.Contains(id),
-                table != null ? Synergy.Users(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1,
+                table != null && !(id == PickReasons.ExpectAFight && cheapAttacks >= PickReasons.ExpectCheapAttacks) ? Synergy.Users(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1,
                 PickReasons.SummonEnergyWords(card.HasVar("Summon"), energyPerTurn),
                 feedCardsForMark,
                 cards.Count,
@@ -327,7 +329,7 @@ public static class CardJudge
                 strengthSolve, PickReasons.SituationalLines.GetValueOrDefault(id),
                 PickReasons.FetchLittleWords(solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching, wellBuilt),
                 fewCostly: PickReasons.CostlyWords(id, stampedeAttacks) ?? PickReasons.ExhaustWords(id, exhausters, exhaustOthers) ??
-                    PickReasons.StrikeWords(id, nonBasicStrikes) ?? PickReasons.RageWords(id, cheapAttacks) ??
+                    PickReasons.StrikeWords(id, nonBasicStrikes) ?? PickReasons.RageWords(id, cheapAttacks) ?? PickReasons.ExpectWords(id, cheapAttacks) ??
                     PickReasons.ThrashWords(id, scalingAttacks),
                 littleDraw: PickReasons.DrawWords(id, drawCards),
                 copyCap: PickReasons.CopyCap(card.Name, id, deck.Count(c => c == id)) ?? PickReasons.WeakLate(card.Name, id, act) ??

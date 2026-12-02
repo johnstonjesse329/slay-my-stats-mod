@@ -1107,6 +1107,12 @@ public static class Advice
                 Cheap("G", 1, rarity: "Basic")]).Detail == PickReasons.FewCheapAttacksLine &&
             Offer("CARD.RAGE", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("C", 1), Cheap("D", 0, true), Cheap("E", 1), Cheap("F", 1), Cheap("H", 0), Cheap("I", 1)]).Detail
                 != PickReasons.FewCheapAttacksLine);
+        Check("expect a fight: under 8 non-Basic Attacks costing 1 or less it has a line and no mark",
+            PickReasons.ExpectWords("CARD.EXPECT_A_FIGHT", 7) == PickReasons.FewCheapForCostLine && PickReasons.ExpectWords("CARD.EXPECT_A_FIGHT", 8) == null &&
+            PickReasons.ExpectWords("CARD.RAGE", 0) == null &&
+            Offer("CARD.EXPECT_A_FIGHT", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("F", 2)]) is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewCheapForCostLine } &&
+            Offer("CARD.EXPECT_A_FIGHT", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("C", 1), Cheap("D", 0, true), Cheap("E", 1), Cheap("F", 1), Cheap("H", 0), Cheap("I", 1)]).Detail
+                != PickReasons.FewCheapForCostLine);
         CardReasons thrashEats = Offer("CARD.THRASH", "Attack", BFact("BODYSLAM", "Attack"), BFact("PERF", "Attack"), BFact("STONE", "Power")),
             thrashSafe = Offer("CARD.THRASH", "Attack", BFact("STONE", "Power"), BFact("POMMEL", "Attack"));
         Check("thrash: scaling Attacks in the deck give a 'can eat' line and no mark, over any pairing; with none the logic is unchanged",
