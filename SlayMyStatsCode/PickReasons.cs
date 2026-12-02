@@ -362,7 +362,9 @@ public static class PickReasons
     public static string FreePlaysWords(int costly) =>
         string.Format(costly == 1 ? FreePlaysOne : FreePlaysLine, costly, FreePlayCost);
     public const string VoidForm = "CARD.VOID_FORM";
-    public const string SituationalLine = "situational: it has a play condition";
+    // Draft wording.
+    //. It is Restlessness's own reason: a second card in Situational needs its own line.
+    public const string SituationalLine = "only pays off when your hand is empty";
     public const string SecondCopyLine = "you already have one";
     // Draft wording.
     // The mark stays at every deck size; the line says how often the Replay card comes back.
