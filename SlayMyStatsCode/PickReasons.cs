@@ -436,9 +436,9 @@ public static class PickReasons
     };
     /// <summary>Supercritical is a yellow pick only in a deck with something to spend the energy on.</summary>
     public const string Supercritical = "CARD.SUPERCRITICAL";
-    /// <summary>Draft number: "a few" cards costing <see cref="FreePlayCost"/> or more.</summary>
+    /// <summary>: "a few" cards costing <see cref="FreePlayCost"/> or more.</summary>
     public const int EnergyUses = 3;
-    // Draft wording. With costly cards the line is FreePlaysLine, already approved.
+    //. With costly cards the line is FreePlaysLine, already approved.
     public const string XCostLine = "energy for your X-cost card";
     /// <summary>The line of a card that is at least a yellow pick in this deck; null when it is not one.</summary>
     /// <param name="costly">Deck cards costing <see cref="FreePlayCost"/> or more, X-cost ones aside.</param>
@@ -448,12 +448,12 @@ public static class PickReasons
         costly >= EnergyUses ? FreePlaysWords(costly) : hasX ? XCostLine : null;
     /// <summary>Cards that only pay off with a lot of one thing behind them: the synergy key, and how many owned
     /// cards and relics must make it. With fewer the card is yellow, never green.
-    /// Draft number. Only the ones named so far.</summary>
+    /// Number. Only the ones named so far.</summary>
     public static readonly Dictionary<string, (string Key, int Enough)> Hungry = new()
     {
         ["CARD.VOLTAIC"] = ("lightning", 4),
     };
-    // Draft wording.
+    //.
     public const string HungryLine = "only {0} Lightning sources in your deck";
     public const string HungryOne = "only 1 Lightning source in your deck";
     /// <summary>The line of a hungry card with too little behind it; null when it has enough, or nothing at all
