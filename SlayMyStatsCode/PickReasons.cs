@@ -528,6 +528,15 @@ public static class PickReasons
     public static string? KindWords(string id, int kinds) =>
         PerOrbKind.Contains(id) && kinds >= OrbKindsEnough ? string.Format(OrbKindsLine, kinds) : null;
 
+    // "Capacitor helps orbs more - more orbs"): a card that adds Orb slots is a green pick in an orb deck, counted
+    // as FocusCommitted Orb cards. A second copy stays a soft recommendation, as for any card.
+    public static readonly HashSet<string> OrbSlots = ["CARD.CAPACITOR"];
+    public const string OrbSlotsLine = "{0} Orb cards in your deck";
+
+    /// <summary>The line of a card that adds Orb slots when the deck holds enough Orb cards; null otherwise.</summary>
+    public static string? SlotWords(string id, int orbCards) =>
+        OrbSlots.Contains(id) && orbCards >= SolveLists.FocusCommitted ? string.Format(OrbSlotsLine, orbCards) : null;
+
     /// <summary>Relics that make something once, as a fight starts, and so are not a source of it.</summary>
     public static readonly HashSet<string> StartOnly = ["RELIC.CRACKED_CORE"];
 

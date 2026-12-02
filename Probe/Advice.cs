@@ -150,7 +150,8 @@ public static class Advice
                 PickReasons.Hungry.TryGetValue(card.Id, out var hungry)
                     ? PickReasons.HungryWords(card.Id, Synergy.MakerCount(table, card, sources, hungry.Key)) : null,
                 cardData == null ? null : PickReasons.EnoughBlockWords(Blocks(card.Id), needs, blockCards),
-                PickReasons.KindWords(card.Id, Synergy.OrbKinds(table, card, sources, PickReasons.OrbKinds))), strikes, curses, costly, deck.Count());
+                PickReasons.KindWords(card.Id, Synergy.OrbKinds(table, card, sources, PickReasons.OrbKinds)) ??
+                PickReasons.SlotWords(card.Id, Synergy.OrbCards(table, card, have))), strikes, curses, costly, deck.Count());
         }).ToList();
     }
 
@@ -253,7 +254,10 @@ public static class Advice
             SolveLists.FocusCommitted == 4 &&
             Synergy.FocusEarly(defect, RC("HOTFIX"), [RC("ZAP"), core, RC("CHARGE"), RC("NOROW")], 4) &&
             Synergy.FocusEarly(defect, RC("HOTFIX"), [RC("ZAP"), RC("COOL"), core, RC("HOTFIX"), RC("DEFRAG")], 4) &&
-            !Synergy.FocusEarly(defect, RC("HOTFIX"), [RC("ZAP"), RC("ZAP"), RC("COOL"), core], 4) &&
+            Synergy.FocusEarly(defect, RC("HOTFIX"), [RC("ZAP"), RC("ZAP"), RC("COOL"), core], 4) &&
+            Synergy.OrbCards(defect, RC("HOTFIX"), [RC("ZAP"), RC("ZAP"), RC("COOL"), core]) == 4 &&
+            PickReasons.SlotWords("CARD.CAPACITOR", 4) == "4 Orb cards in your deck" &&
+            PickReasons.SlotWords("CARD.CAPACITOR", 3) == null && PickReasons.SlotWords("CARD.ZAP", 9) == null &&
             !Synergy.FocusEarly(defect, RC("DEFRAG"), [], 4) && !Synergy.FocusEarly(defect, RC("ZAP"), [], 4));
         Check("stars: a Star-cost card is starved once Star-cost cards outnumber Star makers, relics counted",
             Synergy.StarStarved(regent, RC("SMITH"), [RC("FALL"), RC("GAMMA"), RC("VEN"), right]) &&

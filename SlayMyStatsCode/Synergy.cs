@@ -187,16 +187,22 @@ public sealed record Synergy(
     }
 
     /// <summary>True when the item gives Focus and Exhausts (one use a fight), and fewer than
-    /// <paramref name="enough"/> owned cards and relics want Focus, which is what the orb makers do.
-    /// Draft rule.
-    /// The table does not tell an upgraded copy apart.</summary>
+    /// <paramref name="enough"/> owned cards and relics want Focus, which is what the orb makers do. Draft rule. An orb deck does not change it, so the count is no longer
+    /// read. The upgraded copy does not Exhaust and is judged as any Focus card.</summary>
     public static bool FocusEarly(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned, int enough)
     {
         if (data["synergy"] is not { } table || Row(table, item) is not { } row) return false;
         static bool Focus(string key) => key.EndsWith(" focus", StringComparison.Ordinal);
         List<string> makes = Strings(row[Makes]).ToList();
-        if (!makes.Any(Focus) || !makes.Contains("exhaust")) return false;
-        return !OrbBuild(data, item, owned, enough);
+        return makes.Any(Focus) && makes.Contains("exhaust");
+    }
+
+    /// <summary>How many owned cards and relics, the item aside, want Focus: the deck's Orb cards.</summary>
+    public static int OrbCards(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned)
+    {
+        if (data["synergy"] is not { } table) return 0;
+        static bool Focus(string key) => key.EndsWith(" focus", StringComparison.Ordinal);
+        return owned.Count(o => o.Id != item.Id && Row(table, o) is { } other && Depends(other).Any(Focus));
     }
 
     /// <summary>True when at least <paramref name="enough"/> owned cards and relics, the item aside, want Focus,
