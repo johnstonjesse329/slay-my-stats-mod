@@ -133,7 +133,8 @@ public static class Advice
                 PickReasons.Situational.Contains(card.Id),
                 deck.Contains(card.Id),
                 PickReasons.Gambles.Contains(card.Id),
-                thinLevel > 0 && PickReasons.Thinners.Contains(card.Id), thinLevel > 1), strikes, curses, costly, deck.Count());
+                thinLevel > 0 && PickReasons.Thinners.Contains(card.Id), thinLevel > 1,
+                PickReasons.AlwaysGood.GetValueOrDefault(card.Id)), strikes, curses, costly, deck.Count());
         }).ToList();
     }
 
@@ -285,6 +286,14 @@ public static class Advice
             PickReasons.Words([PickReasons.Detailed(new CardReasons("A", [], [], PickState.Gamble), 0, 0, 0, 22)])
                 .EndsWith("[gold]A[/gold]: 22 cards, you'll draw the Replay card often") &&
             PickReasons.GambleWords(24).EndsWith("card often") && PickReasons.GambleWords(25) == "25 cards, you'll draw the Replay card less often");
+        Check("always good: Alchemize and Dark Shackles are at least yellow, keep a green, a third copy is unmarked",
+            PickReasons.AlwaysGood.ContainsKey("CARD.ALCHEMIZE") && PickReasons.AlwaysGood.ContainsKey("CARD.DARK_SHACKLES") &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 1, always: "x").State == PickState.AlwaysGood &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 3, always: "x", lateCommon: true).State == PickState.AlwaysGood &&
+            PickReasons.Judge("A", ["y"], [], false, false, false, true, 2, always: "x").Green &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 2, always: "x", manyCopies: true).State == PickState.Plain &&
+            PickReasons.Words([PickReasons.Detailed(PickReasons.Judge("A", [], [], false, false, false, false, 3, always: "why"), 0, 0, 0)])
+                .EndsWith("[gold]A[/gold]: why"));
         Check("block: a Block card that Exhausts does not count toward enough Block",
             SolveLists.CountsAsBlock(true, false) && !SolveLists.CountsAsBlock(true, true) &&
             !SolveLists.CountsAsBlock(false, false) &&
