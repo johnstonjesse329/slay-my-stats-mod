@@ -654,6 +654,34 @@ public static class Advice
         Check("vulnerable: with no Vulnerable card Cruelty is unfed, Bully is not, and Bash is not unfed",
             UnfedBy("CRUELTY", "INFLAME") && !UnfedBy("CRUELTY", "BASH") && !UnfedBy("BULLY", "INFLAME") &&
             !UnfedBy("BASH", "INFLAME") && FedBy("CRUELTY", "INFLAME") == 0);
+        // A deck built around a resource: PlanPayoffs or more deck cards need what the card gives.
+        JsonObject plan = JsonNode.Parse("""
+            {"basic":[],
+             "synergy":{"cards":{"FIEND":[["exhaust"],["power:Vigor"]],"BURN":[["exhaust"],[]],"BURN2":[["exhaust"],[]],
+                          "ASHEN":[["attacks"],["exhaust"]],"EYE":[[],["exhaust"]],"RITUAL":[[],["exhaust"]]},
+                        "relics":{}}}
+            """)!.AsObject();
+        HashSet<string> Plans(params string[] deck)
+        {
+            List<SynergyItem> have = deck.Select(Card).ToList();
+            return Synergy.PlanTags(plan, Synergy.Of(plan, "IRONCLAD", Card("FIEND"), have, PickReasons.NotALink), have,
+                "FIEND", PickReasons.PlanPayoffs);
+        }
+        bool FiendEnough(params string[] deck)
+        {
+            List<SynergyItem> have = deck.Select(Card).ToList();
+            Synergy? found = Synergy.Of(plan, "IRONCLAD", Card("FIEND"), have, PickReasons.NotALink);
+            return PickReasons.Enough(Synergy.Supply(plan, found, have), found, Plans(deck));
+        }
+        Check("plan: a deck with 2 payoffs for exhaust keeps wanting exhaust cards, with 1 or none it is enough as before",
+            PickReasons.PlanPayoffs == 2 && Plans("BURN", "BURN2", "EYE", "RITUAL").Contains("exhaust") &&
+            !FiendEnough("BURN", "BURN2", "EYE", "RITUAL") && Plans("BURN", "BURN2", "EYE").Count == 0 &&
+            FiendEnough("BURN", "BURN2", "EYE") && Plans("BURN", "EYE", "EYE", "RITUAL").Contains("exhaust") &&
+            Plans("BURN", "BURN2", "FIEND", "EYE").Count == 0);
+        Check("plan: an Attack that feeds a plan is exempt from the damage-solved rule",
+            solved.AttackSurplus("X", true, full, 2) &&
+            !solved.AttackSurplus("X", true, full, 2, Plans("BURN", "BURN2", "EYE", "RITUAL").Count > 0) &&
+            solved.AttackSurplus("X", true, full, 2, Plans("BURN", "BURN2").Count > 0));
         Check("enough: the first Tremble with Paper Phrog and only Bash giving Vulnerable still pays off",
             Judged("TREMBLE", 1, false, phrog, Card("BASH")).State == PickState.PaysOff);
         Check("enough: Vulnerable with a payoff held needs three givers, so Bash, Thunderclap and a Tremble owned is plain",
