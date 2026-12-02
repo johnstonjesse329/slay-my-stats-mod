@@ -48,8 +48,11 @@ public sealed class SolveLists
     /// <summary>The list of good early attacks; a file may leave it out.</summary>
     public const string Attack = "attack";
 
-    // Draft number, for the owner to approve: the deck stops needing early damage once it holds this many cards
-    // from the attack list. The need is live in act 1 only.
+    // Draft number, for the owner to approve: the deck stops needing early damage once it holds this many Attacks
+    // beyond the starting ones; only a card on the attack list fills the need. The need is live in act 1 only.
+    // Counting only attack-list cards missed orb and all-enemy damage (owner, 2026-12-01, Gunk Up and Hyperbeam
+    // marked with Sow, 2 Cold Snap, Ball Lightning and Refract held: "I have enough early damage"; the run data
+    // did not back the list count either: most act-1 decks hold under 3 and still beat the boss).
     public const int EarlyAttackTarget = 3;
 
     /// <summary>The list of cards that make a later Attack cheaper or free; a file may leave it out.</summary>
@@ -253,8 +256,10 @@ public sealed class SolveLists
     /// <param name="relics">Not used: relics don't count toward a target.</param>
     /// <param name="starShort">The deck is short on Stars for its Star-cost cards (<see cref="Synergy.StarShort"/>):
     /// the Stars need stays open past its target.</param>
+    /// <param name="addedAttacks">The deck's Attacks beyond the Basic ones (<see cref="EarlyAttackTarget"/>);
+    /// below 0 when card types are unknown, and then the attack-list cards held are counted.</param>
     public IReadOnlyList<string> Solved(string character, string card, int act, IEnumerable<string> deck,
-        IEnumerable<string> relics, bool starShort = false)
+        IEnumerable<string> relics, bool starShort = false, int addedAttacks = -1)
     {
         List<string> cards = deck.ToList();
         bool regent = character == "REGENT" || character.EndsWith(".REGENT", StringComparison.Ordinal);
@@ -264,7 +269,8 @@ public sealed class SolveLists
             .ToList();
         if (_cards[Multi].Contains(card) && Held(Multi, cards) < MultiTarget[Math.Clamp(act, 1, 3) - 1])
             open.Add(Multi);
-        if (act == 1 && _cards[Attack].Contains(card) && cards.Count(_cards[Attack].Contains) < EarlyAttackTarget)
+        if (act == 1 && _cards[Attack].Contains(card) &&
+            (addedAttacks >= 0 ? addedAttacks : cards.Count(_cards[Attack].Contains)) < EarlyAttackTarget)
             open.Add(Attack);
         return open;
     }
@@ -435,6 +441,9 @@ public static class PickReasons
     public static bool ThinTarget(string id, bool curse) => curse || id.StartsWith("CARD.STRIKE_");
     /// <summary>Cards the owner called a gamble worth a look at any time. Only the ones named so far.</summary>
     public static readonly HashSet<string> Gambles = ["CARD.HIDDEN_GEM"];
+    /// <summary>Cards that cost the player Focus: no mark in an orb deck (<see cref="Synergy.OrbBuild"/>; owner,
+    /// 2026-12-01: "Hyperbeam counters my orb build because it makes me lose focus"). Only the ones named so far.</summary>
+    public static readonly HashSet<string> FocusLosers = ["CARD.HYPERBEAM"];
     /// <summary>Cards the owner called situational for their play condition. Only the ones named so far.</summary>
     public static readonly HashSet<string> Situational = ["CARD.RESTLESSNESS"];
     private static readonly Dictionary<string, string> Solve = new()

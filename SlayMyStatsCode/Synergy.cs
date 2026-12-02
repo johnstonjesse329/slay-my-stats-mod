@@ -189,7 +189,16 @@ public sealed record Synergy(
         static bool Focus(string key) => key.EndsWith(" focus", StringComparison.Ordinal);
         List<string> makes = Strings(row[Makes]).ToList();
         if (!makes.Any(Focus) || !makes.Contains("exhaust")) return false;
-        return owned.Count(o => o.Id != item.Id && Row(table, o) is { } other && Depends(other).Any(Focus)) < enough;
+        return !OrbBuild(data, item, owned, enough);
+    }
+
+    /// <summary>True when at least <paramref name="enough"/> owned cards and relics, the item aside, want Focus,
+    /// which is what the orb makers do: an orb deck.</summary>
+    public static bool OrbBuild(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned, int enough)
+    {
+        if (data["synergy"] is not { } table) return false;
+        static bool Focus(string key) => key.EndsWith(" focus", StringComparison.Ordinal);
+        return owned.Count(o => o.Id != item.Id && Row(table, o) is { } other && Depends(other).Any(Focus)) >= enough;
     }
 
     private static JsonArray? Row(JsonNode table, SynergyItem item) => (item.Relic
