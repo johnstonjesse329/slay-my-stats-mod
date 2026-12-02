@@ -446,8 +446,8 @@ public static class PickReasons
     public static bool ThinTarget(string id, bool curse) => curse || id.StartsWith("CARD.STRIKE_");
     /// <summary>Cards the owner called a gamble worth a look at any time. Only the ones named so far.</summary>
     public static readonly HashSet<string> Gambles = ["CARD.HIDDEN_GEM"];
-    /// <summary>Cards the owner called at least a yellow pick in any deck, each with its own line. Draft wording,
-    /// for the owner to approve (owner, 2026-12-01: "Alchemize is always at least a yellow pick. Free potion is crazy
+    /// <summary>Cards the owner called at least a yellow pick in any deck, each with its own line. Both lines
+    /// approved by the owner, 2026-12-01 (owner, 2026-12-01: "Alchemize is always at least a yellow pick. Free potion is crazy
     /// good"; "dark shackles is an amazing "block card" where you can fully nullify huge multi-hit damage attacks.
     /// Yellow too at least"). Only the ones named so far.</summary>
     public static readonly Dictionary<string, string> AlwaysGood = new()
