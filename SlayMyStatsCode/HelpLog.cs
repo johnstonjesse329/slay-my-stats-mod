@@ -21,8 +21,9 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 /// "taken". An entry not yet worked out is sent without "taken". "_had" is kept in the checkpoint and never sent.
 ///
 /// A map entry is { kind: "map", floor, act, options: [[row, col]], elites, safe, shop, warned: [[row, col, tint]],
-/// taken }: the nodes the player could move to, the first step of the route with the most elites, of the one
-/// with the fewest fights and of the way to the nearest shop (each left out when there is none), the elites worth
+/// taken }: the nodes the player could move to, the first step of the aggressive route with the most elites
+/// (left out when it is the same as the moderate one), of the moderate route ("safe", kept under that key so what is
+/// sent stays the same; it was the fewest-fights route) and of the way to the nearest shop (each left out when there is none), the elites worth
 /// a warning, and the node moved to.
 ///
 /// One entry per kind, floor and exact list of offered cards (asking again on the same cards adds nothing, a
@@ -114,8 +115,8 @@ public static class HelpLog
     /// <summary>Notes that help was asked for on the map. Returns false when this floor of this act has an entry
     /// already, or the run's entries are full.</summary>
     /// <param name="options">The nodes the player can move to, as (row, col).</param>
-    /// <param name="elites">The first step of the route with the most elites, or null.</param>
-    /// <param name="safe">The first step of the route with the fewest fights, or null.</param>
+    /// <param name="elites">The first step of the aggressive (most elites) route, or null.</param>
+    /// <param name="safe">The first step of the moderate route (stored as "safe"), or null.</param>
     /// <param name="warned">The elites worth a warning, with "red" or "yellow".</param>
     /// <param name="shop">The first step of the yellow way to the nearest shop, or null.</param>
     public static bool Map(int floor, int act, IReadOnlyList<(int Row, int Col)> options, (int Row, int Col)? elites,
