@@ -99,7 +99,15 @@ public static class CardJudge
             .Where(c => PickReasons.WorthFetching(c.Rarity == "Basic", c.Has("Exhaust"),
                 Synergy.IsPayoff(table, c.Item, PickReasons.Boost, PickReasons.NotALink), c.Is("Power")))
             .GroupBy(c => c.Id).Select(g => g.First().Name).ToList();
-        // A Doom deck: enough Doom cards and a card that needs Doom (a payoff for it).
+        // Of those, the ones the deck builds up well:
+        // FetchFeedersNeeded or more distinct non-Basic deck cards make what the target depends on.
+        // Boosts count here (nothing is set aside as a boost), unlike the payoff test; Basic cards never do.
+        List<SynergyItem> built = cards.Where(c => c.Rarity != "Basic").Select(c => c.Item).ToList();
+        List<string> wellBuilt = table == null ? [] : cards
+            .Where(c => PickReasons.WorthFetching(c.Rarity == "Basic", c.Has("Exhaust"),
+                Synergy.IsPayoff(table, c.Item, PickReasons.Boost, PickReasons.NotALink), c.Is("Power")) &&
+                Synergy.FeederCards(table, c.Item, built, _ => false, PickReasons.NotALink) >= PickReasons.FetchFeedersNeeded(cards.Count))
+            .GroupBy(c => c.Id).Select(g => g.First().Name).ToList();        // A Doom deck: enough Doom cards and a card that needs Doom (a payoff for it).
         bool doomDeck = table != null && PickReasons.DoomDeck(doomCards, Synergy.AnyNeeds(table, owned, PickReasons.DoomTag));
         (double Took, double Winners)? actDamage = run.ActDamage;
         RecentFights? recent = run.Recent;
@@ -182,7 +190,7 @@ public static class CardJudge
                 PickReasons.EnoughBlockWords(card.GainsBlock, needs, blockCards),
                 PickReasons.DoomWords(AppliesDoom(card), doomCards) ??
                 PickReasons.CurseWords(solves?.OnList(SolveLists.Cleanse, id) ?? false, curseCards) ??
-                PickReasons.FetchWords(solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching) ??
+                PickReasons.FetchWords(solves?.OnList(SolveLists.Fetch, id) ?? false, wellBuilt) ??
                 PickReasons.EngineWords(card.Is("Power") && !deck.Contains(id) && table != null && Synergy.MakesBesides(table, item, _ => false),
                     feedCards, cards.Count) ??
                 SolveLists.OverWinnersWords(solves?.OnList("block", id) ?? false, actDamage?.Took, actDamage?.Winners ?? 0) ??
@@ -210,7 +218,8 @@ public static class CardJudge
                  Synergy.Stacks(table, item, PickReasons.SelfStacking)),
                 card.Is("Power") && deck.Contains(id) && solves?.OnList(SolveLists.SingleStack, id) == false,
                 deck.Count(c => c == id),
-                strengthSolve, PickReasons.SituationalLines.GetValueOrDefault(id)), strikes, curses, costly, cards.Count);
+                strengthSolve, PickReasons.SituationalLines.GetValueOrDefault(id),
+                PickReasons.FetchLittleWords(solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching, wellBuilt)), strikes, curses, costly, cards.Count);
         }).ToList();
     }
 }
