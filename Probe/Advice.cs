@@ -1060,7 +1060,7 @@ public static class Advice
             [Fact("CARD.NOT_YET", "Skill")])[0];
         Check("situational: Not Yet is yellow with the owner's line, a third copy unmarked, others unaffected",
             notYetCard is { State: PickState.AlwaysGood, Green: false, Detail: "heals 10 damage if you have the space to play it" } &&
-            !notYet.Green && PickReasons.SituationalLines.Count == 1 && notYet3.State == PickState.Plain &&
+            !notYet.Green && PickReasons.SituationalLines.Count == 3 && notYet3.State == PickState.Plain &&
             PickReasons.AlwaysGood.ContainsKey("CARD.ALCHEMIZE"));
 
         // Draft rules, for the owner to approve (owner, 2026-12-02, Barricade, Hellraiser and Pyre with 4 Stone Armor, Body Slam and
@@ -1094,6 +1094,16 @@ public static class Advice
             pyre2 is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.LittleDrawLine } &&
             pyre3.State != PickState.AlwaysGood && PickReasons.DrawWords("CARD.PYRE", 2) == PickReasons.LittleDrawLine &&
             PickReasons.DrawWords("CARD.PYRE", 3) == null && PickReasons.DrawWords("CARD.INVOKE", 0) == null);
+
+        // Draft lines, for the owner to approve (owner, 2026-12-02: "Gambit is ALWAYS yellow because of the condition... It can get
+        // you killed. Pillage is situational and conditional - always yellow"): capped at yellow over any green, pairing names dropped.
+        CardReasons gambit = Offer("CARD.THE_GAMBIT", "Skill", BFact("STONE", "Power"), BFact("BODYSLAM", "Attack")),
+            pillage = CardJudge.Judge(new RunFacts("IRONCLAD", 3, 2, 25, 1, [BFact("POMMEL", "Attack", draw: true)], [], bTable, null, null, null),
+                [BFact("CARD.PILLAGE", "Attack", "Rare")])[0];
+        Check("situational: The Gambit and Pillage are yellow with the owner's lines, never green, with no pairing names",
+            gambit is { State: PickState.AlwaysGood, Green: false, Detail: "can get you killed if any attack damage gets through" } &&
+            pillage is { State: PickState.AlwaysGood, Green: false, Detail: "situational, stops drawing at the first non-Attack" } &&
+            gambit.With.Count == 0 && pillage.With.Count == 0);
 
         // Fetch targets need real scaling (owner, 2026-12-02, Headbutt on floor 18: Body Slam and Perfected Strike with little
         // behind them; "Real scaling only"): green only when a target has a Power that gives what it needs (or Barricade),

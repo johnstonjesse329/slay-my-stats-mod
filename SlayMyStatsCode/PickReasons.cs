@@ -807,6 +807,10 @@ public static class PickReasons
     public static readonly Dictionary<string, string> SituationalLines = new()
     {
         ["CARD.NOT_YET"] = "heals 10 damage if you have the space to play it",
+        // Draft lines, for the owner to approve (owner, 2026-12-02: "Gambit is ALWAYS yellow because of the condition... It can
+        // get you killed. Pillage is situational and conditional - always yellow"): yellow over any green, no pairing names.
+        ["CARD.THE_GAMBIT"] = "can get you killed if any attack damage gets through",
+        ["CARD.PILLAGE"] = "situational, stops drawing at the first non-Attack",
     };
     /// <summary>The game's cards that give Strength for one turn only (a TemporaryStrengthPower subclass applies it, see
     /// ITemporaryPower in the decompile: SetupStrikePower, FeedingFrenzyPower, MonologuePower). Their card var is
