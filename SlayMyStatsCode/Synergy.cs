@@ -130,6 +130,25 @@ public sealed record Synergy(
         return owned.Count(o => o.Id != item.Id && Strings(Row(table, o)?[Makes]).Any(needs.Contains));
     }
 
+    /// <summary>
+    /// For an item that needs nothing itself (no dependency left once boosts and left-out keys are set aside) and
+    /// makes something: how many owned cards (relics not counted; every copy, the item's own id aside) need at least
+    /// one of the keys it makes, boosts and left-out keys set aside. -1 when the item depends on something or has
+    /// nothing it makes to count, or is unknown (the speculative-pick rule does not apply).
+    /// </summary>
+    /// <param name="boost">Keys that make an item better but that it works without; they count for nothing here.</param>
+    /// <param name="leaveOut">Keys that make no link here.</param>
+    public static int Users(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned,
+        Func<string, bool> boost, IReadOnlySet<string>? leaveOut = null)
+    {
+        if (data["synergy"] is not { } table || Row(table, item) is not { } row) return -1;
+        bool Counts(string key) => leaveOut?.Contains(key) != true && !boost(key);
+        if (Depends(row).Any(Counts)) return -1;
+        HashSet<string> makes = Strings(row[Makes]).Where(Counts).ToHashSet();
+        if (makes.Count == 0) return -1;
+        return owned.Count(o => !o.Relic && o.Id != item.Id && Strings(Row(table, o)?[Needs]).Any(makes.Contains));
+    }
+
     /// <summary>How many owned cards and relics, copies counted and the item's own aside, make <paramref name="key"/>.</summary>
     public static int MakerCount(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned, string key) =>
         data["synergy"] is not { } table ? 0 :

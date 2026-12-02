@@ -421,6 +421,9 @@ public enum PickState
     BarelyFed,
     /// <summary>Makes a later Attack cheaper and the deck holds no costly Attack; any act (yellow).</summary>
     NoTarget,
+    /// <summary>Needs nothing itself and what it makes is used by only 1 deck card (<see cref="PickReasons.UsersEnough"/>):
+    /// a play spent on a card with a single payoff is speculative; overrides a need or pairing green (yellow).</summary>
+    BarelyUsed,
     /// <summary>Act 1, gets cheaper with Attacks and the deck is mostly Attacks; otherwise plain (yellow).</summary>
     AttackCheap,
     /// <summary>Void Form with no other reason to take it: free plays against a whole turn to play it (yellow).</summary>
@@ -498,6 +501,8 @@ public static class PickReasons
     public static bool FewSummons(string id, int summonCards) => id == Reanimate && summonCards < SummonCardsTarget;
     public const string TooLateLine = "too late for this card";
     public const string BarelyFedLine = "only 1 card in your deck feeds it";
+    // Line and rule given by the owner, 2026-12-02 (Calcify with Unleash the only Osty attack held).
+    public const string BarelyUsedLine = "only 1 card in your deck uses it";
     public const string NoTargetLine = "no costly attack for it yet";
     public const string AttackCheapLine = "cheap with your attacks";
     // Draft wording, for the owner to approve (owner, 2026-12-01: "The benefit of void form is having 2 completely
@@ -729,6 +734,11 @@ public static class PickReasons
     // this many deck cards or relics make it (and at least one does).
     public const int FedSources = 2;
 
+    // Owner, 2026-12-02: a card that needs nothing itself, but whose makes are used by fewer than this many cards
+    // the player owns, is speculative (Calcify, whose only Osty attack to pay off is Unleash). Only the exact case of 1
+    // user is marked; 0 users keeps the existing path.
+    public const int UsersEnough = 2;
+
     /// <summary>
     /// True when a pairing is no reason any more: the deck already holds a copy of the card, or every link behind
     /// its pairings is already given by <see cref="EnoughSources"/> or more deck cards.
@@ -738,7 +748,7 @@ public static class PickReasons
     public static bool Enough(bool haveCopy, IReadOnlyList<int> supply) =>
         haveCopy || (supply.Count > 0 && supply.All(n => n >= EnoughSources));
 
-    /// <summary>One offered card's state, checked in this order: covered, no target, need (unfed, soft or not), pays off, speculative, too late.</summary>
+    /// <summary>One offered card's state, checked in this order: covered, no target, barely used, need (unfed, soft or not), pays off, speculative, too late.</summary>
     /// <param name="with">The owned cards and relics it links with.</param>
     /// <param name="needs">The needs it fills now (<see cref="SolveLists.Solved"/>).</param>
     /// <param name="covered">A costly card whose needs a strong item already covers (<see cref="SolveLists.Covered"/>):
@@ -751,6 +761,9 @@ public static class PickReasons
     /// <param name="soft">Every need it fills is a soft one (<see cref="SolveLists.Soft"/>).</param>
     /// <param name="fed">How many owned cards and relics make what it depends on (<see cref="Synergy.Feeders"/>);
     /// -1 when it depends on nothing or is unknown. 1 to <see cref="FedSources"/> - 1 makes it barely fed.</param>
+    /// <param name="users">How many owned cards use what it makes (<see cref="Synergy.Users"/>); -1 when it needs
+    /// something itself, makes nothing countable or is unknown. Exactly 1 makes it <see cref="PickState.BarelyUsed"/>
+    /// in place of a need or pairing green.</param>
     /// <param name="noTarget">A discount card with no costly Attack in the deck (<see cref="SolveLists.NoTarget"/>).</param>
     /// <param name="attackCheap">Gets cheaper with Attacks, act 1, Attack-heavy deck (<see cref="SolveLists.CheapWithAttacks"/>).</param>
     /// <param name="noPayoff">Makes Shivs and nothing owned pays out for them (<see cref="Synergy.NoPayoff"/>): no mark.</param>
@@ -788,7 +801,7 @@ public static class PickReasons
         bool voidForm = false, bool situational = false, bool heldCopy = false, bool gamble = false,
         bool thin = false, bool thinStrong = false, string? always = null, string? hungry = null,
         string? enoughBlock = null, string? strong = null, bool strongAgain = false, string? plenty = null,
-        string? dicey = null, bool fewSummons = false, string? energy = null, bool energyStrong = false)
+        string? dicey = null, bool fewSummons = false, string? energy = null, bool energyStrong = false, int users = -1)
     {
         // A further copy of a card that is green twice is a soft recommendation with its own line.
         if (plenty != null) return new(name, [], [], PickState.BarelyFed, plenty);
@@ -798,7 +811,7 @@ public static class PickReasons
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
             forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons, energy,
-            energyStrong);
+            energyStrong, users);
         // In act 3 a card nothing feeds is too late, not a maybe (owner, 2026-12-01, Iteration yellow on floor 39:
         // "Nothing in your deck feeds it is a signal in act 3 we probably don't want it this late").
         if (marked.State == PickState.Unfed && act >= UnfedLateAct) marked = new(name, [], [], PickState.TooLate);
@@ -813,14 +826,14 @@ public static class PickReasons
         bool xStarved, bool manyCopies, bool noPayoff, bool lateCommon,
         bool freePower, bool starStarved, bool forgeEarly,
         bool voidForm, bool situational, bool heldCopy, bool gamble,
-        bool thin, bool thinStrong, string? always, string? hungry, string? dicey, bool fewSummons, string? energy, bool energyStrong)
+        bool thin, bool thinStrong, string? always, string? hungry, string? dicey, bool fewSummons, string? energy, bool energyStrong, int users)
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark (owner,
         // 2026-12-01: "It's definitely not too late for hidden gem. That's a speculative (risk) any time card").
         if (gamble) return new(name, [], [], manyCopies ? PickState.Plain : PickState.Gamble);
         CardReasons found = Decide(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
-            forgeEarly, voidForm);
+            forgeEarly, voidForm, users);
         // A green card drops to a soft recommendation when it only works under a play condition, or when the deck
         // already holds one (owner, 2026-12-01: "Yellow for both I think").
         if (hungry != null && found.State != PickState.Plain)
@@ -849,7 +862,7 @@ public static class PickReasons
         bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed, bool soft,
         bool enough, int fed, bool noTarget, bool attackCheap, bool ownedPower,
         bool xStarved, bool manyCopies, bool noPayoff, bool lateCommon,
-        bool freePower, bool starStarved, bool forgeEarly, bool voidForm)
+        bool freePower, bool starStarved, bool forgeEarly, bool voidForm, int users)
     {
         // A third copy is never marked (owner, 2026-12-01: "I already have two acrobatics").
         if (manyCopies) return new(name, [], []);
@@ -882,6 +895,9 @@ public static class PickReasons
         if (lateCommon && needs.Count > 0 && with.Count == 0 &&
             !needs.Any(n => SolveLists.BlockNeed(n) || SolveLists.SlowNeed(n) || n == SolveLists.Multi))
             return new(name, [], [], PickState.TooLate);
+        // A card that needs nothing itself and has a single owned card to pay it off is speculative, whatever need or
+        // pairing would make it green (owner, 2026-12-02: Calcify with Unleash the only Osty attack held).
+        if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0)) return new(name, [], [], PickState.BarelyUsed);
         if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
         if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < FedSources)
             return new(name, [], [], PickState.BarelyFed);
@@ -977,6 +993,7 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.Speculative).Select(c => Line(c.Name, SpeculativeLine)))
             .Concat(cards.Where(c => c.State == PickState.Unfed).Select(c => Line(c.Name, UnfedLine)))
             .Concat(cards.Where(c => c.State == PickState.BarelyFed).Select(c => Line(c.Name, c.Detail ?? BarelyFedLine)))
+            .Concat(cards.Where(c => c.State == PickState.BarelyUsed).Select(c => Line(c.Name, BarelyUsedLine)))
             .Concat(cards.Where(c => c.State == PickState.NoTarget).Select(c => Line(c.Name, NoTargetLine)))
             .Concat(cards.Where(c => c.State == PickState.SoftNeed).Select(c => Line(c.Name, SoftLine)))
             .Concat(cards.Where(c => c.State == PickState.FewSummons).Select(c => Line(c.Name, FewSummonsLine)))

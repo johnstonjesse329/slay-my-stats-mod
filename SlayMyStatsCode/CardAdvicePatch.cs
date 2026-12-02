@@ -182,7 +182,8 @@ public static class CardAdvicePatch
                 PickReasons.UproarWords(id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar)) ?? Solves?.DrawWords(id, deck, relics),
                 PickReasons.FewSummons(id, summonCards),
                 PickReasons.EnergyWords(id, Solves?.OnList("energy", id) ?? false, costly),
-                Solves?.IsStrong(id) ?? false), strikes, curses, costly, me.Deck.Cards.Count()));
+                Solves?.IsStrong(id) ?? false,
+                table != null ? LiveRun.Users(table, card, PickReasons.Boost, PickReasons.NotALink) : -1), strikes, curses, costly, me.Deck.Cards.Count()));
         }).ToList());
     }
 
@@ -190,7 +191,7 @@ public static class CardAdvicePatch
     {
         PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong => new Color(StsColors.green, NCardHighlight.gold.A),
         PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.BarelyFed or
-            PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => NCardHighlight.gold,
+            PickState.NoTarget or PickState.BarelyUsed or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => NCardHighlight.gold,
         PickState.TooLate => NCardHighlight.red,
         _ => null,
     };
@@ -200,7 +201,7 @@ public static class CardAdvicePatch
     {
         PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong => "green",
         PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.BarelyFed or
-            PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => "yellow",
+            PickState.NoTarget or PickState.BarelyUsed or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => "yellow",
         PickState.TooLate => "red",
         _ => null,
     };

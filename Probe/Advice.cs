@@ -169,7 +169,8 @@ public static class Advice
                 (cardData == null ? null : PickReasons.UproarWords(card.Id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar))) ?? lists?.DrawWords(card.Id, deck, relics),
                 PickReasons.FewSummons(card.Id, summonCards),
                 PickReasons.EnergyWords(card.Id, lists?.OnList("energy", card.Id) ?? false, costly),
-                lists?.IsStrong(card.Id) ?? false), strikes, curses, costly, deck.Count());
+                lists?.IsStrong(card.Id) ?? false,
+                Synergy.Users(table, card, have, PickReasons.Boost, PickReasons.NotALink)), strikes, curses, costly, deck.Count());
         }).ToList();
     }
 
@@ -613,6 +614,43 @@ public static class Advice
             Barely(["a", "b", "c"], [], Feeders("COLOSSUS", Card("BASH"), Card("THUND"), Card("TREM2"))).State ==
                 PickState.PaysOff &&
             PickReasons.Judge("A", ["x"], ["block"], true, true, false, true, 1, fed: 1).State == PickState.Plain);
+
+        // Barely used: a card that needs nothing itself and whose makes only 1 owned card uses (owner, 2026-12-02).
+        JsonObject used = JsonNode.Parse("""
+            {"basic":[],
+             "synergy":{"cards":{"CALCIFY":[["osty attacks"],[]],"NOESC":[["osty attacks"],[]],"POKE":[["attacks"],[]],
+                          "UNLEASH":[[],["osty attacks"]],"BONE":[[],["osty attacks"]],"BASH":[[],["attacks"]],
+                          "FEEDER":[["osty attacks"],["x"]]},
+                        "relics":{"RELIC.R":[[],["osty attacks"]]}}}
+            """)!.AsObject();
+        int Users(string id, params SynergyItem[] owned) =>
+            Synergy.Users(used, Card(id), owned, PickReasons.Boost, PickReasons.NotALink);
+        CardReasons Spec(string id, string[] needs, params SynergyItem[] owned)
+        {
+            Synergy? l = Synergy.Of(used, "X", Card(id), owned, PickReasons.NotALink);
+            return PickReasons.Judge(id, PickReasons.With(l), needs, false, true, false, true, 1,
+                users: Users(id, owned));
+        }
+        Check("users: counts owned cards that need what it makes, not relics; -1 when it needs something or makes nothing",
+            Users("CALCIFY") == 0 && Users("CALCIFY", Card("UNLEASH")) == 1 &&
+            Users("CALCIFY", Card("UNLEASH"), Card("BONE")) == 2 &&
+            Users("CALCIFY", Card("UNLEASH"), new SynergyItem("RELIC.R", "r", Relic: true)) == 1 &&
+            Users("FEEDER", Card("UNLEASH")) == -1 && Users("UNLEASH", Card("CALCIFY")) == -1 &&
+            Users("POKE", Card("BASH")) == -1);
+        Check("users: exactly 1 user makes a need-green or pairing card yellow with its own line; 0 or 2+ is unchanged",
+            PickReasons.BarelyUsedLine == "only 1 card in your deck uses it" &&
+            Spec("CALCIFY", ["block"], Card("UNLEASH")).State == PickState.BarelyUsed &&
+            Spec("CALCIFY", [], Card("UNLEASH")).State == PickState.BarelyUsed &&
+            !Spec("CALCIFY", ["block"], Card("UNLEASH")).Green &&
+            Spec("NOESC", ["block"], Card("UNLEASH"), Card("BONE")).State == PickState.Need &&
+            Spec("NOESC", [], Card("UNLEASH"), Card("BONE")).State == PickState.PaysOff &&
+            Spec("CALCIFY", ["block"]).State == PickState.Need &&
+            PickReasons.Words([Spec("CALCIFY", ["block"], Card("UNLEASH"))]) ==
+                "[gold]CALCIFY[/gold]: only 1 card in your deck uses it");
+        Check("users: a card that depends on something or links to nothing owned is not marked by the rule",
+            Spec("POKE", [], Card("UNLEASH")).State == PickState.Plain &&
+            PickReasons.Judge("A", ["x"], ["block"], false, true, false, true, 1, users: 3).State == PickState.Need &&
+            PickReasons.Judge("A", [], [], false, true, false, true, 1, users: 1).State == PickState.Plain);
 
         // Kill: a card that pays out on the kill pairs with what grows its own hit.
         SolveLists fatal = SolveLists.Parse(Encoding.UTF8.GetBytes(file.Replace("\"multi\"", "\"kill\":[\"FEED\"],\"multi\"")))!;
