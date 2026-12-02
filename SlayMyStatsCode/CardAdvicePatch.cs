@@ -160,13 +160,15 @@ public static class CardAdvicePatch
                 PickReasons.AlwaysLine(id, costly, me.Deck.Cards.Any(c => c.EnergyCost.CostsX)),
                 table != null && LiveRun.Item(card) is { } eater && PickReasons.Hungry.TryGetValue(id, out var hungry)
                     ? PickReasons.HungryWords(id, Synergy.MakerCount(table, eater, sources, hungry.Key)) : null,
-                PickReasons.EnoughBlockWords(card.GainsBlock, needs, blockCards)), strikes, curses, costly, me.Deck.Cards.Count()));
+                PickReasons.EnoughBlockWords(card.GainsBlock, needs, blockCards),
+                table != null && LiveRun.Item(card) is { } payer
+                    ? PickReasons.KindWords(id, Synergy.OrbKinds(table, payer, sources, PickReasons.OrbKinds)) : null), strikes, curses, costly, me.Deck.Cards.Count()));
         }).ToList());
     }
 
     private static Color? Outline(PickState state) => state switch
     {
-        PickState.Need or PickState.PaysOff or PickState.ThinStrong => new Color(StsColors.green, NCardHighlight.gold.A),
+        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong => new Color(StsColors.green, NCardHighlight.gold.A),
         PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.BarelyFed or
             PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => NCardHighlight.gold,
         PickState.TooLate => NCardHighlight.red,
@@ -176,7 +178,7 @@ public static class CardAdvicePatch
     /// <summary>The outline's colour by name, as the help log keeps it; null where no outline is drawn.</summary>
     private static string? Mark(PickState state) => state switch
     {
-        PickState.Need or PickState.PaysOff or PickState.ThinStrong => "green",
+        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong => "green",
         PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.BarelyFed or
             PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => "yellow",
         PickState.TooLate => "red",
