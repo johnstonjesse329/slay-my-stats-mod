@@ -375,7 +375,15 @@ public static class PickReasons
     public const string SecondCopyLine = "you already have one";
     // Draft wording, for the owner to approve (owner, 2026-12-01, Hidden Gem: "That's a speculative (risk) any time
     // card. Better with smaller decks under 30 cards for sure. Probably 25 even").
-    public const string GambleLine = "a gamble; better in a small deck";
+    // The mark stays at every deck size; the line says how often the Replay card comes back (owner, 2026-12-01:
+    // "it's always good, the point is you want to draw the thing you modified more often to make it worth it").
+    public const string GambleLine = "{0} cards, you'll draw the Replay card often";
+    public const string GambleLineBig = "{0} cards, you'll draw the Replay card less often";
+    /// <summary>From this many cards the deck is no longer small (owner: "Probably 25 even"; decks under 25 with
+    /// Hidden Gem beat the boss more often, bigger ones did not).</summary>
+    public const int GambleSmallDeck = 25;
+    public static string GambleWords(int deckSize) =>
+        string.Format(deckSize < GambleSmallDeck ? GambleLine : GambleLineBig, deckSize);
     // Draft wording, for the owner to approve; it replaces "swaps a Strike or curse for a better card", which only
     // restated the card (owner, 2026-12-01: "Begone is good to thin the deck to play better
     // cards faster when you still have basic strikes, curses, or fight enemies where they put damaging cards into
@@ -405,8 +413,10 @@ public static class PickReasons
     }
 
     /// <summary>Fills in the deck's own numbers for the lines that count something.</summary>
-    public static CardReasons Detailed(CardReasons found, int strikes, int curses, int costly) => found.State switch
+    public static CardReasons Detailed(CardReasons found, int strikes, int curses, int costly, int deckSize = 0) =>
+        found.State switch
     {
+        PickState.Gamble => found with { Detail = GambleWords(deckSize) },
         PickState.Thin or PickState.ThinStrong => found with { Detail = ThinWords(strikes, curses) },
         PickState.FreePlays => found with { Detail = FreePlaysWords(costly) },
         _ => found,
@@ -646,7 +656,7 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.FreePlays).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Situational).Select(c => Line(c.Name, SituationalLine)))
             .Concat(cards.Where(c => c.State == PickState.SecondCopy).Select(c => Line(c.Name, SecondCopyLine)))
-            .Concat(cards.Where(c => c.State == PickState.Gamble).Select(c => Line(c.Name, GambleLine)))
+            .Concat(cards.Where(c => c.State == PickState.Gamble).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Thin).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, TooLateLine)))
             .ToList();

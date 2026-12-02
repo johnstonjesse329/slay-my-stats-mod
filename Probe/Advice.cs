@@ -128,7 +128,7 @@ public static class Advice
                 PickReasons.Situational.Contains(card.Id),
                 deck.Contains(card.Id),
                 PickReasons.Gambles.Contains(card.Id),
-                thinLevel > 0 && PickReasons.Thinners.Contains(card.Id), thinLevel > 1), strikes, curses, costly);
+                thinLevel > 0 && PickReasons.Thinners.Contains(card.Id), thinLevel > 1), strikes, curses, costly, deck.Count());
         }).ToList();
     }
 
@@ -261,7 +261,9 @@ public static class Advice
             PickReasons.Judge("A", [], [], false, false, false, false, 3, gamble: true, lateCommon: true).State == PickState.Gamble &&
             PickReasons.Judge("A", [], [], false, false, false, false, 3).State == PickState.TooLate &&
             PickReasons.Judge("A", [], [], false, false, false, false, 2, gamble: true, manyCopies: true).State == PickState.Plain &&
-            PickReasons.Words([new CardReasons("A", [], [], PickState.Gamble)]).EndsWith("[gold]A[/gold]: " + PickReasons.GambleLine));
+            PickReasons.Words([PickReasons.Detailed(new CardReasons("A", [], [], PickState.Gamble), 0, 0, 0, 22)])
+                .EndsWith("[gold]A[/gold]: 22 cards, you'll draw the Replay card often") &&
+            PickReasons.GambleWords(24).EndsWith("card often") && PickReasons.GambleWords(25) == "25 cards, you'll draw the Replay card less often");
         Check("block: a Block card that Exhausts does not count toward enough Block",
             SolveLists.CountsAsBlock(true, false) && !SolveLists.CountsAsBlock(true, true) &&
             !SolveLists.CountsAsBlock(false, false) &&
