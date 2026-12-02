@@ -528,14 +528,40 @@ public static class PickReasons
     public static string? KindWords(string id, int kinds) =>
         PerOrbKind.Contains(id) && kinds >= OrbKindsEnough ? string.Format(OrbKindsLine, kinds) : null;
 
-    // "Capacitor helps orbs more - more orbs"): a card that adds Orb slots is a green pick in an orb deck, counted
-    // as FocusCommitted Orb cards. A second copy stays a soft recommendation, as for any card.
+    // Draft: a card that adds Orb slots is a green pick in an orb deck, counted
+    // as FocusCommitted Orb cards. The first two copies are green and later ones yellow.
     public static readonly HashSet<string> OrbSlots = ["CARD.CAPACITOR"];
     public const string OrbSlotsLine = "{0} Orb cards in your deck";
+    public const int OrbSlotsCopies = 2;
+    // Draft line, after the approved "situational, you already have one".
+    public const string OrbSlotsPlentyLine = "situational, you already have {0}";
 
-    /// <summary>The line of a card that adds Orb slots when the deck holds enough Orb cards; null otherwise.</summary>
-    public static string? SlotWords(string id, int orbCards) =>
-        OrbSlots.Contains(id) && orbCards >= SolveLists.FocusCommitted ? string.Format(OrbSlotsLine, orbCards) : null;
+    /// <summary>The line of a card that adds Orb slots when the deck holds enough Orb cards and fewer than
+    /// <see cref="OrbSlotsCopies"/> copies of it; null otherwise.</summary>
+    public static string? SlotWords(string id, int orbCards, int copies = 0) =>
+        OrbSlots.Contains(id) && orbCards >= SolveLists.FocusCommitted && copies < OrbSlotsCopies
+            ? string.Format(OrbSlotsLine, orbCards) : null;
+
+    /// <summary>The yellow line of a further copy of such a card; null otherwise.</summary>
+    public static string? SlotPlentyWords(string id, int orbCards, int copies) =>
+        OrbSlots.Contains(id) && orbCards >= SolveLists.FocusCommitted && copies >= OrbSlotsCopies
+            ? string.Format(OrbSlotsPlentyLine, copies) : null;
+
+    // dicey in act 3 as well without lots of big attacks to hit on your deck or claws for scaling"): from act 3
+    // Uproar is yellow at most unless the deck holds this many Attacks costing 2 or more, or this many Claws.
+    public const string Uproar = "CARD.UPROAR";
+    public const string Claw = "CARD.CLAW";
+    public const int UproarAct = 3;
+    public const int UproarAttacks = 3;
+    public const int UproarClaws = 2;
+    public const string UproarLine = "only {0} big Attacks in your deck";
+    public const string UproarOne = "only 1 big Attack in your deck";
+    public const string UproarNone = "no big Attacks in your deck";
+
+    /// <summary>The line that keeps Uproar from green late in the run; null when it does not apply.</summary>
+    public static string? UproarWords(string id, int act, int bigAttacks, int claws) =>
+        id != Uproar || act < UproarAct || bigAttacks >= UproarAttacks || claws >= UproarClaws ? null :
+        bigAttacks == 0 ? UproarNone : bigAttacks == 1 ? UproarOne : string.Format(UproarLine, bigAttacks);
 
     /// <summary>Relics that make something once, as a fight starts, and so are not a source of it.</summary>
     public static readonly HashSet<string> StartOnly = ["RELIC.CRACKED_CORE"];
@@ -645,14 +671,17 @@ public static class PickReasons
         bool freePower = false, bool starStarved = false, bool forgeEarly = false,
         bool voidForm = false, bool situational = false, bool heldCopy = false, bool gamble = false,
         bool thin = false, bool thinStrong = false, string? always = null, string? hungry = null,
-        string? enoughBlock = null, string? strong = null)
+        string? enoughBlock = null, string? strong = null, bool strongAgain = false, string? plenty = null,
+        string? dicey = null)
     {
-        // A third copy still gets no mark, and a second one stays a soft recommendation.
+        // A further copy of a card that is green twice is a soft recommendation with its own line.
+        if (plenty != null) return new(name, [], [], PickState.BarelyFed, plenty);
+        // A third copy still gets no mark, and a second one stays a soft recommendation unless the card is green twice.
         if (strong != null && !manyCopies)
-            return heldCopy ? new(name, [], [], PickState.SecondCopy) : new(name, [], [], PickState.Strong, strong);
+            return heldCopy && !strongAgain ? new(name, [], [], PickState.SecondCopy) : new(name, [], [], PickState.Strong, strong);
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
-            forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry);
+            forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry, dicey);
         // In act 3 a card nothing feeds is too late, not a maybe.
         // "Nothing in your deck feeds it is a signal in act 3 we probably don't want it this late").
         if (marked.State == PickState.Unfed && act >= UnfedLateAct) marked = new(name, [], [], PickState.TooLate);
@@ -667,7 +696,7 @@ public static class PickReasons
         bool xStarved, bool manyCopies, bool noPayoff, bool lateCommon,
         bool freePower, bool starStarved, bool forgeEarly,
         bool voidForm, bool situational, bool heldCopy, bool gamble,
-        bool thin, bool thinStrong, string? always, string? hungry)
+        bool thin, bool thinStrong, string? always, string? hungry, string? dicey)
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark.
         if (gamble) return new(name, [], [], manyCopies ? PickState.Plain : PickState.Gamble);
@@ -678,6 +707,8 @@ public static class PickReasons
         // already holds one.
         if (hungry != null && found.State != PickState.Plain)
             return new(name, [], [], PickState.BarelyFed, hungry);
+        // A dicey card only loses its green; it is not lifted from no mark or too late.
+        if (dicey != null && found.Green) return new(name, [], [], PickState.BarelyFed, dicey);
         if (!found.Green)
         {
             if (always != null && !manyCopies) return new(name, [], [], PickState.AlwaysGood, always);
