@@ -114,6 +114,15 @@ public sealed record Synergy(
         return !needs.Where(key => !boost(key)).Any(made.Contains);
     }
 
+    /// <summary>True when the item is a payoff: what its row depends on holds at least one key that is not left out and
+    /// not a boost (the same dependency <see cref="Unfed"/> and <see cref="Feeders"/> read).</summary>
+    /// <param name="boost">Keys that make an item better but that it works without; alone they never count.</param>
+    /// <param name="leaveOut">Keys that make no link here.</param>
+    public static bool IsPayoff(JsonObject data, SynergyItem item, Func<string, bool> boost,
+        IReadOnlySet<string>? leaveOut = null) =>
+        data["synergy"] is { } table && Row(table, item) is { } row &&
+        Depends(row).Any(key => leaveOut?.Contains(key) != true && !boost(key));
+
     /// <summary>
     /// How many owned cards and relics make at least one resource the item depends on (what it wants that is not a
     /// boost and not left out); the item itself, and other copies of it, never count. -1 when it depends on nothing.

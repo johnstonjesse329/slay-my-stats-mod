@@ -95,6 +95,10 @@ public static class Advice
         int addedAttacks = cardData == null ? -1 : deck.Count(id => SolveLists.CountsAsEarlyDamage(
             (string?)cardData[id]?["rarity"] == "Basic", (string?)cardData[id]?["type"] == "Attack", DoomOrPoison(id)));
         int summonCards = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" && Var(id, "Summon"));
+        List<string> worthFetching = have.Where(i => !i.Relic && PickReasons.WorthFetching(
+                (string?)cardData?[i.Id]?["rarity"] == "Basic", Exhausts(i.Id),
+                Synergy.IsPayoff(table, i, PickReasons.Boost, PickReasons.NotALink)))
+            .GroupBy(i => i.Id).Select(g => g.First().Name).ToList();
         int curses = deck.Count(id => PickReasons.ThinCurse((string?)cardData?[id]?["type"] == "Curse",
             cardData?[id]?["keywords"] is JsonArray keys && keys.Any(w => (string?)w == "Ethereal")));
         int strikes = deck.Count(id => (string?)cardData?[id]?["type"] != "Curse" && PickReasons.ThinTarget(id, false));
@@ -162,6 +166,7 @@ public static class Advice
                 PickReasons.Hungry.TryGetValue(card.Id, out var hungry)
                     ? PickReasons.HungryWords(card.Id, Synergy.MakerCount(table, card, sources, hungry.Key)) : null,
                 cardData == null ? null : PickReasons.EnoughBlockWords(Blocks(card.Id), needs, blockCards),
+                PickReasons.FetchWords(lists?.OnList(SolveLists.Fetch, card.Id) ?? false, worthFetching) ??
                 PickReasons.KindWords(card.Id, Synergy.OrbKinds(table, card, sources, PickReasons.OrbKinds)) ??
                 PickReasons.SlotWords(card.Id, Synergy.OrbCards(table, card, have), deck.Count(c => c == card.Id)),
                 PickReasons.OrbSlots.Contains(card.Id),
@@ -818,6 +823,40 @@ public static class Advice
             PickReasons.DoomWords(true, DoomCount(["POISON_A", "POISON_B", "POISON_C"])) == null &&
             PickReasons.DoomWords(true, DoomCount(["DOOM_A", "DOOM_B", "POISON_A", "BASIC_DOOM"])) == null &&
             PickReasons.DoomWords(true, DoomCount(["DOOM_A", "DOOM_B", "COUNTDOWN"])) == doom3);
+        // Fetch rule (owner's draft, 2026-12-02): a fetch card is green with 2 non-Basic, non-Exhaust payoffs held.
+        JsonObject fetchTable = JsonNode.Parse("""
+            {"synergy":{"cards":{"DOOMA":[["power:Doom"],["power:Doom"]],"DOOMB":[["attacks"],["power:Doom","power:Vigor"]],
+                          "EXH":[["exhaust"],["exhaust"]],"STR":[["attacks"],["power:Strength"]],
+                          "VIG":[["attacks"],["power:Vigor"]],"FREE":[["attacks"],[]]}}}
+            """)!.AsObject();
+        SolveLists fetchLists = SolveLists.Parse(Encoding.UTF8.GetBytes("""
+            {"v":2,"damage":[],"block":[],"energy":[],"draw":[],"stars":[],"fetch":["CARD.GRAVEBLAST"],
+             "relics":{"damage":[],"block":[],"energy":[],"draw":[]},"strong":[],"costly":[]}
+            """))!;
+        bool Payoff(string id) => Synergy.IsPayoff(fetchTable, new(id, id), PickReasons.Boost, PickReasons.NotALink);
+        List<string> Worth(params (string Id, bool Basic, bool Exhaust)[] deck) => deck
+            .Where(d => PickReasons.WorthFetching(d.Basic, d.Exhaust, Payoff(d.Id))).Select(d => d.Id).Distinct().ToList();
+        CardReasons Fetched(string id, List<string> worth) => PickReasons.Judge("Graveblast", [], [], false, false, false,
+            false, 2, strong: PickReasons.FetchWords(fetchLists.OnList(SolveLists.Fetch, id), worth));
+        List<string> two = Worth(("DOOMA", false, false), ("DOOMB", false, false));
+        List<string> one = Worth(("DOOMA", false, false), ("FREE", false, false), ("STR", false, false), ("VIG", false, false));
+        Check("fetch: a payoff needs a key that is not a boost and not a non-link (Strength, Vigor leave it out)",
+            Payoff("DOOMA") && Payoff("DOOMB") && Payoff("EXH") && !Payoff("STR") && !Payoff("VIG") && !Payoff("FREE") &&
+            !Synergy.IsPayoff(fetchTable, new("NONE", "none"), PickReasons.Boost, PickReasons.NotALink));
+        Check("fetch: Graveblast is green with 2 non-Exhaust payoffs held, naming them, and beats too late",
+            PickReasons.FetchTargets == 2 && two.Count == 2 && Fetched("CARD.GRAVEBLAST", two).State == PickState.Strong &&
+            Fetched("CARD.GRAVEBLAST", two).Green &&
+            Words(Fetched("CARD.GRAVEBLAST", two)) == "[gold]Graveblast[/gold]: brings back DOOMA, DOOMB");
+        Check("fetch: not green with 1 payoff; an Exhaust payoff or a Basic one is not counted",
+            one.Count == 1 && !Fetched("CARD.GRAVEBLAST", one).Green &&
+            Worth(("DOOMA", false, false), ("EXH", false, true)).Count == 1 &&
+            Worth(("DOOMA", false, false), ("DOOMB", true, false)).Count == 1 &&
+            !Fetched("CARD.GRAVEBLAST", Worth(("DOOMA", false, false), ("EXH", false, true))).Green &&
+            Fetched("CARD.GRAVEBLAST", one).State == PickState.TooLate);
+        Check("fetch: a card off the fetch list is unaffected, and names stop at 3 with +n",
+            !Fetched("CARD.INFLAME", two).Green && PickReasons.FetchWords(false, two) == null &&
+            PickReasons.FetchWords(true, ["A", "B", "C", "D", "E"]) == "brings back A, B, C +2" &&
+            !fetchLists.Listed("CARD.GRAVEBLAST"));
         Check("nothing line: the owner's wording", PickReasons.Nothing == "Nothing identified your deck strongly needs.");
         Check("few summons: Reanimate is yellow under 3 Summon cards, green needs and pairings win, 3 judge as before",
             PickReasons.FewSummons("CARD.REANIMATE", 2) && !PickReasons.FewSummons("CARD.REANIMATE", 3) &&

@@ -90,6 +90,10 @@ public sealed class SolveLists
     /// <summary>The list of cards that pay out only when they land the kill (Fatal); a file may leave it out.</summary>
     public const string Kill = "kill";
 
+    /// <summary>The "fetch" list: cards whose game code moves a card the player picks from the discard pile to the hand
+    /// or onto the top of the draw pile (data/solves.json). Not a need list.</summary>
+    public const string Fetch = "fetch";
+
     /// <summary>What grows an Attack's own hit, as the synergy file writes it. Poison and draw are left out: a
     /// Poison kill doesn't pay a Fatal card (owner, 2026-12-01, Hand of Greed paired with Haze and Snakebite).</summary>
     public static readonly IReadOnlySet<string> HitGrowers = new HashSet<string> { "power:Strength", "power:Vigor" };
@@ -351,6 +355,7 @@ public sealed class SolveLists
             cards[Discount] = root.TryGetProperty(Discount, out JsonElement discount) ? Ids(discount) : [];
             cards[AttackCount] = root.TryGetProperty(AttackCount, out JsonElement count) ? Ids(count) : [];
             cards[Kill] = root.TryGetProperty(Kill, out JsonElement kill) ? Ids(kill) : [];
+            cards[Fetch] = root.TryGetProperty(Fetch, out JsonElement fetch) ? Ids(fetch) : [];
             foreach (string gap in RelicGaps) relics[gap] = Ids(root.GetProperty("relics").GetProperty(gap));
             return new SolveLists(cards, relics, Ids(root.GetProperty("strong")), Ids(root.GetProperty("costly")));
         }
@@ -361,7 +366,7 @@ public sealed class SolveLists
     }
 
     /// <summary>True when the card is on a need list (energy too), whether or not that need is open.</summary>
-    public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount or Kill) && list.Value.Contains(card));
+    public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount or Kill or Fetch) && list.Value.Contains(card));
 
     /// <summary>The needs this card would fill for this deck in this act.</summary>
     /// <param name="character">"REGENT" or "CHARACTER.REGENT". Stars are only the Regent's.</param>
@@ -505,6 +510,25 @@ public static class PickReasons
     // Doom card is what a Doom deck wants.
     public const int DoomDeckCards = 3;
     public const string DoomLine = "adds to your Doom: {0} Doom cards in your deck";
+
+    // Draft rule and line, for the owner to approve (owner, 2026-12-02): a fetch card (SolveLists.Fetch) is green once
+    // the deck holds this many cards worth fetching: non-Basic payoffs that do not Exhaust. Like the Doom rule it is a
+    // green line (a Strong state), so it outranks the yellows and too-late of the other rules.
+    public const int FetchTargets = 2;
+    public const string FetchLine = "brings back {0}";
+
+    /// <summary>The green line of a fetch card offered to a deck holding <see cref="FetchTargets"/> or more cards worth
+    /// fetching; null otherwise. Names up to <see cref="MaxNames"/> of them, then "+n", as the pairing line does.</summary>
+    /// <param name="fetch">The offered card is on the fetch list.</param>
+    /// <param name="worth">Names of the distinct deck cards worth fetching (<see cref="WorthFetching"/>).</param>
+    public static string? FetchWords(bool fetch, IReadOnlyList<string> worth) =>
+        fetch && worth.Count >= FetchTargets
+            ? string.Format(FetchLine, string.Join(", ", worth.Take(MaxNames)) +
+                                       (worth.Count > MaxNames ? $" +{worth.Count - MaxNames}" : ""))
+            : null;
+
+    /// <summary>A card worth fetching: non-Basic, without the Exhaust keyword, and a payoff (<see cref="Synergy.IsPayoff"/>).</summary>
+    public static bool WorthFetching(bool basic, bool exhaust, bool payoff) => !basic && !exhaust && payoff;
 
     /// <summary>The green line of a Doom card offered to a deck holding <see cref="DoomDeckCards"/> or more; null otherwise.</summary>
     /// <param name="appliesDoom">The offered card applies Doom (<see cref="SolveLists.AppliesDoom"/>).</param>

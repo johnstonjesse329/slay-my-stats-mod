@@ -112,6 +112,11 @@ public static class CardAdvicePatch
                 c.DynamicVars.ContainsKey("CountdownPower"));
         int doomCards = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic && AppliesDoom(c));
         int summonCards = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic && c.DynamicVars.ContainsKey("Summon"));
+        // Cards worth fetching: non-Basic payoffs without Exhaust (game keywords), each card once by name.
+        List<string> worthFetching = table == null ? [] : me.Deck.Cards
+            .Where(c => LiveRun.Item(c) is { } it && PickReasons.WorthFetching(c.Rarity == CardRarity.Basic,
+                c.Keywords.Contains(CardKeyword.Exhaust), Synergy.IsPayoff(table, it, PickReasons.Boost, PickReasons.NotALink)))
+            .GroupBy(c => c.Id.ToString()).Select(g => g.First().Title).ToList();
         RecentFights? recent = LiveRun.RecentDamage(SolveLists.HurtFights);
         // A relic that makes one orb as the fight starts is not a source of that orb.
         List<SynergyItem> sources = held.Where(h => !PickReasons.StartOnly.Contains(h.Id)).ToList();
@@ -180,6 +185,7 @@ public static class CardAdvicePatch
                     ? PickReasons.HungryWords(id, Synergy.MakerCount(table, eater, sources, hungry.Key)) : null,
                 PickReasons.EnoughBlockWords(card.GainsBlock, needs, blockCards),
                 PickReasons.DoomWords(AppliesDoom(card), doomCards) ??
+                PickReasons.FetchWords(Solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching) ??
                 (table != null && LiveRun.Item(card) is { } payer
                     ? PickReasons.KindWords(id, Synergy.OrbKinds(table, payer, sources, PickReasons.OrbKinds)) ??
                       PickReasons.SlotWords(id, Synergy.OrbCards(table, payer, held), deck.Count(c => c == id)) : null),
