@@ -163,61 +163,79 @@ public static class PathHints
         if (choice)
             words += "\n" + string.Format(SafeLine,
                 safe.Fights.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture), safe.Rests);
-        List<string> shop = gold > ShopGold ? ShopRoute(nodes, entries, band) : [];
+        List<string> shop = gold > ShopGold ? ShopRoute(nodes, entries, band, most > 0 ? path : []) : [];
         if (shop.Count == 1) words += "\n" + string.Format(ShopNext, gold);
         else if (shop.Count > 1) words += "\n" + string.Format(ShopLine, gold, shop.Count);
         return new HintResult(elites, words, most, route, safe.Fights, safe.Rests, choice ? Whole(safe.Path) : [],
             forks, Whole(shop));
     }
 
-    /// <summary>The way from one of the entry points to the nearest shop: the fewest steps, ties going to fewer
-    /// elites, then to fewer fights, then to the first found. Empty when no shop is ahead, or when that way is
-    /// dangerous (owner, 2026-12-01: "if the path beyond isn't dangerous for you to delay (multiple elites without
-    /// rest, low HP with no rest close after, etc)"). Draft reading of dangerous: two elites on it with no rest site
-    /// between them, or low health and an elite on it with no rest site before it.</summary>
-    private static List<string> ShopRoute(Dictionary<string, HintNode> nodes, List<string> entries, HpBand band)
+    /// <summary>How many steps farther than the nearest shop a shop may be and still be picked, when the way to it
+    /// stays on the most-elites route (owner, 2026-12-02: "Shop is 1 floor closer this way but takes me off the
+    /// optimal elite path where the shop is just 1 floor later").</summary>
+    public const int ShopSlack = 1;
+
+    /// <summary>The way from one of the entry points to a shop. Candidates are the ways to a first shop at most
+    /// <see cref="ShopSlack"/> steps farther than the nearest one, dangerous ways left out (owner, 2026-12-01: "if
+    /// the path beyond isn't dangerous for you to delay (multiple elites without rest, low HP with no rest close
+    /// after, etc)"; reading: two elites with no rest site between, or low health and an elite with no rest site
+    /// before it). Among them: the one that follows <paramref name="eliteRoute"/> the longest from the start, then
+    /// the fewest steps, then fewer elites, then fewer fights, then the first found. Empty when none is left.</summary>
+    private static List<string> ShopRoute(Dictionary<string, HintNode> nodes, List<string> entries, HpBand band,
+        IReadOnlyList<string> eliteRoute)
     {
-        Dictionary<string, (int Elites, int Fights, List<string> Path)?> memo = [];
-        HashSet<string> open = [];
-
-        bool Better((int Elites, int Fights, List<string> Path) a, (int Elites, int Fights, List<string> Path) b)
+        // Steps to the nearest shop, breadth first.
+        int nearest = 0;
+        HashSet<string> seen = [];
+        List<string> layer = entries.Where(nodes.ContainsKey).Distinct().ToList();
+        while (layer.Count > 0 && !layer.Any(id => nodes[id].Kind == HintKind.Shop))
         {
-            if (a.Path.Count != b.Path.Count) return a.Path.Count < b.Path.Count;
-            return a.Elites != b.Elites ? a.Elites < b.Elites : a.Fights < b.Fights;
+            seen.UnionWith(layer);
+            layer = layer.SelectMany(id => nodes[id].Children)
+                .Where(c => nodes.ContainsKey(c) && !seen.Contains(c)).Distinct().ToList();
+            nearest++;
         }
+        if (layer.Count == 0) return [];
+        int limit = nearest + 1 + ShopSlack;
 
-        (int Elites, int Fights, List<string> Path)? Walk(string id)
+        // Every way to a first shop within the limit; the walk stops at the first shop on a way.
+        List<List<string>> ways = [];
+        List<string> trail = [];
+        void Walk(string id)
         {
-            if (memo.TryGetValue(id, out var known)) return known;
-            if (!nodes.TryGetValue(id, out HintNode? node) || !open.Add(id)) return null;
-            (int Elites, int Fights, List<string> Path)? found = null;
-            if (node.Kind == HintKind.Shop) found = (0, 0, [id]);
-            else
-                foreach (string child in node.Children)
-                {
-                    if (Walk(child) is not { } tail) continue;
-                    var way = (tail.Elites + (node.Kind == HintKind.Elite ? 1 : 0),
-                        tail.Fights + (node.Kind == HintKind.Fight ? 1 : 0), new List<string>([id, .. tail.Path]));
-                    if (found == null || Better(way, found.Value)) found = way;
-                }
-            open.Remove(id);
-            return memo[id] = found;
+            if (!nodes.TryGetValue(id, out HintNode? node) || trail.Contains(id) || trail.Count >= limit) return;
+            trail.Add(id);
+            if (node.Kind == HintKind.Shop) ways.Add([.. trail]);
+            else foreach (string child in node.Children) Walk(child);
+            trail.RemoveAt(trail.Count - 1);
         }
+        foreach (string entry in entries) Walk(entry);
 
-        (int Elites, int Fights, List<string> Path)? top = null;
-        foreach (string entry in entries)
-            if (Walk(entry) is { } way && (top == null || Better(way, top.Value))) top = way;
-        if (top == null) return [];
-        bool rested = false, eliteSinceRest = false;
-        foreach (string id in top.Value.Path)
+        bool Dangerous(List<string> way)
         {
-            HintKind kind = nodes[id].Kind;
-            if (kind == HintKind.Rest) { rested = true; eliteSinceRest = false; }
-            if (kind != HintKind.Elite) continue;
-            if (eliteSinceRest || (band == HpBand.Low && !rested)) return [];
-            eliteSinceRest = true;
+            bool rested = false, eliteSinceRest = false;
+            foreach (string id in way)
+            {
+                HintKind kind = nodes[id].Kind;
+                if (kind == HintKind.Rest) { rested = true; eliteSinceRest = false; }
+                if (kind != HintKind.Elite) continue;
+                if (eliteSinceRest || (band == HpBand.Low && !rested)) return true;
+                eliteSinceRest = true;
+            }
+            return false;
         }
-        return top.Value.Path;
+        int Shared(List<string> way)
+        {
+            int n = 0;
+            while (n < way.Count && n < eliteRoute.Count && way[n] == eliteRoute[n]) n++;
+            return n;
+        }
+        int Count(List<string> way, HintKind kind) => way.Count(id => nodes[id].Kind == kind);
+
+        return ways.Where(w => !Dangerous(w))
+            .OrderByDescending(Shared).ThenBy(w => w.Count)
+            .ThenBy(w => Count(w, HintKind.Elite)).ThenBy(w => Count(w, HintKind.Fight))
+            .FirstOrDefault() ?? [];
     }
 
     /// <summary>The route from one of the entry points to the end of the map with the fewest fights to expect, ties

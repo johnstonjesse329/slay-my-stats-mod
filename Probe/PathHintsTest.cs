@@ -126,6 +126,18 @@ public static class PathHintsTest
             Shop(Run("s1", graph: shops, gold: 999)) == "" &&
             Run("a", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: nearest shop in 2 steps") &&
             Run("q", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: a shop is the next step"));
+        // The owner's act 1 map: the nearest shop is off the most-elites route, another is one step later just off it.
+        HintGraph OffRoute(int extra) => new(
+        [
+            N("a", HintKind.Other, "e1", "e2"), N("e2", HintKind.Elite, "f"), N("f", HintKind.Fight, "s1"),
+            N("s1", HintKind.Shop, "b"), N("e1", HintKind.Elite, "q"), N("q", HintKind.Unknown, "f2"),
+            N("f2", HintKind.Fight, extra == 0 ? "s2" : "p", "e3"), N("p", HintKind.Fight, "s2"),
+            N("s2", HintKind.Shop, "b"), N("e3", HintKind.Elite, "b"), N("b", HintKind.Boss),
+        ], ["a"]);
+        Check("shop: a shop one step later that keeps to the most-elites route beats the nearest; two steps later does not",
+            R(Run(null, graph: OffRoute(0))) == "a,e1,q,f2,e3,b" &&
+            Shop(Run(null, graph: OffRoute(0), gold: 400)) == "a,e1,q,f2,s2" &&
+            Shop(Run(null, graph: OffRoute(1), gold: 400)) == "a,e2,f,s1");
         // Two elites in a row before the shop on one map, a rest site between them on the other.
         HintGraph twoElites = new(
         [
