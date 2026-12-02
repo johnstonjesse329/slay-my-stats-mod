@@ -573,6 +573,9 @@ public static class Advice
             solved.DamageSolved(["INFLAME", "CLAP", "HEMO", "HEMO", "FEED"], 1) &&
             solved.AttackSurplus("X", true, full, 2) && !solved.AttackSurplus("X", false, full, 2) &&
             !solved.AttackSurplus("FEED", true, full, 2));
+        Check("damage solved: a well-fed payoff Attack is exempt from the surplus rule, a plain giver is not",
+            solved.AttackSurplus("X", true, full, 2) && !solved.AttackSurplus("X", true, full, 2, fedPayoff: true) &&
+            !solved.AttackSurplus("X", false, full, 2, fedPayoff: true));
         // No costly attack: a discount card is yellow in any act while the deck holds no Attack costing 3 or more.
         SolveLists extra = SolveLists.Parse(Encoding.UTF8.GetBytes(
             file.Replace("\"multi\"", "\"discount\":[\"UNREL\"],\"attackCount\":[\"STOMP\"],\"multi\"")))!;
