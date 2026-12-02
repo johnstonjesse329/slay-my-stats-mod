@@ -1,7 +1,9 @@
+using System.Runtime.CompilerServices;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
 
 namespace SlayMyStats.SlayMyStatsCode;
@@ -10,10 +12,16 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// Card suggestions on the grid screens that add cards to the deck (an event's "choose 2 cards", a relic's card
 /// choice): offered to the top bar's bottle (<see cref="AdviceBottle"/>), live while the prompt at the bottom shows
 /// (it is hidden while peeking). Grids that pick from the deck or a pile offer nothing.
+/// The outlines use the card glow the game also uses to mark a picked card, so a picked card keeps the game's glow
+/// and the outlines are drawn again on each pick (owner, 2026-12-01: "On multi-pick events like this from the
+/// mystery rooms I don't think we do highlighting right now").
 /// </summary>
 [HarmonyPatch(typeof(NSimpleCardSelectScreen), nameof(NSimpleCardSelectScreen._Ready))]
 public static class CardGridAdvicePatch
 {
+    /// <summary>Draws the outlines again for a grid after a pick; only while the suggestions are shown.</summary>
+    private static readonly ConditionalWeakTable<NSimpleCardSelectScreen, Action> Redraw = new();
+
     [HarmonyPostfix]
     public static void Postfix(NSimpleCardSelectScreen __instance)
     {
@@ -24,13 +32,45 @@ public static class CardGridAdvicePatch
             // Only a grid of new cards carries these; a grid of the deck's own cards doesn't.
             if (screen.Field("_cardResults").GetValue<List<CardCreationResult>>() is not { Count: > 0 } offered) return;
             Control prompt = screen.Field("_bottomTextContainer").GetValue<Control>();
+            NCardGrid grid = screen.Field("_grid").GetValue<NCardGrid>();
+            HashSet<CardModel> picked = screen.Field("_selectedCards").GetValue<HashSet<CardModel>>();
 
             List<CardModel> cards = offered.Select(o => o.Card).ToList();
-            CardAdvicePatch.Offer(__instance, "grid", () => prompt.Visible, () => cards);
+            Action<CardAdvicePatch.Judged?> outline = CardAdvicePatch.Painter(() => grid.CurrentlyDisplayedCardHolders
+                .Where(h => !picked.Contains(h.CardModel)).Select(h => grid.GetCardNode(h.CardModel)).OfType<NCard>());
+            CardAdvicePatch.Judged? shown = null;
+            void Paint(CardAdvicePatch.Judged? judged)
+            {
+                shown = judged;
+                outline(judged);
+                // Putting the outlines back hides the glow; a picked card gets the game's own glow again.
+                foreach (CardModel card in picked)
+                    if (grid.GetCardNode(card) is { } node) node.CardHighlight.AnimShow();
+            }
+            Redraw.AddOrUpdate(__instance, () => { if (shown != null) Paint(shown); });
+            CardAdvicePatch.Offer(__instance, "grid", () => prompt.Visible, () => cards, Paint);
         }
         catch (Exception e)
         {
             MainFile.Logger.Error($"Advice: couldn't offer the card suggestions on the card grid: {e}");
+        }
+    }
+
+    /// <summary>A pick or an unpick: the picked card shows the game's glow, the rest get their outlines again.</summary>
+    [HarmonyPatch(typeof(NSimpleCardSelectScreen), "OnCardClicked")]
+    public static class Picked
+    {
+        [HarmonyPostfix]
+        public static void Postfix(NSimpleCardSelectScreen __instance)
+        {
+            try
+            {
+                if (Redraw.TryGetValue(__instance, out Action? redraw)) redraw();
+            }
+            catch (Exception e)
+            {
+                MainFile.Logger.Error($"Advice: couldn't redraw the card outlines on the card grid: {e}");
+            }
         }
     }
 }
