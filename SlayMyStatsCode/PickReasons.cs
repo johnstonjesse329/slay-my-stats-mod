@@ -144,16 +144,19 @@ public sealed class SolveLists
     public bool OnList(string gap, string card) => _cards.TryGetValue(gap, out var cards) && cards.Contains(card);
 
     /// <summary>Every card on a list; empty when the list is missing.</summary>
-    /// <summary>The need a plain Block card fills while the deck has added none; not a list in the file.</summary>
+    /// <summary>The need a plain Block card fills while the deck has added few; not a list in the file.</summary>
     public const string PlainBlock = "plainBlock";
 
     // Draft number, for the owner to approve (owner, 2026-12-01: "I have no block cards added so dodge and roll is
     // looking good"): a card that gains Block fills a need until the deck holds this many added Block cards.
-    public const int PlainBlockTarget = 1;
+    // Raised from 1 (owner, 2026-12-01, floor 15 with 2 added: "I only added two defends outside of base defense
+    // cards"; Defect act-1 decks beat the boss more often up to 3 added Block cards, 69-78% at 2 vs 84-93% at 3,
+    // a direction rather than a clear gap).
+    public const int PlainBlockTarget = 3;
 
     /// <summary>True for an offered card that gains Block while the deck holds fewer than
     /// <see cref="PlainBlockTarget"/> Block cards beyond the starting ones.</summary>
-    /// <param name="addedBlock">Deck cards that gain Block or are on the block list, the Basic ones aside.</param>
+    /// <param name="addedBlock">Deck cards that gain Block, the Basic ones aside.</param>
     public static bool NeedsPlainBlock(bool gainsBlock, int addedBlock) => gainsBlock && addedBlock < PlainBlockTarget;
 
     /// <summary>The need a plain Block card fills while the deck holds few cards that gain Block; not a list in the file.</summary>
@@ -454,7 +457,7 @@ public static class PickReasons
         ["stars"] = "strong pick for Stars",
         [SolveLists.Multi] = "strong pick against multiple enemies",
         [SolveLists.Attack] = "strong pick for early damage",
-        [SolveLists.PlainBlock] = "your deck has no added Block cards",
+        [SolveLists.PlainBlock] = "your deck has few added Block cards",
         [SolveLists.FewBlock] = "your deck is short on Block cards",
     };
 

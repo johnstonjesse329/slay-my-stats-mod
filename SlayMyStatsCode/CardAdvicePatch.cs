@@ -86,8 +86,9 @@ public static class CardAdvicePatch
         int ascension = state.AscensionLevel;
         string? ring = me.Relics.FirstOrDefault(r => r.Id.ToString() == PickReasons.RainbowRing)?.Title.GetFormattedText();
         string? planner = me.Deck.Cards.FirstOrDefault(c => c.Id.ToString() == PickReasons.MasterPlanner)?.Title;
-        int addedBlock = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic &&
-            (c.GainsBlock || (Solves?.OnList("block", c.Id.ToString()) ?? false)));
+        // Only cards that gain Block: Frost on the block list didn't count as defense (owner, 2026-12-01: "Not enough
+        // frost or anything to scale it"; the run data showed no gain from counting Frost either).
+        int addedBlock = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic && c.GainsBlock);
         int blockCards = me.Deck.Cards.Count(c =>
             SolveLists.CountsAsBlock(c.GainsBlock, c.Keywords.Contains(CardKeyword.Exhaust)));
         int curses = me.Deck.Cards.Count(c =>
