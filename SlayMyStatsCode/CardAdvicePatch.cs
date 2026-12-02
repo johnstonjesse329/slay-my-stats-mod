@@ -124,6 +124,8 @@ public static class CardAdvicePatch
             .Where(c => LiveRun.Item(c) is { } it && PickReasons.WorthFetching(c.Rarity == CardRarity.Basic,
                 c.Keywords.Contains(CardKeyword.Exhaust), Synergy.IsPayoff(table, it, PickReasons.Boost, PickReasons.NotALink)))
             .GroupBy(c => c.Id.ToString()).Select(g => g.First().Title).ToList();
+        // A Doom deck: enough Doom cards and a card that needs Doom (a payoff for it).
+        bool doomDeck = table != null && PickReasons.DoomDeck(doomCards, Synergy.AnyNeeds(table, owned, PickReasons.DoomTag));
         RecentFights? recent = LiveRun.RecentDamage(SolveLists.HurtFights);
         // A relic that makes one orb as the fight starts is not a source of that orb.
         List<SynergyItem> sources = held.Where(h => !PickReasons.StartOnly.Contains(h.Id)).ToList();
@@ -208,14 +210,22 @@ public static class CardAdvicePatch
                 PickReasons.EnergyWords(id, Solves?.OnList("energy", id) ?? false, costly),
                 Solves?.IsStrong(id) ?? false,
                 table != null ? LiveRun.Users(table, card, PickReasons.Boost, PickReasons.NotALink) : -1,
-                PickReasons.SummonEnergyWords(card.DynamicVars.ContainsKey("Summon"), energyPerTurn)), strikes, curses, costly, me.Deck.Cards.Count()));
+                PickReasons.SummonEnergyWords(card.DynamicVars.ContainsKey("Summon"), energyPerTurn),
+                table != null ? LiveRun.FeederCards(table, card, PickReasons.Boost, PickReasons.NotALink) : -1,
+                me.Deck.Cards.Count(),
+                doomDeck && table != null && LiveRun.Item(card) is { } scaler &&
+                !Synergy.Touches(table, scaler, PickReasons.DoomKey) &&
+                (Synergy.Touches(table, scaler, PickReasons.DamageScaling) ||
+                 Synergy.Stacks(table, scaler, PickReasons.SelfStacking)),
+                card.Type == CardType.Power && deck.Contains(id) && Solves?.OnList(SolveLists.SingleStack, id) == false,
+                deck.Count(c => c == id)), strikes, curses, costly, me.Deck.Cards.Count()));
         }).ToList());
     }
 
     private static Color? Outline(PickState state) => state switch
     {
         PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong => new Color(StsColors.green, NCardHighlight.gold.A),
-        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.SummonEnergy or PickState.BarelyFed or
+        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.SummonEnergy or PickState.BarelyFed or PickState.FewFeeders or PickState.OtherScaling or PickState.StacksPower or
             PickState.NoTarget or PickState.BarelyUsed or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => NCardHighlight.gold,
         PickState.TooLate => NCardHighlight.red,
         _ => null,
@@ -225,7 +235,7 @@ public static class CardAdvicePatch
     private static string? Mark(PickState state) => state switch
     {
         PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong => "green",
-        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.SummonEnergy or PickState.BarelyFed or
+        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.SummonEnergy or PickState.BarelyFed or PickState.FewFeeders or PickState.OtherScaling or PickState.StacksPower or
             PickState.NoTarget or PickState.BarelyUsed or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => "yellow",
         PickState.TooLate => "red",
         _ => null,

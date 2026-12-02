@@ -144,6 +144,38 @@ public sealed record Synergy(
     }
 
     /// <summary>
+    /// How many distinct deck cards (relics not counted, copies counted once, the item's own id aside) make at least one
+    /// resource the item depends on, as <see cref="Feeders"/> reads it; -1 when it depends on nothing or is unknown.
+    /// </summary>
+    /// <param name="boost">Keys that make an item better but that it works without; they are no dependency.</param>
+    /// <param name="leaveOut">Keys that make no link here.</param>
+    public static int FeederCards(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned,
+        Func<string, bool> boost, IReadOnlySet<string>? leaveOut = null)
+    {
+        if (data["synergy"] is not { } table || Row(table, item) is not { } row) return -1;
+        HashSet<string> needs = Depends(row).Where(key => leaveOut?.Contains(key) != true && !boost(key))
+            .ToHashSet();
+        if (needs.Count == 0) return -1;
+        return owned.Where(o => !o.Relic && o.Id != item.Id && Strings(Row(table, o)?[Makes]).Any(needs.Contains))
+            .DistinctBy(o => o.Id).Count();
+    }
+
+    /// <summary>True when some owned card needs <paramref name="key"/> (a payoff for it).</summary>
+    public static bool AnyNeeds(JsonObject data, IReadOnlyList<SynergyItem> owned, string key) =>
+        data["synergy"] is { } table && owned.Any(o => !o.Relic && Strings(Row(table, o)?[Needs]).Contains(key));
+
+    /// <summary>True when the item makes or needs any key that <paramref name="match"/>es.</summary>
+    public static bool Touches(JsonObject data, SynergyItem item, Func<string, bool> match) =>
+        data["synergy"] is { } table && Row(table, item) is { } row &&
+        Strings(row[Makes]).Concat(Strings(row[Needs])).Any(match);
+
+    /// <summary>True when the item both makes and needs the same key that <paramref name="match"/>es: it feeds itself
+    /// (Hang makes and needs its own power).</summary>
+    public static bool Stacks(JsonObject data, SynergyItem item, Func<string, bool> match) =>
+        data["synergy"] is { } table && Row(table, item) is { } row &&
+        Strings(row[Makes]).Any(k => match(k) && Strings(row[Needs]).Contains(k));
+
+    /// <summary>
     /// For an item that needs nothing itself (no dependency left once boosts and left-out keys are set aside) and
     /// makes something: how many owned cards (relics not counted; every copy, the item's own id aside) need at least
     /// one of the keys it makes, boosts and left-out keys set aside. -1 when the item depends on something or has

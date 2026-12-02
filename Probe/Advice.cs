@@ -822,6 +822,65 @@ public static class Advice
         Check("doom deck: with 2 Doom cards, or for a card that does not apply Doom, nothing is green and too late stays red",
             doom2 == null && PickReasons.DoomWords(false, 4) == null && !Doomed("Countdown", doom2).Green &&
             Doomed("Countdown", doom2).State == PickState.TooLate);
+        // Path hints (owner, 2026-12-02): feeders in proportion to deck size, no second scaling plan in a Doom deck,
+        // and a stacking Power offered again.
+        JsonObject hints = JsonNode.Parse("""
+            {"basic":[],"synergy":{"cards":{
+              "CALCIFY":[["Osty damage"],["Osty attacks"]],"UNLEASH":[["Osty attacks"],[]],"HIGH_FIVE":[["Osty attacks"],[]],
+              "HANG":[["power:Hang"],["power:Hang"]],"NO_ESCAPE":[["Doom application","power:Doom"],["power:Doom"]],
+              "DEATHBRINGER":[["Doom application","power:Doom"],[]],"SHROUD":[["power:Shroud"],["power:Doom"]],
+              "BLIGHT":[["power:Doom"],[]],"DOOMER":[["power:Doom"],[]],"STRIKE":[[],[]]},
+              "relics":{"VAJRA":[["Osty attacks"],[]]}}}
+            """)!.AsObject();
+        SynergyItem HC(string id) => new(id, id);
+        int Cards(string id, params string[] deck) =>
+            Synergy.FeederCards(hints, HC(id), deck.Select(HC).ToList(), PickReasons.Boost, PickReasons.NotALink);
+        Check("feeders: relics don't count, a card counts once however many copies, none for a card that depends on nothing",
+            Cards("CALCIFY", "UNLEASH", "HIGH_FIVE", "HIGH_FIVE", "STRIKE") == 2 &&
+            Cards("CALCIFY", "UNLEASH", "VAJRA") == 1 && Cards("UNLEASH", "HIGH_FIVE") == -1 &&
+            PickReasons.FeedersNeeded(20) == 2 && PickReasons.FeedersNeeded(31) == 3 && PickReasons.FeedersNeeded(45) == 4);
+        CardReasons Fed(int cards, int deckSize) =>
+            PickReasons.Judge("Calcify", ["Unleash", "High Five"], [], false, false, false, true, 3, fed: cards + 1,
+                feederCards: cards, deckSize: deckSize);
+        Check("feeders: Calcify+ fed by 2 cards in a 31-card deck is yellow 'only 2 of your 31 cards feed it'",
+            Fed(2, 31) is { Green: false, State: PickState.FewFeeders, Detail: "only 2 of your 31 cards feed it" } &&
+            Words(Fed(2, 31)) == "[gold]Calcify[/gold]: only 2 of your 31 cards feed it");
+        Check("feeders: enough cards keeps the green; exactly 1 keeps the BarelyFed line; 2 in a small deck is enough",
+            Fed(3, 31).State == PickState.PaysOff && Fed(2, 29).State == PickState.PaysOff &&
+            Fed(1, 31).State == PickState.BarelyFed && Words(Fed(1, 31)) == "[gold]Calcify[/gold]: only 1 card in your deck feeds it");
+        CardReasons Scaling(bool otherScaling, int cards = 3) =>
+            PickReasons.Judge("Hang", ["Sleight of Flesh"], [], false, false, false, true, 3, fed: 3, feederCards: cards,
+                deckSize: 31, otherScaling: otherScaling);
+        Check("doom deck: another damage-scaling plan is yellow 'you already scale with Doom', and outranks too few feeders",
+            Scaling(true) is { Green: false, State: PickState.OtherScaling } &&
+            Words(Scaling(true, 2)) == "[gold]Hang[/gold]: you already scale with Doom" &&
+            Scaling(false).State == PickState.PaysOff && Scaling(false, 2).State == PickState.FewFeeders);
+        List<SynergyItem> doomHand = new[] {"NO_ESCAPE", "DEATHBRINGER", "BLIGHT"}.Select(HC).ToList();
+        bool OtherScaling(string id, IReadOnlyList<SynergyItem> deck, int doomCards) =>
+            PickReasons.DoomDeck(doomCards, Synergy.AnyNeeds(hints, deck, PickReasons.DoomTag)) &&
+            !Synergy.Touches(hints, HC(id), PickReasons.DoomKey) &&
+            (Synergy.Touches(hints, HC(id), PickReasons.DamageScaling) || Synergy.Stacks(hints, HC(id), PickReasons.SelfStacking));
+        Check("doom deck: Hang scales another way, Calcify too; a Doom card or a plain one does not; no payoff or 2 Doom cards is no Doom deck",
+            OtherScaling("HANG", doomHand, 3) && OtherScaling("CALCIFY", doomHand, 3) &&
+            !OtherScaling("SHROUD", doomHand, 3) && !OtherScaling("NO_ESCAPE", doomHand, 3) && !OtherScaling("STRIKE", doomHand, 3) &&
+            !OtherScaling("HANG", doomHand, 2) && !OtherScaling("HANG", [HC("BLIGHT"), HC("DEATHBRINGER"), HC("DOOMER")], 3) &&
+            Synergy.AnyNeeds(hints, doomHand, "power:Doom") && !Synergy.AnyNeeds(hints, [HC("BLIGHT")], "power:Doom"));
+        // Rule D: a second copy of an owned Power whose game power stacks.
+        CardReasons Shroud(int copies, int cards, bool stacks = true, bool many = false) =>
+            PickReasons.Judge("Shroud", [], [], false, true, false, true, 3, ownedPower: true, manyCopies: many,
+                feederCards: cards, deckSize: 31, stacksPower: stacks, copies: copies);
+        Check("stacking power: Shroud with 2 held and 3 Doom feeders in 31 cards is yellow 'stacks with your 2 Shroud'",
+            Shroud(2, 3) is { Green: false, State: PickState.StacksPower, Detail: "stacks with your 2 Shroud" } &&
+            Words(Shroud(2, 3)) == "[gold]Shroud[/gold]: stacks with your 2 Shroud");
+        Check("stacking power: a single-instance Power, too few feeders or a third copy stays blank",
+            Shroud(1, 3, stacks: false).State == PickState.Plain && Shroud(1, 2).State == PickState.Plain &&
+            Shroud(2, 3, many: true).State == PickState.Plain);
+        SolveLists stackLists = SolveLists.Parse(Encoding.UTF8.GetBytes("""
+            {"v":2,"damage":[],"block":[],"energy":[],"draw":[],"stars":[],"singleStack":["CARD.TANK"],
+             "relics":{"damage":[],"block":[],"energy":[],"draw":[]},"strong":[],"costly":[]}
+            """))!;
+        Check("stacking power: the singleStack list holds Tank, not Shroud",
+            stackLists.OnList(SolveLists.SingleStack, "CARD.TANK") && !stackLists.OnList(SolveLists.SingleStack, "CARD.SHROUD"));
         Check("doom deck: Doom needs a Doom var on an enemy-target card or Countdown's var; Poison does not count",
             SolveLists.AppliesDoom(true, true) && !SolveLists.AppliesDoom(true, false) &&
             !SolveLists.AppliesDoom(false, true) && SolveLists.AppliesDoom(false, false, true) &&

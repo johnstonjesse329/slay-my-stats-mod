@@ -97,6 +97,10 @@ public sealed class SolveLists
     /// <summary>The "cleanse" list: cards whose game code exhausts a card the player picks (data/solves.json). Not a need list.</summary>
     public const string Cleanse = "cleanse";
 
+    /// <summary>The "singleStack" list: Power cards whose own power is single-instance in the game code
+    /// (PowerStackType.Single), so a second copy adds nothing to it (data/solves.json). Not a need list.</summary>
+    public const string SingleStack = "singleStack";
+
     /// <summary>What grows an Attack's own hit, as the synergy file writes it. Poison and draw are left out: a
     /// Poison kill doesn't pay a Fatal card (owner, 2026-12-01, Hand of Greed paired with Haze and Snakebite).</summary>
     public static readonly IReadOnlySet<string> HitGrowers = new HashSet<string> { "power:Strength", "power:Vigor" };
@@ -363,6 +367,7 @@ public sealed class SolveLists
             cards[Kill] = root.TryGetProperty(Kill, out JsonElement kill) ? Ids(kill) : [];
             cards[Fetch] = root.TryGetProperty(Fetch, out JsonElement fetch) ? Ids(fetch) : [];
             cards[Cleanse] = root.TryGetProperty(Cleanse, out JsonElement cleanse) ? Ids(cleanse) : [];
+            cards[SingleStack] = root.TryGetProperty(SingleStack, out JsonElement single) ? Ids(single) : [];
             foreach (string gap in RelicGaps) relics[gap] = Ids(root.GetProperty("relics").GetProperty(gap));
             return new SolveLists(cards, relics, Ids(root.GetProperty("strong")), Ids(root.GetProperty("costly")));
         }
@@ -373,7 +378,7 @@ public sealed class SolveLists
     }
 
     /// <summary>True when the card is on a need list (energy too), whether or not that need is open.</summary>
-    public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount or Kill or Fetch or Cleanse) && list.Value.Contains(card));
+    public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount or Kill or Fetch or Cleanse or SingleStack) && list.Value.Contains(card));
 
     /// <summary>The needs this card would fill for this deck in this act.</summary>
     /// <param name="character">"REGENT" or "CHARACTER.REGENT". Stars are only the Regent's.</param>
@@ -455,6 +460,12 @@ public enum PickState
     /// <summary>A Summon card nothing else marks, offered to a deck with the energy per turn to play another
     /// (<see cref="PickReasons.EnergyPerTurnForSummon"/>; yellow).</summary>
     SummonEnergy,
+    /// <summary>A synergy payoff fed by fewer deck cards than <see cref="PickReasons.FeedersNeeded"/> asks (yellow).</summary>
+    FewFeeders,
+    /// <summary>An owned Power that stacks its amount, with enough feeders behind it for another copy (yellow).</summary>
+    StacksPower,
+    /// <summary>In a Doom deck, a card whose green comes from another damage-scaling plan (yellow).</summary>
+    OtherScaling,
     /// <summary>A gamble at any point of the run, never too late (yellow).</summary>
     Gamble,
     /// <summary>Nothing else marks it, but it turns a weak card the deck still holds into a better one (yellow).</summary>
@@ -590,6 +601,39 @@ public static class PickReasons
     /// <see cref="EnergyPerTurnForSummon"/> or more; null otherwise.</summary>
     public static string? SummonEnergyWords(bool summon, double energyPerTurn) =>
         summon && energyPerTurn >= EnergyPerTurnForSummon ? SummonEnergyLine : null;
+
+    // Rule and line approved by the owner, 2026-12-02 (Calcify+ fed only by Unleash and High Five in a 31-card deck):
+    // "We're steering towards osty stuff with too few cards for it and in act 3 already." A synergy payoff needs
+    // this many feeding deck cards (relics don't count), or one per DeckCardsPerFeeder cards if that is more.
+    public const int DeckCardsPerFeeder = 10;
+    public const int MinFeeders = 2;
+    public const string FewFeedersLine = "only {0} of your {1} cards feed it";
+
+    // Rule and line approved by the owner, 2026-12-02 ("I have two but it's great defense scaling on necro. Yellow at
+    // least"; Shroud offered with two held: a second or further copy of an owned Power whose game power stacks its
+    // amount (PowerStackType.Counter; the single-instance ones are on the solves.json "singleStack" list) is yellow when
+    // the deck has FeedersNeeded cards feeding it, as for the pairing rule above; otherwise it stays blank.
+    public const string StacksLine = "stacks with your {0} {1}";
+
+    /// <summary>The feeding cards a synergy payoff needs in a deck of this size: <see cref="MinFeeders"/> or one per
+    /// <see cref="DeckCardsPerFeeder"/> cards, whichever is more.</summary>
+    public static int FeedersNeeded(int deckSize) => Math.Max(MinFeeders, deckSize / DeckCardsPerFeeder);
+
+    // Rule and line approved by the owner, 2026-12-02 (Hang offered to a Doom deck holding No Escape): "The point is
+    // we're scaling doom so we don't need hang." A Doom deck holds DoomDeckCards Doom cards and a card that needs Doom.
+    public const string OtherScalingLine = "you already scale with Doom";
+    /// <summary>The Doom tag a Doom payoff card needs in the synergy file.</summary>
+    public const string DoomTag = "power:Doom";
+
+    /// <summary>The damage-scaling tags of the synergy file: Strength, Vigor and Osty's attacks and damage.</summary>
+    public static bool DamageScaling(string key) =>
+        key is "power:Strength" or "power:Vigor" or "Osty attacks" or "Osty damage";
+
+    /// <summary>A power key the card both makes and needs: it stacks itself (Hang).</summary>
+    public static bool SelfStacking(string key) => key.StartsWith("power:", StringComparison.Ordinal);
+
+    /// <summary>True for a deck holding <see cref="DoomDeckCards"/> Doom cards and a card that needs Doom.</summary>
+    public static bool DoomDeck(int doomCards, bool doomPayoff) => doomCards >= DoomDeckCards && doomPayoff;
     public const string TooLateLine = "too late for this card";
     public const string BarelyFedLine = "only 1 card in your deck feeds it";
     // Line and rule given by the owner, 2026-12-02 (Calcify with Unleash the only Osty attack held).
@@ -839,7 +883,7 @@ public static class PickReasons
     public static bool Enough(bool haveCopy, IReadOnlyList<int> supply) =>
         haveCopy || (supply.Count > 0 && supply.All(n => n >= EnoughSources));
 
-    /// <summary>One offered card's state, checked in this order: covered, no target, barely used, need (unfed, soft or not), pays off, speculative, too late.</summary>
+    /// <summary>One offered card's state, checked in this order: covered, no target, barely used, need (unfed, soft or not), pays off, speculative, too late; then a Doom deck's other-scaling and too-few-feeders yellows replace a pairing green.</summary>
     /// <param name="with">The owned cards and relics it links with.</param>
     /// <param name="needs">The needs it fills now (<see cref="SolveLists.Solved"/>).</param>
     /// <param name="covered">A costly card whose needs a strong item already covers (<see cref="SolveLists.Covered"/>):
@@ -884,6 +928,14 @@ public static class PickReasons
     /// (<see cref="FewSummons"/>): yellow unless something makes it green.</param>
     /// <param name="summonEnergy">The line of an offered Summon card when the deck has the energy per turn for another
     /// (<see cref="SummonEnergyWords"/>): replaces no mark or a second-copy yellow, never a green, too-late or other yellow.</param>
+    /// <param name="feederCards">Distinct deck cards that make what it depends on (<see cref="Synergy.FeederCards"/>);
+    /// -1 when it depends on nothing. A pairing green with fewer than <see cref="FeedersNeeded"/> is yellow.</param>
+    /// <param name="deckSize">All the cards in the deck, for <see cref="FeedersNeeded"/>.</param>
+    /// <param name="otherScaling">A Doom deck and a card that neither makes nor needs Doom but scales damage another
+    /// way (<see cref="DamageScaling"/>, <see cref="SelfStacking"/>): its pairing green becomes yellow.</param>
+    /// <param name="stacksPower">The offered Power is already owned and its game power stacks its amount (Rule D); with
+    /// <paramref name="feederCards"/> of <see cref="FeedersNeeded"/> or more it is yellow instead of blank.</param>
+    /// <param name="copies">How many copies of it the deck holds, for the Rule D line.</param>
     /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
     /// reason is a pairing then gets no mark. A need it fills keeps its mark.</param>
     public static CardReasons Judge(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
@@ -895,7 +947,8 @@ public static class PickReasons
         bool thin = false, bool thinStrong = false, string? always = null, string? hungry = null,
         string? enoughBlock = null, string? strong = null, bool strongAgain = false, string? plenty = null,
         string? dicey = null, bool fewSummons = false, string? energy = null, bool energyStrong = false, int users = -1,
-        string? summonEnergy = null)
+        string? summonEnergy = null, int feederCards = -1, int deckSize = 0, bool otherScaling = false,
+        bool stacksPower = false, int copies = 0)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
@@ -904,10 +957,20 @@ public static class PickReasons
         // A third copy still gets no mark, and a second one stays a soft recommendation unless the card is green twice.
         if (strong != null && !manyCopies)
             return heldCopy && !strongAgain ? Lift(new(name, [], [], PickState.SecondCopy)) : new(name, [], [], PickState.Strong, strong);
+        // Rule D: a Power already owned is blank, unless its power stacks and the deck feeds it enough (not a third copy).
+        if (ownedPower && !freePower && !manyCopies && stacksPower && feederCards >= FeedersNeeded(deckSize))
+            return new(name, [], [], PickState.StacksPower, string.Format(StacksLine, copies, name));
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
             forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons, energy,
             energyStrong, users);
+        // Rule B outranks Rule A: in a Doom deck a pairing green from another damage-scaling plan is yellow.
+        if (otherScaling && !manyCopies && (marked.State == PickState.PaysOff || marked is { State: PickState.Need, With.Count: > 0 }))
+            return new(name, [], [], PickState.OtherScaling, OtherScalingLine);
+        // Rule A: a pairing green needs enough feeding deck cards; exactly 1 keeps its own line, none (relics only) is left alone.
+        if (marked.State == PickState.PaysOff && feederCards >= 1 && feederCards < FeedersNeeded(deckSize))
+            return feederCards == 1 ? new(name, [], [], PickState.BarelyFed, BarelyFedLine)
+                : new(name, [], [], PickState.FewFeeders, string.Format(FewFeedersLine, feederCards, deckSize));
         marked = Lift(marked);
         // In act 3 a card nothing feeds is too late, not a maybe (owner, 2026-12-01, Iteration yellow on floor 39:
         // "Nothing in your deck feeds it is a signal in act 3 we probably don't want it this late").
@@ -1091,6 +1154,9 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.Unfed).Select(c => Line(c.Name, UnfedLine)))
             .Concat(cards.Where(c => c.State == PickState.BarelyFed).Select(c => Line(c.Name, c.Detail ?? BarelyFedLine)))
             .Concat(cards.Where(c => c.State == PickState.BarelyUsed).Select(c => Line(c.Name, BarelyUsedLine)))
+            .Concat(cards.Where(c => c.State == PickState.FewFeeders).Select(c => Line(c.Name, c.Detail ?? "")))
+            .Concat(cards.Where(c => c.State == PickState.OtherScaling).Select(c => Line(c.Name, OtherScalingLine)))
+            .Concat(cards.Where(c => c.State == PickState.StacksPower).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.NoTarget).Select(c => Line(c.Name, NoTargetLine)))
             .Concat(cards.Where(c => c.State == PickState.SoftNeed).Select(c => Line(c.Name, SoftLine)))
             .Concat(cards.Where(c => c.State == PickState.FewSummons).Select(c => Line(c.Name, FewSummonsLine)))
