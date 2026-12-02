@@ -426,8 +426,8 @@ public static class PickReasons
     public static bool ThinTarget(string id, bool curse) => curse || id.StartsWith("CARD.STRIKE_");
     /// <summary>Cards that are a gamble worth a look at any time. Only the ones named so far.</summary>
     public static readonly HashSet<string> Gambles = ["CARD.HIDDEN_GEM"];
-    /// <summary>Cards that are at least a yellow pick in any deck, each with its own line. Draft wording
-    ///. Only the ones named so far.</summary>
+    /// <summary>Cards that are at least a yellow pick in any deck, each with its own line. Both lines
+    /// Yellow too at least"). Only the ones named so far.</summary>
     public static readonly Dictionary<string, string> AlwaysGood = new()
     {
         ["CARD.ALCHEMIZE"] = "a free potion every fight",
