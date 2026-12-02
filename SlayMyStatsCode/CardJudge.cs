@@ -174,6 +174,10 @@ public static class CardJudge
         int nonBasicStrikes = table == null ? 0 : cards.Count(c => c.Rarity != "Basic" &&
             Synergy.Makers(table, [c.Item], new HashSet<string> { PickReasons.StrikeKey }).Count > 0);
         int cheapAttacks = cards.Count(c => c.Rarity != "Basic" && c.Is("Attack") && (c.CostsX || c.Cost <= 1));
+        // Attacks Expect a Fight makes playable on its own turn: it costs the whole turn at base energy, so only
+        // 1-cost Attacks become free (0-cost ones gain nothing); each spare energy a turn lets one costing 1 more count.
+        int expectAttacks = cards.Count(c => c.Rarity != "Basic" && c.Is("Attack") && !c.CostsX && c.Cost >= 1 &&
+            c.Cost <= 1 + PickReasons.ExpectSpare(energyPerTurn));
         // Scaling Attacks Thrash could exhaust: a synergy payoff (it needs what the deck gives) or on the solves damage list.
         List<string> scalingAttacks = cards.Where(c => c.Is("Attack") &&
                 ((table != null && Synergy.IsPayoff(table, c.Item, PickReasons.Boost, PickReasons.NotALink)) ||
@@ -235,7 +239,7 @@ public static class CardJudge
             int feedCards = table != null ? Synergy.FeederCards(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1;
             // Expect a Fight with enough cheap Attacks is fed by those, whatever the pair table counts.
             bool standsAlone = AddsEnergyOrDraw(card, solves) != null ||
-                (id == PickReasons.ExpectAFight && cheapAttacks >= PickReasons.ExpectCheapAttacks);
+                (id == PickReasons.ExpectAFight && expectAttacks >= PickReasons.ExpectCheapAttacks);
             int feedCardsForMark = standsAlone ? -1 : feedCards;
             bool fedPayoff = links is { Wants.Count: > 0 } && feedCards >= PickReasons.FeedersNeeded(cards.Count);
             HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
@@ -316,7 +320,7 @@ public static class CardJudge
                 // A strong energy card is green for the first copy only, as other strong cards are (owner, 2026-12-02: "Yes,
                 // apply it"; winners hold two of most energy cards no more often than of other cards). A held one is yellow.
                 (solves?.IsStrong(id) ?? false) && !deck.Contains(id),
-                table != null && !(id == PickReasons.ExpectAFight && cheapAttacks >= PickReasons.ExpectCheapAttacks) ? Synergy.Users(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1,
+                table != null && !(id == PickReasons.ExpectAFight && expectAttacks >= PickReasons.ExpectCheapAttacks) ? Synergy.Users(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1,
                 PickReasons.SummonEnergyWords(card.HasVar("Summon"), energyPerTurn),
                 feedCardsForMark,
                 cards.Count,
@@ -329,7 +333,7 @@ public static class CardJudge
                 strengthSolve, PickReasons.SituationalLines.GetValueOrDefault(id),
                 PickReasons.FetchLittleWords(solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching, wellBuilt),
                 fewCostly: PickReasons.CostlyWords(id, stampedeAttacks) ?? PickReasons.ExhaustWords(id, exhausters, exhaustOthers) ??
-                    PickReasons.StrikeWords(id, nonBasicStrikes) ?? PickReasons.RageWords(id, cheapAttacks) ?? PickReasons.ExpectWords(id, cheapAttacks) ??
+                    PickReasons.StrikeWords(id, nonBasicStrikes) ?? PickReasons.RageWords(id, cheapAttacks) ?? PickReasons.ExpectWords(id, expectAttacks) ??
                     PickReasons.ThrashWords(id, scalingAttacks),
                 littleDraw: PickReasons.DrawWords(id, drawCards),
                 copyCap: PickReasons.CopyCap(card.Name, id, deck.Count(c => c == id)) ?? PickReasons.WeakLate(card.Name, id, act) ??

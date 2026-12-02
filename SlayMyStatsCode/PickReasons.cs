@@ -1353,12 +1353,16 @@ public static class PickReasons
         id == Rage && cheapAttacks < RageCheapAttacks ? FewCheapAttacksLine : null;
 
     // Owner, 2026-12-02, after a run where it took the whole turn before the big hits: "It's not a big enough block for the
-    // energy... it needs enough 1 or zero cost attacks accompanying it to make it worth it." The same count as Rage; the bar
+    // energy... it needs enough 1 or zero cost attacks accompanying it to make it worth it." Then: "0 cost are zero cost I
+    // guess I mean 1 energy attacks assuming yo don't have extra energy to play something more costly with it." The bar
     // (Rage's 8) and the line are drafts for the owner to approve.
     public const string ExpectAFight = "CARD.EXPECT_A_FIGHT";
     public const int ExpectCheapAttacks = RageCheapAttacks;
-    public const string FewCheapForCostLine = "not enough cheap attacks to make it worth 3 energy";
-    /// <summary>The line of Expect a Fight when the deck holds too few cheap non-Basic Attacks; null when it does not apply.</summary>
+    public const int ExpectCost = 3;
+    /// <summary>Energy left on the turn Expect a Fight is played: each point lets an Attack costing 1 more count.</summary>
+    public static int ExpectSpare(double energyPerTurn) => Math.Max(0, (int)Math.Floor(energyPerTurn) - ExpectCost);
+    public const string FewCheapForCostLine = "not enough 1-energy attacks to make it worth 3 energy";
+    /// <summary>The line of Expect a Fight when the deck holds too few non-Basic Attacks it makes playable; null when it does not apply.</summary>
     public static string? ExpectWords(string id, int cheapAttacks) =>
         id == ExpectAFight && cheapAttacks < ExpectCheapAttacks ? FewCheapForCostLine : null;
     // Draft rule and line, for the owner to approve (owner, 2026-12-02, Thrash offered with Body Slam and Tear Asunder held: "Thrash
