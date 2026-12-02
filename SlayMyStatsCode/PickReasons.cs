@@ -462,9 +462,9 @@ public static class PickReasons
     /// 2026-12-01: "supercritical is good for at least a few high energy deck contents or an X cost card. We have
     /// none").</summary>
     public const string Supercritical = "CARD.SUPERCRITICAL";
-    /// <summary>Draft number, for the owner to approve: "a few" cards costing <see cref="FreePlayCost"/> or more.</summary>
+    /// <summary>Approved by the owner, 2026-12-01 ("Yes, all OK"): "a few" cards costing <see cref="FreePlayCost"/> or more.</summary>
     public const int EnergyUses = 3;
-    // Draft wording, for the owner to approve. With costly cards the line is FreePlaysLine, already approved.
+    // Approved by the owner, 2026-12-01 ("Yes, all OK"). With costly cards the line is FreePlaysLine, already approved.
     public const string XCostLine = "energy for your X-cost card";
     /// <summary>The line of a card that is at least a yellow pick in this deck; null when it is not one.</summary>
     /// <param name="costly">Deck cards costing <see cref="FreePlayCost"/> or more, X-cost ones aside.</param>
@@ -475,12 +475,12 @@ public static class PickReasons
     /// <summary>Cards that only pay off with a lot of one thing behind them: the synergy key, and how many owned
     /// cards and relics must make it. With fewer the card is yellow, never green (owner, 2026-12-01: "Voltaic wants
     /// a lot of lightning to make it worth it and I barely have any", holding Zap, Ball Lightning and Cracked Core).
-    /// Draft number, for the owner to approve. Only the ones named so far.</summary>
+    /// Number approved by the owner, 2026-12-01 ("Yes, all OK"). Only the ones named so far.</summary>
     public static readonly Dictionary<string, (string Key, int Enough)> Hungry = new()
     {
         ["CARD.VOLTAIC"] = ("lightning", 4),
     };
-    // Draft wording, for the owner to approve.
+    // Approved by the owner, 2026-12-01 ("Yes, all OK").
     public const string HungryLine = "only {0} Lightning sources in your deck";
     public const string HungryOne = "only 1 Lightning source in your deck";
     /// <summary>The line of a hungry card with too little behind it; null when it has enough, or nothing at all
