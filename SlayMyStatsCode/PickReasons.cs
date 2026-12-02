@@ -777,6 +777,25 @@ public static class PickReasons
         ["CARD.DARK_SHACKLES"] = "shuts down a big multi-hit attack",
         ["CARD.WHITE_NOISE"] = "a free Power every fight",
     };
+    /// <summary>Cards that are situational in any deck, each with its own line; always yellow, a third copy gets no
+    /// mark (owner, 2026-12-02: "NOT_YET - heals 10 damage if you have the space to play it - situational."). Only the
+    /// ones named so far. Restlessness has its own rule (<see cref="Situational"/>). Not Yet's line is the owner's words.</summary>
+    public static readonly Dictionary<string, string> SituationalLines = new()
+    {
+        ["CARD.NOT_YET"] = "heals 10 damage if you have the space to play it",
+    };
+    /// <summary>The game's cards that give Strength for one turn only (a TemporaryStrengthPower subclass applies it, see
+    /// ITemporaryPower in the decompile: SetupStrikePower, FeedingFrenzyPower, MonologuePower). Their card var is
+    /// just "Strength" like Inflame's, so CardFacts cannot tell them apart; they are not permanent Strength makers.</summary>
+    public static readonly HashSet<string> TemporaryStrength = ["CARD.SETUP_STRIKE", "CARD.FEEDING_FRENZY", "CARD.MONOLOGUE"];
+    public const string StrengthKey = "power:Strength";
+    /// <summary>A multi-hit Attack: its HitCount var is 2 or more, or it is an X-cost Attack (every one in the game
+    /// hits X times: Whirlwind, Skewer, Volley, Eradicate, Heavenly Drill, Repeat Shot).</summary>
+    public static bool MultiHit(bool isAttack, bool costsX, int hitCount) => isAttack && (costsX || hitCount >= 2);
+    // Owner, 2026-12-02: "forever scaling strength buffs multi-hit attacks dramatically and is a real damage solve. You
+    // don't want too many in the deck but you definitely want at least one generally speaking. For example, 1 sword
+    // boomerang, yellow for 2. 1 conflagration, yellow for 2." Per card name: none held is green, one held is yellow.
+
     /// <summary>Supercritical is a yellow pick only in a deck with something to spend the energy on (owner,
     /// 2026-12-01: "supercritical is good for at least a few high energy deck contents or an X cost card. We have
     /// none").</summary>
@@ -1021,15 +1040,22 @@ public static class PickReasons
         string? enoughBlock = null, string? strong = null, bool strongAgain = false, string? plenty = null,
         string? dicey = null, bool fewSummons = false, string? energy = null, bool energyStrong = false, int users = -1,
         string? summonEnergy = null, int feederCards = -1, int deckSize = 0, bool otherScaling = false,
-        bool stacksPower = false, int copies = 0)
+        bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
+        // A card that is situational in any deck is yellow with its own line; a third copy says nothing.
+        if (situationalLine != null)
+            return manyCopies ? new(name, [], []) : new(name, [], [], PickState.AlwaysGood, situationalLine);
         // A further copy of a card that is green twice is a soft recommendation with its own line.
         if (plenty != null) return new(name, [], [], PickState.BarelyFed, plenty);
         // A third copy still gets no mark, and a second one stays a soft recommendation unless the card is green twice.
         if (strong != null && !manyCopies)
             return heldCopy && !strongAgain ? Lift(new(name, [], [], PickState.SecondCopy)) : new(name, [], [], PickState.Strong, strong);
+        // A multi-hit Attack with a permanent Strength maker in the deck is a damage solve (owner quote at
+        // <see cref="TemporaryStrength"/>): green for the first copy, yellow for the second, whatever the surplus rules say.
+        if (strengthSolve && !manyCopies && (with.Count > 0 || heldCopy))
+            return heldCopy ? new(name, [], [], PickState.SecondCopy) : new(name, with, [], PickState.PaysOff);
         // Rule D: a Power already owned is blank, unless its power stacks and the deck feeds it enough. It covers the
         // third copy (owner's case: two Shroud held), so it checks the held count, not manyCopies; a fourth stays blank.
         if (ownedPower && !freePower && copies <= CopiesPlenty && stacksPower && feederCards >= FeedersNeeded(deckSize))

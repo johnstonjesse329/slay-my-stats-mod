@@ -1020,6 +1020,40 @@ public static class Advice
             PickReasons.Words([PickReasons.Judge("Invoke", [], [], false, true, false, true, 1, energy: "4 of your cards cost 2 or more")])
                 == "[gold]Invoke[/gold]: 4 of your cards cost 2 or more");
 
+        // Permanent Strength makes multi-hit Attacks a damage solve; Not Yet is situational (owner, 2026-12-02).
+        JsonObject strTable = JsonNode.Parse("""
+            {"basic":[],"synergy":{"cards":{"RUPTURE":[["power:Strength"],[]],"CARD.SETUP_STRIKE":[["power:Strength"],[]],
+              "CONFLAGRATION":[["attacks"],["power:Strength"]],"UNMOVABLE":[[],[]],"BOOMERANG":[[],[]],"NOT_YET":[[],["exhaust"]],"FNP":[["exhaust"],[]]},
+              "relics":{}}}
+            """)!.AsObject();
+        CardFacts Fact(string id, string type, int hits = 0, bool x = false) => new(new SynergyItem(id, id), id, type, "Rare",
+            x, 1, -1, false, false, false, new HashSet<string>(), hits > 0 ? new Dictionary<string, int> { ["HitCount"] = hits } : []);
+        CardReasons Strength(string offer, params string[] deck) => CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, 1, 5, 0, deck.Select(d => Fact(d, d == "CONFLAGRATION" ? "Attack" : "Power", d == "CONFLAGRATION" ? 4 : 0)).ToList(), [],
+                strTable, null, null, null),
+            [Fact(offer, offer == "NOT_YET" ? "Skill" : "Attack", offer is "CONFLAGRATION" or "BOOMERANG" ? 4 : 0)])[0];
+        CardReasons rupt = Strength("CONFLAGRATION", "RUPTURE"), second = Strength("CONFLAGRATION", "RUPTURE", "CONFLAGRATION"),
+            third = Strength("CONFLAGRATION", "RUPTURE", "CONFLAGRATION", "CONFLAGRATION");
+        Check("multihit: a multi-hit Attack is green with a permanent Strength maker, listing it",
+            rupt is { State: PickState.PaysOff, Green: true } && rupt.With.Contains("RUPTURE"));
+        Check("multihit: yellow with one copy held, no mark on a third copy",
+            second.State == PickState.SecondCopy && !second.Green && third.State == PickState.Plain);
+        Check("multihit: Setup Strike (Strength for one turn) starts no rule, and neither does an empty deck",
+            !Strength("BOOMERANG", "CARD.SETUP_STRIKE").Green && !Strength("BOOMERANG").Green && Strength("BOOMERANG", "RUPTURE").Green &&
+            PickReasons.TemporaryStrength.Contains("CARD.SETUP_STRIKE") && PickReasons.TemporaryStrength.Contains("CARD.MONOLOGUE") &&
+            PickReasons.MultiHit(true, false, 2) && PickReasons.MultiHit(true, true, 0) &&
+            !PickReasons.MultiHit(true, false, 1) && !PickReasons.MultiHit(false, true, 3));
+        CardReasons notYet = Strength("NOT_YET", "FNP"), notYet3 = CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, 1, 5, 0, [Fact("NOT_YET", "Skill"), Fact("NOT_YET", "Skill"), Fact("NOT_YET", "Skill")], [],
+                strTable, null, null, null), [Fact("NOT_YET", "Skill")])[0];
+        CardReasons notYetCard = CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, 1, 5, 0, [Fact("FNP", "Power")], [], strTable, null, null, null),
+            [Fact("CARD.NOT_YET", "Skill")])[0];
+        Check("situational: Not Yet is yellow with the owner's line, a third copy unmarked, others unaffected",
+            notYetCard is { State: PickState.AlwaysGood, Green: false, Detail: "heals 10 damage if you have the space to play it" } &&
+            !notYet.Green && PickReasons.SituationalLines.Count == 1 && notYet3.State == PickState.Plain &&
+            PickReasons.AlwaysGood.ContainsKey("CARD.ALCHEMIZE"));
+
         Console.WriteLine(ok ? "Advice self-test passed." : "Advice self-test FAILED.");
         return ok ? 0 : 1;
     }

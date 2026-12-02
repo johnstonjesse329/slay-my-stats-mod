@@ -110,6 +110,12 @@ public static class CardJudge
         {
             string id = card.Id;
             SynergyItem item = card.Item;
+            // Permanent Strength makers in the deck (Inflame, Rupture, Demon Form), not the one-turn kind.
+            IReadOnlyList<SynergyItem> strengthMakers = table == null ? [] :
+                Synergy.Makers(table, owned, new HashSet<string> { PickReasons.StrengthKey })
+                    .Where(m => !PickReasons.TemporaryStrength.Contains(m.Id)).ToList();
+            bool strengthSolve = strengthMakers.Count > 0 &&
+                PickReasons.MultiHit(card.Is("Attack"), card.CostsX, card.Vars.GetValueOrDefault("HitCount"));
             IReadOnlyList<string> needs = solves?.Solved(character, id, act, deck, relics,
                 table != null && Synergy.StarShort(table, held), addedAttacks) ?? [];
             if (SolveLists.NeedsPlainBlock(card.GainsBlock, addedBlock)) needs = [.. needs, SolveLists.PlainBlock];
@@ -132,8 +138,11 @@ public static class CardJudge
             bool fedPayoff = links is { Wants.Count: > 0 } && feedCards >= PickReasons.FeedersNeeded(cards.Count);
             HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
             int fed = table != null ? Synergy.Feeders(table, item, held, PickReasons.Boost, PickReasons.NotALink) : -1;
+            // A multi-hit solve with no listed link still names the Strength makers it pairs with.
+            IReadOnlyList<string> judgeWith = strengthSolve && with.Count == 0
+                ? strengthMakers.Select(m => m.Name).Distinct().ToList() : with;
             return PickReasons.Detailed(PickReasons.Judge(card.Name,
-                with,
+                judgeWith,
                 needs,
                 solves?.Covered(id, deck, relics) ?? false,
                 // Without the lists nothing can be called too late.
@@ -202,7 +211,8 @@ public static class CardJudge
                 (Synergy.Touches(table, item, PickReasons.DamageScaling) ||
                  Synergy.Stacks(table, item, PickReasons.SelfStacking)),
                 card.Is("Power") && deck.Contains(id) && solves?.OnList(SolveLists.SingleStack, id) == false,
-                deck.Count(c => c == id)), strikes, curses, costly, cards.Count);
+                deck.Count(c => c == id),
+                strengthSolve, PickReasons.SituationalLines.GetValueOrDefault(id)), strikes, curses, costly, cards.Count);
         }).ToList();
     }
 }
