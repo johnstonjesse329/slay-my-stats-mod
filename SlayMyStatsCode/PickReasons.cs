@@ -570,6 +570,18 @@ public static class PickReasons
     public static bool WorthFetching(bool basic, bool exhaust, bool payoff, bool power = false) =>
         !basic && !exhaust && !power && payoff;
 
+    // Draft line: an engine Power, one that
+    // gives something and depends on something the deck makes, is a strong pick once FeedersNeeded deck cards make it.
+    public const string EngineLine = "{0} of your cards trigger it";
+
+    /// <summary>The green line of an engine Power (a Power that makes something and depends on something real, boosts
+    /// aside except Vulnerable) offered to a deck with <see cref="FeedersNeeded"/> or more cards making what it depends
+    /// on; null otherwise.</summary>
+    /// <param name="engine">The card is a Power that makes something and depends on something.</param>
+    /// <param name="feederCards">Distinct deck cards making what it depends on (<see cref="Synergy.FeederCards"/>).</param>
+    public static string? EngineWords(bool engine, int feederCards, int deckSize) =>
+        engine && feederCards >= FeedersNeeded(deckSize) ? string.Format(EngineLine, feederCards) : null;
+
     // Draft rule and line: a cleanse card (SolveLists.Cleanse) is green once the deck holds this many Curse cards (CardType.Curse;
     // Status cards are combat-only and never sit in the deck, so they are not counted). Same strong slot as Doom and Fetch.
     public const int CurseCards = 2; // draft
