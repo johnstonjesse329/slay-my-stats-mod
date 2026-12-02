@@ -165,7 +165,8 @@ public static class CardAdvicePatch
                     ? PickReasons.HungryWords(id, Synergy.MakerCount(table, eater, sources, hungry.Key)) : null,
                 PickReasons.EnoughBlockWords(card.GainsBlock, needs, blockCards),
                 table != null && LiveRun.Item(card) is { } payer
-                    ? PickReasons.KindWords(id, Synergy.OrbKinds(table, payer, sources, PickReasons.OrbKinds)) : null), strikes, curses, costly, me.Deck.Cards.Count()));
+                    ? PickReasons.KindWords(id, Synergy.OrbKinds(table, payer, sources, PickReasons.OrbKinds)) ??
+                      PickReasons.SlotWords(id, Synergy.OrbCards(table, payer, held)) : null), strikes, curses, costly, me.Deck.Cards.Count()));
         }).ToList());
     }
 
