@@ -244,15 +244,21 @@ public sealed class SolveLists
     public const int StarsPerMaker = 2;
 
     /// <summary>An X-cost card offered to a deck without Chemical X and with fewer than
-    /// <see cref="XEnergySources"/> cards and relics from the energy lists: it gets no mark.</summary>
-    public bool XStarved(bool costsX, IEnumerable<string> deck, IEnumerable<string> relics)
+    /// <see cref="XEnergySources"/> cards and relics from the energy lists (one, for <see cref="XScaling"/>): it gets
+    /// no mark.</summary>
+    public bool XStarved(bool costsX, IEnumerable<string> deck, IEnumerable<string> relics, string card = "")
     {
         if (!costsX) return false;
         List<string> held = relics.ToList();
         // Energy relics still count here: this is how much energy the deck makes, not a need a relic fills.
         return !held.Contains(ChemicalX) && Held("energy", deck.ToList()) +
-            (_relics.TryGetValue("energy", out var list) ? held.Count(list.Contains) : 0) < XEnergySources;
+            (_relics.TryGetValue("energy", out var list) ? held.Count(list.Contains) : 0) <
+            (XScaling.Contains(card) ? 1 : XEnergySources);
     }
+
+    /// <summary>X-cost cards whose gain stays for the fight, so one energy card or relic is enough behind them
+    ///.</summary>
+    public static readonly IReadOnlySet<string> XScaling = new HashSet<string> { "CARD.BRACE" };
 
     // Rule and line (from a won run with two Compile Drivers and no energy cards or relics, where the draw sat
     // unused for lack of energy): a further card-draw card is yellow at most while the deck holds one already and nothing from the
@@ -411,19 +417,20 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
 /// <summary>The card suggestions: each offered card's state, and the words of the tip.</summary>
 public static class PickReasons
 {
-    /// <summary>Things nearly every deck has, so sharing one is no reason to pick a card. "aim" comes with the Fool's
-    /// starting Song Bow, so it never feeds a Shot card.
-    /// "impale" likewise: the starting Foolish Shot lodges
-    /// an Arrow, and it stays until 3 attacks or a card removes it.</summary>
+    /// <summary>Things nearly every deck has, so sharing one is no reason to pick a card.</summary>
     public static readonly IReadOnlySet<string> NotALink =
-        new HashSet<string> { "attacks", "power:Vigor", "zero-cost", "zero-cost attacks", "stretch", "aim", "impale" };
+        new HashSet<string> { "attacks", "power:Vigor", "zero-cost", "zero-cost attacks", "stretch" };
 
     /// <summary>
     /// Things a card is better with but works without (Strength, Focus, orb slots), so lacking them never makes a
-    /// card <see cref="PickState.Unfed"/>. Every other key is a resource the card depends on.
+    /// card <see cref="PickState.Unfed"/>. Every other key is a resource the card depends on. "aim" and "impale" are
+    /// here because every Fool deck starts with both: Song Bow gives Aim, and the starting Foolish Shot lodges an
+    /// Arrow that stays until 3 attacks or a card removes it. They
+    /// still link cards.
     /// </summary>
     public static bool Boost(string key) =>
-        key is "power:Strength" or "power:Dexterity" or "power:Focus" or "power:Vulnerable" or "power:Weak" ||
+        key is "power:Strength" or "power:Dexterity" or "power:Focus" or "power:Vulnerable" or "power:Weak" or "aim"
+            or "impale" ||
         key.EndsWith(" focus", StringComparison.Ordinal) || key.EndsWith(" slots", StringComparison.Ordinal) ||
         key.EndsWith(" evoke", StringComparison.Ordinal) || key.EndsWith(" passive", StringComparison.Ordinal);
 

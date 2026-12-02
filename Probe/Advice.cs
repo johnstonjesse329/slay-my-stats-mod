@@ -131,7 +131,7 @@ public static class Advice
                 cardData != null && (lists?.NoTarget(card.Id, costlyAttacks) ?? false),
                 cardData != null && (lists?.CheapWithAttacks(card.Id, act, attacks, deck.Count) ?? false),
                 (string?)cardData?[card.Id]?["type"] == "Power" && deck.Contains(card.Id),
-                lists?.XStarved((bool)(cardData?[card.Id]?["costsX"] ?? false), deck, relics) ?? false,
+                lists?.XStarved((bool)(cardData?[card.Id]?["costsX"] ?? false), deck, relics, card.Id) ?? false,
                 deck.Count(c => c == card.Id) >= PickReasons.CopiesPlenty,
                 Synergy.NoPayoff(table, card, have, PickReasons.Shiv),
                 PickReasons.LateCommon((string?)cardData?[card.Id]?["rarity"] == "Common", floor),
@@ -558,6 +558,31 @@ public static class Advice
             BladeUnfed("PARRY") && !BladeUnfed("PARRY", Card("REFINE")) && !BladeUnfed("EDGE") && !BladeUnfed("REFINE") &&
             Synergy.Feeders(blade, Card("PARRY"), [], PickReasons.Boost, PickReasons.NotALink) == 0 &&
             Synergy.Feeders(blade, Card("PARRY"), [Card("REFINE")], PickReasons.Boost, PickReasons.NotALink) == 1);
+        // Aim and impale: every Fool deck starts with both, so they feed nothing and starters name no link; Quiver
+        // (Arrows, no dislodge) also lodges Arrows and spends Aim.
+        JsonObject arrows = JsonNode.Parse("""
+            {"basic":["FSHOT"],
+             "synergy":{"cards":{"QSHOT":[["impale"],["aim","arrows"]],"FSHOT":[["impale"],["aim","arrows"]],
+                          "NAIL":[[],["impale"]],"BRACE":[["aim"],[]],"QUIVER":[["arrows"],[]],
+                          "WREST":[["arrows","dislodge"],["impale"]]},
+                        "relics":{"RELIC.SONG_BOW":[["aim"],[]]}}}
+            """)!.AsObject();
+        SynergyItem bow = new("RELIC.SONG_BOW", "bow", Relic: true);
+        List<string> Named(string id, params SynergyItem[] owned) =>
+            Synergy.Of(arrows, "X", Card(id), owned, PickReasons.NotALink)?.Wants.Concat(
+                Synergy.Of(arrows, "X", Card(id), owned, PickReasons.NotALink)!.Gives).SelectMany(l => l.Names)
+                .Distinct().Order().ToList() ?? [];
+        Check("arrows: Song Bow's Aim feeds no Shot, Arrows still do; starters name no Aim or impale link",
+            Synergy.Unfed(arrows, Card("QSHOT"), [bow, Card("FSHOT")], PickReasons.Boost, PickReasons.NotALink) &&
+            !Synergy.Unfed(arrows, Card("QSHOT"), [Card("QUIVER")], PickReasons.Boost, PickReasons.NotALink) &&
+            !Synergy.Unfed(arrows, Card("NAIL"), [], PickReasons.Boost, PickReasons.NotALink) &&
+            Named("QSHOT", bow, Card("FSHOT")).Count == 0 && string.Join(",", Named("QSHOT", Card("BRACE"))) == "brace");
+        Check("arrows: Quiver pairs with Aim and impale cards, a dislodge card does not lodge",
+            string.Join(",", Named("QUIVER", Card("NAIL"), Card("BRACE"), Card("FSHOT"), bow)) == "brace,fshot,nail" &&
+            !Named("WREST", Card("NAIL")).Contains("nail"));
+        Check("x-cost: Brace needs one energy card, other X cards three",
+            !lists.XStarved(true, ["PYRE"], [], "CARD.BRACE") &&
+            lists.XStarved(true, [], [], "CARD.BRACE") && lists.XStarved(true, ["PYRE"], [], "CARD.WHIRLWIND"));
         CardReasons Barely(string[] with, string[] needs, int fed, int act = 1, bool unfed = false) =>
             PickReasons.Judge("A", with, needs, false, true, false, true, act, unfed: unfed, fed: fed);
         Check("fed: exactly 1 feeder makes a need or pairing card barely fed, overriding Need and PaysOff",
