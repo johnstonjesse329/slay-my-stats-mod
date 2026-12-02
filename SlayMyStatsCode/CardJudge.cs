@@ -92,10 +92,11 @@ public static class CardJudge
         double energyPerTurn = PickReasons.EnergyPerTurn(run.MaxEnergy,
             run.Relics.Count(r => solves?.OnRelicList("energy", r.Id) ?? false),
             cards.Select(c => c.Vars.GetValueOrDefault("Energy")), cards.Count);
-        // Cards worth fetching: non-Basic payoffs without Exhaust (game keywords), each card once by name.
+        // Cards worth fetching: non-Basic payoffs that do not Exhaust and are not Powers (a played Power leaves combat,
+        // so no fetch card brings it back), each card once by name.
         List<string> worthFetching = table == null ? [] : cards
             .Where(c => PickReasons.WorthFetching(c.Rarity == "Basic", c.Has("Exhaust"),
-                Synergy.IsPayoff(table, c.Item, PickReasons.Boost, PickReasons.NotALink)))
+                Synergy.IsPayoff(table, c.Item, PickReasons.Boost, PickReasons.NotALink), c.Is("Power")))
             .GroupBy(c => c.Id).Select(g => g.First().Name).ToList();
         // A Doom deck: enough Doom cards and a card that needs Doom (a payoff for it).
         bool doomDeck = table != null && PickReasons.DoomDeck(doomCards, Synergy.AnyNeeds(table, owned, PickReasons.DoomTag));

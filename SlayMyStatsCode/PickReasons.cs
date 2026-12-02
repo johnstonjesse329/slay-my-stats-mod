@@ -568,8 +568,10 @@ public static class PickReasons
                                        (worth.Count > MaxNames ? $" +{worth.Count - MaxNames}" : ""))
             : null;
 
-    /// <summary>A card worth fetching: non-Basic, without the Exhaust keyword, and a payoff (<see cref="Synergy.IsPayoff"/>).</summary>
-    public static bool WorthFetching(bool basic, bool exhaust, bool payoff) => !basic && !exhaust && payoff;
+    /// <summary>A card worth fetching: non-Basic payoffs (<see cref="Synergy.IsPayoff"/>) that do not Exhaust and are not
+    /// Powers (owner, 2026-12-02: a played Power leaves combat, so it never sits in the discard pile to be brought back).</summary>
+    public static bool WorthFetching(bool basic, bool exhaust, bool payoff, bool power = false) =>
+        !basic && !exhaust && !power && payoff;
 
     // Draft rule and line, for the owner to approve (owner, 2026-12-02, Necrobinder with 3 Curses offered Cleanse, no
     // mark): a cleanse card (SolveLists.Cleanse) is green once the deck holds this many Curse cards (CardType.Curse;
