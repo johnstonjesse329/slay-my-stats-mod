@@ -1075,7 +1075,7 @@ public static class PickReasons
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
         // Too little exhaust for Pact's End: a line and no mark, over any green (the same state as too few costly Attacks).
-        if (fewCostly != null && !manyCopies && (fewCostly is FewExhaustLine or FewStrikesLine or FewCheapAttacksLine ||
+        if (fewCostly != null && !manyCopies && (fewCostly is FewExhaustLine or FewStrikesLine or FewCheapAttacksLine or FewCheapForCostLine ||
             fewCostly.StartsWith("can eat ", StringComparison.Ordinal))) return new(name, [], [], PickState.FewCostly, fewCostly);
         // Rupture held: a line over any mark, and none from the second copy on (draft rule at <see cref="RuptureCap"/>).
         if (copyCap != null) return copyCap;
@@ -1264,6 +1264,15 @@ public static class PickReasons
     /// <summary>The line of Rage when the deck holds too few cheap non-Basic Attacks; null when it does not apply.</summary>
     public static string? RageWords(string id, int cheapAttacks) =>
         id == Rage && cheapAttacks < RageCheapAttacks ? FewCheapAttacksLine : null;
+
+    // energy... it needs enough 1 or zero cost attacks accompanying it to make it worth it." The same count as Rage; the bar
+    // (Rage's 8) and the line are drafts.
+    public const string ExpectAFight = "CARD.EXPECT_A_FIGHT";
+    public const int ExpectCheapAttacks = RageCheapAttacks;
+    public const string FewCheapForCostLine = "not enough cheap attacks to make it worth 3 energy";
+    /// <summary>The line of Expect a Fight when the deck holds too few cheap non-Basic Attacks; null when it does not apply.</summary>
+    public static string? ExpectWords(string id, int cheapAttacks) =>
+        id == ExpectAFight && cheapAttacks < ExpectCheapAttacks ? FewCheapForCostLine : null;
     // Draft rule and line: Thrash exhausts a random Attack
     // from the hand after it hits (CombatCardSelection.NextItem over the hand's Attacks, Thrash.cs), so with any scaling Attack in
     // the deck (a synergy payoff, or on the solves.json damage list) it gets a line naming them and no mark, over a pairing green.
