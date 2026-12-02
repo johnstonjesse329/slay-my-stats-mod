@@ -319,7 +319,7 @@ public enum PickState
 
 /// <summary>Why an offered card might be picked: the deck's cards and relics it links with, and the needs it fills.</summary>
 public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadOnlyList<string> Solves,
-    PickState State = PickState.Plain)
+    PickState State = PickState.Plain, string? Detail = null)
 {
     public int Count => With.Count + Solves.Count;
 
@@ -356,7 +356,15 @@ public static class PickReasons
     public const string AttackCheapLine = "cheap with your attacks";
     // Draft wording, for the owner to approve (owner, 2026-12-01: "The benefit of void form is having 2 completely
     // free cards. The challenge is like all character powers - 3 energy (all a standard turn) to get it into play").
-    public const string FreePlaysLine = "2 free cards each turn, but a whole turn to play";
+    // The line says why this deck wants it, not what the card does (owner, 2026-12-01: "Why are we describing exatly
+    // what the cards do instead of why you might want them?").
+    public const string FreePlaysLine = "{0} of your cards cost {1} or more";
+    public const string FreePlaysOne = "1 of your cards costs {1} or more";
+    /// <summary>Draft number, for the owner to approve: a card costing this much or more is one Void Form's free
+    /// plays are worth spending on. X-cost cards are not counted.</summary>
+    public const int FreePlayCost = 2;
+    public static string FreePlaysWords(int costly) =>
+        string.Format(costly == 1 ? FreePlaysOne : FreePlaysLine, costly, FreePlayCost);
     public const string VoidForm = "CARD.VOID_FORM";
     // Draft wording, for the owner to approve (owner, 2026-12-01: "Restlessness is very situational - it has a play
     // condition"; "you might be able to take more than one but I doubt you'd want to").
@@ -365,10 +373,26 @@ public static class PickReasons
     // Draft wording, for the owner to approve (owner, 2026-12-01, Hidden Gem: "That's a speculative (risk) any time
     // card. Better with smaller decks under 30 cards for sure. Probably 25 even").
     public const string GambleLine = "a gamble; better in a small deck";
-    // Wording approved by the owner, 2026-12-01 (owner: "Begone is good to thin the deck to play better
+    // Draft wording, for the owner to approve; it replaces "swaps a Strike or curse for a better card", which only
+    // restated the card (owner, 2026-12-01: "Begone is good to thin the deck to play better
     // cards faster when you still have basic strikes, curses, or fight enemies where they put damaging cards into
     // your deck like wither").
-    public const string ThinLine = "swaps a Strike or curse for a better card";
+    public const string ThinLine = "you still have {0}";
+    public static string ThinWords(int strikes, int curses)
+    {
+        List<string> parts = [];
+        if (strikes > 0) parts.Add(strikes == 1 ? "1 Strike" : $"{strikes} Strikes");
+        if (curses > 0) parts.Add(curses == 1 ? "1 curse" : $"{curses} curses");
+        return string.Format(ThinLine, string.Join(" and ", parts));
+    }
+
+    /// <summary>Fills in the deck's own numbers for the lines that count something.</summary>
+    public static CardReasons Detailed(CardReasons found, int strikes, int curses, int costly) => found.State switch
+    {
+        PickState.Thin => found with { Detail = ThinWords(strikes, curses) },
+        PickState.FreePlays => found with { Detail = FreePlaysWords(costly) },
+        _ => found,
+    };
     /// <summary>Cards that thin the deck in a fight. Only the ones the owner named so far.</summary>
     public static readonly HashSet<string> Thinners = ["CARD.BEGONE"];
     /// <summary>True for a card worth thinning away: a starting Strike or a curse. Cards an enemy adds in a fight
@@ -596,11 +620,11 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.NoTarget).Select(c => Line(c.Name, NoTargetLine)))
             .Concat(cards.Where(c => c.State == PickState.SoftNeed).Select(c => Line(c.Name, SoftLine)))
             .Concat(cards.Where(c => c.State == PickState.AttackCheap).Select(c => Line(c.Name, AttackCheapLine)))
-            .Concat(cards.Where(c => c.State == PickState.FreePlays).Select(c => Line(c.Name, FreePlaysLine)))
+            .Concat(cards.Where(c => c.State == PickState.FreePlays).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Situational).Select(c => Line(c.Name, SituationalLine)))
             .Concat(cards.Where(c => c.State == PickState.SecondCopy).Select(c => Line(c.Name, SecondCopyLine)))
             .Concat(cards.Where(c => c.State == PickState.Gamble).Select(c => Line(c.Name, GambleLine)))
-            .Concat(cards.Where(c => c.State == PickState.Thin).Select(c => Line(c.Name, ThinLine)))
+            .Concat(cards.Where(c => c.State == PickState.Thin).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, TooLateLine)))
             .ToList();
         return lines.Count == 0 ? Nothing : string.Join("\n", lines);

@@ -90,7 +90,10 @@ public static class CardAdvicePatch
             (c.GainsBlock || (Solves?.OnList("block", c.Id.ToString()) ?? false)));
         int blockCards = me.Deck.Cards.Count(c =>
             SolveLists.CountsAsBlock(c.GainsBlock, c.Keywords.Contains(CardKeyword.Exhaust)));
-        bool thinTarget = me.Deck.Cards.Any(c => PickReasons.ThinTarget(c.Id.ToString(), c.Type == CardType.Curse));
+        int curses = me.Deck.Cards.Count(c => c.Type == CardType.Curse);
+        int strikes = me.Deck.Cards.Count(c => c.Type != CardType.Curse && PickReasons.ThinTarget(c.Id.ToString(), false));
+        bool thinTarget = strikes + curses > 0;
+        int costly = me.Deck.Cards.Count(c => !c.EnergyCost.CostsX && c.EnergyCost.Canonical >= PickReasons.FreePlayCost);
         return new Judged(act, cards.Select(card =>
         {
             string id = card.Id.ToString();
@@ -108,7 +111,7 @@ public static class CardAdvicePatch
             with = PickReasons.PlannerFit(with, planner, card.Type == CardType.Skill, card.EnergyCost.CostsX,
                 card.EnergyCost.Canonical);
             int fed = table != null ? LiveRun.Feeders(table, card, PickReasons.Boost, PickReasons.NotALink) : -1;
-            return (card, PickReasons.Judge(card.Title,
+            return (card, PickReasons.Detailed(PickReasons.Judge(card.Title,
                 with,
                 needs,
                 Solves?.Covered(id, deck, relics) ?? false,
@@ -137,11 +140,11 @@ public static class CardAdvicePatch
                     card.BaseStarCost, SolveLists.StarsPerMaker),
                 table != null && LiveRun.Item(card) is { } forger &&
                 Synergy.ForgeEarly(table, forger, held, SolveLists.ForgeCommitted),
-                id == PickReasons.VoidForm,
+                id == PickReasons.VoidForm && costly > 0,
                 PickReasons.Situational.Contains(id),
                 deck.Contains(id),
                 PickReasons.Gambles.Contains(id),
-                thinTarget && PickReasons.Thinners.Contains(id)));
+                thinTarget && PickReasons.Thinners.Contains(id)), strikes, curses, costly));
         }).ToList());
     }
 
