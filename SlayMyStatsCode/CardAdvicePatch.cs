@@ -98,7 +98,14 @@ public static class CardAdvicePatch
         int strikes = me.Deck.Cards.Count(c => c.Type != CardType.Curse && PickReasons.ThinTarget(c.Id.ToString(), false));
         int thinLevel = PickReasons.ThinLevel(strikes, curses);
         int costly = me.Deck.Cards.Count(c => !c.EnergyCost.CostsX && c.EnergyCost.Canonical >= PickReasons.FreePlayCost);
-        int addedAttacks = me.Deck.Cards.Count(c => c.Type == CardType.Attack && c.Rarity != CardRarity.Basic);
+        // Game facts read from the card's own vars and target: Doom or Poison put on enemies count as early damage, a
+        // Summon var marks a Summon card, and Weak on all enemies is never a soft need.
+        static bool DoomOrPoison(CardModel c) =>
+            SolveLists.AppliesDoomOrPoison(c.DynamicVars.ContainsKey("DoomPower") || c.DynamicVars.ContainsKey("PoisonPower"),
+                c.TargetType != TargetType.Self);
+        int addedAttacks = me.Deck.Cards.Count(c => SolveLists.CountsAsEarlyDamage(c.Rarity == CardRarity.Basic,
+            c.Type == CardType.Attack, DoomOrPoison(c)));
+        int summonCards = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic && c.DynamicVars.ContainsKey("Summon"));
         RecentFights? recent = LiveRun.RecentDamage(SolveLists.HurtFights);
         // A relic that makes one orb as the fight starts is not a source of that orb.
         List<SynergyItem> sources = held.Where(h => !PickReasons.StartOnly.Contains(h.Id)).ToList();
@@ -135,7 +142,8 @@ public static class CardAdvicePatch
                 table == null || (LiveRun.Item(card) is { } item && Synergy.CanLink(table, item, PickReasons.NotALink)),
                 table == null ? 1 : act,
                 unfed,
-                needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension)),
+                needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension,
+                    SolveLists.AppliesWeakToAll(card.TargetType == TargetType.AllEnemies, card.DynamicVars.ContainsKey("WeakPower")))),
                 (table != null && PickReasons.Enough(deck.Contains(id), Synergy.Supply(table, links, owned))) ||
                 (Solves?.PlentyMulti(id, deck, card.Rarity == CardRarity.Common) ?? false) ||
                 (Solves?.AttackSurplus(id, card.Type == CardType.Attack, deck, act) ?? false),
@@ -171,14 +179,15 @@ public static class CardAdvicePatch
                 PickReasons.OrbSlots.Contains(id),
                 table != null && LiveRun.Item(card) is { } slots
                     ? PickReasons.SlotPlentyWords(id, Synergy.OrbCards(table, slots, held), deck.Count(c => c == id)) : null,
-                PickReasons.UproarWords(id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar)) ?? Solves?.DrawWords(id, deck, relics)), strikes, curses, costly, me.Deck.Cards.Count()));
+                PickReasons.UproarWords(id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar)) ?? Solves?.DrawWords(id, deck, relics),
+                PickReasons.FewSummons(id, summonCards)), strikes, curses, costly, me.Deck.Cards.Count()));
         }).ToList());
     }
 
     private static Color? Outline(PickState state) => state switch
     {
         PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong => new Color(StsColors.green, NCardHighlight.gold.A),
-        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.BarelyFed or
+        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.BarelyFed or
             PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => NCardHighlight.gold,
         PickState.TooLate => NCardHighlight.red,
         _ => null,
@@ -188,7 +197,7 @@ public static class CardAdvicePatch
     private static string? Mark(PickState state) => state switch
     {
         PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong => "green",
-        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.BarelyFed or
+        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.BarelyFed or
             PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => "yellow",
         PickState.TooLate => "red",
         _ => null,

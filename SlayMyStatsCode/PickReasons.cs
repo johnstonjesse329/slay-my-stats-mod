@@ -11,7 +11,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// listed items: "strong" ones, and "costly" cards that are held back once a strong card is owned (see
 /// <see cref="Covered"/>). Frost cards count without checking for a free Orb slot. The optional "multi" list is the
 /// attacks that hit every enemy: its target changes by act, and in act 1 below Ascension 8 the need is only a soft
-/// one (<see cref="Soft"/>). The optional "attack" list is the good early attacks: a need live in act 1 only, open
+/// one (<see cref="Soft"/>), unless the card applies Weak to every enemy (<see cref="AppliesWeakToAll"/>). The optional
+/// "attack" list is the good early attacks: a need live in act 1 only, open
 /// while the deck holds fewer than <see cref="EarlyAttackTarget"/> of them (cards only, no relics). It is not one of
 /// <see cref="Gaps"/>, and a card on it only is not <see cref="Listed"/>. The optional "discount" list is the cards that
 /// make a later Attack cheaper or free (see <see cref="NoTarget"/>), and the optional "attackCount" list the cards that
@@ -49,11 +50,28 @@ public sealed class SolveLists
     public const string Attack = "attack";
 
     // Draft number, for the owner to approve: the deck stops needing early damage once it holds this many Attacks
-    // beyond the starting ones; only a card on the attack list fills the need. The need is live in act 1 only.
+    // beyond the starting ones, or non-Basic cards that put Doom or Poison on enemies (<see cref="CountsAsEarlyDamage"/>);
+    // only a card on the attack list fills the need. The need is live in act 1 only.
+    // Doom and Poison count (owner, 2026-12-02, Deathbringer, End of Days and Debilitate+ held, Reave marked "strong
+    // pick for early damage": "Early game damage is satisfied I think so I don't want Reave").
     // Counting only attack-list cards missed orb and all-enemy damage (owner, 2026-12-01, Gunk Up and Hyperbeam
     // marked with Sow, 2 Cold Snap, Ball Lightning and Refract held: "I have enough early damage"; the run data
     // did not back the list count either: most act-1 decks hold under 3 and still beat the boss).
     public const int EarlyAttackTarget = 3;
+
+    /// <summary>True for a deck card that counts toward <see cref="EarlyAttackTarget"/>: not a Basic card, and an
+    /// Attack or a card that puts Doom or Poison on enemies (<see cref="AppliesDoomOrPoison"/>).</summary>
+    public static bool CountsAsEarlyDamage(bool basic, bool attack, bool doomOrPoison) =>
+        !basic && (attack || doomOrPoison);
+
+    /// <summary>True for a card with a Doom or Poison power var that targets enemies (any target but Self; in the game
+    /// code every card with either var does).</summary>
+    public static bool AppliesDoomOrPoison(bool hasDoomOrPoisonVar, bool targetsEnemies) =>
+        hasDoomOrPoisonVar && targetsEnemies;
+
+    /// <summary>True for a card that applies Weak to every enemy: its target is all enemies and it carries a
+    /// WeakPower power var (Deathbringer, Haze, Meteor Shower). Its multi-enemy need is never soft (owner, 2026-12-02).</summary>
+    public static bool AppliesWeakToAll(bool targetsAllEnemies, bool hasWeakVar) => targetsAllEnemies && hasWeakVar;
 
     /// <summary>The list of cards that make a later Attack cheaper or free; a file may leave it out.</summary>
     public const string Discount = "discount";
@@ -118,9 +136,10 @@ public sealed class SolveLists
     /// <summary>From this Ascension the act 1 elites punish a deck with no attack that hits every enemy.</summary>
     public const int HardAscension = 8;
 
-    /// <summary>A need worth a look, not a strong pick: the multi-enemy one in act 1 below Ascension 8.</summary>
-    public static bool Soft(string gap, int act, int ascension) =>
-        gap == Multi && act <= 1 && ascension < HardAscension;
+    /// <summary>A need worth a look, not a strong pick: the multi-enemy one in act 1 below Ascension 8, unless the
+    /// card applies Weak to all enemies (<see cref="AppliesWeakToAll"/>), which is always a full need.</summary>
+    public static bool Soft(string gap, int act, int ascension, bool weakAll = false) =>
+        gap == Multi && !weakAll && act <= 1 && ascension < HardAscension;
 
     private readonly Dictionary<string, HashSet<string>> _cards;
     private readonly Dictionary<string, HashSet<string>> _relics;
@@ -340,7 +359,7 @@ public sealed class SolveLists
     /// <param name="relics">Not used: relics don't count toward a target.</param>
     /// <param name="starShort">The deck is short on Stars for its Star-cost cards (<see cref="Synergy.StarShort"/>):
     /// the Stars need stays open past its target.</param>
-    /// <param name="addedAttacks">The deck's Attacks beyond the Basic ones (<see cref="EarlyAttackTarget"/>);
+    /// <param name="addedAttacks">The deck's early damage cards beyond the Basic ones (<see cref="CountsAsEarlyDamage"/>);
     /// below 0 when card types are unknown, and then the attack-list cards held are counted.</param>
     public IReadOnlyList<string> Solved(string character, string card, int act, IEnumerable<string> deck,
         IEnumerable<string> relics, bool starShort = false, int addedAttacks = -1)
@@ -405,6 +424,8 @@ public enum PickState
     Situational,
     /// <summary>Would be green, but the deck already holds a copy (yellow).</summary>
     SecondCopy,
+    /// <summary>Reanimate, with too few Summon cards in the deck to feed it (<see cref="PickReasons.FewSummons"/>; yellow).</summary>
+    FewSummons,
     /// <summary>A gamble at any point of the run, never too late (yellow).</summary>
     Gamble,
     /// <summary>Nothing else marks it, but it turns a weak card the deck still holds into a better one (yellow).</summary>
@@ -461,6 +482,15 @@ public static class PickReasons
     /// <summary>From this act an unfed card is too late.</summary>
     public const int UnfedLateAct = 3;
     public const string SoftLine = "would help against multiple enemies";
+    // Line given by the owner, 2026-12-02. The number is a draft, for the owner to approve: Reanimate is yellow while
+    // the deck holds fewer than this many non-Basic cards that Summon (a SummonVar).
+    public const string FewSummonsLine = "good Osty block, but few Summon cards in your deck yet";
+    public const string Reanimate = "CARD.REANIMATE";
+    public const int SummonCardsTarget = 3;
+
+    /// <summary>True for Reanimate offered to a deck with fewer than <see cref="SummonCardsTarget"/> Summon cards.</summary>
+    /// <param name="summonCards">Deck cards with a Summon var, the Basic ones aside.</param>
+    public static bool FewSummons(string id, int summonCards) => id == Reanimate && summonCards < SummonCardsTarget;
     public const string TooLateLine = "too late for this card";
     public const string BarelyFedLine = "only 1 card in your deck feeds it";
     public const string NoTargetLine = "no costly attack for it yet";
@@ -732,6 +762,8 @@ public static class PickReasons
     /// <param name="forgeEarly">A Forge card in a deck that does not lean on Forge yet (<see cref="Synergy.ForgeEarly"/>):
     /// speculative.</param>
     /// <param name="xStarved">An X-cost card with too little energy behind it (<see cref="SolveLists.XStarved"/>): no mark.</param>
+    /// <param name="fewSummons">Reanimate with fewer than <see cref="SummonCardsTarget"/> Summon cards in the deck
+    /// (<see cref="FewSummons"/>): yellow unless something makes it green.</param>
     /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
     /// reason is a pairing then gets no mark. A need it fills keeps its mark.</param>
     public static CardReasons Judge(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
@@ -742,7 +774,7 @@ public static class PickReasons
         bool voidForm = false, bool situational = false, bool heldCopy = false, bool gamble = false,
         bool thin = false, bool thinStrong = false, string? always = null, string? hungry = null,
         string? enoughBlock = null, string? strong = null, bool strongAgain = false, string? plenty = null,
-        string? dicey = null)
+        string? dicey = null, bool fewSummons = false)
     {
         // A further copy of a card that is green twice is a soft recommendation with its own line.
         if (plenty != null) return new(name, [], [], PickState.BarelyFed, plenty);
@@ -751,7 +783,7 @@ public static class PickReasons
             return heldCopy && !strongAgain ? new(name, [], [], PickState.SecondCopy) : new(name, [], [], PickState.Strong, strong);
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
-            forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry, dicey);
+            forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons);
         // In act 3 a card nothing feeds is too late, not a maybe (owner, 2026-12-01, Iteration yellow on floor 39:
         // "Nothing in your deck feeds it is a signal in act 3 we probably don't want it this late").
         if (marked.State == PickState.Unfed && act >= UnfedLateAct) marked = new(name, [], [], PickState.TooLate);
@@ -766,7 +798,7 @@ public static class PickReasons
         bool xStarved, bool manyCopies, bool noPayoff, bool lateCommon,
         bool freePower, bool starStarved, bool forgeEarly,
         bool voidForm, bool situational, bool heldCopy, bool gamble,
-        bool thin, bool thinStrong, string? always, string? hungry, string? dicey)
+        bool thin, bool thinStrong, string? always, string? hungry, string? dicey, bool fewSummons)
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark (owner,
         // 2026-12-01: "It's definitely not too late for hidden gem. That's a speculative (risk) any time card").
@@ -782,6 +814,8 @@ public static class PickReasons
         if (dicey != null && found.Green) return new(name, [], [], PickState.BarelyFed, dicey);
         if (!found.Green)
         {
+            // Reanimate with few Summon cards is yellow whatever else (not) marked it, unless it is a third copy.
+            if (fewSummons && !manyCopies) return new(name, [], [], PickState.FewSummons);
             if (always != null && !manyCopies) return new(name, [], [], PickState.AlwaysGood, always);
             if (!thin || manyCopies) return found;
             if (thinStrong) return new(name, [], [], PickState.ThinStrong);
@@ -925,6 +959,7 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.BarelyFed).Select(c => Line(c.Name, c.Detail ?? BarelyFedLine)))
             .Concat(cards.Where(c => c.State == PickState.NoTarget).Select(c => Line(c.Name, NoTargetLine)))
             .Concat(cards.Where(c => c.State == PickState.SoftNeed).Select(c => Line(c.Name, SoftLine)))
+            .Concat(cards.Where(c => c.State == PickState.FewSummons).Select(c => Line(c.Name, FewSummonsLine)))
             .Concat(cards.Where(c => c.State == PickState.AttackCheap).Select(c => Line(c.Name, AttackCheapLine)))
             .Concat(cards.Where(c => c.State == PickState.FreePlays).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Situational).Select(c => Line(c.Name, SituationalLine)))
