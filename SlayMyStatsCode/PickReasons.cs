@@ -377,6 +377,7 @@ public static class PickReasons
     // card. Better with smaller decks under 30 cards for sure. Probably 25 even").
     // The mark stays at every deck size; the line says how often the Replay card comes back (owner, 2026-12-01:
     // "it's always good, the point is you want to draw the thing you modified more often to make it worth it").
+    // Both lines approved by the owner, 2026-12-01.
     public const string GambleLine = "{0} cards, you'll draw the Replay card often";
     public const string GambleLineBig = "{0} cards, you'll draw the Replay card less often";
     /// <summary>From this many cards the deck is no longer small (owner: "Probably 25 even"; decks under 25 with
