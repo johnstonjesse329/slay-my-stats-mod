@@ -761,10 +761,11 @@ public static class Advice
                 feederCards: cards, deckSize: 31, stacksPower: stacks, copies: copies);
         Check("stacking power: Shroud with 2 held and 3 Doom feeders in 31 cards is yellow 'stacks with your 2 Shroud'",
             Shroud(2, 3) is { Green: false, State: PickState.StacksPower, Detail: "stacks with your 2 Shroud" } &&
+            Shroud(2, 3, many: true).State == PickState.StacksPower &&
             Words(Shroud(2, 3)) == "[gold]Shroud[/gold]: stacks with your 2 Shroud");
-        Check("stacking power: a single-instance Power, too few feeders or a third copy stays blank",
+        Check("stacking power: a single-instance Power, too few feeders or a fourth copy stays blank",
             Shroud(1, 3, stacks: false).State == PickState.Plain && Shroud(1, 2).State == PickState.Plain &&
-            Shroud(2, 3, many: true).State == PickState.Plain);
+            Shroud(3, 3, many: true).State == PickState.Plain);
         SolveLists stackLists = SolveLists.Parse(Encoding.UTF8.GetBytes("""
             {"v":2,"damage":[],"block":[],"energy":[],"draw":[],"stars":[],"singleStack":["CARD.TANK"],
              "relics":{"damage":[],"block":[],"energy":[],"draw":[]},"strong":[],"costly":[]}

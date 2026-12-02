@@ -977,8 +977,9 @@ public static class PickReasons
         // A third copy still gets no mark, and a second one stays a soft recommendation unless the card is green twice.
         if (strong != null && !manyCopies)
             return heldCopy && !strongAgain ? Lift(new(name, [], [], PickState.SecondCopy)) : new(name, [], [], PickState.Strong, strong);
-        // Rule D: a Power already owned is blank, unless its power stacks and the deck feeds it enough (not a third copy).
-        if (ownedPower && !freePower && !manyCopies && stacksPower && feederCards >= FeedersNeeded(deckSize))
+        // Rule D: a Power already owned is blank, unless its power stacks and the deck feeds it enough. It covers the
+        // third copy (owner's case: two Shroud held), so it checks the held count, not manyCopies; a fourth stays blank.
+        if (ownedPower && !freePower && copies <= CopiesPlenty && stacksPower && feederCards >= FeedersNeeded(deckSize))
             return new(name, [], [], PickState.StacksPower, string.Format(StacksLine, copies, name));
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
