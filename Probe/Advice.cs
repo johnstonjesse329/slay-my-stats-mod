@@ -1107,6 +1107,12 @@ public static class Advice
                 Cheap("G", 1, rarity: "Basic")]).Detail == PickReasons.FewCheapAttacksLine &&
             Offer("CARD.RAGE", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("C", 1), Cheap("D", 0, true), Cheap("E", 1), Cheap("F", 1)]).Detail
                 != PickReasons.FewCheapAttacksLine);
+        CardReasons thrashEats = Offer("CARD.THRASH", "Attack", BFact("BODYSLAM", "Attack"), BFact("PERF", "Attack"), BFact("STONE", "Power")),
+            thrashSafe = Offer("CARD.THRASH", "Attack", BFact("STONE", "Power"), BFact("POMMEL", "Attack"));
+        Check("thrash: scaling Attacks in the deck give a 'can eat' line and no mark, over any pairing; with none the logic is unchanged",
+            thrashEats is { State: PickState.FewCostly, Green: false, Detail: "can eat BODYSLAM" } && thrashEats.With.Count == 0 &&
+            PickReasons.ThrashWords("CARD.THRASH", ["A", "B"]) == "can eat A, B" && PickReasons.ThrashWords("CARD.THRASH", []) == null &&
+            PickReasons.ThrashWords("CARD.RAGE", ["A"]) == null && thrashSafe.State != PickState.FewCostly);
         Check("pyre: under 3 draw cards it is yellow with a line, with 3 it is not capped; others are left alone",
             pyre2 is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.LittleDrawLine } &&
             pyre3.State != PickState.AlwaysGood && PickReasons.DrawWords("CARD.PYRE", 2) == PickReasons.LittleDrawLine &&

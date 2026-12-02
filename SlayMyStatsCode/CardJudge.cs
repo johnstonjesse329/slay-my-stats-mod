@@ -161,6 +161,11 @@ public static class CardJudge
         int nonBasicStrikes = table == null ? 0 : cards.Count(c => c.Rarity != "Basic" &&
             Synergy.Makers(table, [c.Item], new HashSet<string> { PickReasons.StrikeKey }).Count > 0);
         int cheapAttacks = cards.Count(c => c.Rarity != "Basic" && c.Is("Attack") && (c.CostsX || c.Cost <= 1));
+        // Scaling Attacks Thrash could exhaust: a synergy payoff (it needs what the deck gives) or on the solves damage list.
+        List<string> scalingAttacks = cards.Where(c => c.Is("Attack") &&
+                ((table != null && Synergy.IsPayoff(table, c.Item, PickReasons.Boost, PickReasons.NotALink)) ||
+                 (solves?.OnList(SolveLists.Gaps[0], c.Id) ?? false)))
+            .GroupBy(c => c.Id).Select(g => g.First().Name).ToList();
         int drawCards = cards.Count(c => c.HasVar("Cards") || (solves?.OnList("draw", c.Id) ?? false));
         List<string> worthFetching = table == null ? [] : cards
             .Where(c => PickReasons.WorthFetching(c.Rarity == "Basic", c.Has("Exhaust"),
@@ -305,7 +310,8 @@ public static class CardJudge
                 strengthSolve, PickReasons.SituationalLines.GetValueOrDefault(id),
                 PickReasons.FetchLittleWords(solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching, wellBuilt),
                 fewCostly: PickReasons.CostlyWords(id, stampedeAttacks) ?? PickReasons.ExhaustWords(id, exhausters, exhaustOthers) ??
-                    PickReasons.StrikeWords(id, nonBasicStrikes) ?? PickReasons.RageWords(id, cheapAttacks),
+                    PickReasons.StrikeWords(id, nonBasicStrikes) ?? PickReasons.RageWords(id, cheapAttacks) ??
+                    PickReasons.ThrashWords(id, scalingAttacks),
                 littleDraw: PickReasons.DrawWords(id, drawCards),
                 firstCopyLine: deck.Contains(id) ? null : PickReasons.FirstCopyLines.GetValueOrDefault(id),
                 feedsPayoffs: table != null ? Synergy.PayoffsFed(table, item, owned, PickReasons.Boost, PickReasons.NotALink,

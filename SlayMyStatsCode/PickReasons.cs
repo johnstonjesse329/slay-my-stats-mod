@@ -1142,7 +1142,8 @@ public static class PickReasons
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
         // Too little exhaust for Pact's End: a line and no mark, over any green (the same state as too few costly Attacks).
-        if (fewCostly is FewExhaustLine or FewStrikesLine or FewCheapAttacksLine && !manyCopies) return new(name, [], [], PickState.FewCostly, fewCostly);
+        if (fewCostly != null && !manyCopies && (fewCostly is FewExhaustLine or FewStrikesLine or FewCheapAttacksLine ||
+            fewCostly.StartsWith("can eat ", StringComparison.Ordinal))) return new(name, [], [], PickState.FewCostly, fewCostly);
         // Wants draw and the deck has little: yellow whatever else marked it, a third copy says nothing.
         if (littleDraw != null) return manyCopies ? new(name, [], []) : new(name, [], [], PickState.AlwaysGood, littleDraw);
         // A card that is situational in any deck is yellow with its own line; a third copy says nothing.
@@ -1346,6 +1347,16 @@ public static class PickReasons
     /// <summary>The line of Rage when the deck holds too few cheap non-Basic Attacks; null when it does not apply.</summary>
     public static string? RageWords(string id, int cheapAttacks) =>
         id == Rage && cheapAttacks < RageCheapAttacks ? FewCheapAttacksLine : null;
+    // Draft rule and line, for the owner to approve (owner, 2026-12-02, Thrash offered with Body Slam and Tear Asunder held: "Thrash
+    // doesn't 'use' anything but it can consume my body slam and tear asunder which would actually harm my deck. Thrash wants to eat
+    // non-scaling attacks to buff itself but it can eat your good cards in the wrong deck like this."): Thrash exhausts a random Attack
+    // from the hand after it hits (CombatCardSelection.NextItem over the hand's Attacks, Thrash.cs), so with any scaling Attack in
+    // the deck (a synergy payoff, or on the solves.json damage list) it gets a line naming them and no mark, over a pairing green.
+    public const string Thrash = "CARD.THRASH";
+    public const string CanEatLine = "can eat {0}";
+    /// <summary>The line of Thrash when the deck holds scaling Attacks it could exhaust; null when it does not apply.</summary>
+    public static string? ThrashWords(string id, IReadOnlyList<string> scalingAttacks) =>
+        id == Thrash && scalingAttacks.Count > 0 ? string.Format(CanEatLine, string.Join(", ", scalingAttacks)) : null;
     public const string BlockScalingKey = "block scaling";
     public const string Hellraiser = "CARD.HELLRAISER", StrikeKey = "Strike cards";
     public const int HellraiserStrikes = 4;
