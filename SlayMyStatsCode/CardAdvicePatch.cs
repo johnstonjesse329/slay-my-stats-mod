@@ -137,8 +137,9 @@ public static class CardAdvicePatch
                 Synergy.NoPayoff(table, maker, held, PickReasons.Shiv),
                 PickReasons.LateCommon(card.Rarity == CardRarity.Common, floor),
                 PickReasons.FreePower(card.Type == CardType.Power, card.Keywords.Contains(CardKeyword.Sly), fed),
-                table != null && LiveRun.Item(card) is { } spender && Synergy.StarStarved(table, spender, held,
-                    card.BaseStarCost, SolveLists.StarsPerMaker),
+                table != null && LiveRun.Item(card) is { } spender && (Synergy.StarStarved(table, spender, held,
+                    card.BaseStarCost, SolveLists.StarsPerMaker) ||
+                    Synergy.FocusEarly(table, spender, held, SolveLists.FocusCommitted)),
                 table != null && LiveRun.Item(card) is { } forger &&
                 Synergy.ForgeEarly(table, forger, held, SolveLists.ForgeCommitted),
                 id == PickReasons.VoidForm && costly > 0,

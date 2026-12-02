@@ -174,6 +174,19 @@ public sealed record Synergy(
             (Strings(other[Makes]).Contains(Forge) || Depends(other).Contains(Forge))) < enough;
     }
 
+    /// <summary>True when the item gives Focus and Exhausts (one use a fight), and fewer than
+    /// <paramref name="enough"/> owned cards and relics want Focus, which is what the orb makers do.
+    /// Draft rule.
+    /// The table does not tell an upgraded copy apart.</summary>
+    public static bool FocusEarly(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned, int enough)
+    {
+        if (data["synergy"] is not { } table || Row(table, item) is not { } row) return false;
+        static bool Focus(string key) => key.EndsWith(" focus", StringComparison.Ordinal);
+        List<string> makes = Strings(row[Makes]).ToList();
+        if (!makes.Any(Focus) || !makes.Contains("exhaust")) return false;
+        return owned.Count(o => o.Id != item.Id && Row(table, o) is { } other && Depends(other).Any(Focus)) < enough;
+    }
+
     private static JsonArray? Row(JsonNode table, SynergyItem item) => (item.Relic
         ? table["relics"]?[item.Id]
         : table["cardVariants"]?[item.Id]?[item.Upgraded ? 1 : 0] ?? table["cards"]?[item.Id]) as JsonArray;
