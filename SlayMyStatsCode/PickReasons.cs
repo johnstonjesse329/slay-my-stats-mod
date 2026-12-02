@@ -373,7 +373,8 @@ public static class PickReasons
     // condition"; "you might be able to take more than one but I doubt you'd want to").
     // Approved by the owner, 2026-12-01. It is Restlessness's own reason: a second card in Situational needs its own line.
     public const string SituationalLine = "only pays off when your hand is empty";
-    public const string SecondCopyLine = "you already have one";
+    // Approved by the owner, 2026-12-01.
+    public const string SecondCopyLine = "situational, you already have one";
     // Draft wording, for the owner to approve (owner, 2026-12-01, Hidden Gem: "That's a speculative (risk) any time
     // card. Better with smaller decks under 30 cards for sure. Probably 25 even").
     // The mark stays at every deck size; the line says how often the Replay card comes back (owner, 2026-12-01:
