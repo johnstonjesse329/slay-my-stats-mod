@@ -366,8 +366,9 @@ public static class PickReasons
     public const string SecondCopyLine = "you already have one";
     public const string GambleLine = "a gamble; better in a small deck";
     // Draft wording; it replaces "swaps a Strike or curse for a better card", which only
-    // ("we rely on the player to know what we mean with less text").
-    public const string ThinLine = "you still have {0}";
+    // restated the card.
+    // Wording kept short: the player is trusted to know what is meant.
+    public const string ThinLine = "{0} to remove in combat";
     // 
     /// <summary>True for a curse worth a card to get rid of. An Ethereal one leaves on its own.</summary>
     public static bool ThinCurse(bool curse, bool ethereal) => curse && !ethereal;
@@ -382,7 +383,7 @@ public static class PickReasons
         List<string> parts = [];
         if (strikes > 0) parts.Add(strikes == 1 ? "1 Strike" : $"{strikes} Strikes");
         if (curses > 0) parts.Add(curses == 1 ? "1 curse" : $"{curses} curses");
-        return string.Format(ThinLine, string.Join(" and ", parts));
+        return string.Format(ThinLine, string.Join(", ", parts));
     }
 
     /// <summary>Fills in the deck's own numbers for the lines that count something.</summary>
