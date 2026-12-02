@@ -145,7 +145,7 @@ public static class CardAdvicePatch
                 PickReasons.Situational.Contains(id),
                 deck.Contains(id),
                 PickReasons.Gambles.Contains(id),
-                thinLevel > 0 && PickReasons.Thinners.Contains(id), thinLevel > 1), strikes, curses, costly));
+                thinLevel > 0 && PickReasons.Thinners.Contains(id), thinLevel > 1), strikes, curses, costly, me.Deck.Cards.Count()));
         }).ToList());
     }
 

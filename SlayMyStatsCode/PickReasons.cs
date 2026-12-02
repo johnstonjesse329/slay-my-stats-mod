@@ -364,7 +364,14 @@ public static class PickReasons
     public const string VoidForm = "CARD.VOID_FORM";
     public const string SituationalLine = "situational: it has a play condition";
     public const string SecondCopyLine = "you already have one";
-    public const string GambleLine = "a gamble; better in a small deck";
+    // The mark stays at every deck size; the line says how often the Replay card comes back.
+    // "it's always good, the point is you want to draw the thing you modified more often to make it worth it").
+    public const string GambleLine = "{0} cards, you'll draw the Replay card often";
+    public const string GambleLineBig = "{0} cards, you'll draw the Replay card less often";
+    /// <summary>From this many cards the deck is no longer small.</summary>
+    public const int GambleSmallDeck = 25;
+    public static string GambleWords(int deckSize) =>
+        string.Format(deckSize < GambleSmallDeck ? GambleLine : GambleLineBig, deckSize);
     // Draft wording; it replaces "swaps a Strike or curse for a better card", which only
     // restated the card.
     // Wording kept short: the player is trusted to know what is meant.
@@ -387,8 +394,10 @@ public static class PickReasons
     }
 
     /// <summary>Fills in the deck's own numbers for the lines that count something.</summary>
-    public static CardReasons Detailed(CardReasons found, int strikes, int curses, int costly) => found.State switch
+    public static CardReasons Detailed(CardReasons found, int strikes, int curses, int costly, int deckSize = 0) =>
+        found.State switch
     {
+        PickState.Gamble => found with { Detail = GambleWords(deckSize) },
         PickState.Thin or PickState.ThinStrong => found with { Detail = ThinWords(strikes, curses) },
         PickState.FreePlays => found with { Detail = FreePlaysWords(costly) },
         _ => found,
@@ -617,7 +626,7 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.FreePlays).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Situational).Select(c => Line(c.Name, SituationalLine)))
             .Concat(cards.Where(c => c.State == PickState.SecondCopy).Select(c => Line(c.Name, SecondCopyLine)))
-            .Concat(cards.Where(c => c.State == PickState.Gamble).Select(c => Line(c.Name, GambleLine)))
+            .Concat(cards.Where(c => c.State == PickState.Gamble).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Thin).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, TooLateLine)))
             .ToList();
