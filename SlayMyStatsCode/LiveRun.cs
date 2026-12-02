@@ -129,6 +129,17 @@ public static class LiveRun
         return SlayMyStatsCode.Synergy.Feeders(data, item, owned, boost, leaveOut);
     }
 
+    /// <summary>How many of the local player's deck cards use what the card makes
+    /// (<see cref="SlayMyStatsCode.Synergy.Users"/>); -1 outside a run or when the rule does not apply.</summary>
+    public static int Users(JsonObject data, AbstractModel model, Func<string, bool> boost,
+        IReadOnlySet<string>? leaveOut = null)
+    {
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state || Item(model) is not { } item) return -1;
+        var player = state.Players[LocalPlayer()];
+        List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Select(Item).OfType<SynergyItem>().ToList();
+        return SlayMyStatsCode.Synergy.Users(data, item, owned, boost, leaveOut);
+    }
+
     internal static SynergyItem? Item(AbstractModel model) => model switch
     {
         MadScience mad => new(mad.Id.ToString(), mad.Title, Upgraded: mad.IsUpgraded,
