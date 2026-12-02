@@ -813,7 +813,37 @@ public static class PickReasons
     public const string StrengthKey = "power:Strength";
     /// <summary>A multi-hit Attack: its HitCount var is 2 or more, or it is an X-cost Attack (every one in the game
     /// hits X times: Whirlwind, Skewer, Volley, Eradicate, Heavenly Drill, Repeat Shot).</summary>
-    public static bool MultiHit(bool isAttack, bool costsX, int hitCount) => isAttack && (costsX || hitCount >= 2);
+    /// <param name="hpLossHits">An Attack whose hits grow with each time the player lost HP this fight
+    /// (<see cref="GrowsPerHpLoss"/>); it hits several times in a fight that costs HP, so it counts as multi-hit.</param>
+    public static bool MultiHit(bool isAttack, bool costsX, int hitCount, bool hpLossHits = false) =>
+        isAttack && (costsX || hitCount >= 2 || hpLossHits);
+    // Draft rule, for the owner to approve (owner, 2026-12-02, Tear Asunder with Rupture+ in the deck: "With rupture,
+    // tear asunder is at least a yellow pick as that's my forever scaling strength option with a forever scaling attack
+    // option to go with it in self damage."): Tear Asunder is a multi-hit Attack for the permanent-Strength rule. The game
+    // gives it no HitCount var; its hits come from a CalculatedHits var plus a Repeat var (the decompile's TearAsunder
+    // adds one hit per time the player took unblocked damage). Among the cards with CalculatedHits only it has Repeat.
+    public static bool GrowsPerHpLoss(bool isAttack, bool hasCalculatedHits, bool hasRepeat) =>
+        isAttack && hasCalculatedHits && hasRepeat;
+    // Draft number and line, for the owner to approve (owner, 2026-12-02, Pact's End offered in act 2 floor 18: "I don't
+    // have enough exhaust for pacts end to be worth it (can't even play it until 3 cards are exhausted)."): it needs 3
+    // cards in the Exhaust Pile to play, so the deck wants this many non-Basic cards that put cards there (a card with
+    // the Exhaust keyword, or one the synergy table says makes exhaust); fewer gives a line and no mark, even over a pairing green.
+    public const string PactsEnd = "CARD.PACTS_END";
+    public const int PactsEndExhausters = 4;
+    public const string FewExhaustLine = "not enough exhaust in your deck to turn it on";
+    /// <summary>Synergy keys that mean a card puts other cards in the Exhaust Pile.</summary>
+    public static readonly HashSet<string> ExhaustKeys = ["exhaust", "Skill Exhaust", "exhaust attacks", "exhaust skills"];
+    /// <summary>The line of Pact's End when the deck has too few exhausters; null when it does not apply.</summary>
+    /// <param name="exhausters">Non-Basic deck cards with the Exhaust keyword or a synergy row that makes exhaust.</param>
+    public static string? ExhaustWords(string id, int exhausters) =>
+        id == PactsEnd && exhausters < PactsEndExhausters ? FewExhaustLine : null;
+    // Draft line, for the owner to approve (owner, 2026-12-02, Stoke: "Stoke is always a speculative pick at least for the
+    // first one - gets rid of junk cards for new ones which can be good/bad even without other synergies."): the first
+    // copy is at least yellow with this line; a green it earns otherwise stays, a second copy is judged as before.
+    public static readonly Dictionary<string, string> FirstCopyLines = new()
+    {
+        ["CARD.STOKE"] = "swaps junk for random cards, good or bad",
+    };
     // Owner, 2026-12-02: "forever scaling strength buffs multi-hit attacks dramatically and is a real damage solve. You
     // don't want too many in the deck but you definitely want at least one generally speaking. For example, 1 sword
     // boomerang, yellow for 2. 1 conflagration, yellow for 2." Per card name: none held is green, one held is yellow.
@@ -1079,10 +1109,12 @@ public static class PickReasons
         string? dicey = null, bool fewSummons = false, string? energy = null, bool energyStrong = false, int users = -1,
         string? summonEnergy = null, int feederCards = -1, int deckSize = 0, bool otherScaling = false,
         bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
-        string? fetchLittle = null, string? fewCostly = null)
+        string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
+        // Too little exhaust for Pact's End: a line and no mark, over any green (the same state as too few costly Attacks).
+        if (fewCostly == FewExhaustLine && !manyCopies) return new(name, [], [], PickState.FewCostly, fewCostly);
         // A card that is situational in any deck is yellow with its own line; a third copy says nothing.
         if (situationalLine != null)
             return manyCopies ? new(name, [], []) : new(name, [], [], PickState.AlwaysGood, situationalLine);
@@ -1120,6 +1152,9 @@ public static class PickReasons
         // A card that wants costly Attacks says the deck has too few instead of too late or no mark; no mark either way.
         if (fewCostly != null && !manyCopies && marked.State is PickState.Plain or PickState.TooLate && !marked.Green)
             return new(name, [], [], PickState.FewCostly, fewCostly);
+        // The first copy of a card that is speculative by nature is at least yellow with its own line; a green stays.
+        if (firstCopyLine != null && !manyCopies && !marked.Green && marked.State != PickState.SecondCopy)
+            return new(name, [], [], PickState.AlwaysGood, firstCopyLine);
         // An unmarked Block card says the deck has enough Block; a third copy says nothing.
         return enoughBlock != null && !manyCopies && marked.State is PickState.Plain or PickState.TooLate && !marked.Green
             ? new(name, [], [], PickState.EnoughBlock, enoughBlock) : marked;

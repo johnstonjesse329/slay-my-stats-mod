@@ -1105,6 +1105,51 @@ public static class Advice
             stampedeThree.State != PickState.FewCostly && PickReasons.CostlyWords("CARD.STAMPEDE", 3) == null &&
             PickReasons.CostlyWords("CARD.STAMPEDE", 2) != null && PickReasons.CostlyWords("CARD.HEADBUTT", 0) == null);
 
+        // Pact's End, Stoke and Tear Asunder (owner, 2026-12-02; draft numbers and lines at PickReasons.PactsEnd, FirstCopyLines, GrowsPerHpLoss).
+        JsonObject pathTable = JsonNode.Parse("""
+            {"basic":[],"synergy":{"cards":{"CARD.PACTS_END":[["attacks"],["exhaust"]],"EXH1":[["exhaust"],[]],"EXH2":[["Skill Exhaust"],[]],
+              "EXH3":[["exhaust skills"],[]],"RUPTURE":[["power:Strength"],[]],"CARD.TEAR_ASUNDER":[["attacks"],["HP loss","power:Strength"]],
+              "CARD.STOKE":[[],[]],"PLAIN":[[],[]]},"relics":{}}}
+            """)!.AsObject();
+        CardFacts Pf(string id, string type, string rarity = "Common", string? keyword = null, Dictionary<string, int>? vars = null) =>
+            new(new SynergyItem(id, id), id, type, rarity, false, 1, -1, false, false, false,
+                keyword == null ? new HashSet<string>() : new HashSet<string> { keyword }, vars ?? []);
+        CardReasons Path(string offer, string type, Dictionary<string, int>? vars, params CardFacts[] deck) => CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, 2, 18, 0, deck.ToList(), [], pathTable, null, null, null), [Pf(offer, type, "Rare", null, vars)])[0];
+        CardReasons pactsFew = Path("CARD.PACTS_END", "Attack", null, Pf("EXH1", "Skill"), Pf("EXH2", "Skill"), Pf("PLAIN", "Skill"), Pf("B", "Skill", "Basic", "Exhaust")),
+            pactsKeyword = Path("CARD.PACTS_END", "Attack", null, Pf("EXH1", "Skill"), Pf("EXH2", "Skill"), Pf("EXH3", "Skill"), Pf("K", "Skill", "Common", "Exhaust")),
+            pactsEnough = Path("CARD.PACTS_END", "Attack", null, Pf("EXH1", "Skill"), Pf("EXH2", "Skill"), Pf("EXH3", "Skill"), Pf("EXH1", "Skill"));
+        Check("pactsend: 3 non-Basic exhausters (a Basic Exhaust card and a plain one do not count) gives no mark and the draft line",
+            pactsFew is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewExhaustLine } &&
+            PickReasons.FewExhaustLine == "not enough exhaust in your deck to turn it on" && PickReasons.PactsEndExhausters == 4 &&
+            Words(pactsFew) == "[gold]CARD.PACTS_END[/gold]: not enough exhaust in your deck to turn it on");
+        Check("pactsend: 4 exhausters (the Exhaust keyword counts, so does a repeat copy) leave it as it was; other cards are untouched",
+            pactsKeyword.State != PickState.FewCostly && pactsEnough.State != PickState.FewCostly &&
+            PickReasons.ExhaustWords(PickReasons.PactsEnd, 4) == null && PickReasons.ExhaustWords(PickReasons.PactsEnd, 3) != null &&
+            PickReasons.ExhaustWords("CARD.HEADBUTT", 0) == null);
+        CardReasons stoke0 = Path("CARD.STOKE", "Skill", null, Pf("PLAIN", "Skill")),
+            stokeGreen = Path("CARD.STOKE", "Skill", null, Pf("PLAIN", "Skill"), Pf("RUPTURE", "Power")),
+            stoke1 = Path("CARD.STOKE", "Skill", null, Pf("CARD.STOKE", "Skill")),
+            stoke2 = Path("CARD.STOKE", "Skill", null, Pf("CARD.STOKE", "Skill"), Pf("CARD.STOKE", "Skill")),
+            stoke3 = Path("CARD.STOKE", "Skill", null, Pf("CARD.STOKE", "Skill"), Pf("CARD.STOKE", "Skill"), Pf("CARD.STOKE", "Skill"));
+        Check("stoke: the first copy is yellow with its own line; a held copy is as before; a third gets no mark",
+            stoke0 is { State: PickState.AlwaysGood, Green: false, Detail: "swaps junk for random cards, good or bad" } &&
+            Words(stoke0) == "[gold]CARD.STOKE[/gold]: swaps junk for random cards, good or bad" &&
+            stoke1.State != PickState.AlwaysGood && stoke2.State != PickState.AlwaysGood && stoke3.State == PickState.Plain);
+        Check("stoke: a green it earns otherwise stays green",
+            PickReasons.Judge("CARD.STOKE", [], ["multi"], false, true, false, true, 1, firstCopyLine: "l").State == PickState.Need &&
+            PickReasons.Judge("CARD.STOKE", [], [], false, true, false, true, 1, firstCopyLine: "l").State == PickState.AlwaysGood);
+        Dictionary<string, int> tearVars = new() { ["Damage"] = 5, ["Repeat"] = 1, ["CalculatedHits"] = 1, ["CalculationBase"] = 0, ["CalculationExtra"] = 1 };
+        CardReasons tear1 = Path("CARD.TEAR_ASUNDER", "Attack", tearVars, Pf("RUPTURE", "Power")),
+            tear2 = Path("CARD.TEAR_ASUNDER", "Attack", tearVars, Pf("RUPTURE", "Power"), Pf("CARD.TEAR_ASUNDER", "Attack", "Rare", null, tearVars)),
+            tearNone = Path("CARD.TEAR_ASUNDER", "Attack", tearVars, Pf("PLAIN", "Skill")),
+            otherCalc = Path("CARD.TEAR_ASUNDER", "Attack", new Dictionary<string, int> { ["CalculatedHits"] = 1 }, Pf("RUPTURE", "Power"));
+        Check("tear asunder: its CalculatedHits plus Repeat vars make it multi-hit: green with Rupture, yellow for a second copy, nothing without a Strength maker",
+            tear1 is { State: PickState.PaysOff, Green: true } && tear2.State == PickState.SecondCopy && !tearNone.Green &&
+            PickReasons.GrowsPerHpLoss(true, true, true) && !PickReasons.GrowsPerHpLoss(true, true, false) &&
+            !PickReasons.GrowsPerHpLoss(false, true, true) && PickReasons.MultiHit(true, false, 0, true) && !PickReasons.MultiHit(true, false, 0));
+        Check("tear asunder: CalculatedHits alone (Barrage's kind) is not covered by this rule", !PickReasons.MultiHit(true, false, 0, PickReasons.GrowsPerHpLoss(true, true, false)));
+
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
         return ok ? 0 : 1;
     }

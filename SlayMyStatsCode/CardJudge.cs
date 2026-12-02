@@ -64,6 +64,11 @@ public static class CardJudge
         int costlyAttacks = cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost >= SolveLists.CostlyAttack);
         // Stampede counts Attacks costing 2 or more (owner, 2026-12-02), a lower bar than the big Attacks above.
         int stampedeAttacks = cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost >= PickReasons.StampedeAttackCost);
+        // Cards that fill the Exhaust Pile, for Pact's End: non-Basic, each copy counted, by the Exhaust keyword or a
+        // synergy row that makes exhaust (draft rule at PickReasons.PactsEnd).
+        HashSet<string> exhaustKeys = PickReasons.ExhaustKeys;
+        int exhausters = cards.Count(c => c.Rarity != "Basic" &&
+            (c.Has("Exhaust") || (table != null && Synergy.Makers(table, [c.Item], exhaustKeys).Count > 0)));
         int ascension = run.Ascension;
         string? ring = run.Relics.FirstOrDefault(r => r.Id == PickReasons.RainbowRing)?.Name;
         string? planner = cards.FirstOrDefault(c => c.Id == PickReasons.MasterPlanner)?.Name;
@@ -125,7 +130,8 @@ public static class CardJudge
                 Synergy.Makers(table, owned, new HashSet<string> { PickReasons.StrengthKey })
                     .Where(m => !PickReasons.TemporaryStrength.Contains(m.Id)).ToList();
             bool strengthSolve = strengthMakers.Count > 0 &&
-                PickReasons.MultiHit(card.Is("Attack"), card.CostsX, card.Vars.GetValueOrDefault("HitCount"));
+                PickReasons.MultiHit(card.Is("Attack"), card.CostsX, card.Vars.GetValueOrDefault("HitCount"),
+                    PickReasons.GrowsPerHpLoss(card.Is("Attack"), card.HasVar("CalculatedHits"), card.HasVar("Repeat")));
             IReadOnlyList<string> needs = solves?.Solved(character, id, act, deck, relics,
                 table != null && Synergy.StarShort(table, held), addedAttacks) ?? [];
             if (SolveLists.NeedsPlainBlock(card.GainsBlock, addedBlock)) needs = [.. needs, SolveLists.PlainBlock];
@@ -224,7 +230,8 @@ public static class CardJudge
                 deck.Count(c => c == id),
                 strengthSolve, PickReasons.SituationalLines.GetValueOrDefault(id),
                 PickReasons.FetchLittleWords(solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching, wellBuilt),
-                fewCostly: PickReasons.CostlyWords(id, stampedeAttacks)), strikes, curses, costly, cards.Count);
+                fewCostly: PickReasons.CostlyWords(id, stampedeAttacks) ?? PickReasons.ExhaustWords(id, exhausters),
+                firstCopyLine: deck.Contains(id) ? null : PickReasons.FirstCopyLines.GetValueOrDefault(id)), strikes, curses, costly, cards.Count);
         }).ToList();
     }
 }
