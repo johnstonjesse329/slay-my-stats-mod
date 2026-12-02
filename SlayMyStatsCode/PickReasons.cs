@@ -422,9 +422,11 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
 /// <summary>The card suggestions: each offered card's state, and the words of the tip.</summary>
 public static class PickReasons
 {
-    /// <summary>Things nearly every deck has, so sharing one is no reason to pick a card.</summary>
+    /// <summary>Things nearly every deck has, so sharing one is no reason to pick a card. "aim" comes with the Fool's
+    /// starting Song Bow, so it never feeds a Shot card (owner, 2026-12-01, Quick Shot "only 1 card in your deck
+    /// feeds it" with nothing to get arrows back: "Yes, fix aim").</summary>
     public static readonly IReadOnlySet<string> NotALink =
-        new HashSet<string> { "attacks", "power:Vigor", "zero-cost", "zero-cost attacks", "stretch" };
+        new HashSet<string> { "attacks", "power:Vigor", "zero-cost", "zero-cost attacks", "stretch", "aim" };
 
     /// <summary>
     /// Things a card is better with but works without (Strength, Focus, orb slots), so lacking them never makes a
