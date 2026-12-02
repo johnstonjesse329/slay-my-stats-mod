@@ -179,7 +179,9 @@ public static class CardJudge
                 PickReasons.UproarWords(id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar)) ?? solves?.DrawWords(id, deck, relics),
                 PickReasons.FewSummons(id, summonCards),
                 PickReasons.EnergyWords(id, solves?.OnList("energy", id) ?? false, costly),
-                solves?.IsStrong(id) ?? false,
+                // A strong energy card is green for the first copy only, as other strong cards are (owner, 2026-12-02: "Yes,
+                // apply it"; winners hold two of most energy cards no more often than of other cards). A held one is yellow.
+                (solves?.IsStrong(id) ?? false) && !deck.Contains(id),
                 table != null ? Synergy.Users(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1,
                 PickReasons.SummonEnergyWords(card.HasVar("Summon"), energyPerTurn),
                 table != null ? Synergy.FeederCards(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1,

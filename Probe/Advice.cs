@@ -920,6 +920,7 @@ public static class Advice
             PickReasons.Judge("Invoke", [], [], false, true, false, true, 1, energy: "e") is { Green: false, Detail: "e" } &&
             PickReasons.Judge("Borrowed", [], [], false, true, true, true, 1, energy: "e", energyStrong: true) is { Green: true, State: PickState.Strong, Detail: "e" } &&
             PickReasons.Judge("Borrowed", [], [], false, true, true, true, 3, energy: "e", energyStrong: true).Green &&
+            PickReasons.Judge("Borrowed", [], [], false, true, true, true, 3, energy: "e", energyStrong: false, heldCopy: true) is { Green: false, State: PickState.AlwaysGood, Detail: "e" } &&
             PickReasons.Judge("Invoke", ["x"], [], false, true, false, true, 1, energy: "e").State == PickState.PaysOff &&
             PickReasons.Judge("Invoke", [], ["draw"], false, true, false, true, 1, energy: "e").State == PickState.Need &&
             PickReasons.Judge("Invoke", [], [], false, true, false, true, 1, energy: "e", manyCopies: true).State == PickState.Plain &&
