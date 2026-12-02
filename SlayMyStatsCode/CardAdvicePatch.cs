@@ -99,6 +99,9 @@ public static class CardAdvicePatch
         int thinLevel = PickReasons.ThinLevel(strikes, curses);
         int costly = me.Deck.Cards.Count(c => !c.EnergyCost.CostsX && c.EnergyCost.Canonical >= PickReasons.FreePlayCost);
         int addedAttacks = me.Deck.Cards.Count(c => c.Type == CardType.Attack && c.Rarity != CardRarity.Basic);
+        (double Took, double Winners)? recent = LiveRun.RecentDamage(SolveLists.HurtFights);
+        // A relic that makes one orb as the fight starts is not a source of that orb.
+        List<SynergyItem> sources = held.Where(h => !PickReasons.StartOnly.Contains(h.Id)).ToList();
         return new Judged(act, cards.Select(card =>
         {
             string id = card.Id.ToString();
@@ -106,6 +109,7 @@ public static class CardAdvicePatch
                 table != null && Synergy.StarShort(table, held), addedAttacks) ?? [];
             if (SolveLists.NeedsPlainBlock(card.GainsBlock, addedBlock)) needs = [.. needs, SolveLists.PlainBlock];
             else if (SolveLists.NeedsMoreBlock(card.GainsBlock, blockCards)) needs = [.. needs, SolveLists.FewBlock];
+            else if (card.GainsBlock && SolveLists.TakingDamage(recent)) needs = [.. needs, SolveLists.HurtKey(recent!.Value)];
             Synergy? links = table != null ? LiveRun.Synergy(table, card, PickReasons.NotALink) : null;
             // A card that pays out on the kill also pairs with what grows its own hit.
             IReadOnlyList<string> with = PickReasons.With(links)
@@ -155,7 +159,8 @@ public static class CardAdvicePatch
                 thinLevel > 0 && PickReasons.Thinners.Contains(id), thinLevel > 1,
                 PickReasons.AlwaysLine(id, costly, me.Deck.Cards.Any(c => c.EnergyCost.CostsX)),
                 table != null && LiveRun.Item(card) is { } eater && PickReasons.Hungry.TryGetValue(id, out var hungry)
-                    ? PickReasons.HungryWords(id, Synergy.MakerCount(table, eater, held, hungry.Key)) : null), strikes, curses, costly, me.Deck.Cards.Count()));
+                    ? PickReasons.HungryWords(id, Synergy.MakerCount(table, eater, sources, hungry.Key)) : null,
+                PickReasons.EnoughBlockWords(card.GainsBlock, needs, blockCards)), strikes, curses, costly, me.Deck.Cards.Count()));
         }).ToList());
     }
 

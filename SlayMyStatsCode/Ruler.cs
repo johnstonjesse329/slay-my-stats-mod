@@ -133,6 +133,22 @@ public static class Ruler
 
     public static int Tier(int ascension) => ascension >= Tough ? 1 : 0;
 
+    /// <summary>The damage taken over the last <paramref name="last"/> fights that can be read, and what winners
+    /// took on those same fights at that tier; null with fewer such fights. A fight is left out as the run strength
+    /// leaves it out: one died in, one Fur Coat may have shortened, one too few have won.</summary>
+    /// <param name="taken">The damage one fight cost the player it is read for.</param>
+    public static (double Took, double Winners)? Recent(IEnumerable<Fight> fights, RulerData demand,
+        Func<Fight, double> taken, int last)
+    {
+        List<(double Took, double Winners)> read = [];
+        foreach (Fight f in fights)
+            if (!f.Died && !f.PossibleFurCoat && demand.Encounters.TryGetValue(f.Encounter, out Encounter? d) &&
+                WinnersOf(f, d) is { } how)
+                read.Add((taken(f), how.Taken));
+        if (read.Count < last) return null;
+        return (read.TakeLast(last).Sum(r => r.Took), read.TakeLast(last).Sum(r => r.Winners));
+    }
+
     /// <summary>The line a fight reads against, or null if too few have won it at its tier.</summary>
     public static Line? WinnersOf(Fight fight, Encounter encounter)
     {

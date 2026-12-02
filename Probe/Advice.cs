@@ -28,8 +28,11 @@ public static class Advice
     /// upgraded card and @2 after an offered card is its energy cost (1 when left off); names are the ids, as there
     /// is no game here to ask.</summary>
     public static int Preview(string solvesFile, string synergyFile, string character, string owned, string offered,
-        int act = 1, int ascension = 0, string? cardDataFile = null, int floor = 0)
+        int act = 1, int ascension = 0, string? cardDataFile = null, int floor = 0, string? recentDamage = null)
     {
+        // The damage of the last fights and what winners took on them, as "took/winners"; the game reads it from the run.
+        (double, double)? recent = recentDamage?.Split('/') is [var took, var winners]
+            ? (double.Parse(took), double.Parse(winners)) : null;
         // Card types and costs come from the site's card_data.json when given; without it the two rules that need
         // them (no costly attack, cheap with attacks) are left out.
         JsonObject? cardData = cardDataFile == null ? null : JsonNode.Parse(File.ReadAllText(cardDataFile))!.AsObject();
@@ -45,7 +48,7 @@ public static class Advice
         List<CardReasons> judged = Judge(lists, table, cardData, character, have,
             offered.Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(text => (Item(text), text.Contains('@') ? int.Parse(text.Split('@')[1]) : 1)).ToList(),
-            act, ascension, floor);
+            act, ascension, floor, recent);
         foreach (CardReasons card in judged) Console.WriteLine($"{card.Name}: {card.State}");
         Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
         Console.WriteLine(PickReasons.Words(judged));
@@ -58,8 +61,10 @@ public static class Advice
     /// <param name="have">The deck and relics.</param>
     /// <param name="offered">Each offered card and its energy cost, used when card_data has no cost for it.</param>
     public static List<CardReasons> Judge(SolveLists? lists, JsonObject table, JsonObject? cardData, string character,
-        List<SynergyItem> have, IReadOnlyList<(SynergyItem Card, int Cost)> offered, int act, int ascension, int floor)
+        List<SynergyItem> have, IReadOnlyList<(SynergyItem Card, int Cost)> offered, int act, int ascension, int floor,
+        (double Took, double Winners)? recent = null)
     {
+        List<SynergyItem> sources = have.Where(h => !PickReasons.StartOnly.Contains(h.Id)).ToList();
         List<string> deck = have.Where(i => !i.Relic).Select(i => i.Id).ToList();
         List<string> relics = have.Where(i => i.Relic).Select(i => i.Id).ToList();
         int attacks = 0, costlyAttacks = 0;
@@ -93,6 +98,8 @@ public static class Advice
                 needs = [.. needs, SolveLists.PlainBlock];
             else if (cardData != null && SolveLists.NeedsMoreBlock(Blocks(card.Id), blockCards))
                 needs = [.. needs, SolveLists.FewBlock];
+            else if (cardData != null && Blocks(card.Id) && SolveLists.TakingDamage(recent))
+                needs = [.. needs, SolveLists.HurtKey(recent!.Value)];
             Synergy? links = Synergy.Of(table, character, card, have, PickReasons.NotALink);
             string? ring = have.FirstOrDefault(i => i.Id == PickReasons.RainbowRing)?.Name;
             int fed = Synergy.Feeders(table, card, have, PickReasons.Boost, PickReasons.NotALink);
@@ -136,7 +143,8 @@ public static class Advice
                 thinLevel > 0 && PickReasons.Thinners.Contains(card.Id), thinLevel > 1,
                 PickReasons.AlwaysLine(card.Id, costly, deck.Any(id => (bool)(cardData?[id]?["costsX"] ?? false))),
                 PickReasons.Hungry.TryGetValue(card.Id, out var hungry)
-                    ? PickReasons.HungryWords(card.Id, Synergy.MakerCount(table, card, have, hungry.Key)) : null), strikes, curses, costly, deck.Count());
+                    ? PickReasons.HungryWords(card.Id, Synergy.MakerCount(table, card, sources, hungry.Key)) : null,
+                cardData == null ? null : PickReasons.EnoughBlockWords(Blocks(card.Id), needs, blockCards)), strikes, curses, costly, deck.Count());
         }).ToList();
     }
 
@@ -307,6 +315,22 @@ public static class Advice
             PickReasons.Words([PickReasons.Judge("A", ["y"], [], false, false, false, true, 2, hungry: "h")]).EndsWith("[gold]A[/gold]: h") &&
             !PickReasons.SkipIsGood(3, [new CardReasons("A", [], [], PickState.AlwaysGood)]) &&
             PickReasons.SkipIsGood(3, [new CardReasons("A", [], [], PickState.Gamble)]));
+        Check("block: taking 1.25x what winners take makes Block a need; enough Block is said on an unmarked Block card",
+            SolveLists.TakingDamage((50, 40)) && !SolveLists.TakingDamage((49, 40)) && !SolveLists.TakingDamage(null) &&
+            !SolveLists.TakingDamage((5, 0)) && SolveLists.HurtKey((41.4, 22.5)) == "hurt:41:22" &&
+            SolveLists.BlockNeed("hurt:41:22") && SolveLists.BlockNeed(SolveLists.PlainBlock) && !SolveLists.BlockNeed("damage") &&
+            PickReasons.SolveWords("hurt:41:22") == "41 damage taken in your last 3 fights, winners take 22" &&
+            PickReasons.Judge("A", [], ["hurt:41:22"], false, false, false, true, 3, lateCommon: true).State == PickState.Need &&
+            PickReasons.Words([PickReasons.Judge("A", [], ["hurt:41:22"], false, false, false, true, 2)])
+                .EndsWith("[gold]A[/gold]: 41 damage taken in your last 3 fights, winners take 22") &&
+            PickReasons.EnoughBlockWords(true, [], 9) == "9 Block cards in your deck already" &&
+            PickReasons.EnoughBlockWords(true, ["hurt:41:22"], 9) == null && PickReasons.EnoughBlockWords(false, [], 9) == null &&
+            PickReasons.Judge("A", [], [], false, true, false, true, 2, enoughBlock: "e") is { Green: false, State: PickState.EnoughBlock } &&
+            PickReasons.Judge("A", ["y"], [], false, true, false, true, 2, enoughBlock: "e").Green &&
+            PickReasons.Judge("A", [], [], false, true, false, true, 2, enoughBlock: "e", manyCopies: true).State == PickState.Plain &&
+            PickReasons.Words([new CardReasons("A", [], [], PickState.EnoughBlock, "e")]) == PickReasons.Nothing + "\n[gold]A[/gold]: e" &&
+            PickReasons.SkipIsGood(2, [new CardReasons("A", [], [], PickState.EnoughBlock, "e")]) &&
+            PickReasons.StartOnly.Contains("RELIC.CRACKED_CORE"));
         Check("block: a Block card that Exhausts does not count toward enough Block",
             SolveLists.CountsAsBlock(true, false) && !SolveLists.CountsAsBlock(true, true) &&
             !SolveLists.CountsAsBlock(false, false) &&

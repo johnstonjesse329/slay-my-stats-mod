@@ -154,6 +154,16 @@ public static class LiveRun
         CombatManager.Instance.CombatWon += OnCombatWon;
     }
 
+    /// <summary>What the local player took over the last fights against what winners took on them
+    /// (<see cref="Ruler.Recent"/>); null outside a run, without the stats file, or with too few fights.</summary>
+    public static (double Took, double Winners)? RecentDamage(int last)
+    {
+        if (Pack?.Data.Ruler is not { } demand || Record() is not { } run) return null;
+        int player = LocalPlayer();
+        return Ruler.Recent(Ruler.RunFights(run), demand,
+            f => f.Coop && player < f.Each.Length ? f.Each[player] : f.Taken, last);
+    }
+
     /// <summary>The run so far, as its run file would have it; null outside a run.</summary>
     public static RunRecord? Record()
     {

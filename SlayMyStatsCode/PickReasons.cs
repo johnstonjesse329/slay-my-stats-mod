@@ -162,6 +162,31 @@ public sealed class SolveLists
     /// <summary>The need a plain Block card fills while the deck holds few cards that gain Block; not a list in the file.</summary>
     public const string FewBlock = "fewBlock";
 
+    /// <summary>The need a Block card fills while the player takes more damage than winners do; not a list in the
+    /// file. In a card's needs it carries its two numbers (<see cref="HurtKey"/>).</summary>
+    public const string Hurt = "hurt";
+
+    // Draft numbers, for the owner to approve (owner, 2026-12-01, floor 30: "we should be checking defense card
+    // totals and damage taken to know that over the past 3 fights or so vs trend I guess"). The damage is read
+    // against what winners took on those same fights, not the player's own average. Over 3 fights, runs win less
+    // often the more they took against winners, steadily and with no clear step (act 2: 52% of runs won at
+    // 0.75-1x, 44% at 1-1.25x, 38% at 1.25-1.5x, 29% at 1.5-2x); 1.25x and up is 4 in 10 of those stretches.
+    public const int HurtFights = 3;
+    public const double HurtRatio = 1.25;
+
+    /// <summary>True when the player took at least <see cref="HurtRatio"/> times what winners took over the last
+    /// <see cref="HurtFights"/> fights; false with no fights to read.</summary>
+    public static bool TakingDamage((double Took, double Winners)? recent) =>
+        recent is { Winners: > 0 } r && r.Took >= r.Winners * HurtRatio;
+
+    /// <summary>The need of a Block card offered to a player who is taking damage, with the two numbers its line says.</summary>
+    public static string HurtKey((double Took, double Winners) recent) =>
+        $"{Hurt}:{Math.Round(recent.Took)}:{Math.Round(recent.Winners)}";
+
+    /// <summary>True for a need that keeps a late Common Block card from being called too late.</summary>
+    public static bool BlockNeed(string need) =>
+        need is PlainBlock or FewBlock || need.StartsWith(Hurt + ":", StringComparison.Ordinal);
+
     // Draft number, for the owner to approve (owner, 2026-12-01, act 3 with 5 Block cards in 28 after Pandora's Box:
     // "I had to transform all my strikes and defends so now I'm lacking block cards"): a card that gains Block fills
     // a need while the deck holds fewer than this many cards that gain Block, Basic ones included. A Silent starts
@@ -330,6 +355,8 @@ public enum PickState
     Thin,
     /// <summary>Worth a look in any deck, when nothing else marks it green (<see cref="PickReasons.AlwaysGood"/>; yellow).</summary>
     AlwaysGood,
+    /// <summary>A card that gains Block, offered to a deck that holds enough of them: a line in the tip, no mark.</summary>
+    EnoughBlock,
     /// <summary>A thinning card for a deck with plenty to thin away: a strong recommendation (green).</summary>
     ThinStrong,
 }
@@ -485,6 +512,26 @@ public static class PickReasons
     public const string HungryOne = "only 1 Lightning source in your deck";
     /// <summary>The line of a hungry card with too little behind it; null when it has enough, or nothing at all
     /// (then it is <see cref="PickState.Unfed"/>).</summary>
+    /// <summary>Relics that make something once, as a fight starts, and so are not a source of it (owner,
+    /// 2026-12-01, on Cracked Core and Voltaic: "it's 1 lightning at the start and that's it. It's not a source of
+    /// lightning").</summary>
+    public static readonly HashSet<string> StartOnly = ["RELIC.CRACKED_CORE"];
+
+    // Draft lines, for the owner to approve (owner, 2026-12-01, Charge Battery unmarked on floor 30 under "Nothing
+    // here synergizes with your deck.": "Incomplete - sufficient block too").
+    public const string EnoughBlockLine = "{0} Block cards in your deck already";
+    public const string HurtLine = "{0} damage taken in your last 3 fights, winners take {1}";
+
+    /// <summary>The line of an unmarked Block card when the deck needs no more Block; null for any other card.</summary>
+    /// <param name="blockCards">Deck cards that gain Block (<see cref="SolveLists.CountsAsBlock"/>).</param>
+    public static string? EnoughBlockWords(bool gainsBlock, IReadOnlyList<string> needs, int blockCards) =>
+        gainsBlock && !needs.Any(SolveLists.BlockNeed) ? string.Format(EnoughBlockLine, blockCards) : null;
+
+    /// <summary>The words of a need: its fixed line, or the damage line with its numbers; null for one with no line.</summary>
+    public static string? SolveWords(string need) =>
+        need.Split(':') is [SolveLists.Hurt, var took, var winners] ? string.Format(HurtLine, took, winners) :
+        Solve.GetValueOrDefault(need);
+
     public static string? HungryWords(string id, int makers) =>
         !Hungry.TryGetValue(id, out var h) || makers <= 0 || makers >= h.Enough ? null :
         makers == 1 ? HungryOne : string.Format(HungryLine, makers);
@@ -571,7 +618,24 @@ public static class PickReasons
         bool xStarved = false, bool manyCopies = false, bool noPayoff = false, bool lateCommon = false,
         bool freePower = false, bool starStarved = false, bool forgeEarly = false,
         bool voidForm = false, bool situational = false, bool heldCopy = false, bool gamble = false,
-        bool thin = false, bool thinStrong = false, string? always = null, string? hungry = null)
+        bool thin = false, bool thinStrong = false, string? always = null, string? hungry = null,
+        string? enoughBlock = null)
+    {
+        CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
+            fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
+            forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry);
+        // An unmarked Block card says the deck has enough Block; a third copy says nothing.
+        return enoughBlock != null && !manyCopies && marked.State is PickState.Plain or PickState.TooLate && !marked.Green
+            ? new(name, [], [], PickState.EnoughBlock, enoughBlock) : marked;
+    }
+
+    private static CardReasons Mark(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
+        bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed, bool soft,
+        bool enough, int fed, bool noTarget, bool attackCheap, bool ownedPower,
+        bool xStarved, bool manyCopies, bool noPayoff, bool lateCommon,
+        bool freePower, bool starStarved, bool forgeEarly,
+        bool voidForm, bool situational, bool heldCopy, bool gamble,
+        bool thin, bool thinStrong, string? always, string? hungry)
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark (owner,
         // 2026-12-01: "It's definitely not too late for hidden gem. That's a speculative (risk) any time card").
@@ -629,7 +693,7 @@ public static class PickReasons
         // So does a deck short on multi-enemy damage (owner, 2026-12-01, Crush Under red on floor 27 after an
         // elite left him on 4 HP: "Not enough multi-enemy damage for millipede fight and I got beat up bad").
         if (lateCommon && needs.Count > 0 && with.Count == 0 &&
-            !needs.Any(n => n is SolveLists.PlainBlock or SolveLists.FewBlock or SolveLists.Multi))
+            !needs.Any(n => SolveLists.BlockNeed(n) || n == SolveLists.Multi))
             return new(name, [], [], PickState.TooLate);
         if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
         if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < FedSources)
@@ -734,6 +798,9 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.Thin).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, TooLateLine)))
             .ToList();
+        // Block the deck has enough of is said under whatever else there is to say, "nothing" included.
+        List<string> block = cards.Where(c => c.State == PickState.EnoughBlock).Select(c => Line(c.Name, c.Detail ?? "")).ToList();
+        if (block.Count > 0) return string.Join("\n", [.. lines.Count == 0 ? [Nothing] : lines, .. block]);
         return lines.Count == 0 ? Nothing : string.Join("\n", lines);
     }
 
@@ -743,7 +810,7 @@ public static class PickReasons
         if (card.With.Count > 0)
             parts.Add("synergizes with " + string.Join(", ", card.With.Take(MaxNames)) +
                       (card.With.Count > MaxNames ? $" +{card.With.Count - MaxNames}" : ""));
-        parts.AddRange(card.Solves.Where(Solve.ContainsKey).Select(gap => Solve[gap]));
+        parts.AddRange(card.Solves.Select(SolveWords).OfType<string>());
         return Line(card.Name, string.Join("; ", parts));
     }
 
