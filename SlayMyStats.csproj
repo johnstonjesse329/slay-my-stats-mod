@@ -37,6 +37,20 @@
         <Compile Remove="Probe/**"/>
     </ItemGroup>
 
+    <!-- The manifest id is how the site and the run analysis know a run came from this mod and not from a
+         gameplay mod: a run with only "SlayMyStats" loaded counts as unmodded. Renaming it would quietly turn
+         every later run into a modded one, so the build stops instead. -->
+    <Target Name="CheckManifestId" BeforeTargets="BeforeBuild">
+        <PropertyGroup>
+            <ManifestIdOk>$([System.Text.RegularExpressions.Regex]::IsMatch($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/$(MSBuildProjectName).json')), '"id"\s*:\s*"SlayMyStats"'))</ManifestIdOk>
+            <CodeIdOk>$([System.Text.RegularExpressions.Regex]::IsMatch($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/SlayMyStatsCode/MainFile.cs')), 'ModId\s*=\s*"SlayMyStats"'))</CodeIdOk>
+        </PropertyGroup>
+        <Error Text="$(MSBuildProjectName).json must keep &quot;id&quot;: &quot;SlayMyStats&quot;. Runs are told apart from modded runs by that id."
+               Condition="'$(ManifestIdOk)' != 'True'"/>
+        <Error Text="MainFile.ModId must stay &quot;SlayMyStats&quot;, the same as the manifest id."
+               Condition="'$(CodeIdOk)' != 'True'"/>
+    </Target>
+
     <Target Name="CheckDependencyPaths">
         <Error
                 Text=" Slay the Spire 2 data not found at path '$(Sts2DataDir)'"
