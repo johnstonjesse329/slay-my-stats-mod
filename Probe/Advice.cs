@@ -74,6 +74,8 @@ public static class Advice
         int addedBlock = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" &&
                                           (Blocks(id) || (lists?.OnList("block", id) ?? false)));
         int blockCards = deck.Count(Blocks);
+        int addedAttacks = cardData == null ? -1 : deck.Count(id => (string?)cardData[id]?["type"] == "Attack" &&
+                                                                    (string?)cardData[id]?["rarity"] != "Basic");
         int curses = deck.Count(id => PickReasons.ThinCurse((string?)cardData?[id]?["type"] == "Curse",
             cardData?[id]?["keywords"] is JsonArray keys && keys.Any(w => (string?)w == "Ethereal")));
         int strikes = deck.Count(id => (string?)cardData?[id]?["type"] != "Curse" && PickReasons.ThinTarget(id, false));
@@ -85,7 +87,7 @@ public static class Advice
             SynergyItem card = o.Card;
             int cost = o.Cost;
             IReadOnlyList<string> needs = lists?.Solved(character, card.Id, act, deck, relics,
-                Synergy.StarShort(table, have)) ?? [];
+                Synergy.StarShort(table, have), addedAttacks) ?? [];
             if (cardData != null && SolveLists.NeedsPlainBlock(Blocks(card.Id), addedBlock))
                 needs = [.. needs, SolveLists.PlainBlock];
             else if (cardData != null && SolveLists.NeedsMoreBlock(Blocks(card.Id), blockCards))
@@ -122,7 +124,9 @@ public static class Advice
                 PickReasons.LateCommon((string?)cardData?[card.Id]?["rarity"] == "Common", floor),
                 PickReasons.FreePower((string?)cardData?[card.Id]?["type"] == "Power", sly, fed),
                 Synergy.StarStarved(table, card, have, (int)(cardData?[card.Id]?["stars"] ?? 0),
-                    SolveLists.StarsPerMaker) || Synergy.FocusEarly(table, card, have, SolveLists.FocusCommitted),
+                    SolveLists.StarsPerMaker) || Synergy.FocusEarly(table, card, have, SolveLists.FocusCommitted) ||
+                    (PickReasons.FocusLosers.Contains(card.Id) &&
+                     Synergy.OrbBuild(table, card, have, SolveLists.FocusCommitted)),
                 Synergy.ForgeEarly(table, card, have, SolveLists.ForgeCommitted),
                 card.Id == PickReasons.VoidForm && costly > 0,
                 PickReasons.Situational.Contains(card.Id),
@@ -362,6 +366,9 @@ public static class Advice
             Early("HEMO", 1, "CINDER", "FEED", "RAMP") == "" && Early("HEMO", 1, "HEMO", "HEMO", "HEMO") == "");
         Check("attack: closed in acts 2 and 3, and a card off the list never fills it",
             Early("HEMO", 2) == "" && Early("HEMO", 3) == "" && Early("STRIKE") == "");
+        Check("attack: with card types known, any added Attack counts toward the 3, a listed one or not",
+            string.Join(",", early.Solved("IRONCLAD", "HEMO", 1, ["CINDER"], [], addedAttacks: 2)) == "attack" &&
+            string.Join(",", early.Solved("IRONCLAD", "HEMO", 1, [], [], addedAttacks: 3)) == "");
         Check("attack: the list is no gap, leaves no card listed, and a file without it still loads",
             !SolveLists.Gaps.Contains("attack") && early.OnList("attack", "HEMO") && !early.Listed("HEMO") &&
             !SolveLists.Soft("attack", 1, 0) && !lists.OnList("attack", "HEMO") &&

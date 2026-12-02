@@ -95,11 +95,12 @@ public static class CardAdvicePatch
         int strikes = me.Deck.Cards.Count(c => c.Type != CardType.Curse && PickReasons.ThinTarget(c.Id.ToString(), false));
         int thinLevel = PickReasons.ThinLevel(strikes, curses);
         int costly = me.Deck.Cards.Count(c => !c.EnergyCost.CostsX && c.EnergyCost.Canonical >= PickReasons.FreePlayCost);
+        int addedAttacks = me.Deck.Cards.Count(c => c.Type == CardType.Attack && c.Rarity != CardRarity.Basic);
         return new Judged(act, cards.Select(card =>
         {
             string id = card.Id.ToString();
             IReadOnlyList<string> needs = Solves?.Solved(character, id, act, deck, relics,
-                table != null && Synergy.StarShort(table, held)) ?? [];
+                table != null && Synergy.StarShort(table, held), addedAttacks) ?? [];
             if (SolveLists.NeedsPlainBlock(card.GainsBlock, addedBlock)) needs = [.. needs, SolveLists.PlainBlock];
             else if (SolveLists.NeedsMoreBlock(card.GainsBlock, blockCards)) needs = [.. needs, SolveLists.FewBlock];
             Synergy? links = table != null ? LiveRun.Synergy(table, card, PickReasons.NotALink) : null;
@@ -139,7 +140,9 @@ public static class CardAdvicePatch
                 PickReasons.FreePower(card.Type == CardType.Power, card.Keywords.Contains(CardKeyword.Sly), fed),
                 table != null && LiveRun.Item(card) is { } spender && (Synergy.StarStarved(table, spender, held,
                     card.BaseStarCost, SolveLists.StarsPerMaker) ||
-                    Synergy.FocusEarly(table, spender, held, SolveLists.FocusCommitted)),
+                    Synergy.FocusEarly(table, spender, held, SolveLists.FocusCommitted) ||
+                    (PickReasons.FocusLosers.Contains(id) &&
+                     Synergy.OrbBuild(table, spender, held, SolveLists.FocusCommitted))),
                 table != null && LiveRun.Item(card) is { } forger &&
                 Synergy.ForgeEarly(table, forger, held, SolveLists.ForgeCommitted),
                 id == PickReasons.VoidForm && costly > 0,
