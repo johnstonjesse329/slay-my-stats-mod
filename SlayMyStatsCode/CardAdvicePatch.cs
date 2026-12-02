@@ -90,7 +90,8 @@ public static class CardAdvicePatch
             (c.GainsBlock || (Solves?.OnList("block", c.Id.ToString()) ?? false)));
         int blockCards = me.Deck.Cards.Count(c =>
             SolveLists.CountsAsBlock(c.GainsBlock, c.Keywords.Contains(CardKeyword.Exhaust)));
-        int curses = me.Deck.Cards.Count(c => c.Type == CardType.Curse);
+        int curses = me.Deck.Cards.Count(c =>
+            PickReasons.ThinCurse(c.Type == CardType.Curse, c.Keywords.Contains(CardKeyword.Ethereal)));
         int strikes = me.Deck.Cards.Count(c => c.Type != CardType.Curse && PickReasons.ThinTarget(c.Id.ToString(), false));
         int thinLevel = PickReasons.ThinLevel(strikes, curses);
         int costly = me.Deck.Cards.Count(c => !c.EnergyCost.CostsX && c.EnergyCost.Canonical >= PickReasons.FreePlayCost);

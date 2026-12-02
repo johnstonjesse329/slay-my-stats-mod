@@ -382,6 +382,10 @@ public static class PickReasons
     public const string ThinLine = "you still have {0}";
     // Owner, 2026-12-01: "2 curses and/or 4 or more strikes = strong recommendation and otherwise yellow unless
     // there's 1 or no strikes and we probably don't recommend it at that point".
+    /// <summary>True for a curse worth a card to get rid of. An Ethereal one leaves on its own (owner, 2026-12-01:
+    /// "Ascenders bane shouldn't count. Anything that removes itself (ethereal) isn't a curse we necessarily need to
+    /// remove via yet another card").</summary>
+    public static bool ThinCurse(bool curse, bool ethereal) => curse && !ethereal;
     public const int ThinStrongStrikes = 4;
     public const int ThinStrongCurses = 2;
     public const int ThinSoftStrikes = 2;
