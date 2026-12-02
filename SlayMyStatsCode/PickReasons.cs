@@ -382,7 +382,8 @@ public static class PickReasons
     // your deck like wither").
     // Wording settled by the owner, 2026-12-01: he added "- this helps remove them during combat", then cut it
     // ("we rely on the player to know what we mean with less text").
-    public const string ThinLine = "you still have {0}";
+    // Approved 2026-12-01: the owner picked "4 Strikes, 1 curse to remove in combat" ("We just want it super tight").
+    public const string ThinLine = "{0} to remove in combat";
     // Owner, 2026-12-01: "2 curses and/or 4 or more strikes = strong recommendation and otherwise yellow unless
     // there's 1 or no strikes and we probably don't recommend it at that point".
     /// <summary>True for a curse worth a card to get rid of. An Ethereal one leaves on its own (owner, 2026-12-01:
@@ -400,7 +401,7 @@ public static class PickReasons
         List<string> parts = [];
         if (strikes > 0) parts.Add(strikes == 1 ? "1 Strike" : $"{strikes} Strikes");
         if (curses > 0) parts.Add(curses == 1 ? "1 curse" : $"{curses} curses");
-        return string.Format(ThinLine, string.Join(" and ", parts));
+        return string.Format(ThinLine, string.Join(", ", parts));
     }
 
     /// <summary>Fills in the deck's own numbers for the lines that count something.</summary>
