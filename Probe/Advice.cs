@@ -71,8 +71,7 @@ public static class Advice
                     costlyAttacks++;
             }
         bool Blocks(string id) => cardData?[id]?["vars"]?["Block"] != null;
-        int addedBlock = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" &&
-                                          (Blocks(id) || (lists?.OnList("block", id) ?? false)));
+        int addedBlock = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" && Blocks(id));
         int blockCards = deck.Count(Blocks);
         int addedAttacks = cardData == null ? -1 : deck.Count(id => (string?)cardData[id]?["type"] == "Attack" &&
                                                                     (string?)cardData[id]?["rarity"] != "Basic");
@@ -341,8 +340,8 @@ public static class Advice
             PickReasons.PlannerFit(["x"], "Planner", false, false, 3).SequenceEqual(["x"]) &&
             PickReasons.PlannerFit(["x"], "Planner", true, true, 3).SequenceEqual(["x"]) &&
             PickReasons.PlannerFit(["x"], null, true, false, 3).SequenceEqual(["x"]));
-        Check("plain block: a Block card fills a need until the deck has added one",
-            SolveLists.NeedsPlainBlock(true, 0) && !SolveLists.NeedsPlainBlock(true, 1) &&
+        Check("plain block: a Block card fills a need until the deck has added 3",
+            SolveLists.NeedsPlainBlock(true, 2) && !SolveLists.NeedsPlainBlock(true, 3) &&
             !SolveLists.NeedsPlainBlock(false, 0) &&
             PickReasons.Judge("A", [], [SolveLists.PlainBlock], false, false, false, true, 1).State == PickState.Need);
         Check("few block: a Block card fills a need under 6 Block cards, late Commons included",
