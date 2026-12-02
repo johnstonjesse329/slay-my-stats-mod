@@ -33,8 +33,7 @@ public static class Advice
         // The last fights and what they cost winners, as "took/winners/turns/winnersTurns"; the game reads it from the run.
         RecentFights? recent = recentDamage?.Split('/') is [var took, var winners, var turns, var winTurns]
             ? new(double.Parse(took), double.Parse(winners), double.Parse(turns), double.Parse(winTurns)) : null;
-        // Card types and costs come from the site's card_data.json when given; without it the two rules that need
-        // them (no costly attack, cheap with attacks) are left out.
+        // Card types, costs, keywords and vars come from the site's card_data.json when given; without it they are unknown.
         JsonObject? cardData = cardDataFile == null ? null : JsonNode.Parse(File.ReadAllText(cardDataFile))!.AsObject();
         SolveLists? lists = SolveLists.Parse(File.ReadAllBytes(solvesFile));
         JsonObject table = JsonNode.Parse(File.ReadAllText(synergyFile))!.AsObject();
@@ -48,143 +47,34 @@ public static class Advice
                 Relic: id.StartsWith("RELIC.", StringComparison.Ordinal), Upgraded: id.EndsWith('+'), Roll: roll);
         }
         List<SynergyItem> have = owned.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Item).ToList();
-        List<CardReasons> judged = Judge(lists, table, cardData, character, have,
+        List<CardReasons> judged = Judge(lists, table, new CardCatalog(cardData), character, have,
             offered.Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(text => (Item(text), text.Contains('@') ? int.Parse(text.Split('@')[1]) : 1)).ToList(),
             act, ascension, floor, recent);
         foreach (CardReasons card in judged) Console.WriteLine($"{card.Name}: {card.State}");
         Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
         Console.WriteLine(PickReasons.Words(judged));
-        if (cardData == null) Console.WriteLine("(no card_data.json given: no-costly-attack and cheap-with-attacks rules not checked)");
+        if (cardData == null) Console.WriteLine("(no card_data.json given: card types, costs, keywords and vars are unknown)");
         return 0;
     }
 
-    /// <summary>What the suggestions say about each offered card for a deck and relics, as the mod judges a reward
-    /// screen in the game (CardAdvicePatch), with card facts read from card_data.json instead of the game.</summary>
-    /// <param name="have">The deck and relics.</param>
-    /// <param name="offered">Each offered card and its energy cost, used when card_data has no cost for it.</param>
     /// <summary>Cards whose target is all enemies, from the game code (TargetType.AllEnemies): card_data.json has no
-    /// target. Only these matter to the rules (Weak on all enemies); Doom and Poison cards all target enemies.</summary>
+    /// target. Only a fallback for cards the decompiled source has no class for (CardCatalog).</summary>
     public static readonly IReadOnlySet<string> AllEnemyTargets = new HashSet<string>
     {
         "CARD.DEATHBRINGER", "CARD.HAZE", "CARD.METEOR_SHOWER", "CARD.END_OF_DAYS", "CARD.NEGATIVE_PULSE", "CARD.OUTBREAK",
     };
 
-    public static List<CardReasons> Judge(SolveLists? lists, JsonObject table, JsonObject? cardData, string character,
+    /// <summary>The shared rules (<see cref="CardJudge"/>) over a deck and an offer given as ids, with card facts from
+    /// the catalog. The character's max energy is 3 for every playable character.</summary>
+    public static List<CardReasons> Judge(SolveLists? lists, JsonObject table, CardCatalog catalog, string character,
         List<SynergyItem> have, IReadOnlyList<(SynergyItem Card, int Cost)> offered, int act, int ascension, int floor,
-        RecentFights? recent = null)
+        RecentFights? recent = null, (double Took, double Winners)? actDamage = null)
     {
-        List<SynergyItem> sources = have.Where(h => !PickReasons.StartOnly.Contains(h.Id)).ToList();
-        List<string> deck = have.Where(i => !i.Relic).Select(i => i.Id).ToList();
-        List<string> relics = have.Where(i => i.Relic).Select(i => i.Id).ToList();
-        int attacks = 0, costlyAttacks = 0;
-        foreach (string id in deck)
-            if (cardData?[id] is { } data && (string?)data["type"] == "Attack")
-            {
-                attacks++;
-                if (!(bool)(data["costsX"] ?? false) && (int)(data["energy"] ?? 0) >= SolveLists.CostlyAttack)
-                    costlyAttacks++;
-            }
-        bool Blocks(string id) => cardData?[id]?["vars"]?["Block"] != null;
-        bool Exhausts(string id) => cardData?[id]?["keywords"] is JsonArray kw && kw.Any(w => (string?)w == "Exhaust");
-        int addedBlock = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" &&
-                                          SolveLists.CountsAsBlock(Blocks(id), Exhausts(id)));
-        int blockCards = deck.Count(Blocks);
-        bool Var(string id, string name) => cardData?[id]?["vars"]?[name] != null;
-        bool DoomOrPoison(string id) => SolveLists.AppliesDoomOrPoison(Var(id, "DoomPower") || Var(id, "PoisonPower"), true);
-        int addedAttacks = cardData == null ? -1 : deck.Count(id => SolveLists.CountsAsEarlyDamage(
-            (string?)cardData[id]?["rarity"] == "Basic", (string?)cardData[id]?["type"] == "Attack", DoomOrPoison(id)));
-        int curseCards = deck.Count(id => (string?)cardData?[id]?["type"] == "Curse");
-        int summonCards = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" && Var(id, "Summon"));
-        // Energy per turn as the game reads it: base 3, +1 per energy relic, the Energy var of each deck card (upgraded
-        // copies read varsUpgraded) averaged over a 5-card hand.
-        double CardEnergy(SynergyItem i) => (double?)cardData?[i.Id]?[i.Upgraded ? "varsUpgraded" : "vars"]?["Energy"] ?? 0;
-        double energyPerTurn = PickReasons.EnergyPerTurn(3, relics.Count(r => lists?.OnRelicList("energy", r) ?? false),
-            have.Where(i => !i.Relic).Select(i => (int)CardEnergy(i)), deck.Count);
-        List<string> worthFetching = have.Where(i => !i.Relic && PickReasons.WorthFetching(
-                (string?)cardData?[i.Id]?["rarity"] == "Basic", Exhausts(i.Id),
-                Synergy.IsPayoff(table, i, PickReasons.Boost, PickReasons.NotALink)))
-            .GroupBy(i => i.Id).Select(g => g.First().Name).ToList();
-        int curses = deck.Count(id => PickReasons.ThinCurse((string?)cardData?[id]?["type"] == "Curse",
-            cardData?[id]?["keywords"] is JsonArray keys && keys.Any(w => (string?)w == "Ethereal")));
-        int strikes = deck.Count(id => (string?)cardData?[id]?["type"] != "Curse" && PickReasons.ThinTarget(id, false));
-        int thinLevel = PickReasons.ThinLevel(strikes, curses);
-        int costly = deck.Count(id => cardData?[id] is { } data && !(bool)(data["costsX"] ?? false) &&
-                                      (int)(data["energy"] ?? 0) >= PickReasons.FreePlayCost);
-        return offered.Select(o =>
-        {
-            SynergyItem card = o.Card;
-            int cost = o.Cost;
-            IReadOnlyList<string> needs = lists?.Solved(character, card.Id, act, deck, relics,
-                Synergy.StarShort(table, have), addedAttacks) ?? [];
-            if (cardData != null && SolveLists.NeedsPlainBlock(Blocks(card.Id), addedBlock))
-                needs = [.. needs, SolveLists.PlainBlock];
-            else if (cardData != null && SolveLists.NeedsMoreBlock(Blocks(card.Id), blockCards))
-                needs = [.. needs, SolveLists.FewBlock];
-            else if (cardData != null && Blocks(card.Id) && SolveLists.WeakBlock(recent))
-                needs = [.. needs, SolveLists.HurtKey(recent!)];
-            if (SolveLists.WeakDamage(recent) && lists?.OnList(SolveLists.DamageList, card.Id) == true)
-                needs = [.. needs, SolveLists.SlowKey(recent!)];
-            Synergy? links = Synergy.Of(table, character, card, have, PickReasons.NotALink);
-            string? ring = have.FirstOrDefault(i => i.Id == PickReasons.RainbowRing)?.Name;
-            int fed = Synergy.Feeders(table, card, have, PickReasons.Boost, PickReasons.NotALink);
-            bool sly = cardData?[card.Id]?["keywords"] is JsonArray words && words.Any(w => (string?)w == "Sly");
-            bool unfed = Synergy.Unfed(table, card, have, PickReasons.Boost, PickReasons.NotALink)
-                && lists?.HitsAllAlone(card.Id, (string?)cardData?[card.Id]?["type"] == "Attack") != true;
-            string? planner = have.FirstOrDefault(i => i.Id == PickReasons.MasterPlanner)?.Name;
-            return PickReasons.Detailed(PickReasons.Judge(card.Name,
-                PickReasons.PlannerFit(PickReasons.RingFit(PickReasons.With(links)
-                    .Concat(lists?.KillHelpers(card.Id, have, table) ?? []).Distinct().ToList(), ring,
-                    (string?)cardData?[card.Id]?["type"] == "Power", (bool)(cardData?[card.Id]?["costsX"] ?? false),
-                    (int)(cardData?[card.Id]?["energy"] ?? cost), unfed), planner,
-                    (string?)cardData?[card.Id]?["type"] == "Skill", (bool)(cardData?[card.Id]?["costsX"] ?? false),
-                    (int)(cardData?[card.Id]?["energy"] ?? cost)),
-                needs,
-                lists?.Covered(card.Id, deck, relics) ?? false, lists?.Listed(card.Id) ?? false, cost >= 2,
-                Synergy.CanLink(table, card, PickReasons.NotALink), act,
-                unfed,
-                needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension,
-                    SolveLists.AppliesWeakToAll(AllEnemyTargets.Contains(card.Id), Var(card.Id, "WeakPower")))),
-                PickReasons.Enough(deck.Contains(card.Id), Synergy.Supply(table, links,
-                    have.Where(i => !i.Relic).ToList())) ||
-                (lists?.PlentyMulti(card.Id, deck, (string?)cardData?[card.Id]?["rarity"] == "Common") ?? false) ||
-                (lists?.AttackSurplus(card.Id, (string?)cardData?[card.Id]?["type"] == "Attack", deck, act) ?? false),
-                fed,
-                cardData != null && (lists?.NoTarget(card.Id, costlyAttacks) ?? false),
-                cardData != null && (lists?.CheapWithAttacks(card.Id, act, attacks, deck.Count) ?? false),
-                (string?)cardData?[card.Id]?["type"] == "Power" && deck.Contains(card.Id),
-                lists?.XStarved((bool)(cardData?[card.Id]?["costsX"] ?? false), deck, relics, card.Id) ?? false,
-                deck.Count(c => c == card.Id) >= PickReasons.CopiesPlenty,
-                Synergy.NoPayoff(table, card, have, PickReasons.Shiv),
-                PickReasons.LateCommon((string?)cardData?[card.Id]?["rarity"] == "Common", floor),
-                PickReasons.FreePower((string?)cardData?[card.Id]?["type"] == "Power", sly, fed),
-                Synergy.StarStarved(table, card, have, (int)(cardData?[card.Id]?["stars"] ?? 0),
-                    SolveLists.StarsPerMaker) || Synergy.FocusEarly(table, card, have, SolveLists.FocusCommitted) ||
-                    (PickReasons.FocusLosers.Contains(card.Id) &&
-                     Synergy.OrbBuild(table, card, have, SolveLists.FocusCommitted)),
-                Synergy.ForgeEarly(table, card, have, SolveLists.ForgeCommitted),
-                card.Id == PickReasons.VoidForm && costly > 0,
-                PickReasons.Situational.Contains(card.Id),
-                deck.Contains(card.Id),
-                PickReasons.Gambles.Contains(card.Id),
-                thinLevel > 0 && PickReasons.Thinners.Contains(card.Id), thinLevel > 1,
-                PickReasons.AlwaysLine(card.Id, costly, deck.Any(id => (bool)(cardData?[id]?["costsX"] ?? false))),
-                PickReasons.Hungry.TryGetValue(card.Id, out var hungry)
-                    ? PickReasons.HungryWords(card.Id, Synergy.MakerCount(table, card, sources, hungry.Key)) : null,
-                cardData == null ? null : PickReasons.EnoughBlockWords(Blocks(card.Id), needs, blockCards),
-                PickReasons.CurseWords(lists?.OnList(SolveLists.Cleanse, card.Id) ?? false, curseCards) ??
-                PickReasons.FetchWords(lists?.OnList(SolveLists.Fetch, card.Id) ?? false, worthFetching) ??
-                PickReasons.KindWords(card.Id, Synergy.OrbKinds(table, card, sources, PickReasons.OrbKinds)) ??
-                PickReasons.SlotWords(card.Id, Synergy.OrbCards(table, card, have), deck.Count(c => c == card.Id)),
-                PickReasons.OrbSlots.Contains(card.Id),
-                PickReasons.SlotPlentyWords(card.Id, Synergy.OrbCards(table, card, have), deck.Count(c => c == card.Id)),
-                (cardData == null ? null : PickReasons.UproarWords(card.Id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar))) ?? lists?.DrawWords(card.Id, deck, relics),
-                PickReasons.FewSummons(card.Id, summonCards),
-                PickReasons.EnergyWords(card.Id, lists?.OnList("energy", card.Id) ?? false, costly),
-                lists?.IsStrong(card.Id) ?? false,
-                Synergy.Users(table, card, have, PickReasons.Boost, PickReasons.NotALink),
-                PickReasons.SummonEnergyWords(Var(card.Id, "Summon"), energyPerTurn)), strikes, curses, costly, deck.Count());
-        }).ToList();
+        RunFacts run = new(character, 3, act, floor, ascension,
+            have.Where(i => !i.Relic).Select(i => catalog.Facts(i)).ToList(), have.Where(i => i.Relic).ToList(), table,
+            lists, actDamage, recent);
+        return CardJudge.Judge(run, offered.Select(o => catalog.Facts(o.Card, o.Cost)).ToList());
     }
 
     public static int SelfTest()

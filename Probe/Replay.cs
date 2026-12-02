@@ -9,7 +9,9 @@ namespace SlayMyStats.Probe;
 /// A test set for the card suggestions: the reward screens of the player's own runs that the ruler rates OP. For
 /// each one the deck and relics are rebuilt as they stood on that floor, today's rules judge the offered cards, and
 /// the answer is set against the card the player took. Disagreements are places to look, not proof either way; the
-/// player's picks never feed the suggestions themselves.
+/// player's picks never feed the suggestions themselves. The rules are the game's own: <see cref="CardJudge"/> is
+/// the code CardAdvicePatch runs, fed here from the run history and card data (<see cref="CardCatalog"/>), with the
+/// act's damage against winners and the recent fights read by <see cref="Ruler"/> as the top-bar panel reads them.
 /// </summary>
 public static class Replay
 {
@@ -29,7 +31,7 @@ public static class Replay
     private static readonly HashSet<string> Rewards = ["monster", "elite", "boss"];
 
     public static int Run(string solvesFile, string synergyFile, string cardDataFile, string packFile, string outFile,
-        IReadOnlyList<string> folders)
+        IReadOnlyList<string> folders, bool any = false)
     {
         SolveLists? lists = SolveLists.Parse(File.ReadAllBytes(solvesFile));
         JsonObject table = JsonNode.Parse(File.ReadAllText(synergyFile))!.AsObject();
@@ -42,6 +44,9 @@ public static class Replay
             return 1;
         }
 
+        CardCatalog catalog = new(cardData);
+        if (catalog.FromSource == 0)
+            Console.WriteLine("note: no decompiled card classes found (set SMST_CARD_SOURCE); GainsBlock and targets are approximated");
         int files = 0, solo = 0, wins = 0, op = 0, broken = 0;
         List<Screen> screens = [];
         foreach (string file in folders.SelectMany(f => Directory.EnumerateFiles(f, "*.run")).Order())
@@ -51,19 +56,23 @@ public static class Replay
             RunRecord? record = JsonSerializer.Deserialize<RunRecord>(text);
             if (record?.Players is not { Count: 1 } || record.GameMode is not (null or "standard")) continue;
             solo++;
-            if (!record.Win) continue;
-            wins++;
-            List<Fight> fights = Ruler.RunFights(record);
-            if (Ruler.ReadRun(Ruler.ActReadings(fights, demand, f => f.Taken, min: Ruler.ActMin), demand.Cuts)
-                is not { Op: true }) continue;
+            if (!any && !record.Win) continue;
+            if (record.Win) wins++;
+            if (!any)
+            {
+                List<Fight> fights = Ruler.RunFights(record);
+                if (Ruler.ReadRun(Ruler.ActReadings(fights, demand, f => f.Taken, min: Ruler.ActMin), demand.Cuts)
+                    is not { Op: true }) continue;
+            }
             op++;
             List<Screen>? found = Screens(Path.GetFileNameWithoutExtension(file), JsonNode.Parse(text)!.AsObject(),
-                lists, table, cardData);
+                record, lists, table, catalog, demand);
             if (found == null) broken++;
             else screens.AddRange(found);
         }
 
-        Console.WriteLine($"{files} run files, {solo} solo standard, {wins} won, {op} rated OP" +
+        Console.WriteLine($"{files} run files, {solo} solo standard, {wins} won, " +
+                          (any ? $"{op} replayed (any result)" : $"{op} rated OP") +
                           (broken > 0 ? $" ({broken} left out: the deck could not be rebuilt)" : ""));
         Report(screens);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outFile))!);
@@ -79,8 +88,8 @@ public static class Replay
 
     /// <summary>The run's combat reward screens, judged; null when undoing the run's logged changes from the final
     /// deck does not end at a starter deck, so the decks in between can't be trusted.</summary>
-    private static List<Screen>? Screens(string name, JsonObject run, SolveLists lists, JsonObject table,
-        JsonObject cardData)
+    private static List<Screen>? Screens(string name, JsonObject run, RunRecord record, SolveLists lists,
+        JsonObject table, CardCatalog catalog, RulerData demand)
     {
         JsonObject player = run["players"]![0]!.AsObject();
         string character = ((string)player["character"]!).Split('.')[^1];
@@ -134,11 +143,26 @@ public static class Replay
 
             if (stats["card_choices"] is not JsonArray choices || choices.Count == 0 ||
                 !Rewards.Contains((string?)point["map_point_type"] ?? "")) continue;
-            List<SynergyItem> have = deck.Select(c => Item(c)).Concat(relics.Where(r => r.Floor < at)
+            List<(string Id, int Floor)> heldRelics = relics.Where(r => r.Floor < at).ToList();
+            List<SynergyItem> have = deck.Select(c => Item(c)).Concat(heldRelics
                 .Select(r => new SynergyItem(r.Id, r.Id[(r.Id.IndexOf('.') + 1)..], Relic: true))).ToList();
             List<Held> offered = choices.Select(c => Card(c!["card"]!)).ToList();
-            List<CardReasons> judged = Advice.Judge(lists, table, cardData, character, have,
-                offered.Select(c => (Item(c), (int)(cardData[c.Id]?["energy"] ?? 1))).ToList(), act, ascension, at);
+
+            // The run as the game's record has it on this reward screen: every floor up to this one.
+            RunRecord sofar = new()
+            {
+                InProgress = true,
+                GameMode = record.GameMode,
+                Ascension = record.Ascension,
+                Players = [new RunPlayer { Relics = heldRelics.Select(r => new RunRelic { Id = r.Id, Floor = r.Floor }).ToList() }],
+                Acts = record.Acts!.Select((a, i) => a.Take(Math.Max(0, Math.Min(a.Count, at - record.Acts!.Take(i).Sum(x => x.Count)))).ToList())
+                    .Where(a => a.Count > 0).ToList(),
+            };
+            (double, double)? actDamage = Strength.Of(sofar, demand, act - 1, 0) is { } strength && strength.Current.Act == act - 1
+                ? (strength.Current.Taken, strength.Current.WinTaken) : null;
+            RecentFights? recent = Ruler.Recent(Ruler.RunFights(sofar), demand, f => f.Taken, SolveLists.HurtFights);
+            List<CardReasons> judged = Advice.Judge(lists, table, catalog, character, have,
+                offered.Select(c => (Item(c), 1)).ToList(), act, ascension, at, recent, actDamage);
             screens.Add(new Screen(name, character, ascension, act, at, judged.Select(j => j.Name).ToList(),
                 judged.Select(j => j.State).ToList(), choices.Select(c => (bool)c!["was_picked"]!).ToList(),
                 PickReasons.SkipIsGood(act, judged)));
@@ -146,7 +170,7 @@ public static class Replay
 
         // What is left is the deck the run began with. The log misses a change when a card added later is still
         // there or a card is missing; a starter deck is all Basic cards, give or take what the first floor adds.
-        if (lost || deck.Count(c => (string?)cardData[c.Id]?["rarity"] != "Basic") > 2) return null;
+        if (lost || deck.Count(c => catalog.Facts(Item(c)).Rarity != "Basic") > 2) return null;
         screens.Reverse();
         return screens;
     }
