@@ -315,6 +315,8 @@ public enum PickState
     Gamble,
     /// <summary>Nothing else marks it, but it turns a weak card the deck still holds into a better one (yellow).</summary>
     Thin,
+    /// <summary>A thinning card for a deck with plenty to thin away: a strong recommendation (green).</summary>
+    ThinStrong,
 }
 
 /// <summary>Why an offered card might be picked: the deck's cards and relics it links with, and the needs it fills.</summary>
@@ -323,7 +325,7 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
 {
     public int Count => With.Count + Solves.Count;
 
-    public bool Green => State is PickState.Need or PickState.PaysOff;
+    public bool Green => State is PickState.Need or PickState.PaysOff or PickState.ThinStrong;
 }
 
 /// <summary>The card suggestions: each offered card's state, and the words of the tip.</summary>
@@ -378,6 +380,14 @@ public static class PickReasons
     // cards faster when you still have basic strikes, curses, or fight enemies where they put damaging cards into
     // your deck like wither").
     public const string ThinLine = "you still have {0}";
+    // Owner, 2026-12-01: "2 curses and/or 4 or more strikes = strong recommendation and otherwise yellow unless
+    // there's 1 or no strikes and we probably don't recommend it at that point".
+    public const int ThinStrongStrikes = 4;
+    public const int ThinStrongCurses = 2;
+    public const int ThinSoftStrikes = 2;
+    /// <summary>How much a deck wants a thinning card: 2 strong (green), 1 soft (yellow), 0 not at all.</summary>
+    public static int ThinLevel(int strikes, int curses) =>
+        strikes >= ThinStrongStrikes || curses >= ThinStrongCurses ? 2 : strikes >= ThinSoftStrikes ? 1 : 0;
     public static string ThinWords(int strikes, int curses)
     {
         List<string> parts = [];
@@ -389,7 +399,7 @@ public static class PickReasons
     /// <summary>Fills in the deck's own numbers for the lines that count something.</summary>
     public static CardReasons Detailed(CardReasons found, int strikes, int curses, int costly) => found.State switch
     {
-        PickState.Thin => found with { Detail = ThinWords(strikes, curses) },
+        PickState.Thin or PickState.ThinStrong => found with { Detail = ThinWords(strikes, curses) },
         PickState.FreePlays => found with { Detail = FreePlaysWords(costly) },
         _ => found,
     };
@@ -458,8 +468,10 @@ public static class PickReasons
     /// <param name="manyCopies">The deck already holds <see cref="CopiesPlenty"/> copies of it: no mark.</param>
     /// <param name="situational">Only works under a play condition (<see cref="Situational"/>): green becomes yellow.</param>
     /// <param name="gamble">A gamble at any time (<see cref="Gambles"/>): always yellow.</param>
-    /// <param name="thin">A thinning card (<see cref="Thinners"/>) offered to a deck that still holds a Strike or a
-    /// curse (<see cref="ThinTarget"/>): yellow when nothing else marks it.</param>
+    /// <param name="thin">A thinning card (<see cref="Thinners"/>) offered to a deck with something to thin away
+    /// (<see cref="ThinLevel"/> 1 or 2): yellow when nothing else marks it.</param>
+    /// <param name="thinStrong">With <paramref name="thin"/>, the deck has plenty to thin away
+    /// (<see cref="ThinLevel"/> 2): green unless something else already makes it green.</param>
     /// <param name="heldCopy">The deck already holds a copy: green becomes yellow.</param>
     /// <param name="starStarved">A Star-cost card with too few Star makers behind it (<see cref="Synergy.StarStarved"/>): no mark.</param>
     /// <param name="forgeEarly">A Forge card in a deck that does not lean on Forge yet (<see cref="Synergy.ForgeEarly"/>):
@@ -473,7 +485,7 @@ public static class PickReasons
         bool xStarved = false, bool manyCopies = false, bool noPayoff = false, bool lateCommon = false,
         bool freePower = false, bool starStarved = false, bool forgeEarly = false,
         bool voidForm = false, bool situational = false, bool heldCopy = false, bool gamble = false,
-        bool thin = false)
+        bool thin = false, bool thinStrong = false)
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark (owner,
         // 2026-12-01: "It's definitely not too late for hidden gem. That's a speculative (risk) any time card").
@@ -484,9 +496,11 @@ public static class PickReasons
         // A green card drops to a soft recommendation when it only works under a play condition, or when the deck
         // already holds one (owner, 2026-12-01: "Yellow for both I think").
         if (!found.Green)
-            return thin && !manyCopies && found.State is PickState.Plain or PickState.TooLate
-                ? new(name, [], [], PickState.Thin)
-                : found;
+        {
+            if (!thin || manyCopies) return found;
+            if (thinStrong) return new(name, [], [], PickState.ThinStrong);
+            return found.State is PickState.Plain or PickState.TooLate ? new(name, [], [], PickState.Thin) : found;
+        }
         if (situational) return new(name, [], [], PickState.Situational);
         return heldCopy ? new(name, [], [], PickState.SecondCopy) : found;
     }
@@ -614,6 +628,7 @@ public static class PickReasons
     {
         List<CardReasons> cards = offered.ToList();
         List<string> lines = cards.Where(c => c.Green && c.Count > 0).OrderByDescending(c => c.Count).Select(Line)
+            .Concat(cards.Where(c => c.State == PickState.ThinStrong).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Speculative).Select(c => Line(c.Name, SpeculativeLine)))
             .Concat(cards.Where(c => c.State == PickState.Unfed).Select(c => Line(c.Name, UnfedLine)))
             .Concat(cards.Where(c => c.State == PickState.BarelyFed).Select(c => Line(c.Name, BarelyFedLine)))

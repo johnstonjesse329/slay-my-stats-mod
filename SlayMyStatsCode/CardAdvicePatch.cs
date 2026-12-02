@@ -92,7 +92,7 @@ public static class CardAdvicePatch
             SolveLists.CountsAsBlock(c.GainsBlock, c.Keywords.Contains(CardKeyword.Exhaust)));
         int curses = me.Deck.Cards.Count(c => c.Type == CardType.Curse);
         int strikes = me.Deck.Cards.Count(c => c.Type != CardType.Curse && PickReasons.ThinTarget(c.Id.ToString(), false));
-        bool thinTarget = strikes + curses > 0;
+        int thinLevel = PickReasons.ThinLevel(strikes, curses);
         int costly = me.Deck.Cards.Count(c => !c.EnergyCost.CostsX && c.EnergyCost.Canonical >= PickReasons.FreePlayCost);
         return new Judged(act, cards.Select(card =>
         {
@@ -144,13 +144,13 @@ public static class CardAdvicePatch
                 PickReasons.Situational.Contains(id),
                 deck.Contains(id),
                 PickReasons.Gambles.Contains(id),
-                thinTarget && PickReasons.Thinners.Contains(id)), strikes, curses, costly));
+                thinLevel > 0 && PickReasons.Thinners.Contains(id), thinLevel > 1), strikes, curses, costly));
         }).ToList());
     }
 
     private static Color? Outline(PickState state) => state switch
     {
-        PickState.Need or PickState.PaysOff => new Color(StsColors.green, NCardHighlight.gold.A),
+        PickState.Need or PickState.PaysOff or PickState.ThinStrong => new Color(StsColors.green, NCardHighlight.gold.A),
         PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.BarelyFed or
             PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin => NCardHighlight.gold,
         PickState.TooLate => NCardHighlight.red,
@@ -160,7 +160,7 @@ public static class CardAdvicePatch
     /// <summary>The outline's colour by name, as the help log keeps it; null where no outline is drawn.</summary>
     private static string? Mark(PickState state) => state switch
     {
-        PickState.Need or PickState.PaysOff => "green",
+        PickState.Need or PickState.PaysOff or PickState.ThinStrong => "green",
         PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.BarelyFed or
             PickState.NoTarget or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin => "yellow",
         PickState.TooLate => "red",
