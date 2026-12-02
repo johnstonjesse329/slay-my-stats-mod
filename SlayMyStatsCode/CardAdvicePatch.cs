@@ -166,7 +166,11 @@ public static class CardAdvicePatch
                 PickReasons.EnoughBlockWords(card.GainsBlock, needs, blockCards),
                 table != null && LiveRun.Item(card) is { } payer
                     ? PickReasons.KindWords(id, Synergy.OrbKinds(table, payer, sources, PickReasons.OrbKinds)) ??
-                      PickReasons.SlotWords(id, Synergy.OrbCards(table, payer, held)) : null), strikes, curses, costly, me.Deck.Cards.Count()));
+                      PickReasons.SlotWords(id, Synergy.OrbCards(table, payer, held), deck.Count(c => c == id)) : null,
+                PickReasons.OrbSlots.Contains(id),
+                table != null && LiveRun.Item(card) is { } slots
+                    ? PickReasons.SlotPlentyWords(id, Synergy.OrbCards(table, slots, held), deck.Count(c => c == id)) : null,
+                PickReasons.UproarWords(id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw))), strikes, curses, costly, me.Deck.Cards.Count()));
         }).ToList());
     }
 

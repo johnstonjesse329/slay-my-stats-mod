@@ -151,7 +151,10 @@ public static class Advice
                     ? PickReasons.HungryWords(card.Id, Synergy.MakerCount(table, card, sources, hungry.Key)) : null,
                 cardData == null ? null : PickReasons.EnoughBlockWords(Blocks(card.Id), needs, blockCards),
                 PickReasons.KindWords(card.Id, Synergy.OrbKinds(table, card, sources, PickReasons.OrbKinds)) ??
-                PickReasons.SlotWords(card.Id, Synergy.OrbCards(table, card, have))), strikes, curses, costly, deck.Count());
+                PickReasons.SlotWords(card.Id, Synergy.OrbCards(table, card, have), deck.Count(c => c == card.Id)),
+                PickReasons.OrbSlots.Contains(card.Id),
+                PickReasons.SlotPlentyWords(card.Id, Synergy.OrbCards(table, card, have), deck.Count(c => c == card.Id)),
+                cardData == null ? null : PickReasons.UproarWords(card.Id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw))), strikes, curses, costly, deck.Count());
         }).ToList();
     }
 
@@ -258,6 +261,18 @@ public static class Advice
             Synergy.OrbCards(defect, RC("HOTFIX"), [RC("ZAP"), RC("ZAP"), RC("COOL"), core]) == 4 &&
             PickReasons.SlotWords("CARD.CAPACITOR", 4) == "4 Orb cards in your deck" &&
             PickReasons.SlotWords("CARD.CAPACITOR", 3) == null && PickReasons.SlotWords("CARD.ZAP", 9) == null &&
+            PickReasons.SlotWords("CARD.CAPACITOR", 9, 1) != null && PickReasons.SlotWords("CARD.CAPACITOR", 9, 2) == null &&
+            PickReasons.SlotPlentyWords("CARD.CAPACITOR", 9, 2) == "situational, you already have 2" &&
+            PickReasons.SlotPlentyWords("CARD.CAPACITOR", 9, 1) == null && PickReasons.SlotPlentyWords("CARD.CAPACITOR", 3, 2) == null &&
+            PickReasons.Judge("A", [], [], false, true, false, true, 3, heldCopy: true, strong: "s", strongAgain: true).State == PickState.Strong &&
+            PickReasons.Judge("A", [], [], false, true, false, true, 3, heldCopy: true, strong: "s").State == PickState.SecondCopy &&
+            PickReasons.Judge("A", [], [], false, true, false, true, 3, manyCopies: true, plenty: "p") is { State: PickState.BarelyFed, Detail: "p" } &&
+            PickReasons.UproarWords("CARD.UPROAR", 3, 2, 1) == "only 2 big Attacks in your deck" &&
+            PickReasons.UproarWords("CARD.UPROAR", 3, 0, 0) == "no big Attacks in your deck" &&
+            PickReasons.UproarWords("CARD.UPROAR", 2, 0, 0) == null && PickReasons.UproarWords("CARD.UPROAR", 3, 3, 0) == null &&
+            PickReasons.UproarWords("CARD.UPROAR", 3, 0, 2) == null && PickReasons.UproarWords("CARD.CLAW", 3, 0, 0) == null &&
+            PickReasons.Judge("A", ["y"], [], false, false, false, true, 3, dicey: "d") is { State: PickState.BarelyFed, Detail: "d" } &&
+            PickReasons.Judge("A", [], [], false, true, false, true, 3, dicey: "d").State == PickState.Plain &&
             !Synergy.FocusEarly(defect, RC("DEFRAG"), [], 4) && !Synergy.FocusEarly(defect, RC("ZAP"), [], 4));
         Check("stars: a Star-cost card is starved once Star-cost cards outnumber Star makers, relics counted",
             Synergy.StarStarved(regent, RC("SMITH"), [RC("FALL"), RC("GAMMA"), RC("VEN"), right]) &&
