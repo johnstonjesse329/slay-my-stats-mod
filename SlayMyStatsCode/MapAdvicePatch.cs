@@ -13,19 +13,19 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// Path hints on the map screen, offered to the question mark in the top bar (<see cref="AdviceButton"/>). Nothing
 /// is said or drawn until the button is clicked. A click works out <see cref="PathHints"/> from the live run, puts the
 /// words in the tip, tints the outline of each elite ahead that is worth a warning, red or yellow, using the game's own
-/// card highlight colours, and colours the dots of the route with the most elites (<see cref="RouteColor"/>) and of
-/// the route with the fewest fights once health is a worry (<see cref="SafeColor"/>, which wins where the two share
-/// a step). The game
+/// card highlight colours, and colours the dots of the aggressive route with the most elites (<see cref="RouteColor"/>,
+/// red) and of the moderate route, the most elites that are not dangerous, which is always shown
+/// (<see cref="SafeColor"/>, green, which wins where the two share a step). The game
 /// tweens the outlines when the mouse moves over them, so the tints are set again every frame while the hints are on.
 /// A second click, a new map or closing the screen puts the act's colours back.
 /// </summary>
 [HarmonyPatch(typeof(NMapScreen), nameof(NMapScreen.SetMap))]
 public static class MapAdvicePatch
 {
-    /// <summary>The route's dots: the game's own light blue (<see cref="StsColors.blue"/>), which no warning uses.</summary>
-    internal static readonly Color RouteColor = StsColors.blue;
+    /// <summary>The aggressive route's dots (the most elites): the game's own red (<see cref="StsColors.red"/>).</summary>
+    internal static readonly Color RouteColor = StsColors.red;
 
-    /// <summary>The dots of the route with the fewest fights: the game's own green (<see cref="StsColors.green"/>).</summary>
+    /// <summary>The dots of the moderate route: the game's own green (<see cref="StsColors.green"/>).</summary>
     internal static readonly Color SafeColor = StsColors.green;
 
     /// <summary>The dots of the way to the nearest shop: the yellow the elite warnings and soft card marks use
@@ -117,13 +117,13 @@ public static class MapAdvicePatch
                 // An edge the screen has no dots for is skipped.
                 if (paths.TryGetValue((Coord(result.Route[i]), Coord(result.Route[i + 1])), out var edge))
                     dots.AddRange(edge);
-            for (int i = 0; paths != null && i + 1 < result.SafeRoute.Count; i++)
-                if (paths.TryGetValue((Coord(result.SafeRoute[i]), Coord(result.SafeRoute[i + 1])), out var edge))
+            for (int i = 0; paths != null && i + 1 < result.ModerateRoute.Count; i++)
+                if (paths.TryGetValue((Coord(result.ModerateRoute[i]), Coord(result.ModerateRoute[i + 1])), out var edge))
                     safeDots.AddRange(edge);
             for (int i = 0; paths != null && i + 1 < result.ShopRoute.Count; i++)
                 if (paths.TryGetValue((Coord(result.ShopRoute[i]), Coord(result.ShopRoute[i + 1])), out var edge))
                     shopDots.AddRange(edge);
-            // A shared step is drawn once: the easier route first, then the way to the shop.
+            // A shared step is drawn once: the moderate route first, then the way to the shop.
             shopDots.RemoveAll(safeDots.Contains);
             dots.RemoveAll(d => safeDots.Contains(d) || shopDots.Contains(d));
             tree = screen.GetTree();
@@ -156,7 +156,7 @@ public static class MapAdvicePatch
                 .Select(e => (At(e.Id).Row, At(e.Id).Col, e.Tint == HintTint.Red ? "red" : "yellow")).ToList();
             RunCheckpoint.EnsureLoaded();
             if (HelpLog.Map(state.TotalFloor, state.CurrentActIndex, ids.Select(At).ToList(), First(result.Route),
-                    First(result.SafeRoute), warned, First(result.ShopRoute)))
+                    First(result.ModerateRoute), warned, First(result.ShopRoute)))
                 RunCheckpoint.Save();
         }
         catch (Exception e)

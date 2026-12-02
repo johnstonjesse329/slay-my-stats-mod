@@ -87,12 +87,12 @@ public static class PathHintsTest
         Check("words: no elites ahead", Run("e2").Words == PathHints.NoElites && Run("e2").MostElites == 0);
         HintResult clearOfWorries = Run("o", graph: new HintGraph(
             [N("o", HintKind.Other, "e", "b"), N("e", HintKind.Elite, "b"), N("b", HintKind.Boss)], ["o"]));
-        Check("words: elites ahead, none to warn about", clearOfWorries.Words == PathHints.AllClear + "\nMost elites on one route: 1\nForks to a rest site on that route: 0");
+        Check("words: elites ahead, none to warn about", clearOfWorries.Words == PathHints.AllClear + "\nMost elites on one route: 1\nForks to a rest site on that route: 0\nSteadier route: 1 elites (rest sites: 0)");
         HintResult low1 = Run(null, hp: 30, max: 80, act: 1);
         Check("words: low, gap, rests and unavoidable, in that order",
             low1.Words == "HP 30/80: low for an elite\nNo card that hits all enemies\n" +
                           "2 of 3 elites ahead have a rest site before them\n1 elite ahead can't be avoided\n" +
-                          "Most elites on one route: 2\nForks to a rest site on that route: 0\nFewest fights on one route: 1 (rest sites: 1)");
+                          "Most elites on one route: 2\nForks to a rest site on that route: 0\nSteadier route: 1 elites (rest sites: 1)");
         Check("words: risky line uses the un-eased band",
             Lines(Run(null, hp: 45, act: 3))[0] == "HP 45/100: risky for an elite" &&
             Lines(Run("r", hp: 30, act: 3))[0] == "HP 30/100: low for an elite");
@@ -106,13 +106,14 @@ public static class PathHintsTest
             N("a", HintKind.Other, "e1"), N("e1", HintKind.Elite, "e2"), N("e2", HintKind.Elite, "b"), N("b", HintKind.Boss),
         ], ["a"]);
         Check("words: plural unavoidable",
-            Run(null, graph: twoStuck).Words == "2 elites ahead can't be avoided\nMost elites on one route: 2\nForks to a rest site on that route: 0");
+            Run(null, graph: twoStuck).Words == "2 elites ahead can't be avoided\nMost elites on one route: 2\nForks to a rest site on that route: 0\nSteadier route: 2 elites (rest sites: 0)");
         Check("words: a gap alone", Run("o", act: 2, graph: new HintGraph(
             [N("o", HintKind.Other, "e", "b"), N("e", HintKind.Elite, "b"), N("b", HintKind.Boss)], ["o"])).Words ==
-            "No card that hits all enemies\nMost elites on one route: 1\nForks to a rest site on that route: 0");
+            "No card that hits all enemies\nMost elites on one route: 1\nForks to a rest site on that route: 0\nSteadier route: 1 elites (rest sites: 0)");
 
         string R(HintResult r) => string.Join(",", r.Route);
         string Shop(HintResult r) => string.Join(",", r.ShopRoute);
+        string M(HintResult r) => string.Join(",", r.ModerateRoute);
         // From a: a far shop behind an enemy on the left, a nearer one behind a mystery room on the right.
         HintGraph shops = new(
         [
@@ -127,7 +128,7 @@ public static class PathHintsTest
             Shop(Run("s1", graph: shops, gold: 999)) == "" &&
             Run("a", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: shop in 2 steps") &&
             Run("q", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: a shop is the next step"));
-        // The owner's act 1 map: the nearest shop is off the most-elites route, another is one step later just off it.
+        // The most-elites (red) route has two elites with no rest between, so the shop ways follow the green route.
         HintGraph OffRoute(int extra) => new(
         [
             N("a", HintKind.Other, "e1", "e2"), N("e2", HintKind.Elite, "f"), N("f", HintKind.Fight, "s1"),
@@ -135,10 +136,18 @@ public static class PathHintsTest
             N("f2", HintKind.Fight, extra == 0 ? "s2" : "p", "e3"), N("p", HintKind.Fight, "s2"),
             N("s2", HintKind.Shop, "b"), N("e3", HintKind.Elite, "b"), N("b", HintKind.Boss),
         ], ["a"]);
-        Check("shop: a shop one step later that keeps to the most-elites route beats the nearest; two steps later does not",
-            R(Run(null, graph: OffRoute(0))) == "a,e1,q,f2,e3,b" &&
-            Shop(Run(null, graph: OffRoute(0), gold: 400)) == "a,e1,q,f2,s2" &&
+        Check("shop: the ways follow the green route; red is the dangerous double elite",
+            R(Run(null, graph: OffRoute(0))) == "a,e1,q,f2,e3,b" && M(Run(null, graph: OffRoute(0))) == "a,e2,f,s1,b" &&
+            Shop(Run(null, graph: OffRoute(0), gold: 400)) == "a,e2,f,s1" &&
             Shop(Run(null, graph: OffRoute(1), gold: 400)) == "a,e2,f,s1");
+        // The nearer shop is off the green route, the farther one (a step later) is on it.
+        HintGraph greenShop = new(
+        [
+            N("a", HintKind.Other, "p", "q"), N("p", HintKind.Fight, "s1"), N("s1", HintKind.Shop, "b"),
+            N("q", HintKind.Elite, "f"), N("f", HintKind.Fight, "s2"), N("s2", HintKind.Shop, "b"), N("b", HintKind.Boss),
+        ], ["a"]);
+        Check("shop: a shop one step later that keeps to the green route beats the nearest",
+            Shop(Run(null, graph: greenShop, gold: 400)) == "a,q,f,s2");
         // Two elites in a row before the shop on one map, a rest site between them on the other.
         HintGraph twoElites = new(
         [
@@ -172,9 +181,9 @@ public static class PathHintsTest
         Check("route: from the start the most elites, ties go to more rest sites",
             Run(null).MostElites == 2 && R(Run(null)) == "s,r,e1,m,e2,b");
         Check("route: from a node it starts at that node and goes on to the boss",
-            R(Run("r")) == "r,e1,m,e2,b" && Run("r").MostElites == 2 && R(Run("e0")) == "e0,m,e2,b" &&
+            R(Run("r")) == "r,e1,m,e2,b" && Run("r").MostElites == 2 && M(Run("e0")) == "e0,m,e2,b" &&
             Run("e0").MostElites == 1);
-        Check("route: the current node's own elite isn't counted", Run("e2").MostElites == 0 && R(Run("e2")) == "e2,b");
+        Check("route: the current node's own elite isn't counted", Run("e2").MostElites == 0 && M(Run("e2")) == "e2,b");
         Check("route: a current node outside the map falls back to the start points",
             R(Run("zzz")) == "s,r,e1,m,e2,b");
         HintGraph fork = new(
@@ -187,22 +196,22 @@ public static class PathHintsTest
         [
             N("a", HintKind.Other, "x", "y"), N("x", HintKind.Elite, "b"), N("y", HintKind.Elite, "b"), N("b", HintKind.Boss),
         ], ["a"]);
-        Check("route: a full tie goes to the first in order", R(Run(null, graph: tie)) == "a,x,b");
+        Check("route: a full tie goes to the first in order", M(Run(null, graph: tie)) == "a,x,b");
         HintGraph starts = new(
         [
             N("p", HintKind.Elite, "b"), N("q", HintKind.Elite, "e"), N("e", HintKind.Elite, "b"), N("b", HintKind.Boss),
         ], ["p", "q"]);
         Check("route: the best of several start nodes", R(Run(null, graph: starts)) == "q,e,b");
 
-        string S(HintResult r) => string.Join(",", r.SafeRoute);
-        Check("safe: the fewest fights from the start, and its rest sites",
-            S(Run(null, hp: 30)) == "s,r,o,m,e2,b" && Run(null, hp: 30).FewestFights == 1 && Run(null, hp: 30).SafeRests == 1);
-        Check("safe: shown for risky health too, not while health is fine",
-            S(Run(null, hp: 45)) == "s,r,o,m,e2,b" && S(Run(null)) == "" && !Run(null).Words.Contains("Fewest fights"));
-        Check("safe: from a node it starts at that node", S(Run("r", hp: 30)) == "r,o,m,e2,b");
-        Check("safe: one way on means no route and no line",
-            S(Run("m", hp: 30)) == "" && !Run("m", hp: 30).Words.Contains("Fewest fights") &&
-            S(Run(null, hp: 30, graph: twoStuck)) == "");
+        Check("moderate: the most elites that are not dangerous, from the start, with its elites and rest sites",
+            M(Run(null, hp: 30)) == "s,r,o,m,e2,b" && Run(null, hp: 30).ModerateElites == 1 &&
+            Run(null, hp: 30).ModerateRests == 1);
+        Check("moderate: always shown, at any health",
+            M(Run(null, hp: 45)) == "s,r,o,m,e2,b" && M(Run(null)) == "s,r,o,m,e2,b" &&
+            Run(null).Words.EndsWith("Steadier route: 1 elites (rest sites: 1)"));
+        Check("moderate: from a node it starts at that node", M(Run("r", hp: 30)) == "r,o,m,e2,b");
+        Check("moderate: one way on still shows", M(Run("m")) == "m,e2,b" && Run("m").Words.Contains("Steadier route: 1 elites"));
+        Check("moderate: no line when no elite is ahead", Run("e2").Words == PathHints.NoElites);
         // After a fight at 57% HP: up through an enemy to the boss, or right to a fire first.
         HintGraph fire = new(
         [
@@ -210,33 +219,56 @@ public static class PathHintsTest
             N("f", HintKind.Rest, "o"), N("o", HintKind.Other, "r2"), N("r2", HintKind.Rest, "b"), N("b", HintKind.Boss),
         ], ["a"]);
         HintResult pivot = Run("a", hp: 30, graph: fire);
-        Check("safe: the fire beats the enemy with no elite ahead",
-            S(pivot) == "a,f,o,r2,b" && pivot.FewestFights == 0 && pivot.SafeRests == 2 &&
-            pivot.Words == PathHints.NoElites + "\nFewest fights on one route: 0 (rest sites: 2)");
+        Check("moderate: with no elite ahead, more rest sites then fewer fights",
+            M(pivot) == "a,f,o,r2,b" && pivot.ModerateRests == 2 && pivot.Words == PathHints.NoElites);
         HintGraph rests = new(
         [
             N("a", HintKind.Other, "x", "y"), N("x", HintKind.Fight, "b"), N("y", HintKind.Fight, "r"),
             N("r", HintKind.Rest, "b"), N("b", HintKind.Boss),
         ], ["a"]);
-        Check("safe: equal fights go to more rest sites", S(Run(null, hp: 30, graph: rests)) == "a,y,r,b");
-        // The same fight and rest site either way: left fights first, right rests first.
+        Check("moderate: equal elites go to more rest sites", M(Run(null, hp: 30, graph: rests)) == "a,y,r,b");
+        // The same elite and rest site either way: the first found is green, the sooner rest is red.
         HintGraph order = new(
         [
             N("a", HintKind.Other, "f1", "r2"), N("f1", HintKind.Fight, "r1"), N("r1", HintKind.Rest, "c"),
             N("r2", HintKind.Rest, "f2"), N("f2", HintKind.Fight, "c"), N("c", HintKind.Other, "e", "o"),
             N("e", HintKind.Elite, "b"), N("o", HintKind.Other, "b"), N("b", HintKind.Boss),
         ], ["a"]);
-        Check("order: equal fights and rest sites go to the route that rests sooner, on both routes",
-            S(Run(null, hp: 30, graph: order)) == "a,r2,f2,c,o,b" && R(Run(null, hp: 30, graph: order)) == "a,r2,f2,c,e,b");
-        // One fight and one rest site either way: an elite on the left, an enemy on the right.
+        Check("order: equal elites, rest sites and fights: green the first found, red the sooner rest",
+            M(Run(null, hp: 30, graph: order)) == "a,f1,r1,c,e,b" && R(Run(null, hp: 30, graph: order)) == "a,r2,f2,c,e,b");
+        // One elite and one rest site either way: an elite on the left, an enemy on the right.
         HintGraph eliteOrEnemy = new(
         [
             N("a", HintKind.Other, "e", "f"), N("e", HintKind.Elite, "r1"), N("f", HintKind.Fight, "r2"),
             N("r1", HintKind.Rest, "b"), N("r2", HintKind.Rest, "b"), N("b", HintKind.Boss),
         ], ["a"]);
-        Check("safe: an enemy beats an elite when the fights and rest sites are equal, and the route is shown",
-            S(Run(null, hp: 30, graph: eliteOrEnemy)) == "a,f,r2,b" && S(Run("a", hp: 5, graph: eliteOrEnemy)) == "a,f,r2,b" &&
-            Run(null, hp: 30, graph: eliteOrEnemy).Words.Contains("Fewest fights"));
+        Check("danger (b): at low health green avoids an elite with no rest before it; otherwise it takes it",
+            M(Run(null, hp: 30, graph: eliteOrEnemy)) == "a,f,r2,b" && M(Run("a", hp: 5, graph: eliteOrEnemy)) == "a,f,r2,b" &&
+            M(Run(null, graph: eliteOrEnemy)) == "a,e,r1,b" && Run(null, hp: 30, graph: eliteOrEnemy).Route.Count == 4 &&
+            R(Run(null, hp: 30, graph: eliteOrEnemy)) == "a,e,r1,b");
+        // Two elites with no rest between on the left (the most), one elite then a fire on the right.
+        HintGraph greedy = new(
+        [
+            N("a", HintKind.Other, "g1", "h1"), N("g1", HintKind.Elite, "g2"), N("g2", HintKind.Elite, "b"),
+            N("h1", HintKind.Fight, "h2"), N("h2", HintKind.Rest, "h3"), N("h3", HintKind.Elite, "b"), N("b", HintKind.Boss),
+        ], ["a"]);
+        Check("danger (a): green gives up an elite to rest between, red keeps the greedy route",
+            R(Run(null, graph: greedy)) == "a,g1,g2,b" && Run(null, graph: greedy).MostElites == 2 &&
+            M(Run(null, graph: greedy)) == "a,h1,h2,h3,b" && Run(null, graph: greedy).ModerateElites == 1);
+        // Every route is dangerous: the fewest dangerous elites, whatever the elite count.
+        HintGraph allBad = new(
+        [
+            N("a", HintKind.Other, "x1", "y1"), N("x1", HintKind.Elite, "x2"), N("x2", HintKind.Elite, "x3"),
+            N("x3", HintKind.Elite, "b"), N("y1", HintKind.Elite, "y2"), N("y2", HintKind.Elite, "b"), N("b", HintKind.Boss),
+        ], ["a"]);
+        Check("danger (c): all routes dangerous falls back to the fewest dangerous stretches",
+            R(Run(null, graph: allBad)) == "a,x1,x2,x3,b" && M(Run(null, graph: allBad)) == "a,y1,y2,b" &&
+            Run(null, graph: allBad).ModerateElites == 2);
+        Check("danger (c): a single dangerous route is still shown", M(Run(null, graph: twoStuck)) == "a,e1,e2,b");
+        Check("same (d): identical routes draw only green",
+            Run(null, graph: tie).Route.Count == 0 && M(Run(null, graph: tie)) == "a,x,b" &&
+            Run(null, graph: twoStuck).Route.Count == 0 && R(Run("e2")) == "" &&
+            R(Run(null, graph: eliteOrEnemy)) == "");
         // Two mystery rooms against one enemy.
         HintGraph mystery = new(
         [
@@ -244,13 +276,10 @@ public static class PathHintsTest
             N("f", HintKind.Fight, "o"), N("o", HintKind.Other, "b"), N("b", HintKind.Boss),
         ], ["a"]);
         HintResult Odds(double odds) => PathHints.Compute(3, 0, 30, 100, Plain, None, Multi, mystery, "a", odds);
-        Check("mystery: 1 in 10, then 2 in 10, is less than a fight",
-            S(Odds(0.1)) == "a,u1,u2,b" && Math.Abs(Odds(0.1).FewestFights - 0.3) < 1e-9 &&
-            Odds(0.1).Words.EndsWith("Fewest fights on one route: 0.3 (rest sites: 0)"));
-        Check("mystery: the run's own odds are used", S(Odds(0.6)) == "a,f,o,b" && Odds(0.6).FewestFights == 1);
-        Check("mystery: odds below zero mean never a fight", S(Odds(-1)) == "a,u1,u2,b" && Odds(-1).FewestFights == 0);
-        Check("mystery: the default is the game's base odds",
-            Math.Abs(Run("a", hp: 30, graph: mystery).FewestFights - 0.3) < 1e-9);
+        Check("mystery: 1 in 10, then 2 in 10, is less than a fight", M(Odds(0.1)) == "a,u1,u2,b");
+        Check("mystery: the run's own odds are used", M(Odds(0.6)) == "a,f,o,b");
+        Check("mystery: odds below zero mean never a fight", M(Odds(-1)) == "a,u1,u2,b");
+        Check("mystery: the default is the game's base odds", M(Run("a", hp: 30, graph: mystery)) == "a,u1,u2,b");
 
         HintGraph forked = new(
         [
@@ -260,7 +289,7 @@ public static class PathHintsTest
         Check("forks: each step on the elite route with a rest site as the other way on",
             R(Run("a", graph: forked)) == "a,x,y,b" && Run("a", graph: forked).RestForks == 2 &&
             Run("x", graph: forked).RestForks == 1 && Run("y", graph: forked).RestForks == 0 &&
-            Run("a", graph: forked).Words.EndsWith("Forks to a rest site on that route: 2"));
+            Run("a", graph: forked).Words.Contains("Forks to a rest site on that route: 2"));
 
         Console.WriteLine(ok ? "Path hints self-test passed." : "Path hints self-test FAILED.");
         return ok ? 0 : 1;

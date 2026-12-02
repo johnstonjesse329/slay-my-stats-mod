@@ -23,25 +23,27 @@ public sealed record EliteHint(string Id, bool RestBefore, bool WayAround, HpBan
 
 /// <summary>The elites ahead with their colours, and the words for the tip.</summary>
 /// <param name="MostElites">The most elites on any one route from here to the boss (0 when none are ahead).</param>
-/// <param name="Route">That route as node ids in order: the current node first when the player stands on one,
-/// then each step ahead down to the boss. Empty when the map has no route. Each neighbouring pair is a map edge.</param>
-/// <param name="FewestFights">The fewest fights to expect on any one route from here: enemies and elites count 1
-/// (the boss aside), a mystery room its chance of being a fight.</param>
-/// <param name="SafeRests">The rest sites on that route.</param>
-/// <param name="SafeRoute">That route, laid out as <paramref name="Route"/> is. It is a way out, so it is empty
-/// while health is fine, and when every route from here holds the same fights and rest sites.</param>
-/// <param name="RestForks">The steps on <paramref name="Route"/> where another way on is a rest site.</param>
+/// <param name="Route">The aggressive (red) route, the one with that many elites, as node ids in order: the current
+/// node first when the player stands on one, then each step ahead down to the boss. Empty when the map has no route,
+/// and when it is the same as <paramref name="ModerateRoute"/> (only the green one is drawn then). Each neighbouring
+/// pair is a map edge.</param>
+/// <param name="ModerateElites">The elites on the moderate route.</param>
+/// <param name="ModerateRests">The rest sites on the moderate route.</param>
+/// <param name="ModerateRoute">The moderate (green) route, laid out as <paramref name="Route"/> is: the route with
+/// the most elites that is not dangerous (see <see cref="PathHints.Step"/>), always given when the map has a route.</param>
+/// <param name="RestForks">The steps on the red route where another way on is a rest site.</param>
 /// <param name="ShopRoute">The way to the nearest shop, laid out as <paramref name="Route"/> is and ending at the
 /// shop. Empty unless gold is at least <see cref="PathHints.ShopGold"/> and a shop is still ahead.</param>
 public sealed record HintResult(IReadOnlyList<EliteHint> Elites, string Words, int MostElites,
-    IReadOnlyList<string> Route, double FewestFights, int SafeRests, IReadOnlyList<string> SafeRoute, int RestForks,
-    IReadOnlyList<string> ShopRoute);
+    IReadOnlyList<string> Route, int ModerateElites, int ModerateRests, IReadOnlyList<string> ModerateRoute,
+    int RestForks, IReadOnlyList<string> ShopRoute);
 
 /// <summary>
 /// Path hints for the map screen: for each elite still reachable it asks whether health is low for it, whether the
 /// deck has no answer to several enemies at once, whether a rest site can come first and whether the elite can be
 /// walked around, and turns that into a colour for the elite's map point (from health alone) and a few lines of
-/// words. It also finds the route with the most elites and the one with the fewest fights. No Godot or game code.
+/// words. It also finds the aggressive route (the most elites) and the moderate one (the most elites that is not
+/// dangerous). No Godot or game code.
 /// </summary>
 public static class PathHints
 {
@@ -66,7 +68,7 @@ public static class PathHints
     public const string UnavoidableOne = "1 elite ahead can't be avoided";
     public const string MostLine = "Most elites on one route: {0}";
     public const string ForkLine = "Forks to a rest site on that route: {0}";
-    public const string SafeLine = "Fewest fights on one route: {0} (rest sites: {1})";
+    public const string ModerateLine = "Steadier route: {0} elites (rest sites: {1})";
 
     /// <summary>The game's own numbers (UnknownMapPointOdds): a mystery room is a fight 1 time in 10, and each
     /// mystery room that isn't one adds as much again to the next.</summary>
@@ -153,27 +155,22 @@ public static class PathHints
         List<string> Whole(List<string> ahead) => current != null && nodes.ContainsKey(current) && ahead.Count > 0
             ? [current, .. ahead]
             : ahead;
-        var safe = FightRoute(nodes, entries, fewest: true, mysteryFight);
-        var rough = FightRoute(nodes, entries, fewest: false, mysteryFight);
-        // The easier route is a way out: it shows once health is a worry, and only when the routes differ.
-        bool choice = band != HpBand.Fine &&
-                      (Math.Abs(safe.Fights - rough.Fights) > 1e-9 || safe.Rests != rough.Rests ||
-                       Elites(nodes, safe.Path) != Elites(nodes, rough.Path));
-        List<string> route = Whole(path);
-        int forks = RestForks(nodes, route);
+        var moderate = ModerateRoute(nodes, entries, band, mysteryFight);
+        // The aggressive route is drawn only where it differs from the moderate one.
+        List<string> route = path.SequenceEqual(moderate.Path) ? [] : Whole(path);
+        int forks = RestForks(nodes, Whole(path));
         string words = Words(elites, hp, maxHp, most, forks);
-        if (choice)
-            words += "\n" + string.Format(SafeLine,
-                safe.Fights.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture), safe.Rests);
-        List<string> shop = gold >= ShopGold ? ShopRoute(nodes, entries, band, most > 0 ? path : []) : [];
+        if (elites.Count > 0)
+            words += "\n" + string.Format(ModerateLine, moderate.Elites, moderate.Rests);
+        List<string> shop = gold >= ShopGold ? ShopRoute(nodes, entries, band, moderate.Path) : [];
         if (shop.Count == 1) words += "\n" + string.Format(ShopNext, gold);
         else if (shop.Count > 1) words += "\n" + string.Format(ShopLine, gold, shop.Count);
-        return new HintResult(elites, words, most, route, safe.Fights, safe.Rests, choice ? Whole(safe.Path) : [],
+        return new HintResult(elites, words, most, route, moderate.Elites, moderate.Rests, Whole(moderate.Path),
             forks, Whole(shop));
     }
 
     /// <summary>How many steps farther than the nearest shop a shop may be and still be picked, when the way to it
-    /// stays on the most-elites route (owner, 2026-12-02: "Shop is 1 floor closer this way but takes me off the
+    /// stays on the moderate route (owner, 2026-12-02: "Shop is 1 floor closer this way but takes me off the
     /// optimal elite path where the shop is just 1 floor later").</summary>
     public const int ShopSlack = 1;
 
@@ -181,7 +178,7 @@ public static class PathHints
     /// <see cref="ShopSlack"/> steps farther than the nearest one, dangerous ways left out (owner, 2026-12-01: "if
     /// the path beyond isn't dangerous for you to delay (multiple elites without rest, low HP with no rest close
     /// after, etc)"; reading: two elites with no rest site between, or low health and an elite with no rest site
-    /// before it). Among them: the one that follows <paramref name="eliteRoute"/> the longest from the start, then
+    /// before it; <see cref="Step"/>). Among them: the one that follows <paramref name="eliteRoute"/> (the moderate route) the longest from the start, then
     /// the fewest steps, then fewer elites, then fewer fights, then the first found. When every way within that reach is
     /// dangerous, a shop farther on that is not; when every shop ahead is only reachable by a dangerous way (2026-12-02:
     /// the filter hid the last shops before the boss), the shortest way to the nearest shop is shown anyway. Empty only
@@ -220,19 +217,7 @@ public static class PathHints
             return found;
         }
 
-        bool Dangerous(List<string> way)
-        {
-            bool rested = false, eliteSinceRest = false;
-            foreach (string id in way)
-            {
-                HintKind kind = nodes[id].Kind;
-                if (kind == HintKind.Rest) { rested = true; eliteSinceRest = false; }
-                if (kind != HintKind.Elite) continue;
-                if (eliteSinceRest || (band == HpBand.Low && !rested)) return true;
-                eliteSinceRest = true;
-            }
-            return false;
-        }
+        bool Dangerous(List<string> way) => IsDangerous(nodes, way, band);
         int Shared(List<string> way)
         {
             int n = 0;
@@ -257,61 +242,93 @@ public static class PathHints
         return all.OrderBy(w => w.Count).ThenBy(w => Count(w, HintKind.Elite)).FirstOrDefault() ?? [];
     }
 
-    /// <summary>The route from one of the entry points to the end of the map with the fewest fights to expect, ties
-    /// going to fewer elites, then to more rest sites, then to the sooner rest site, then to the first found. An enemy or elite counts 1 (the boss is on every route); a
-    /// mystery room counts its chance of being a fight, which starts at <paramref name="mysteryFight"/> and goes up
-    /// by <see cref="MysteryStep"/> for each mystery room already on the route (as if none of them was a fight). With
-    /// <paramref name="fewest"/> false it is the other end: the most fights, ties going to fewer rest sites.</summary>
-    private static (double Fights, int Rests, List<string> Path) FightRoute(Dictionary<string, HintNode> nodes,
-        List<string> entries, bool fewest, double mysteryFight)
+    /// <summary>One step of the danger check, shared by the moderate route and the shop way: walking onto a point of
+    /// this <paramref name="kind"/>, a rest site clears the elites since the last rest, and an elite is dangerous when
+    /// another elite came since the last rest site, or when health is <see cref="HpBand.Low"/> and no rest site has
+    /// come yet on the way. Updates the two flags and returns whether this point is dangerous.</summary>
+    internal static bool Step(HintKind kind, HpBand band, ref bool rested, ref bool eliteSinceRest)
     {
-        Dictionary<(string, int), (double Fights, int Rests, List<string> Path)> memo = [];
+        if (kind == HintKind.Rest) { rested = true; eliteSinceRest = false; return false; }
+        if (kind != HintKind.Elite) return false;
+        bool danger = eliteSinceRest || (band == HpBand.Low && !rested);
+        eliteSinceRest = true;
+        return danger;
+    }
+
+    /// <summary>True when any step of the way is dangerous (<see cref="Step"/>).</summary>
+    private static bool IsDangerous(Dictionary<string, HintNode> nodes, List<string> way, HpBand band)
+    {
+        bool rested = false, eliteSinceRest = false;
+        foreach (string id in way)
+            if (Step(nodes[id].Kind, band, ref rested, ref eliteSinceRest)) return true;
+        return false;
+    }
+
+    private sealed record Tail(int Danger, int Elites, int Rests, double Fights, List<string> Path);
+
+    /// <summary>The route from one of the entry points to the end of the map with the most elites among those that are
+    /// not dangerous (<see cref="Step"/>), ties going to more rest sites, then to fewer expected fights, then to the
+    /// first found. An enemy or elite counts 1 fight (the boss is on every route); a mystery room counts its chance of
+    /// being a fight, which starts at <paramref name="mysteryFight"/> and goes up by <see cref="MysteryStep"/> for each
+    /// mystery room already on the route. When every route is dangerous: the fewest dangerous elites, then the fewest
+    /// elites, then the same ties. Worked out once per point and danger state (and mystery rooms passed), so the many
+    /// routes of a map are not walked one by one.</summary>
+    private static (int Elites, int Rests, List<string> Path) ModerateRoute(Dictionary<string, HintNode> nodes,
+        List<string> entries, HpBand band, double mysteryFight)
+    {
+        Dictionary<(string, bool, bool, int, bool), Tail?> memo = [];
         HashSet<string> open = [];
 
-        bool Better((double Fights, int Rests, List<string> Path) a, (double Fights, int Rests, List<string> Path) b)
+        static bool Better(Tail a, Tail b, bool free)
         {
-            if (Math.Abs(a.Fights - b.Fights) > 1e-9) return fewest ? a.Fights < b.Fights : a.Fights > b.Fights;
-            // The same number of fights: an enemy is the easier one than an elite (owner, 2026-12-01, 5/82 HP with
-            // an elite or an enemy next: "not telling me to try the normal fight instead").
-            int ea = Elites(nodes, a.Path), eb = Elites(nodes, b.Path);
-            if (ea != eb) return fewest ? ea < eb : ea > eb;
-            if (a.Rests != b.Rests) return fewest ? a.Rests > b.Rests : a.Rests < b.Rests;
-            return fewest && FirstRest(nodes, a.Path) < FirstRest(nodes, b.Path);
+            if (!free && a.Danger != b.Danger) return a.Danger < b.Danger;
+            if (a.Elites != b.Elites) return free ? a.Elites > b.Elites : a.Elites < b.Elites;
+            if (a.Rests != b.Rests) return a.Rests > b.Rests;
+            return a.Fights < b.Fights - 1e-9;
         }
 
-        // mysteries: the mystery rooms already passed on the way to this point.
-        (double Fights, int Rests, List<string> Path) From(string id, int mysteries)
+        // free: only routes with no dangerous step. mysteries: the mystery rooms passed on the way to this point.
+        Tail? From(string id, bool rested, bool since, int mysteries, bool free)
         {
-            if (memo.TryGetValue((id, mysteries), out var known)) return known;
+            var key = (id, rested, since, mysteries, free);
+            if (memo.TryGetValue(key, out Tail? known)) return known;
             HintNode node = nodes[id];
+            bool danger = Step(node.Kind, band, ref rested, ref since);
+            if (danger && free) return memo[key] = null;
             bool mystery = node.Kind == HintKind.Unknown;
             // Odds below zero mean the run never rolls a fight there.
             double cost = node.Kind is HintKind.Elite or HintKind.Fight ? 1
                 : mystery && mysteryFight >= 0 ? Math.Min(1, mysteryFight + MysteryStep * mysteries)
                 : 0;
-            (double Fights, int Rests, List<string> Path)? best = null;
+            Tail? best = null;
             // A point already being worked out is a loop in a map that should have none; don't follow it.
             if (open.Add(id))
             {
                 foreach (string child in node.Children.Where(nodes.ContainsKey))
                 {
-                    var way = From(child, mysteries + (mystery ? 1 : 0));
-                    if (best == null || Better(way, best.Value)) best = way;
+                    Tail? way = From(child, rested, since, mysteries + (mystery ? 1 : 0), free);
+                    if (way != null && (best == null || Better(way, best, free))) best = way;
                 }
                 open.Remove(id);
             }
-            var tail = best ?? (0, 0, []);
-            return memo[(id, mysteries)] = (tail.Fights + cost, tail.Rests + (node.Kind == HintKind.Rest ? 1 : 0),
-                new List<string>([id, .. tail.Path]));
+            // Every way on is dangerous: no danger-free route runs through this point.
+            if (best == null && free && node.Children.Any(nodes.ContainsKey) && !open.Contains(id)) return memo[key] = null;
+            Tail tail = best ?? new Tail(0, 0, 0, 0, []);
+            return memo[key] = new Tail(tail.Danger + (danger ? 1 : 0), tail.Elites + (node.Kind == HintKind.Elite ? 1 : 0),
+                tail.Rests + (node.Kind == HintKind.Rest ? 1 : 0), tail.Fights + cost, [id, .. tail.Path]);
         }
 
-        (double Fights, int Rests, List<string> Path)? top = null;
-        foreach (string entry in entries)
+        foreach (bool free in new[] { true, false })
         {
-            var way = From(entry, 0);
-            if (top == null || Better(way, top.Value)) top = way;
+            Tail? top = null;
+            foreach (string entry in entries)
+            {
+                Tail? way = From(entry, false, false, 0, free);
+                if (way != null && (top == null || Better(way, top, free))) top = way;
+            }
+            if (top != null) return (top.Elites, top.Rests, top.Path);
         }
-        return top ?? (0, 0, []);
+        return (0, 0, []);
     }
 
     /// <summary>The route from one of the entry points to the end of the map with the most elites; ties go to the
@@ -361,11 +378,8 @@ public static class PathHints
     }
 
     /// <summary>How many steps into the route its first rest site is; a route with none comes last. Between routes
-    /// with the same fights and rest sites the one that rests sooner wins (owner, 2026-12-01: "why not fire first
+    /// with the same elites and rest sites the one that rests sooner wins (owner, 2026-12-01: "why not fire first
     /// here for safety or upgrades? It's the same nodes to the chest but different and better order").</summary>
-    private static int Elites(Dictionary<string, HintNode> nodes, List<string> path) =>
-        path.Count(id => nodes[id].Kind == HintKind.Elite);
-
     private static int FirstRest(Dictionary<string, HintNode> nodes, List<string> path)
     {
         int at = path.FindIndex(id => nodes[id].Kind == HintKind.Rest);
