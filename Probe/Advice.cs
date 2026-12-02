@@ -167,7 +167,9 @@ public static class Advice
                 PickReasons.OrbSlots.Contains(card.Id),
                 PickReasons.SlotPlentyWords(card.Id, Synergy.OrbCards(table, card, have), deck.Count(c => c == card.Id)),
                 (cardData == null ? null : PickReasons.UproarWords(card.Id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar))) ?? lists?.DrawWords(card.Id, deck, relics),
-                PickReasons.FewSummons(card.Id, summonCards)), strikes, curses, costly, deck.Count());
+                PickReasons.FewSummons(card.Id, summonCards),
+                PickReasons.EnergyWords(card.Id, lists?.OnList("energy", card.Id) ?? false, costly),
+                lists?.IsStrong(card.Id) ?? false), strikes, curses, costly, deck.Count());
         }).ToList();
     }
 
@@ -769,6 +771,21 @@ public static class Advice
                 R("A", [], [], PickState.AttackCheap)])
                 == "[gold]S[/gold]: would help against multiple enemies\n[gold]F[/gold]: good Osty block, but few Summon cards in your deck yet\n[gold]A[/gold]: cheap with your attacks" &&
             PickReasons.SkipIsGood(2, [R("F", [], [], PickState.FewSummons)]));
+
+        Check("energy: an energy card is yellow, a strong one green, with 3 cards costing 2+ behind it; Supercritical unchanged",
+            PickReasons.EnergyWords("PYRE", true, 4) == "4 of your cards cost 2 or more" &&
+            PickReasons.EnergyWords("PYRE", true, 2) == null && PickReasons.EnergyWords("PYRE", false, 4) == null &&
+            PickReasons.EnergyWords(PickReasons.Supercritical, true, 4) == null &&
+            PickReasons.Judge("Invoke", [], [], false, true, false, true, 1, energy: "e").State == PickState.AlwaysGood &&
+            PickReasons.Judge("Invoke", [], [], false, true, false, true, 1, energy: "e") is { Green: false, Detail: "e" } &&
+            PickReasons.Judge("Borrowed", [], [], false, true, true, true, 1, energy: "e", energyStrong: true) is { Green: true, State: PickState.Strong, Detail: "e" } &&
+            PickReasons.Judge("Borrowed", [], [], false, true, true, true, 3, energy: "e", energyStrong: true).Green &&
+            PickReasons.Judge("Invoke", ["x"], [], false, true, false, true, 1, energy: "e").State == PickState.PaysOff &&
+            PickReasons.Judge("Invoke", [], ["draw"], false, true, false, true, 1, energy: "e").State == PickState.Need &&
+            PickReasons.Judge("Invoke", [], [], false, true, false, true, 1, energy: "e", manyCopies: true).State == PickState.Plain &&
+            lists.IsStrong("PYRE") && !lists.IsStrong("DEMON") &&
+            PickReasons.Words([PickReasons.Judge("Invoke", [], [], false, true, false, true, 1, energy: "4 of your cards cost 2 or more")])
+                == "[gold]Invoke[/gold]: 4 of your cards cost 2 or more");
 
         Console.WriteLine(ok ? "Advice self-test passed." : "Advice self-test FAILED.");
         return ok ? 0 : 1;
