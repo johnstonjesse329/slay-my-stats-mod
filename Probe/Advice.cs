@@ -74,7 +74,8 @@ public static class Advice
         int addedBlock = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" &&
                                           (Blocks(id) || (lists?.OnList("block", id) ?? false)));
         int blockCards = deck.Count(Blocks);
-        int curses = deck.Count(id => (string?)cardData?[id]?["type"] == "Curse");
+        int curses = deck.Count(id => PickReasons.ThinCurse((string?)cardData?[id]?["type"] == "Curse",
+            cardData?[id]?["keywords"] is JsonArray keys && keys.Any(w => (string?)w == "Ethereal")));
         int strikes = deck.Count(id => (string?)cardData?[id]?["type"] != "Curse" && PickReasons.ThinTarget(id, false));
         int thinLevel = PickReasons.ThinLevel(strikes, curses);
         int costly = deck.Count(id => cardData?[id] is { } data && !(bool)(data["costsX"] ?? false) &&
@@ -280,6 +281,7 @@ public static class Advice
             PickReasons.ThinLevel(4, 0) == 2 && PickReasons.ThinLevel(0, 2) == 2 && PickReasons.ThinLevel(1, 2) == 2 &&
             PickReasons.ThinLevel(3, 1) == 1 && PickReasons.ThinLevel(2, 0) == 1 && PickReasons.ThinLevel(1, 1) == 0 &&
             PickReasons.ThinLevel(0, 1) == 0 && PickReasons.ThinLevel(0, 0) == 0 &&
+            PickReasons.ThinCurse(true, false) && !PickReasons.ThinCurse(true, true) && !PickReasons.ThinCurse(false, false) &&
             PickReasons.Judge("A", [], [], false, false, false, false, 3, thin: true, thinStrong: true) is { Green: true, State: PickState.ThinStrong } &&
             PickReasons.Judge("A", [], [], false, false, true, true, 2, thin: true, thinStrong: true).State == PickState.ThinStrong &&
             PickReasons.Judge("A", [], [], false, false, false, false, 3, thin: true, thinStrong: true, manyCopies: true).State == PickState.Plain &&

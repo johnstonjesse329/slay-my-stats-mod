@@ -365,6 +365,9 @@ public static class PickReasons
     public const string GambleLine = "a gamble; better in a small deck";
     // Draft wording; it replaces "swaps a Strike or curse for a better card", which only
     public const string ThinLine = "you still have {0}";
+    // 
+    /// <summary>True for a curse worth a card to get rid of. An Ethereal one leaves on its own.</summary>
+    public static bool ThinCurse(bool curse, bool ethereal) => curse && !ethereal;
     public const int ThinStrongStrikes = 4;
     public const int ThinStrongCurses = 2;
     public const int ThinSoftStrikes = 2;
