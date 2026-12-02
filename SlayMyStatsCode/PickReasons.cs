@@ -578,10 +578,29 @@ public static class PickReasons
     /// <param name="fetch">The offered card is on the fetch list.</param>
     /// <param name="worth">Names of the distinct deck cards worth fetching (<see cref="WorthFetching"/>).</param>
     public static string? FetchWords(bool fetch, IReadOnlyList<string> worth) =>
-        fetch && worth.Count >= FetchTargets
-            ? string.Format(FetchLine, string.Join(", ", worth.Take(MaxNames)) +
-                                       (worth.Count > MaxNames ? $" +{worth.Count - MaxNames}" : ""))
-            : null;
+        fetch && worth.Count >= FetchTargets ? string.Format(FetchLine, FetchNames(worth)) : null;
+
+    private static string FetchNames(IReadOnlyList<string> names) =>
+        string.Join(", ", names.Take(MaxNames)) + (names.Count > MaxNames ? $" +{names.Count - MaxNames}" : "");
+
+    // Draft wording, for the owner to approve (owner, 2026-12-02, Headbutt on floor 18 with Body Slam and Perfected
+    // Strike in the deck): "Headbutt should be yellow here because the things we're pulling back aren't hyper-scaled
+    // options. i.e. body slam when you have barricade or large block per turn would make more sense but perfected strike
+    // is expensive to pull back for little buildup cards in the deck." A fetch card is green only for targets the deck
+    // builds up well: payoffs that FetchFeedersNeeded or more distinct non-Basic deck cards make what they depend on.
+    // Judgement call: FeedersNeeded alone (2 at a 26-card deck) left the owner's Headbutt green, since Body Slam has
+    // Shrug It Off and Expect a Fight and Perfected Strike has Pommel Strike and Setup Strike behind it; so a target
+    // needs this many more non-Basic feeders than a pairing does.
+    public const int FetchExtraFeeders = 1;
+    public static int FetchFeedersNeeded(int deckSize) => FeedersNeeded(deckSize) + FetchExtraFeeders;
+    public const string FetchLittleLine = "brings back {0}, but your deck has little buildup for them";
+
+    /// <summary>The yellow line of a fetch card offered to a deck that holds payoffs to bring back, but fewer than
+    /// <see cref="FetchTargets"/> of them well built up; null otherwise (then <see cref="FetchWords"/> or nothing).</summary>
+    /// <param name="worth">Names of all the distinct payoffs worth fetching.</param>
+    /// <param name="built">Names of those the deck builds up well (<see cref="FetchFeedersNeeded"/> non-Basic feeders).</param>
+    public static string? FetchLittleWords(bool fetch, IReadOnlyList<string> worth, IReadOnlyList<string> built) =>
+        fetch && worth.Count > 0 && built.Count < FetchTargets ? string.Format(FetchLittleLine, FetchNames(worth)) : null;
 
     /// <summary>A card worth fetching: non-Basic payoffs (<see cref="Synergy.IsPayoff"/>) that do not Exhaust and are not
     /// Powers (owner, 2026-12-02: a played Power leaves combat, so it never sits in the discard pile to be brought back).</summary>
@@ -1040,7 +1059,8 @@ public static class PickReasons
         string? enoughBlock = null, string? strong = null, bool strongAgain = false, string? plenty = null,
         string? dicey = null, bool fewSummons = false, string? energy = null, bool energyStrong = false, int users = -1,
         string? summonEnergy = null, int feederCards = -1, int deckSize = 0, bool otherScaling = false,
-        bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null)
+        bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
+        string? fetchLittle = null)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
@@ -1052,6 +1072,9 @@ public static class PickReasons
         // A third copy still gets no mark, and a second one stays a soft recommendation unless the card is green twice.
         if (strong != null && !manyCopies)
             return heldCopy && !strongAgain ? Lift(new(name, [], [], PickState.SecondCopy)) : new(name, [], [], PickState.Strong, strong);
+        // A fetch card whose targets the deck barely builds up is yellow, outranking a pairing or need green; a third
+        // copy stays unmarked.
+        if (fetchLittle != null && !manyCopies) return new(name, [], [], PickState.AlwaysGood, fetchLittle);
         // A multi-hit Attack with a permanent Strength maker in the deck is a damage solve (owner quote at
         // <see cref="TemporaryStrength"/>): green for the first copy, yellow for the second, whatever the surplus rules say.
         if (strengthSolve && !manyCopies && (with.Count > 0 || heldCopy))

@@ -1054,6 +1054,39 @@ public static class Advice
             !notYet.Green && PickReasons.SituationalLines.Count == 1 && notYet3.State == PickState.Plain &&
             PickReasons.AlwaysGood.ContainsKey("CARD.ALCHEMIZE"));
 
+        // Fetch targets need buildup (owner, 2026-12-02, Headbutt on floor 18: Body Slam and Perfected Strike with little
+        // behind them): green only when 2+ payoffs each have FeedersNeeded non-Basic feeders, else yellow with its own line.
+        JsonObject buildTable = JsonNode.Parse("""
+            {"basic":[],"synergy":{"cards":{"BODYSLAM":[[],["block"]],"PERFSTRIKE":[[],["strike"]],"BLK":[["block"],[]],
+              "STK":[["strike"],[]],"BLK2":[["block"],[]],"STK2":[["strike"],[]],"BLK3":[["block"],[]],"STK3":[["strike"],[]],"BASICDEF":[["block"],[]],"BASICSTK":[["strike"],[]],"NOPE":[[],[]],
+              "STRENGTHY":[[],["power:Strength"]],"STRMAKER":[["power:Strength"],[]]},"relics":{}}}
+            """)!.AsObject();
+        CardFacts Built(string id, string rarity = "Common", string type = "Attack") => new(new SynergyItem(id, id), id, type, rarity,
+            false, 1, -1, false, false, false, new HashSet<string>(), new Dictionary<string, int>());
+        string[] basics = ["BASICDEF", "BASICDEF", "BASICDEF", "BASICDEF", "BASICSTK", "BASICSTK", "BASICSTK", "BASICSTK"];
+        CardReasons Headbutt2(params string[] deck) => CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, 1, 18, 0,
+                deck.Select(d => Built(d, d.StartsWith("BASIC") ? "Basic" : "Common")).ToList(), [], buildTable, fetchLists, null, null),
+            [Built("CARD.GRAVEBLAST")])[0];
+        CardReasons built = Headbutt2([.. basics, "BODYSLAM", "PERFSTRIKE", "BLK", "BLK2", "BLK3", "STK", "STK2", "STK3"]);
+        CardReasons little = Headbutt2([.. basics, "BODYSLAM", "PERFSTRIKE", "BLK", "BLK2", "STK", "STK2"]);
+        CardReasons halfBuilt = Headbutt2([.. basics, "BODYSLAM", "PERFSTRIKE", "BLK", "BLK2", "BLK3", "STK", "STK2"]);
+        CardReasons thirdCopy = CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, 1, 18, 0, new[] { "BODYSLAM", "PERFSTRIKE", "BLK", "STK", "CARD.GRAVEBLAST", "CARD.GRAVEBLAST" }
+                .Select(d => Built(d)).ToList(), [], buildTable, fetchLists, null, null), [Built("CARD.GRAVEBLAST")])[0];
+        CardReasons noTargets = Headbutt2([.. basics, "BLK", "NOPE"]);
+        Check("fetch buildup: Basic cards are no buildup, so Headbutt is yellow with the draft line naming the targets",
+            little is { State: PickState.AlwaysGood, Green: false } &&
+            Words(little) == "[gold]CARD.GRAVEBLAST[/gold]: brings back BODYSLAM, PERFSTRIKE, but your deck has little buildup for them" &&
+            PickReasons.FetchLittleLine == "brings back {0}, but your deck has little buildup for them");
+        Check("fetch buildup: green when 2 targets each have 3 non-Basic feeders (FeedersNeeded 2 + 1); one well built target is still yellow",
+            built is { State: PickState.Strong, Green: true } && Words(built) == "[gold]CARD.GRAVEBLAST[/gold]: brings back BODYSLAM, PERFSTRIKE" &&
+            halfBuilt is { State: PickState.AlwaysGood, Green: false });
+        Check("fetch buildup: a third copy stays unmarked, and no payoff targets leave it unchanged",
+            thirdCopy.State == PickState.Plain && !noTargets.Green && noTargets.State != PickState.AlwaysGood &&
+            PickReasons.FetchLittleWords(true, [], []) == null && PickReasons.FetchLittleWords(false, ["A"], []) == null &&
+            PickReasons.FetchLittleWords(true, ["A", "B"], ["A", "B"]) == null);
+
         Console.WriteLine(ok ? "Advice self-test passed." : "Advice self-test FAILED.");
         return ok ? 0 : 1;
     }
