@@ -354,7 +354,7 @@ public static class PickReasons
     public const string SituationalLine = "situational: it has a play condition";
     public const string SecondCopyLine = "you already have one";
     public const string GambleLine = "a gamble; better in a small deck";
-    // Draft wording.
+    // Wording approved.
     public const string ThinLine = "swaps a Strike or curse for a better card";
     /// <summary>Cards that thin the deck in a fight. Only the ones the owner named so far.</summary>
     public static readonly HashSet<string> Thinners = ["CARD.BEGONE"];
