@@ -128,6 +128,11 @@ public sealed class SolveLists
         deck.Count(Cards(Multi).Contains) >= MultiTarget[Math.Clamp(act, 1, 3) - 1] &&
         deck.Count(Cards(Attack).Contains) >= EarlyAttackTarget;
 
+    /// <summary>True when the "block" need is still open for this deck: fewer than its target of Block-list cards in the acts it is live.</summary>
+    public bool BlockGapOpen(int act, IReadOnlyCollection<string> deck) =>
+        Needs.TryGetValue("block", out var need) && act >= need.FirstAct && act <= need.LastAct &&
+        deck.Count(Cards("block").Contains) < need.Target;
+
     /// <summary>An offered Attack that a pairing should no longer mark, as <see cref="DamageSolved"/> sets out. A well-fed
     /// payoff (it needs what the deck makes, and <see cref="PickReasons.FeedersNeeded"/> or more deck cards make it) is
     /// exempt, like a Kill-list card; Attacks that only give things stay under the rule.</summary>
@@ -1238,6 +1243,14 @@ public static class PickReasons
 
     // Draft rule, line and bar of 4: Hellraiser plays the Strike cards it finds, so it wants this many non-Basic ones; fewer gives a line and no
     // mark, even over a pairing green (the FewCostly state).
+    // Draft rule and lines: when Block and damage are both solved (CardJudge.Solved), an offer
+    // that adds energy or draw is green, anything else gets no mark. The Gambit and Pillage keep their yellow cap.
+    // Block is solved with Barricade held and no Block need open (the brief also allowed 2 or more real-scaling Block Powers, but
+    // that made the same deck solved before Barricade was picked, hiding the easy Barricade pick). Damage is
+    // solved as SolveLists.DamageSolved reads it (unchanged: it already holds for that deck).
+    public const string SolvedEnergyLine = "block and damage are covered, this adds energy";
+    public const string SolvedDrawLine = "block and damage are covered, this adds draw";
+    public const string SolvedOnlyLine = "block and damage are covered; only energy or draw helps now";
     public const string BlockScalingKey = "block scaling";
     public const string Hellraiser = "CARD.HELLRAISER", StrikeKey = "Strike cards";
     public const int HellraiserStrikes = 4;
