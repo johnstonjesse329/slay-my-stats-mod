@@ -109,7 +109,8 @@ public static class Advice
             string? ring = have.FirstOrDefault(i => i.Id == PickReasons.RainbowRing)?.Name;
             int fed = Synergy.Feeders(table, card, have, PickReasons.Boost, PickReasons.NotALink);
             bool sly = cardData?[card.Id]?["keywords"] is JsonArray words && words.Any(w => (string?)w == "Sly");
-            bool unfed = Synergy.Unfed(table, card, have, PickReasons.Boost, PickReasons.NotALink);
+            bool unfed = Synergy.Unfed(table, card, have, PickReasons.Boost, PickReasons.NotALink)
+                && lists?.HitsAllAlone(card.Id, (string?)cardData?[card.Id]?["type"] == "Attack") != true;
             string? planner = have.FirstOrDefault(i => i.Id == PickReasons.MasterPlanner)?.Name;
             return PickReasons.Detailed(PickReasons.Judge(card.Name,
                 PickReasons.PlannerFit(PickReasons.RingFit(PickReasons.With(links)
@@ -311,6 +312,8 @@ public static class Advice
             PickReasons.Situational.Contains("CARD.RESTLESSNESS") &&
             PickReasons.Words([new CardReasons("A", [], [], PickState.Situational), new CardReasons("B", [], [], PickState.SecondCopy)])
                 .Contains("[gold]A[/gold]: " + PickReasons.SituationalLine + "\n[gold]B[/gold]: " + PickReasons.SecondCopyLine));
+        Check("multi: an all-enemy attack is fed on its own, a multi Power or an unlisted attack is not",
+            lists.HitsAllAlone("CLAP", true) && !lists.HitsAllAlone("CLAP", false) && !lists.HitsAllAlone("STRIKE", true));
         Check("late: a Common that fills the multi-enemy need is still green late in the run",
             PickReasons.Judge("A", [], ["multi"], false, true, false, true, 2, lateCommon: true).State == PickState.Need &&
             PickReasons.Judge("A", [], ["multi"], false, true, false, true, 3, lateCommon: true).State == PickState.Need &&

@@ -143,6 +143,9 @@ public sealed class SolveLists
     /// <summary>True when the card is on this list ("damage", "multi", ...), whether or not that need is open.</summary>
     public bool OnList(string gap, string card) => _cards.TryGetValue(gap, out var cards) && cards.Contains(card);
 
+    /// <summary>An all-enemy attack deals its damage on its own, so it is never starved of what feeds it.</summary>
+    public bool HitsAllAlone(string card, bool attack) => attack && OnList(Multi, card);
+
     /// <summary>Every card on a list; empty when the list is missing.</summary>
     /// <summary>The need a plain Block card fills while the deck has added few; not a list in the file.</summary>
     public const string PlainBlock = "plainBlock";

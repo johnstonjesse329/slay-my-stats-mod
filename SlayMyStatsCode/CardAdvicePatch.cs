@@ -117,7 +117,8 @@ public static class CardAdvicePatch
             // A card that pays out on the kill also pairs with what grows its own hit.
             IReadOnlyList<string> with = PickReasons.With(links)
                 .Concat(Solves?.KillHelpers(id, held, table) ?? []).Distinct().ToList();
-            bool unfed = table != null && LiveRun.Unfed(table, card, PickReasons.Boost, PickReasons.NotALink);
+            bool unfed = table != null && LiveRun.Unfed(table, card, PickReasons.Boost, PickReasons.NotALink)
+                && Solves?.HitsAllAlone(id, card.Type == CardType.Attack) != true;
             with = PickReasons.RingFit(with, ring, card.Type == CardType.Power, card.EnergyCost.CostsX,
                 card.EnergyCost.Canonical, unfed);
             with = PickReasons.PlannerFit(with, planner, card.Type == CardType.Skill, card.EnergyCost.CostsX,
