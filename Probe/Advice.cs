@@ -466,7 +466,7 @@ public static class Advice
         Check("fed: counts owned cards and relics that give what it wants, not itself, not a boost",
             Feeders("FNP") == 0 && Feeders("FNP", Card("TREM")) == 1 && Feeders("FNP", Card("TREM"), Card("BURN")) == 2 &&
             Feeders("FNP", Card("TREM"), new SynergyItem("CHARON", "charon", Relic: true)) == 2 &&
-            Feeders("SELF", Card("SELF")) == 0 && Feeders("COLOSSUS", Card("BASH")) == -1 && Feeders("BASH") == -1);
+            Feeders("SELF", Card("SELF")) == 0 && Feeders("COLOSSUS", Card("BASH")) == 1 && Feeders("BASH") == -1);
         // A card that changes the Sovereign Blade depends on Forge, whatever its row says it needs.
         JsonObject blade = JsonNode.Parse("""
             {"basic":[],
@@ -635,6 +635,25 @@ public static class Advice
                 enough: PickReasons.Enough(Synergy.Supply(vuln, found, have.Where(i => !i.Relic).ToList()), found),
                 heldCopy: holdsCopy, manyCopies: have.Count(i => i.Id == id) >= PickReasons.CopiesPlenty);
         }
+        // Vulnerable payoffs: Cruelty (makes nothing) and Bully (makes Attacks) count the deck's Vulnerable cards as feeders.
+        JsonObject vp = JsonNode.Parse("""
+            {"basic":[],
+             "synergy":{"cards":{"BASH":[["power:Vulnerable"],["power:Vigor"]],"TREMBLE":[["power:Vulnerable"],[]],
+                          "CRUELTY":[[],["power:Vulnerable"]],"BULLY":[["attacks"],["power:Vigor","power:Vulnerable"]],
+                          "INFLAME":[["power:Strength"],[]],"HEAVY":[["attacks"],["power:Strength"]]},
+                        "relics":{}}}
+            """)!.AsObject();
+        bool Vb(string k) => PickReasons.Boost(k);
+        int FedBy(string id, params string[] deck) =>
+            Synergy.FeederCards(vp, Card(id), deck.Select(Card).ToList(), PickReasons.Boost, PickReasons.NotALink);
+        bool UnfedBy(string id, params string[] deck) =>
+            Synergy.Unfed(vp, Card(id), deck.Select(Card).ToList(), PickReasons.Boost, PickReasons.NotALink);
+        Check("vulnerable: Cruelty and Bully count the deck's Vulnerable cards as feeders; Strength stays a boost",
+            PickReasons.Boost("power:Vulnerable") && FedBy("CRUELTY", "BASH", "TREMBLE") == 2 &&
+            FedBy("BULLY", "BASH", "TREMBLE") == 2 && FedBy("HEAVY", "INFLAME") == -1);
+        Check("vulnerable: with no Vulnerable card Cruelty is unfed, Bully is not, and Bash is not unfed",
+            UnfedBy("CRUELTY", "INFLAME") && !UnfedBy("CRUELTY", "BASH") && !UnfedBy("BULLY", "INFLAME") &&
+            !UnfedBy("BASH", "INFLAME") && FedBy("CRUELTY", "INFLAME") == 0);
         Check("enough: the first Tremble with Paper Phrog and only Bash giving Vulnerable still pays off",
             Judged("TREMBLE", 1, false, phrog, Card("BASH")).State == PickState.PaysOff);
         Check("enough: Vulnerable with a payoff held needs three givers, so Bash, Thunderclap and a Tremble owned is plain",
