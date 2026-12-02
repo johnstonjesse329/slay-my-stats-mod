@@ -52,7 +52,7 @@ public static class CardJudge
     public static List<CardReasons> Judge(RunFacts run, IReadOnlyList<CardFacts> offered)
     {
         List<CardReasons> judged = JudgeCards(run, offered);
-        if (!Solved(run).Both) return judged;
+        if (!SolvedRuleOn || !Solved(run).Both) return judged;
         for (int i = 0; i < judged.Count; i++)
         {
             CardFacts card = offered[i];
@@ -66,6 +66,9 @@ public static class CardJudge
         }
         return judged;
     }
+
+    /// <summary>Off only for the probe's side-by-side replay (SMST_NO_SOLVED); always on in the game.</summary>
+    public static bool SolvedRuleOn { get; set; } = true;
 
     /// <summary>"energy" or "draw" when the card gains energy or draws cards; else null. From the game's card vars: Energy (the
     /// EnergyVar its energy gain reads; a discount card's is the amount it takes off, so it is left out) and Cards (the CardsVar its
@@ -157,6 +160,7 @@ public static class CardJudge
         // Non-Basic Strike cards, every copy (Hellraiser's bar), and the deck's draw cards (Pyre's): see PickReasons.
         int nonBasicStrikes = table == null ? 0 : cards.Count(c => c.Rarity != "Basic" &&
             Synergy.Makers(table, [c.Item], new HashSet<string> { PickReasons.StrikeKey }).Count > 0);
+        int cheapAttacks = cards.Count(c => c.Rarity != "Basic" && c.Is("Attack") && (c.CostsX || c.Cost <= 1));
         int drawCards = cards.Count(c => c.HasVar("Cards") || (solves?.OnList("draw", c.Id) ?? false));
         List<string> worthFetching = table == null ? [] : cards
             .Where(c => PickReasons.WorthFetching(c.Rarity == "Basic", c.Has("Exhaust"),
@@ -301,7 +305,7 @@ public static class CardJudge
                 strengthSolve, PickReasons.SituationalLines.GetValueOrDefault(id),
                 PickReasons.FetchLittleWords(solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching, wellBuilt),
                 fewCostly: PickReasons.CostlyWords(id, stampedeAttacks) ?? PickReasons.ExhaustWords(id, exhausters, exhaustOthers) ??
-                    PickReasons.StrikeWords(id, nonBasicStrikes),
+                    PickReasons.StrikeWords(id, nonBasicStrikes) ?? PickReasons.RageWords(id, cheapAttacks),
                 littleDraw: PickReasons.DrawWords(id, drawCards),
                 firstCopyLine: deck.Contains(id) ? null : PickReasons.FirstCopyLines.GetValueOrDefault(id),
                 feedsPayoffs: table != null ? Synergy.PayoffsFed(table, item, owned, PickReasons.Boost, PickReasons.NotALink,

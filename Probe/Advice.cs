@@ -47,6 +47,7 @@ public static class Advice
                 Relic: id.StartsWith("RELIC.", StringComparison.Ordinal), Upgraded: id.EndsWith('+'), Roll: roll);
         }
         List<SynergyItem> have = owned.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Item).ToList();
+        if (Environment.GetEnvironmentVariable("SMST_NO_SOLVED") == "1") CardJudge.SolvedRuleOn = false;
         List<CardReasons> judged = Judge(lists, table, new CardCatalog(cardData), character, have,
             offered.Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(text => (Item(text), text.Contains('@') ? int.Parse(text.Split('@')[1]) : 1)).ToList(),
@@ -1096,6 +1097,16 @@ public static class Advice
             hell3 is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewStrikesLine } &&
             PickReasons.StrikeWords("CARD.HELLRAISER", 3) == PickReasons.FewStrikesLine && PickReasons.StrikeWords("CARD.HELLRAISER", 4) == null &&
             PickReasons.StrikeWords("CARD.PYRE", 0) == null && hell4.State == PickState.PaysOff);
+        CardReasons rage = Offer("CARD.RAGE", "Skill", slamDeck);
+        CardFacts Cheap(string id, int cost, bool x = false, string rarity = "Common") => new(new SynergyItem(id, id), id, "Attack", rarity, x, cost,
+            -1, false, false, false, new HashSet<string>(), new Dictionary<string, int>());
+        Check("rage: under 6 non-Basic Attacks costing 1 or less it has a line and no mark; X counts as 0, Basic and costly ones do not",
+            rage is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewCheapAttacksLine } &&
+            PickReasons.RageWords("CARD.RAGE", 5) == PickReasons.FewCheapAttacksLine && PickReasons.RageWords("CARD.RAGE", 6) == null &&
+            Offer("CARD.RAGE", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("C", 1), Cheap("D", 0, true), Cheap("E", 1), Cheap("F", 2),
+                Cheap("G", 1, rarity: "Basic")]).Detail == PickReasons.FewCheapAttacksLine &&
+            Offer("CARD.RAGE", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("C", 1), Cheap("D", 0, true), Cheap("E", 1), Cheap("F", 1)]).Detail
+                != PickReasons.FewCheapAttacksLine);
         Check("pyre: under 3 draw cards it is yellow with a line, with 3 it is not capped; others are left alone",
             pyre2 is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.LittleDrawLine } &&
             pyre3.State != PickState.AlwaysGood && PickReasons.DrawWords("CARD.PYRE", 2) == PickReasons.LittleDrawLine &&
