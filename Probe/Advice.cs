@@ -267,6 +267,8 @@ public static class Advice
             PickReasons.Judge("A", [], [], false, true, false, true, 3, heldCopy: true, strong: "s", strongAgain: true).State == PickState.Strong &&
             PickReasons.Judge("A", [], [], false, true, false, true, 3, heldCopy: true, strong: "s").State == PickState.SecondCopy &&
             PickReasons.Judge("A", [], [], false, true, false, true, 3, manyCopies: true, plenty: "p") is { State: PickState.BarelyFed, Detail: "p" } &&
+            PickReasons.Words([PickReasons.Judge("Need", ["y"], [], false, false, false, true, 3),
+                PickReasons.Judge("Count", [], [], false, true, false, true, 3, strong: "s")]).StartsWith("[gold]Count[/gold]") &&
             PickReasons.UproarWords("CARD.UPROAR", 3, 2, 1) == "only 2 big Attacks in your deck" &&
             PickReasons.UproarWords("CARD.UPROAR", 3, 0, 0) == "no big Attacks in your deck" &&
             PickReasons.UproarWords("CARD.UPROAR", 2, 0, 0) == null && PickReasons.UproarWords("CARD.UPROAR", 3, 3, 0) == null &&

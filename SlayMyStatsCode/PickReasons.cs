@@ -876,14 +876,17 @@ public static class PickReasons
         act >= 2 && !offered.Any(c => c.Green || c.State == PickState.AlwaysGood);
 
     /// <summary>
-    /// Green cards first, the one with the most reasons on top; then the speculative ones, then the too-late ones.
-    /// A plain card gets no line.
+    /// A card green by a count from this deck goes on top (draft order; owner, 2026-12-01, Compile Driver offered
+    /// beside Skim+: "given I have capacitor a few times and the orb spread I have, the odds are compile driver is
+    /// better than upgraded skim"). Then the other green cards, the one with the most reasons first; then the
+    /// speculative ones, then the too-late ones. A plain card gets no line.
     /// </summary>
     public static string Words(IEnumerable<CardReasons> offered)
     {
         List<CardReasons> cards = offered.ToList();
-        List<string> lines = cards.Where(c => c.Green && c.Count > 0).OrderByDescending(c => c.Count).Select(Line)
-            .Concat(cards.Where(c => c.State is PickState.ThinStrong or PickState.Strong).Select(c => Line(c.Name, c.Detail ?? "")))
+        List<string> lines = cards.Where(c => c.State == PickState.Strong).Select(c => Line(c.Name, c.Detail ?? ""))
+            .Concat(cards.Where(c => c.Green && c.Count > 0).OrderByDescending(c => c.Count).Select(Line))
+            .Concat(cards.Where(c => c.State == PickState.ThinStrong).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Speculative).Select(c => Line(c.Name, SpeculativeLine)))
             .Concat(cards.Where(c => c.State == PickState.Unfed).Select(c => Line(c.Name, UnfedLine)))
             .Concat(cards.Where(c => c.State == PickState.BarelyFed).Select(c => Line(c.Name, c.Detail ?? BarelyFedLine)))
