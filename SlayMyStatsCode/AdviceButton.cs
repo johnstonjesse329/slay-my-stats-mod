@@ -7,25 +7,25 @@ using MegaCrit.Sts2.Core.Nodes.HoverTips;
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// The one hot sauce bottle in the top bar, beside the run rating mark (<see cref="StrengthMarkPatch"/>). Screens that
+/// The one question mark in the top bar, beside the run rating mark (<see cref="StrengthMarkPatch"/>). Screens that
 /// have suggestions (card reward, shop, card grids, the map) don't draw an icon of their own: each one
-/// <see cref="Offer"/>s a provider here. The bottle shows while some provider is live (its screen is up and its
+/// <see cref="Offer"/>s a provider here. The button shows while some provider is live (its screen is up and its
 /// Settings switch is on); the most recently offered live provider is the active one. Hovering shows its title and
 /// words, a click asks it to toggle its suggestions on or off. When the active provider changes, stops being live or
 /// its screen leaves the tree, its <c>off</c> is called so nothing it drew stays behind.
 /// </summary>
 [HarmonyPatch(typeof(NTopBar), nameof(NTopBar.Initialize))]
-public static class AdviceBottle
+public static class AdviceButton
 {
-    private const string BottleName = "SlayMyStatsAdviceBottle";
-    // Where the run rating mark sits in the top bar (StrengthMark.cs); the bottle goes right after it.
+    private const string ButtonName = "SlayMyStatsAdviceButton";
+    // Where the run rating mark sits in the top bar (StrengthMark.cs); the button goes right after it.
     private const string MarkName = "SlayMyStatsStrength";
-    // The mod's own drawing, built into the .dll (art/advice_bottle.png, from tools/draw_advice_bottle.py).
-    private const string IconFile = "advice_bottle.png";
-    // One of the game's icons, shown only if the bottle can't be loaded.
+    // The game's own Statistics screen question mark (images/packed/statistics_screen/stats_questionmark.png), copied into art/ and built into the .dll.
+    private const string IconFile = "advice_help.png";
+    // One of the game's icons, shown only if the button can't be loaded.
     private const string SpareIconPath = "powers/flame_barrier_power.png";
-    // The top bar is 80 px tall; the bottle reads clearly larger than the 56 px icons it replaces.
-    private const float BottleSize = 72;
+    // The top bar is 80 px tall; the button reads clearly larger than the 56 px icons it replaces.
+    private const float ButtonSize = 72;
     private const float TipGap = 20, TipScreenMargin = 16;
 
     private sealed class Provider(Node owner, string title, Func<bool> live, Func<string?> toggle, Action off)
@@ -41,7 +41,7 @@ public static class AdviceBottle
     private static readonly List<Provider> Providers = [];
     private static readonly HashSet<Node> Watched = [];
     private static Texture2D? _texture;
-    private static TextureRect? _bottle;
+    private static TextureRect? _button;
     private static SceneTree? _hooked;
     private static Provider? _active;
     private static string? _words;
@@ -56,7 +56,7 @@ public static class AdviceBottle
         }
         catch (Exception e)
         {
-            MainFile.Logger.Error($"Advice: couldn't add the bottle to the top bar: {e}");
+            MainFile.Logger.Error($"Advice: couldn't add the button to the top bar: {e}");
         }
     }
 
@@ -109,36 +109,36 @@ public static class AdviceBottle
         if (_active is { } old) SafeOff(old);
         _active = null;
         _words = null;
-        if (_bottle != null && GodotObject.IsInstanceValid(_bottle)) NHoverTipSet.Remove(_bottle);
+        if (_button != null && GodotObject.IsInstanceValid(_button)) NHoverTipSet.Remove(_button);
     }
 
     private static void Add(NTopBar bar)
     {
-        if (_bottle != null && GodotObject.IsInstanceValid(_bottle)) _bottle.QueueFree();
-        TextureRect bottle = NewBottle();
-        _bottle = bottle;
+        if (_button != null && GodotObject.IsInstanceValid(_button)) _button.QueueFree();
+        TextureRect button = NewButton();
+        _button = button;
 
-        bottle.MouseEntered += () =>
+        button.MouseEntered += () =>
         {
             try
             {
-                Show(bottle);
+                Show(button);
             }
             catch (Exception e)
             {
                 MainFile.Logger.Error($"Advice: couldn't show the tip: {e}");
             }
         };
-        bottle.MouseExited += () => NHoverTipSet.Remove(bottle);
-        bottle.GuiInput += input =>
+        button.MouseExited += () => NHoverTipSet.Remove(button);
+        button.GuiInput += input =>
         {
             if (input is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) return;
-            bottle.AcceptEvent();
+            button.AcceptEvent();
             try
             {
                 if (_active is not { } active) return;
                 _words = active.Toggle();
-                Show(bottle);
+                Show(button);
             }
             catch (Exception e)
             {
@@ -148,34 +148,34 @@ public static class AdviceBottle
 
         void Hook()
         {
-            if (bottle.GetTree() is not { } tree || tree == _hooked) return;
+            if (button.GetTree() is not { } tree || tree == _hooked) return;
             _hooked = tree;
             tree.ProcessFrame += Tick;
         }
 
-        bottle.TreeEntered += Hook;
-        bottle.TreeExiting += () =>
+        button.TreeEntered += Hook;
+        button.TreeExiting += () =>
         {
             if (_hooked != null && GodotObject.IsInstanceValid(_hooked)) _hooked.ProcessFrame -= Tick;
             _hooked = null;
-            NHoverTipSet.Remove(bottle);
+            NHoverTipSet.Remove(button);
             Deactivate();
-            if (_bottle == bottle) _bottle = null;
+            if (_button == button) _button = null;
         };
 
         // Right after the run rating mark, wherever the two patches run first; else after the room icons.
-        bar.LeftContainer.AddChild(bottle);
+        bar.LeftContainer.AddChild(button);
         Node? mark = bar.LeftContainer.GetNodeOrNull(MarkName);
-        bar.LeftContainer.MoveChild(bottle, (mark ?? bar.RoomIconsContainer).GetIndex() + 1);
-        if (bottle.IsInsideTree()) Hook();
+        bar.LeftContainer.MoveChild(button, (mark ?? bar.RoomIconsContainer).GetIndex() + 1);
+        if (button.IsInsideTree()) Hook();
     }
 
-    /// <summary>Once a frame: drop providers whose owner is gone, pick the active one, show or hide the bottle.</summary>
+    /// <summary>Once a frame: drop providers whose owner is gone, pick the active one, show or hide the button.</summary>
     private static void Tick()
     {
         try
         {
-            if (_bottle == null || !GodotObject.IsInstanceValid(_bottle)) return;
+            if (_button == null || !GodotObject.IsInstanceValid(_button)) return;
             foreach (Provider gone in Providers.Where(p => !GodotObject.IsInstanceValid(p.Owner)).ToList())
             {
                 Providers.Remove(gone);
@@ -187,13 +187,13 @@ public static class AdviceBottle
                 Deactivate();
                 _active = now;
             }
-            _bottle.Visible = _active != null;
+            _button.Visible = _active != null;
         }
         catch (Exception e)
         {
             if (_tickFailed) return;
             _tickFailed = true;
-            MainFile.Logger.Error($"Advice: the top bar bottle failed: {e}");
+            MainFile.Logger.Error($"Advice: the top bar button failed: {e}");
         }
     }
 
@@ -211,23 +211,23 @@ public static class AdviceBottle
         }
     }
 
-    /// <summary>The active provider's title and words, directly under the bottle (the way the rating mark's tip is placed).</summary>
-    private static void Show(TextureRect bottle)
+    /// <summary>The active provider's title and words, directly under the button (the way the rating mark's tip is placed).</summary>
+    private static void Show(TextureRect button)
     {
-        NHoverTipSet.Remove(bottle);
+        NHoverTipSet.Remove(button);
         if (_active is not { } active) return;
-        NHoverTipSet? tips = NHoverTipSet.CreateAndShow(bottle, ModTip.Create(active.Title, _words ?? ""));
+        NHoverTipSet? tips = NHoverTipSet.CreateAndShow(button, ModTip.Create(active.Title, _words ?? ""));
         if (tips == null) return;
         Control tip = tips.GetNode("textHoverTipContainer").GetChild<Control>(0);
-        Rect2 viewport = bottle.GetViewportRect();
+        Rect2 viewport = button.GetViewportRect();
         float width = Math.Max(tip.Size.X, tip.GetCombinedMinimumSize().X);
         float left = viewport.Position.X + TipScreenMargin;
         float right = Math.Max(left, viewport.End.X - TipScreenMargin - width);
-        tips.SetGlobalPosition(new Vector2(Math.Clamp(bottle.GlobalPosition.X, left, right),
-            bottle.GlobalPosition.Y + bottle.Size.Y + TipGap));
+        tips.SetGlobalPosition(new Vector2(Math.Clamp(button.GlobalPosition.X, left, right),
+            button.GlobalPosition.Y + button.Size.Y + TipGap));
     }
 
-    /// <summary>The hot sauce bottle, read once from the .dll; the game's flame if that fails.</summary>
+    /// <summary>The question mark, read once from the .dll; the game's flame if that fails.</summary>
     private static Texture2D IconTexture()
     {
         if (_texture != null) return _texture;
@@ -248,13 +248,13 @@ public static class AdviceBottle
         return ResourceLoader.Load<Texture2D>(ImageHelper.GetImagePath(SpareIconPath));
     }
 
-    private static TextureRect NewBottle() => new()
+    private static TextureRect NewButton() => new()
     {
-        Name = BottleName,
+        Name = ButtonName,
         Texture = IconTexture(),
         // The drawing is larger than it is shown, so shrink it smoothly.
         TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps,
-        CustomMinimumSize = new Vector2(BottleSize, BottleSize),
+        CustomMinimumSize = new Vector2(ButtonSize, ButtonSize),
         ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
         StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
         MouseFilter = Control.MouseFilterEnum.Stop,

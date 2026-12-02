@@ -7,8 +7,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 ///   showRunStrength    true; how the run is keeping up with winning runs
 ///   showSynergyHints   true; what a card gives the deck or wants from it
 ///   showEventStats     true; event option pick and win rates
-///   showCardSuggestions true; the bottle icon that marks offered cards
-///   showPathHints      true; the bottle icon on the map that marks risky elites ahead
+///   showCardSuggestions true; the question mark that marks offered cards
+///   showPathHints      true; the question mark on the map that marks risky elites ahead
 ///
 /// Separate from uploading: turning uploads off, either way, leaves these alone. A config.json that doesn't
 /// parse (or has a key of the wrong kind) turns all six off, with the notice <see cref="UploadSettings"/>

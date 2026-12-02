@@ -21,7 +21,7 @@ namespace SlayMyStats.Probe;
 ///       folder and address, loads and downloads there as the mod does at launch.
 ///
 ///   SlayMyStatsProbe help
-///       Self-test of the help log (HelpLog), what the hot sauce bottle asks are recorded as. Needs no game or Steam.
+///       Self-test of the help log (HelpLog), what the question mark asks are recorded as. Needs no game or Steam.
 ///
 ///   SlayMyStatsProbe pathhints
 ///   SlayMyStatsProbe advice [<solves.json>]

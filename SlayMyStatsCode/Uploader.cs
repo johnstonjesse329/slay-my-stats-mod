@@ -82,7 +82,7 @@ public sealed class Uploader
     /// </summary>
     /// <param name="mods">The loaded mods, or null for a run from history, which went unwatched: it is sent like a
     /// run uploaded from files, saying nothing about mods.</param>
-    /// <param name="help">The times the player asked the hot sauce bottle for help (<see cref="HelpLog"/>).</param>
+    /// <param name="help">The times the player asked the question mark for help (<see cref="HelpLog"/>).</param>
     public void Enqueue(string runJson, JsonArray? mods, JsonObject? telemetry = null, JsonArray? maps = null, string? profile = null,
         JsonArray? help = null)
     {

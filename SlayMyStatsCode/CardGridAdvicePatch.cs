@@ -10,7 +10,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
 /// Card suggestions on the grid screens that add cards to the deck (an event's "choose 2 cards", a relic's card
-/// choice): offered to the top bar's bottle (<see cref="AdviceBottle"/>), live while the prompt at the bottom shows
+/// choice): offered to the top bar's button (<see cref="AdviceButton"/>), live while the prompt at the bottom shows
 /// (it is hidden while peeking). Grids that pick from the deck or a pile offer nothing.
 /// The outlines use the card glow the game also uses to mark a picked card, so a picked card keeps the game's glow
 /// and the outlines are drawn again on each pick (owner, 2026-12-01: "On multi-pick events like this from the

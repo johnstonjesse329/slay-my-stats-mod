@@ -10,8 +10,8 @@ using MegaCrit.Sts2.Core.Runs;
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// Path hints on the map screen, offered to the hot sauce bottle in the top bar (<see cref="AdviceBottle"/>). Nothing
-/// is said or drawn until the bottle is clicked. A click works out <see cref="PathHints"/> from the live run, puts the
+/// Path hints on the map screen, offered to the question mark in the top bar (<see cref="AdviceButton"/>). Nothing
+/// is said or drawn until the button is clicked. A click works out <see cref="PathHints"/> from the live run, puts the
 /// words in the tip, tints the outline of each elite ahead that is worth a warning, red or yellow, using the game's own
 /// card highlight colours, and colours the dots of the route with the most elites (<see cref="RouteColor"/>) and of
 /// the route with the fewest fights once health is a worry (<see cref="SafeColor"/>, which wins where the two share
@@ -44,7 +44,7 @@ public static class MapAdvicePatch
             if (CardAdvicePatch.Solves == null ||
                 RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) == null)
             {
-                AdviceBottle.Withdraw(__instance);
+                AdviceButton.Withdraw(__instance);
                 return;
             }
             Offer(__instance);
@@ -132,7 +132,7 @@ public static class MapAdvicePatch
             return words;
         }
 
-        AdviceBottle.Offer(screen, PathHints.TipTitle,
+        AdviceButton.Offer(screen, PathHints.TipTitle,
             () => !SwitchedOff && CardAdvicePatch.Solves != null && screen.IsVisibleInTree() &&
                   RunManager.Instance.DebugOnlyGetState() != null,
             Toggle, Off);
