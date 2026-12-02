@@ -87,6 +87,12 @@ public static class HelpTest
         Check("map: a second ask on the same floor and act adds nothing",
             !HelpLog.Map(12, 0, [(5, 2)], null, null, []));
         Check("map: the same floor in another act is new", HelpLog.Map(12, 1, [(1, 1)], null, null, []));
+        HelpLog.Reset();
+        HelpLog.Map(3, 0, [(5, 2)], null, null, [], (5, 2));
+        Check("map: the first step to the shop is noted", Json(HelpLog.Take()).Contains("\"shop\":[5,2],\"warned\":[]"));
+        HelpLog.Reset();
+        HelpLog.Map(12, 0, [(5, 2)], null, null, []);
+        HelpLog.Map(12, 1, [(1, 1)], null, null, []);
         Check("map: elites and safe are left out when there is no step",
             !Json(HelpLog.Take()?[1]).Contains("elites") && !Json(HelpLog.Take()?[1]).Contains("safe"));
 

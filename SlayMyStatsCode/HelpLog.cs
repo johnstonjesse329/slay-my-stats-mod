@@ -20,9 +20,10 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 /// was the last reward asked about on its floor: an earlier one may have been rerolled away, so it gets no
 /// "taken". An entry not yet worked out is sent without "taken". "_had" is kept in the checkpoint and never sent.
 ///
-/// A map entry is { kind: "map", floor, act, options: [[row, col]], elites, safe, warned: [[row, col, tint]],
-/// taken }: the nodes the player could move to, the first step of the route with the most elites and of the one
-/// with the fewest fights (each left out when there is none), the elites worth a warning, and the node moved to.
+/// A map entry is { kind: "map", floor, act, options: [[row, col]], elites, safe, shop, warned: [[row, col, tint]],
+/// taken }: the nodes the player could move to, the first step of the route with the most elites, of the one
+/// with the fewest fights and of the way to the nearest shop (each left out when there is none), the elites worth
+/// a warning, and the node moved to.
 ///
 /// One entry per kind, floor and exact list of offered cards (asking again on the same cards adds nothing, a
 /// reroll or a shop purchase changes the list and so adds one); one map entry per floor and act. At most
@@ -116,8 +117,10 @@ public static class HelpLog
     /// <param name="elites">The first step of the route with the most elites, or null.</param>
     /// <param name="safe">The first step of the route with the fewest fights, or null.</param>
     /// <param name="warned">The elites worth a warning, with "red" or "yellow".</param>
+    /// <param name="shop">The first step of the yellow way to the nearest shop, or null.</param>
     public static bool Map(int floor, int act, IReadOnlyList<(int Row, int Col)> options, (int Row, int Col)? elites,
-        (int Row, int Col)? safe, IReadOnlyList<(int Row, int Col, string Tint)> warned)
+        (int Row, int Col)? safe, IReadOnlyList<(int Row, int Col, string Tint)> warned,
+        (int Row, int Col)? shop = null)
     {
         if (Entries.Count >= MaxEntries) return false;
         if (Entries.Any(e => (string?)e["kind"] == "map" && (int?)e["floor"] == floor && (int?)e["act"] == act))
@@ -130,6 +133,7 @@ public static class HelpLog
         JsonObject entry = new() { ["kind"] = "map", ["floor"] = floor, ["act"] = act, ["options"] = next };
         if (elites is { } e) entry["elites"] = new JsonArray(e.Row, e.Col);
         if (safe is { } s) entry["safe"] = new JsonArray(s.Row, s.Col);
+        if (shop is { } p) entry["shop"] = new JsonArray(p.Row, p.Col);
         entry["warned"] = warnings;
         Entries.Add(entry);
         return true;

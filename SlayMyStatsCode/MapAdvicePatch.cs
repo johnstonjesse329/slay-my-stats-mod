@@ -156,7 +156,7 @@ public static class MapAdvicePatch
                 .Select(e => (At(e.Id).Row, At(e.Id).Col, e.Tint == HintTint.Red ? "red" : "yellow")).ToList();
             RunCheckpoint.EnsureLoaded();
             if (HelpLog.Map(state.TotalFloor, state.CurrentActIndex, ids.Select(At).ToList(), First(result.Route),
-                    First(result.SafeRoute), warned))
+                    First(result.SafeRoute), warned, First(result.ShopRoute)))
                 RunCheckpoint.Save();
         }
         catch (Exception e)
