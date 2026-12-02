@@ -76,7 +76,7 @@ public static class Advice
         int blockCards = deck.Count(Blocks);
         int curses = deck.Count(id => (string?)cardData?[id]?["type"] == "Curse");
         int strikes = deck.Count(id => (string?)cardData?[id]?["type"] != "Curse" && PickReasons.ThinTarget(id, false));
-        bool thinTarget = strikes + curses > 0;
+        int thinLevel = PickReasons.ThinLevel(strikes, curses);
         int costly = deck.Count(id => cardData?[id] is { } data && !(bool)(data["costsX"] ?? false) &&
                                       (int)(data["energy"] ?? 0) >= PickReasons.FreePlayCost);
         return offered.Select(o =>
@@ -127,7 +127,7 @@ public static class Advice
                 PickReasons.Situational.Contains(card.Id),
                 deck.Contains(card.Id),
                 PickReasons.Gambles.Contains(card.Id),
-                thinTarget && PickReasons.Thinners.Contains(card.Id)), strikes, curses, costly);
+                thinLevel > 0 && PickReasons.Thinners.Contains(card.Id), thinLevel > 1), strikes, curses, costly);
         }).ToList();
     }
 
@@ -276,6 +276,17 @@ public static class Advice
             PickReasons.Words([PickReasons.Detailed(new CardReasons("A", [], [], PickState.Thin), 4, 1, 0)])
                 .EndsWith("[gold]A[/gold]: you still have 4 Strikes and 1 curse") &&
             PickReasons.ThinWords(1, 0) == "you still have 1 Strike" && PickReasons.ThinWords(0, 2) == "you still have 2 curses");
+        Check("thin: 4 Strikes or 2 curses is green, 2-3 Strikes yellow, 1 Strike or 1 curse nothing",
+            PickReasons.ThinLevel(4, 0) == 2 && PickReasons.ThinLevel(0, 2) == 2 && PickReasons.ThinLevel(1, 2) == 2 &&
+            PickReasons.ThinLevel(3, 1) == 1 && PickReasons.ThinLevel(2, 0) == 1 && PickReasons.ThinLevel(1, 1) == 0 &&
+            PickReasons.ThinLevel(0, 1) == 0 && PickReasons.ThinLevel(0, 0) == 0 &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 3, thin: true, thinStrong: true) is { Green: true, State: PickState.ThinStrong } &&
+            PickReasons.Judge("A", [], [], false, false, true, true, 2, thin: true, thinStrong: true).State == PickState.ThinStrong &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 3, thin: true, thinStrong: true, manyCopies: true).State == PickState.Plain &&
+            PickReasons.Judge("A", ["x"], ["damage"], false, true, false, true, 1, thin: true, thinStrong: true).State == PickState.Need &&
+            !PickReasons.SkipIsGood(3, [new CardReasons("A", [], [], PickState.ThinStrong)]) &&
+            PickReasons.Words([PickReasons.Detailed(new CardReasons("A", [], [], PickState.ThinStrong), 4, 1, 0)])
+                .EndsWith("[gold]A[/gold]: you still have 4 Strikes and 1 curse"));
         Check("forge: a Forge card is speculative until 2 other owned cards Forge or use the blade",
             Synergy.ForgeEarly(regent, RC("SPOILS"), [], 2) && Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("REFINE")], 2) &&
             Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("SPOILS"), RC("REFINE")], 2) &&
