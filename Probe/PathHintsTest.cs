@@ -120,9 +120,10 @@ public static class PathHintsTest
             N("s2", HintKind.Shop, "b"), N("q", HintKind.Unknown, "s1"), N("s1", HintKind.Shop, "x"),
             N("x", HintKind.Other, "b"), N("b", HintKind.Boss),
         ], ["a"]);
-        Check("shop: over 300 gold the way to the nearest shop is shown, from where you stand; at 300 it is not",
+        Check("shop: at 200 gold or more the way to the nearest shop is shown, from where you stand; at 199 it is not",
             Shop(Run(null, graph: shops, gold: 301)) == "a,q,s1" && Shop(Run("a", graph: shops, gold: 301)) == "a,q,s1" &&
-            Shop(Run("f", graph: shops, gold: 301)) == "f,o,s2" && Shop(Run(null, graph: shops, gold: 300)) == "" &&
+            Shop(Run("f", graph: shops, gold: 301)) == "f,o,s2" && Shop(Run(null, graph: shops, gold: 199)) == "" &&
+            Shop(Run(null, graph: shops, gold: 200)) == "a,q,s1" && Shop(Run(null, graph: shops, gold: 261)) == "a,q,s1" &&
             Shop(Run("s1", graph: shops, gold: 999)) == "" &&
             Run("a", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: nearest shop in 2 steps") &&
             Run("q", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: a shop is the next step"));
@@ -149,10 +150,25 @@ public static class PathHintsTest
             N("a", HintKind.Other, "e1"), N("e1", HintKind.Elite, "r"), N("r", HintKind.Rest, "e2"),
             N("e2", HintKind.Elite, "s"), N("s", HintKind.Shop, "b"), N("b", HintKind.Boss),
         ], ["a"]);
-        Check("shop: no way is shown through two elites with no rest between, or through an elite at low health",
-            Shop(Run("a", graph: twoElites, gold: 400)) == "" && Shop(Run("a", graph: restBetween, gold: 400)) == "a,e1,r,e2,s" &&
-            Shop(Run("e1", graph: twoElites, gold: 400)) == "e1,e2,s" && Shop(Run("e1", hp: 30, graph: twoElites, gold: 400)) == "" &&
-            Shop(Run("a", hp: 30, graph: restBetween, gold: 400)) == "" && Shop(Run("a", hp: 45, graph: restBetween, gold: 400)) == "a,e1,r,e2,s");
+        Check("shop: a dangerous way is the last choice, but when it is the only way to a shop it is still shown",
+            Shop(Run("a", graph: twoElites, gold: 400)) == "a,e1,e2,s" && Shop(Run("a", graph: restBetween, gold: 400)) == "a,e1,r,e2,s" &&
+            Shop(Run("e1", graph: twoElites, gold: 400)) == "e1,e2,s" && Shop(Run("e1", hp: 30, graph: twoElites, gold: 400)) == "e1,e2,s" &&
+            Shop(Run("a", hp: 30, graph: restBetween, gold: 400)) == "a,e1,r,e2,s" && Shop(Run("a", hp: 45, graph: restBetween, gold: 400)) == "a,e1,r,e2,s");
+        // Near shop only through two elites; a safe shop one floor farther than the slack allows, and a shop on the last floors.
+        HintGraph farSafe = new(
+        [
+            N("a", HintKind.Other, "e1", "f1"), N("e1", HintKind.Elite, "e2"), N("e2", HintKind.Elite, "s1"),
+            N("s1", HintKind.Shop, "b"), N("f1", HintKind.Fight, "f2"), N("f2", HintKind.Fight, "f3"),
+            N("f3", HintKind.Fight, "s2"), N("s2", HintKind.Shop, "b"), N("b", HintKind.Boss),
+        ], ["a"]);
+        HintGraph lateShop = new(
+        [
+            N("a", HintKind.Other, "f1"), N("f1", HintKind.Fight, "f2"), N("f2", HintKind.Fight, "f3"),
+            N("f3", HintKind.Fight, "f4"), N("f4", HintKind.Fight, "s"), N("s", HintKind.Shop, "b"), N("b", HintKind.Boss),
+        ], ["a"]);
+        Check("shop: a safe shop farther on beats a dangerous near one; a shop only on the last floors is shown",
+            Shop(Run("a", graph: farSafe, gold: 261)) == "a,f1,f2,f3,s2" &&
+            Shop(Run("a", graph: lateShop, gold: 261)) == "a,f1,f2,f3,f4,s" && Shop(Run("a", graph: lateShop, gold: 199)) == "");
         Check("route: from the start the most elites, ties go to more rest sites",
             Run(null).MostElites == 2 && R(Run(null)) == "s,r,e1,m,e2,b");
         Check("route: from a node it starts at that node and goes on to the boss",

@@ -32,7 +32,7 @@ public sealed record EliteHint(string Id, bool RestBefore, bool WayAround, HpBan
 /// while health is fine, and when every route from here holds the same fights and rest sites.</param>
 /// <param name="RestForks">The steps on <paramref name="Route"/> where another way on is a rest site.</param>
 /// <param name="ShopRoute">The way to the nearest shop, laid out as <paramref name="Route"/> is and ending at the
-/// shop. Empty unless gold is over <see cref="PathHints.ShopGold"/> and the way there is not dangerous.</param>
+/// shop. Empty unless gold is at least <see cref="PathHints.ShopGold"/> and a shop is still ahead.</param>
 public sealed record HintResult(IReadOnlyList<EliteHint> Elites, string Words, int MostElites,
     IReadOnlyList<string> Route, double FewestFights, int SafeRests, IReadOnlyList<string> SafeRoute, int RestForks,
     IReadOnlyList<string> ShopRoute);
@@ -74,9 +74,11 @@ public static class PathHints
     public const double MysteryStep = 0.1;
     public const string NoElites = "No elites ahead.";
 
-    /// <summary>Over this much gold the hints point to the nearest shop (owner, 2026-12-01: "Any time you're over
-    /// 300 gold, you should be spending it ideally").</summary>
-    public const int ShopGold = 300;
+    /// <summary>At this much gold or more the hints point to a shop (owner, 2026-12-01: "Any time you're over
+    /// 300 gold, you should be spending it ideally"; lowered 2026-12-02: "If we're already at 200 gold, we should
+    /// plan around at least 1 shop before the boss. Right now I'm being pathed away from all of them on the last
+    /// floor at 261 gold").</summary>
+    public const int ShopGold = 200;
 
     /// <summary>Draft wording, for the owner to approve.</summary>
     public const string ShopLine = "{0} gold to spend: nearest shop in {1} steps";
@@ -163,7 +165,7 @@ public static class PathHints
         if (choice)
             words += "\n" + string.Format(SafeLine,
                 safe.Fights.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture), safe.Rests);
-        List<string> shop = gold > ShopGold ? ShopRoute(nodes, entries, band, most > 0 ? path : []) : [];
+        List<string> shop = gold >= ShopGold ? ShopRoute(nodes, entries, band, most > 0 ? path : []) : [];
         if (shop.Count == 1) words += "\n" + string.Format(ShopNext, gold);
         else if (shop.Count > 1) words += "\n" + string.Format(ShopLine, gold, shop.Count);
         return new HintResult(elites, words, most, route, safe.Fights, safe.Rests, choice ? Whole(safe.Path) : [],
@@ -180,7 +182,10 @@ public static class PathHints
     /// the path beyond isn't dangerous for you to delay (multiple elites without rest, low HP with no rest close
     /// after, etc)"; reading: two elites with no rest site between, or low health and an elite with no rest site
     /// before it). Among them: the one that follows <paramref name="eliteRoute"/> the longest from the start, then
-    /// the fewest steps, then fewer elites, then fewer fights, then the first found. Empty when none is left.</summary>
+    /// the fewest steps, then fewer elites, then fewer fights, then the first found. When every way within that reach is
+    /// dangerous, a shop farther on that is not; when every shop ahead is only reachable by a dangerous way (2026-12-02:
+    /// the filter hid the last shops before the boss), the shortest way to the nearest shop is shown anyway. Empty only
+    /// when no shop is left ahead.</summary>
     private static List<string> ShopRoute(Dictionary<string, HintNode> nodes, List<string> entries, HpBand band,
         IReadOnlyList<string> eliteRoute)
     {
@@ -199,17 +204,21 @@ public static class PathHints
         int limit = nearest + 1 + ShopSlack;
 
         // Every way to a first shop within the limit; the walk stops at the first shop on a way.
-        List<List<string>> ways = [];
         List<string> trail = [];
-        void Walk(string id)
+        List<List<string>> WaysWithin(int reach)
         {
-            if (!nodes.TryGetValue(id, out HintNode? node) || trail.Contains(id) || trail.Count >= limit) return;
-            trail.Add(id);
-            if (node.Kind == HintKind.Shop) ways.Add([.. trail]);
-            else foreach (string child in node.Children) Walk(child);
-            trail.RemoveAt(trail.Count - 1);
+            List<List<string>> found = [];
+            void Walk(string id)
+            {
+                if (!nodes.TryGetValue(id, out HintNode? node) || trail.Contains(id) || trail.Count >= reach) return;
+                trail.Add(id);
+                if (node.Kind == HintKind.Shop) found.Add([.. trail]);
+                else foreach (string child in node.Children) Walk(child);
+                trail.RemoveAt(trail.Count - 1);
+            }
+            foreach (string entry in entries) Walk(entry);
+            return found;
         }
-        foreach (string entry in entries) Walk(entry);
 
         bool Dangerous(List<string> way)
         {
@@ -232,10 +241,20 @@ public static class PathHints
         }
         int Count(List<string> way, HintKind kind) => way.Count(id => nodes[id].Kind == kind);
 
-        return ways.Where(w => !Dangerous(w))
+        List<string>? Pick(List<List<string>> ways) => ways
             .OrderByDescending(Shared).ThenBy(w => w.Count)
             .ThenBy(w => Count(w, HintKind.Elite)).ThenBy(w => Count(w, HintKind.Fight))
-            .FirstOrDefault() ?? [];
+            .FirstOrDefault();
+
+        List<List<string>> near = WaysWithin(limit);
+        List<string>? chosen = Pick(near.Where(w => !Dangerous(w)).ToList());
+        if (chosen != null) return chosen;
+        // Every near way is dangerous: any shop ahead by a way that is not, however far.
+        List<List<string>> all = WaysWithin(int.MaxValue);
+        chosen = Pick(all.Where(w => !Dangerous(w)).ToList());
+        if (chosen != null) return chosen;
+        // Only dangerous ways are left: still show the nearest shop.
+        return all.OrderBy(w => w.Count).ThenBy(w => Count(w, HintKind.Elite)).FirstOrDefault() ?? [];
     }
 
     /// <summary>The route from one of the entry points to the end of the map with the fewest fights to expect, ties
