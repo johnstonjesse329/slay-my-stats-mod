@@ -135,6 +135,33 @@ public static class PathHintsTest
             PathHints.PlanningGold(120, ["POTION.BLOCK_POTION"]) < PathHints.ShopGold &&
             Shop(Run(null, graph: shops, gold: PathHints.PlanningGold(120, ["POTION.FOUL_POTION"]))) == "a,q,s1" &&
             Shop(Run(null, graph: shops, gold: PathHints.PlanningGold(120, []))) == "");
+        // Below 400 gold the first of two close shops is skipped for the later one.
+        HintGraph twoShops(bool detour) => new(
+        [
+            N("a", HintKind.Other, "f1", detour ? "p" : "f1"), N("f1", HintKind.Fight, "A"), N("A", HintKind.Shop, "u"),
+            N("u", HintKind.Unknown, "B"), N("p", HintKind.Fight, "q"), N("q", HintKind.Fight, "r"),
+            N("r", HintKind.Fight, "B"), N("B", HintKind.Shop, "end"), N("end", HintKind.Boss),
+        ], ["a"]);
+        HintGraph oneShop = new(
+        [
+            N("a", HintKind.Other, "f1"), N("f1", HintKind.Fight, "A"), N("A", HintKind.Shop, "u"),
+            N("u", HintKind.Unknown, "e1"), N("e1", HintKind.Fight, "e2"), N("e2", HintKind.Fight, "e3"),
+            N("e3", HintKind.Fight, "e4"), N("e4", HintKind.Fight, "B"), N("B", HintKind.Shop, "end"), N("end", HintKind.Boss),
+        ], ["a"]);
+        Check("shop pair: below 400 gold the route skips the first of two close shops by a way around it (h)",
+            PathHints.ShopSpendGold == 400 && PathHints.ShopPairSteps == 3 &&
+            Shop(Run(null, graph: twoShops(true), gold: 355)) == "a,p,q,r,B" &&
+            Shop(Run(null, graph: twoShops(true), gold: 400)) == "a,f1,A" &&
+            Shop(Run(null, graph: twoShops(true), gold: 450)) == "a,f1,A");
+        Check("shop pair: when the only way to the later shop passes the first, it goes through it (i)",
+            Shop(Run(null, graph: twoShops(false), gold: 355)) == "a,f1,A,u,B" &&
+            Shop(Run(null, graph: twoShops(false), gold: 450)) == "a,f1,A");
+        Check("shop pair: a single shop, or a second one too far on, is unchanged at 355 gold (j)",
+            Shop(Run(null, graph: oneShop, gold: 355)) == "a,f1,A" &&
+            Shop(Run(null, graph: shops, gold: 355)) == "a,q,s1");
+        Check("shop pair: a Foul Potion counts toward the 400 (k)",
+            Shop(Run(null, graph: twoShops(true), gold: PathHints.PlanningGold(310, ["POTION.FOUL_POTION"]))) == "a,f1,A" &&
+            Shop(Run(null, graph: twoShops(true), gold: PathHints.PlanningGold(310, []))) == "a,p,q,r,B");
         // The most-elites (red) route has two elites with no rest between, so the shop ways follow the green route.
         HintGraph OffRoute(int extra) => new(
         [
