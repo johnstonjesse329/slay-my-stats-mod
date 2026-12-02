@@ -63,6 +63,13 @@ public static class Advice
     /// screen in the game (CardAdvicePatch), with card facts read from card_data.json instead of the game.</summary>
     /// <param name="have">The deck and relics.</param>
     /// <param name="offered">Each offered card and its energy cost, used when card_data has no cost for it.</param>
+    /// <summary>Cards whose target is all enemies, from the game code (TargetType.AllEnemies): card_data.json has no
+    /// target. Only these matter to the rules (Weak on all enemies); Doom and Poison cards all target enemies.</summary>
+    public static readonly IReadOnlySet<string> AllEnemyTargets = new HashSet<string>
+    {
+        "CARD.DEATHBRINGER", "CARD.HAZE", "CARD.METEOR_SHOWER", "CARD.END_OF_DAYS", "CARD.NEGATIVE_PULSE", "CARD.OUTBREAK",
+    };
+
     public static List<CardReasons> Judge(SolveLists? lists, JsonObject table, JsonObject? cardData, string character,
         List<SynergyItem> have, IReadOnlyList<(SynergyItem Card, int Cost)> offered, int act, int ascension, int floor,
         RecentFights? recent = null)
@@ -83,8 +90,11 @@ public static class Advice
         int addedBlock = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" &&
                                           SolveLists.CountsAsBlock(Blocks(id), Exhausts(id)));
         int blockCards = deck.Count(Blocks);
-        int addedAttacks = cardData == null ? -1 : deck.Count(id => (string?)cardData[id]?["type"] == "Attack" &&
-                                                                    (string?)cardData[id]?["rarity"] != "Basic");
+        bool Var(string id, string name) => cardData?[id]?["vars"]?[name] != null;
+        bool DoomOrPoison(string id) => SolveLists.AppliesDoomOrPoison(Var(id, "DoomPower") || Var(id, "PoisonPower"), true);
+        int addedAttacks = cardData == null ? -1 : deck.Count(id => SolveLists.CountsAsEarlyDamage(
+            (string?)cardData[id]?["rarity"] == "Basic", (string?)cardData[id]?["type"] == "Attack", DoomOrPoison(id)));
+        int summonCards = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" && Var(id, "Summon"));
         int curses = deck.Count(id => PickReasons.ThinCurse((string?)cardData?[id]?["type"] == "Curse",
             cardData?[id]?["keywords"] is JsonArray keys && keys.Any(w => (string?)w == "Ethereal")));
         int strikes = deck.Count(id => (string?)cardData?[id]?["type"] != "Curse" && PickReasons.ThinTarget(id, false));
@@ -123,7 +133,8 @@ public static class Advice
                 lists?.Covered(card.Id, deck, relics) ?? false, lists?.Listed(card.Id) ?? false, cost >= 2,
                 Synergy.CanLink(table, card, PickReasons.NotALink), act,
                 unfed,
-                needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension)),
+                needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension,
+                    SolveLists.AppliesWeakToAll(AllEnemyTargets.Contains(card.Id), Var(card.Id, "WeakPower")))),
                 PickReasons.Enough(deck.Contains(card.Id), Synergy.Supply(table, links,
                     have.Where(i => !i.Relic).ToList())) ||
                 (lists?.PlentyMulti(card.Id, deck, (string?)cardData?[card.Id]?["rarity"] == "Common") ?? false) ||
@@ -155,7 +166,8 @@ public static class Advice
                 PickReasons.SlotWords(card.Id, Synergy.OrbCards(table, card, have), deck.Count(c => c == card.Id)),
                 PickReasons.OrbSlots.Contains(card.Id),
                 PickReasons.SlotPlentyWords(card.Id, Synergy.OrbCards(table, card, have), deck.Count(c => c == card.Id)),
-                (cardData == null ? null : PickReasons.UproarWords(card.Id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar))) ?? lists?.DrawWords(card.Id, deck, relics)), strikes, curses, costly, deck.Count());
+                (cardData == null ? null : PickReasons.UproarWords(card.Id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar))) ?? lists?.DrawWords(card.Id, deck, relics),
+                PickReasons.FewSummons(card.Id, summonCards)), strikes, curses, costly, deck.Count());
         }).ToList();
     }
 
@@ -724,6 +736,39 @@ public static class Advice
         Check("skip: the new yellow states are not green",
             PickReasons.SkipIsGood(2, [R("A", [], [], PickState.BarelyFed), R("N", [], [], PickState.NoTarget),
                 R("C", [], [], PickState.AttackCheap)]));
+
+        Check("weak all: a card that applies Weak to all enemies has a full multi-enemy need at any Ascension",
+            SolveLists.AppliesWeakToAll(true, true) && !SolveLists.AppliesWeakToAll(true, false) &&
+            !SolveLists.AppliesWeakToAll(false, true) &&
+            !SolveLists.Soft("multi", 1, 0, weakAll: true) && SolveLists.Soft("multi", 1, 0, weakAll: false) &&
+            SolveLists.Soft("multi", 1, 0) && !SolveLists.Soft("multi", 1, 8) &&
+            PickReasons.Judge("Deathbringer", [], ["multi"], false, true, true, true, 1, soft: false).State == PickState.Need &&
+            PickReasons.Words([PickReasons.Judge("Deathbringer", [], ["multi"], false, true, true, true, 1)])
+                == "[gold]Deathbringer[/gold]: strong pick against multiple enemies");
+        Check("doom and poison: non-Basic Doom or Poison cards on enemies count as early damage beside Attacks",
+            SolveLists.AppliesDoomOrPoison(true, true) && !SolveLists.AppliesDoomOrPoison(true, false) &&
+            !SolveLists.AppliesDoomOrPoison(false, true) &&
+            SolveLists.CountsAsEarlyDamage(false, true, false) && SolveLists.CountsAsEarlyDamage(false, false, true) &&
+            !SolveLists.CountsAsEarlyDamage(true, true, false) && !SolveLists.CountsAsEarlyDamage(true, false, true) &&
+            !SolveLists.CountsAsEarlyDamage(false, false, false) &&
+            string.Join(",", early.Solved("IRONCLAD", "HEMO", 1, [], [], addedAttacks: 2)) == "attack" &&
+            string.Join(",", early.Solved("IRONCLAD", "HEMO", 1, [], [], addedAttacks: 3)) == "");
+        Check("few summons: Reanimate is yellow under 3 Summon cards, green needs and pairings win, 3 judge as before",
+            PickReasons.FewSummons("CARD.REANIMATE", 2) && !PickReasons.FewSummons("CARD.REANIMATE", 3) &&
+            !PickReasons.FewSummons("CARD.INVOKE", 0) &&
+            PickReasons.Judge("Reanimate", [], [], false, true, true, true, 1, fewSummons: true).State == PickState.FewSummons &&
+            PickReasons.Judge("Reanimate", [], [], false, true, true, true, 3, fewSummons: true).State == PickState.FewSummons &&
+            PickReasons.Judge("Reanimate", ["x"], [], false, true, true, true, 1, fewSummons: true).State == PickState.PaysOff &&
+            PickReasons.Judge("Reanimate", [], ["block"], false, true, true, true, 1, fewSummons: true).State == PickState.Need &&
+            PickReasons.Judge("Reanimate", [], [], false, true, true, true, 1, fewSummons: false).State == PickState.Plain &&
+            PickReasons.Judge("Reanimate", [], [], false, true, true, true, 1, fewSummons: true, manyCopies: true).State == PickState.Plain &&
+            !PickReasons.Judge("Reanimate", [], [], false, true, true, true, 1, fewSummons: true).Green &&
+            PickReasons.Words([PickReasons.Judge("Reanimate", [], [], false, true, true, true, 1, fewSummons: true)])
+                == "[gold]Reanimate[/gold]: good Osty block, but few Summon cards in your deck yet" &&
+            PickReasons.Words([R("F", [], [], PickState.FewSummons), R("S", [], [], PickState.SoftNeed),
+                R("A", [], [], PickState.AttackCheap)])
+                == "[gold]S[/gold]: would help against multiple enemies\n[gold]F[/gold]: good Osty block, but few Summon cards in your deck yet\n[gold]A[/gold]: cheap with your attacks" &&
+            PickReasons.SkipIsGood(2, [R("F", [], [], PickState.FewSummons)]));
 
         Console.WriteLine(ok ? "Advice self-test passed." : "Advice self-test FAILED.");
         return ok ? 0 : 1;
