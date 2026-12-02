@@ -15,7 +15,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// words in the tip, tints the outline of each elite ahead that is worth a warning, red or yellow, using the game's own
 /// card highlight colours, and colours the dots of the aggressive route with the most elites (<see cref="RouteColor"/>,
 /// red) and of the moderate route, the most elites that are not dangerous, which is always shown
-/// (<see cref="SafeColor"/>, green, which wins where the two share a step). The game
+/// (<see cref="SafeColor"/>, green, which wins where the two share a step), and the way to a shop when there is gold to
+/// spend (<see cref="ShopColor"/>, yellow, which wins over both). The game
 /// tweens the outlines when the mouse moves over them, so the tints are set again every frame while the hints are on.
 /// A second click, a new map or closing the screen puts the act's colours back.
 /// </summary>
@@ -123,8 +124,9 @@ public static class MapAdvicePatch
             for (int i = 0; paths != null && i + 1 < result.ShopRoute.Count; i++)
                 if (paths.TryGetValue((Coord(result.ShopRoute[i]), Coord(result.ShopRoute[i + 1])), out var edge))
                     shopDots.AddRange(edge);
-            // A shared step is drawn once: the moderate route first, then the way to the shop.
-            shopDots.RemoveAll(safeDots.Contains);
+            // A shared step is drawn once: the way to the shop first, then the moderate route (owner, 2026-12-02,
+            // 394 gold with a shop next on the green route: "should be directing me to the shop").
+            safeDots.RemoveAll(shopDots.Contains);
             dots.RemoveAll(d => safeDots.Contains(d) || shopDots.Contains(d));
             tree = screen.GetTree();
             tree.ProcessFrame += Hold;
