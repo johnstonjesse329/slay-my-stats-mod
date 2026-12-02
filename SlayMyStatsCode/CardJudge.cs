@@ -62,6 +62,8 @@ public static class CardJudge
         JsonObject? table = run.Table;
         int attacks = cards.Count(c => c.Is("Attack"));
         int costlyAttacks = cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost >= SolveLists.CostlyAttack);
+        // Stampede counts Attacks costing 2 or more (owner, 2026-12-02), a lower bar than the big Attacks above.
+        int stampedeAttacks = cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost >= PickReasons.StampedeAttackCost);
         int ascension = run.Ascension;
         string? ring = run.Relics.FirstOrDefault(r => r.Id == PickReasons.RainbowRing)?.Name;
         string? planner = cards.FirstOrDefault(c => c.Id == PickReasons.MasterPlanner)?.Name;
@@ -221,7 +223,8 @@ public static class CardJudge
                 card.Is("Power") && deck.Contains(id) && solves?.OnList(SolveLists.SingleStack, id) == false,
                 deck.Count(c => c == id),
                 strengthSolve, PickReasons.SituationalLines.GetValueOrDefault(id),
-                PickReasons.FetchLittleWords(solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching, wellBuilt)), strikes, curses, costly, cards.Count);
+                PickReasons.FetchLittleWords(solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching, wellBuilt),
+                fewCostly: PickReasons.CostlyWords(id, stampedeAttacks)), strikes, curses, costly, cards.Count);
         }).ToList();
     }
 }

@@ -1087,7 +1087,25 @@ public static class Advice
             PickReasons.FetchLittleWords(true, [], []) == null && PickReasons.FetchLittleWords(false, ["A"], []) == null &&
             PickReasons.FetchLittleWords(true, ["A", "B"], ["A", "B"]) == null);
 
-        Console.WriteLine(ok ? "Advice self-test passed." : "Advice self-test FAILED.");
+        // Stampede wants costly Attacks (owner, 2026-12-02): too few gives a line and no mark in place of "too late".
+        CardFacts Costed(string id, string type, int cost, bool x = false) => new(new SynergyItem(id, id), id, type, "Common",
+            x, cost, -1, false, false, false, new HashSet<string>(), new Dictionary<string, int>());
+        CardReasons Stampede(params CardFacts[] deck) => CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, 2, 18, 0, deck.ToList(), [], null, null, null, null),
+            [Costed("CARD.STAMPEDE", "Power", 2)])[0];
+        CardReasons stampedeTwo = Stampede(Costed("A", "Attack", 2), Costed("B", "Attack", 3), Costed("CARD.WHIRLWIND", "Attack", 0, true), Costed("C", "Attack", 1));
+        CardReasons stampedeThree = Stampede(Costed("A", "Attack", 2), Costed("B", "Attack", 3), Costed("D", "Attack", 2));
+        Check("stampede: 2 costly Attacks plus an X-cost one gives no mark with the draft line, not green or yellow",
+            stampedeTwo is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewCostlyLine } &&
+            PickReasons.FewCostlyLine == "not enough costly attacks to warrant it" && PickReasons.StampedeCostlyAttacks == 3 &&
+            Words(stampedeTwo) == "[gold]CARD.STAMPEDE[/gold]: not enough costly attacks to warrant it" &&
+            PickReasons.Judge("CARD.STAMPEDE", [], [], false, false, true, false, 3, fewCostly: PickReasons.FewCostlyLine).State == PickState.FewCostly &&
+            PickReasons.Judge("CARD.STAMPEDE", [], [], false, false, true, false, 3, fewCostly: "x", manyCopies: true).State == PickState.Plain);
+        Check("stampede: with 3 costly Attacks, and for other cards, nothing changes",
+            stampedeThree.State != PickState.FewCostly && PickReasons.CostlyWords("CARD.STAMPEDE", 3) == null &&
+            PickReasons.CostlyWords("CARD.STAMPEDE", 2) != null && PickReasons.CostlyWords("CARD.HEADBUTT", 0) == null);
+
+        Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
         return ok ? 0 : 1;
     }
 }

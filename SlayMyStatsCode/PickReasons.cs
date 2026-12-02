@@ -509,6 +509,9 @@ public enum PickState
     AlwaysGood,
     /// <summary>A card that gains Block, offered to a deck that holds enough of them: a line in the tip, no mark.</summary>
     EnoughBlock,
+    /// <summary>A card that wants costly Attacks, offered to a deck with too few: a line in the tip, no mark
+    /// (<see cref="PickReasons.CostlyWords"/>).</summary>
+    FewCostly,
     /// <summary>A card the deck feeds well by a count of its own (<see cref="PickReasons.KindWords"/>), at any
     /// point of the run (green).</summary>
     Strong,
@@ -901,6 +904,22 @@ public static class PickReasons
         id != Uproar || act < UproarAct || bigAttacks >= UproarAttacks || claws >= UproarClaws || uproars > 0 ? null :
         bigAttacks == 0 ? UproarNone : bigAttacks == 1 ? UproarOne : string.Format(UproarLine, bigAttacks);
 
+    // Draft number and line, for the owner to approve (owner, 2026-12-02, Stampede offered in act 2: "I would argue
+    // there's not enough high cost attack cards to warrant it instead." and "X cost cards can play on 0 energy and do
+    // 0 damage."): Stampede wants this many Attacks costing 2 or more (X-cost ones do not count), else no mark.
+    public const string Stampede = "CARD.STAMPEDE";
+    public const int StampedeCostlyAttacks = 3;
+    public const int StampedeAttackCost = 2;
+    public const string FewCostlyLine = "not enough costly attacks to warrant it";
+
+    /// <summary>Cards that want costly Attacks behind them, and how many.</summary>
+    public static readonly Dictionary<string, int> CostlyNeeds = new() { [Stampede] = StampedeCostlyAttacks };
+
+    /// <summary>The line of a card that wants costly Attacks when the deck holds too few; null when it does not apply.</summary>
+    /// <param name="costlyAttacks">Deck Attacks costing 2 or more, X-cost ones left out.</param>
+    public static string? CostlyWords(string id, int costlyAttacks) =>
+        CostlyNeeds.TryGetValue(id, out int needed) && costlyAttacks < needed ? FewCostlyLine : null;
+
     /// <summary>Relics that make something once, as a fight starts, and so are not a source of it (owner,
     /// 2026-12-01, on Cracked Core and Voltaic: "it's 1 lightning at the start and that's it. It's not a source of
     /// lightning").</summary>
@@ -1060,7 +1079,7 @@ public static class PickReasons
         string? dicey = null, bool fewSummons = false, string? energy = null, bool energyStrong = false, int users = -1,
         string? summonEnergy = null, int feederCards = -1, int deckSize = 0, bool otherScaling = false,
         bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
-        string? fetchLittle = null)
+        string? fetchLittle = null, string? fewCostly = null)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
@@ -1098,6 +1117,9 @@ public static class PickReasons
         // In act 3 a card nothing feeds is too late, not a maybe (owner, 2026-12-01, Iteration yellow on floor 39:
         // "Nothing in your deck feeds it is a signal in act 3 we probably don't want it this late").
         if (marked.State == PickState.Unfed && act >= UnfedLateAct) marked = new(name, [], [], PickState.TooLate);
+        // A card that wants costly Attacks says the deck has too few instead of too late or no mark; no mark either way.
+        if (fewCostly != null && !manyCopies && marked.State is PickState.Plain or PickState.TooLate && !marked.Green)
+            return new(name, [], [], PickState.FewCostly, fewCostly);
         // An unmarked Block card says the deck has enough Block; a third copy says nothing.
         return enoughBlock != null && !manyCopies && marked.State is PickState.Plain or PickState.TooLate && !marked.Green
             ? new(name, [], [], PickState.EnoughBlock, enoughBlock) : marked;
@@ -1292,6 +1314,7 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.AlwaysGood).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Thin).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, TooLateLine)))
+            .Concat(cards.Where(c => c.State == PickState.FewCostly).Select(c => Line(c.Name, c.Detail ?? FewCostlyLine)))
             .ToList();
         // Block the deck has enough of is said under whatever else there is to say, "nothing" included.
         List<string> block = cards.Where(c => c.State == PickState.EnoughBlock).Select(c => Line(c.Name, c.Detail ?? "")).ToList();
