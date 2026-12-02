@@ -184,6 +184,10 @@ public sealed class SolveLists
     /// owned cards and relics Forge or depend on the Sovereign Blade.</summary>
     public const int ForgeCommitted = 2;
 
+    /// <summary>Draft number, for the owner to approve: a Focus card that Exhausts gets no mark until this many
+    /// owned cards and relics want Focus (<see cref="Synergy.FocusEarly"/>).</summary>
+    public const int FocusCommitted = 4;
+
     /// <summary>Draft number, for the owner to approve: a Star-cost card needs one Star maker for every this many
     /// Stars it costs, and one more (6 Stars: 4 makers).</summary>
     public const int StarsPerMaker = 2;
@@ -494,7 +498,8 @@ public static class PickReasons
     /// <param name="thinStrong">With <paramref name="thin"/>, the deck has plenty to thin away
     /// (<see cref="ThinLevel"/> 2): green unless something else already makes it green.</param>
     /// <param name="heldCopy">The deck already holds a copy: green becomes yellow.</param>
-    /// <param name="starStarved">A Star-cost card with too few Star makers behind it (<see cref="Synergy.StarStarved"/>): no mark.</param>
+    /// <param name="starStarved">A Star-cost card with too few Star makers behind it (<see cref="Synergy.StarStarved"/>), or a
+    /// one-use Focus card with too few orb makers behind it (<see cref="Synergy.FocusEarly"/>): no mark.</param>
     /// <param name="forgeEarly">A Forge card in a deck that does not lean on Forge yet (<see cref="Synergy.ForgeEarly"/>):
     /// speculative.</param>
     /// <param name="xStarved">An X-cost card with too little energy behind it (<see cref="SolveLists.XStarved"/>): no mark.</param>

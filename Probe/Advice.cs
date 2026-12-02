@@ -122,7 +122,7 @@ public static class Advice
                 PickReasons.LateCommon((string?)cardData?[card.Id]?["rarity"] == "Common", floor),
                 PickReasons.FreePower((string?)cardData?[card.Id]?["type"] == "Power", sly, fed),
                 Synergy.StarStarved(table, card, have, (int)(cardData?[card.Id]?["stars"] ?? 0),
-                    SolveLists.StarsPerMaker),
+                    SolveLists.StarsPerMaker) || Synergy.FocusEarly(table, card, have, SolveLists.FocusCommitted),
                 Synergy.ForgeEarly(table, card, have, SolveLists.ForgeCommitted),
                 card.Id == PickReasons.VoidForm && costly > 0,
                 PickReasons.Situational.Contains(card.Id),
@@ -217,6 +217,22 @@ public static class Advice
             """)!.AsObject();
         SynergyItem RC(string id) => new(id, id.ToLowerInvariant());
         SynergyItem right = new("RIGHT", "right", Relic: true);
+        JsonObject defect = JsonNode.Parse("""
+            {"basic":[],
+             "synergy":{"cards":{"HOTFIX":[["exhaust","lightning focus","frost focus"],[]],
+                          "DEFRAG":[["lightning focus","frost focus"],[]],
+                          "ZAP":[["lightning"],["lightning focus","lightning slots"]],
+                          "COOL":[["frost"],["frost focus","frost slots"]],
+                          "CHARGE":[["card Block"],["stretch"]]},
+                        "relics":{"CORE":[["lightning"],["lightning focus"]]}}}
+            """)!.AsObject();
+        SynergyItem core = new("CORE", "core", Relic: true);
+        Check("focus: a Focus card that Exhausts gets no mark until 4 owned cards and relics want Focus",
+            SolveLists.FocusCommitted == 4 &&
+            Synergy.FocusEarly(defect, RC("HOTFIX"), [RC("ZAP"), core, RC("CHARGE"), RC("NOROW")], 4) &&
+            Synergy.FocusEarly(defect, RC("HOTFIX"), [RC("ZAP"), RC("COOL"), core, RC("HOTFIX"), RC("DEFRAG")], 4) &&
+            !Synergy.FocusEarly(defect, RC("HOTFIX"), [RC("ZAP"), RC("ZAP"), RC("COOL"), core], 4) &&
+            !Synergy.FocusEarly(defect, RC("DEFRAG"), [], 4) && !Synergy.FocusEarly(defect, RC("ZAP"), [], 4));
         Check("stars: a Star-cost card is starved once Star-cost cards outnumber Star makers, relics counted",
             Synergy.StarStarved(regent, RC("SMITH"), [RC("FALL"), RC("GAMMA"), RC("VEN"), right]) &&
             !Synergy.StarStarved(regent, RC("GAMMA"), [RC("FALL"), RC("VEN"), right]) &&
