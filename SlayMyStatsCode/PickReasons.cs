@@ -264,6 +264,22 @@ public sealed class SolveLists
             (_relics.TryGetValue("energy", out var list) ? held.Count(list.Contains) : 0) < XEnergySources;
     }
 
+    // Draft rule and line, for the owner to approve (owner, 2026-12-01, a won run with two Compile Drivers and no
+    // energy cards or relics: "My two compile drivers sat in my hand a lot. Lack of energy to leverage the card
+    // draw"): a further card-draw card is yellow at most while the deck holds one already and nothing from the
+    // energy lists.
+    public const string DrawStarvedLine = "no extra energy to play more card draw";
+
+    /// <summary>The line that keeps a card-draw card from green in a deck that already draws and makes no extra
+    /// energy; null when it does not apply.</summary>
+    public string? DrawWords(string card, IEnumerable<string> deck, IEnumerable<string> relics)
+    {
+        if (!OnList("draw", card)) return null;
+        List<string> cards = deck.ToList();
+        bool energy = Held("energy", cards) > 0 || (_relics.TryGetValue("energy", out var list) && relics.Any(list.Contains));
+        return Held("draw", cards) > 0 && !energy ? DrawStarvedLine : null;
+    }
+
     // Draft number, for the owner to approve (owner, 2026-12-01: a fourth multi-enemy Common "doesn't make sense").
     public const int MultiPlenty = 3;
 

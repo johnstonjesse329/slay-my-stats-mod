@@ -154,7 +154,7 @@ public static class Advice
                 PickReasons.SlotWords(card.Id, Synergy.OrbCards(table, card, have), deck.Count(c => c == card.Id)),
                 PickReasons.OrbSlots.Contains(card.Id),
                 PickReasons.SlotPlentyWords(card.Id, Synergy.OrbCards(table, card, have), deck.Count(c => c == card.Id)),
-                cardData == null ? null : PickReasons.UproarWords(card.Id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar))), strikes, curses, costly, deck.Count());
+                (cardData == null ? null : PickReasons.UproarWords(card.Id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar))) ?? lists?.DrawWords(card.Id, deck, relics)), strikes, curses, costly, deck.Count());
         }).ToList();
     }
 
