@@ -154,7 +154,7 @@ public static class Advice
                 PickReasons.SlotWords(card.Id, Synergy.OrbCards(table, card, have), deck.Count(c => c == card.Id)),
                 PickReasons.OrbSlots.Contains(card.Id),
                 PickReasons.SlotPlentyWords(card.Id, Synergy.OrbCards(table, card, have), deck.Count(c => c == card.Id)),
-                cardData == null ? null : PickReasons.UproarWords(card.Id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw))), strikes, curses, costly, deck.Count());
+                cardData == null ? null : PickReasons.UproarWords(card.Id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar))), strikes, curses, costly, deck.Count());
         }).ToList();
     }
 
@@ -271,7 +271,8 @@ public static class Advice
                 PickReasons.Judge("Count", [], [], false, true, false, true, 3, strong: "s")]).StartsWith("[gold]Count[/gold]") &&
             PickReasons.UproarWords("CARD.UPROAR", 3, 2, 1) == "only 2 big Attacks in your deck" &&
             PickReasons.UproarWords("CARD.UPROAR", 3, 0, 0) == "no big Attacks in your deck" &&
-            PickReasons.UproarWords("CARD.UPROAR", 2, 0, 0) == null && PickReasons.UproarWords("CARD.UPROAR", 3, 3, 0) == null &&
+            PickReasons.UproarWords("CARD.UPROAR", 1, 0, 0) == null && PickReasons.UproarWords("CARD.UPROAR", 2, 0, 0) != null &&
+            PickReasons.UproarWords("CARD.UPROAR", 3, 0, 0, 1) == null && PickReasons.UproarWords("CARD.UPROAR", 3, 3, 0) == null &&
             PickReasons.UproarWords("CARD.UPROAR", 3, 0, 2) == null && PickReasons.UproarWords("CARD.CLAW", 3, 0, 0) == null &&
             PickReasons.Judge("A", ["y"], [], false, false, false, true, 3, dicey: "d") is { State: PickState.BarelyFed, Detail: "d" } &&
             PickReasons.Judge("A", [], [], false, true, false, true, 3, dicey: "d").State == PickState.Plain &&

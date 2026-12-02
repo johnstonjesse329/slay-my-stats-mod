@@ -170,7 +170,7 @@ public static class CardAdvicePatch
                 PickReasons.OrbSlots.Contains(id),
                 table != null && LiveRun.Item(card) is { } slots
                     ? PickReasons.SlotPlentyWords(id, Synergy.OrbCards(table, slots, held), deck.Count(c => c == id)) : null,
-                PickReasons.UproarWords(id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw))), strikes, curses, costly, me.Deck.Cards.Count()));
+                PickReasons.UproarWords(id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar))), strikes, curses, costly, me.Deck.Cards.Count()));
         }).ToList());
     }
 
