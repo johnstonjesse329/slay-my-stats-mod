@@ -428,17 +428,39 @@ public static class PickReasons
     public static readonly HashSet<string> Gambles = ["CARD.HIDDEN_GEM"];
     /// <summary>Cards that are at least a yellow pick in any deck, each with its own line. Both lines
     ///. Only the ones named so far.
-    /// White Noise and Supercritical: draft wording.
-    /// Defect decks
-    /// holding either beat the act 2 and act 3 boss as often or more often than decks without, at both tiers;
-    /// Turbo and Double Energy did not, so they are not here.</summary>
     public static readonly Dictionary<string, string> AlwaysGood = new()
     {
         ["CARD.ALCHEMIZE"] = "a free potion every fight",
         ["CARD.DARK_SHACKLES"] = "shuts down a big multi-hit attack",
         ["CARD.WHITE_NOISE"] = "a free Power every fight",
-        ["CARD.SUPERCRITICAL"] = "free energy for one big turn",
     };
+    /// <summary>Supercritical is a yellow pick only in a deck with something to spend the energy on.</summary>
+    public const string Supercritical = "CARD.SUPERCRITICAL";
+    /// <summary>Draft number: "a few" cards costing <see cref="FreePlayCost"/> or more.</summary>
+    public const int EnergyUses = 3;
+    // Draft wording. With costly cards the line is FreePlaysLine, already approved.
+    public const string XCostLine = "energy for your X-cost card";
+    /// <summary>The line of a card that is at least a yellow pick in this deck; null when it is not one.</summary>
+    /// <param name="costly">Deck cards costing <see cref="FreePlayCost"/> or more, X-cost ones aside.</param>
+    /// <param name="hasX">The deck holds an X-cost card.</param>
+    public static string? AlwaysLine(string id, int costly, bool hasX) =>
+        id != Supercritical ? AlwaysGood.GetValueOrDefault(id) :
+        costly >= EnergyUses ? FreePlaysWords(costly) : hasX ? XCostLine : null;
+    /// <summary>Cards that only pay off with a lot of one thing behind them: the synergy key, and how many owned
+    /// cards and relics must make it. With fewer the card is yellow, never green.
+    /// Draft number. Only the ones named so far.</summary>
+    public static readonly Dictionary<string, (string Key, int Enough)> Hungry = new()
+    {
+        ["CARD.VOLTAIC"] = ("lightning", 4),
+    };
+    // Draft wording.
+    public const string HungryLine = "only {0} Lightning sources in your deck";
+    public const string HungryOne = "only 1 Lightning source in your deck";
+    /// <summary>The line of a hungry card with too little behind it; null when it has enough, or nothing at all
+    /// (then it is <see cref="PickState.Unfed"/>).</summary>
+    public static string? HungryWords(string id, int makers) =>
+        !Hungry.TryGetValue(id, out var h) || makers <= 0 || makers >= h.Enough ? null :
+        makers == 1 ? HungryOne : string.Format(HungryLine, makers);
     /// <summary>Cards that cost the player Focus: no mark in an orb deck.
     /// Only the ones named so far.</summary>
     public static readonly HashSet<string> FocusLosers = ["CARD.HYPERBEAM"];
@@ -502,6 +524,8 @@ public static class PickReasons
     /// <param name="gamble">A gamble at any time (<see cref="Gambles"/>): always yellow.</param>
     /// <param name="always">The card's own line when it is good in any deck (<see cref="AlwaysGood"/>): yellow with
     /// that line unless something makes it green; a third copy still gets no mark.</param>
+    /// <param name="hungry">The line of a card with too little of what it lives on (<see cref="HungryWords"/>):
+    /// yellow with that line, never green.</param>
     /// <param name="thin">A thinning card (<see cref="Thinners"/>) offered to a deck with something to thin away
     /// (<see cref="ThinLevel"/> 1 or 2): yellow when nothing else marks it.</param>
     /// <param name="thinStrong">With <paramref name="thin"/>, the deck has plenty to thin away
@@ -520,7 +544,7 @@ public static class PickReasons
         bool xStarved = false, bool manyCopies = false, bool noPayoff = false, bool lateCommon = false,
         bool freePower = false, bool starStarved = false, bool forgeEarly = false,
         bool voidForm = false, bool situational = false, bool heldCopy = false, bool gamble = false,
-        bool thin = false, bool thinStrong = false, string? always = null)
+        bool thin = false, bool thinStrong = false, string? always = null, string? hungry = null)
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark.
         if (gamble) return new(name, [], [], manyCopies ? PickState.Plain : PickState.Gamble);
@@ -529,6 +553,8 @@ public static class PickReasons
             forgeEarly, voidForm);
         // A green card drops to a soft recommendation when it only works under a play condition, or when the deck
         // already holds one.
+        if (hungry != null && found.State != PickState.Plain)
+            return new(name, [], [], PickState.BarelyFed, hungry);
         if (!found.Green)
         {
             if (always != null && !manyCopies) return new(name, [], [], PickState.AlwaysGood, always);
@@ -658,7 +684,7 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.ThinStrong).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Speculative).Select(c => Line(c.Name, SpeculativeLine)))
             .Concat(cards.Where(c => c.State == PickState.Unfed).Select(c => Line(c.Name, UnfedLine)))
-            .Concat(cards.Where(c => c.State == PickState.BarelyFed).Select(c => Line(c.Name, BarelyFedLine)))
+            .Concat(cards.Where(c => c.State == PickState.BarelyFed).Select(c => Line(c.Name, c.Detail ?? BarelyFedLine)))
             .Concat(cards.Where(c => c.State == PickState.NoTarget).Select(c => Line(c.Name, NoTargetLine)))
             .Concat(cards.Where(c => c.State == PickState.SoftNeed).Select(c => Line(c.Name, SoftLine)))
             .Concat(cards.Where(c => c.State == PickState.AttackCheap).Select(c => Line(c.Name, AttackCheapLine)))
