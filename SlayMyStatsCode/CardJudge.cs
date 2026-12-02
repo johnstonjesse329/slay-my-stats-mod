@@ -47,8 +47,56 @@ public sealed record RunFacts(string Character, int MaxEnergy, int Act, int Floo
 /// </summary>
 public static class CardJudge
 {
-    /// <summary>What the suggestions say about each offered card, in the order given.</summary>
+    /// <summary>What the suggestions say about each offered card, in the order given. In a solved deck (<see cref="Solved"/>)
+    /// only energy and draw cards are green and the rest get no mark (draft rule at <see cref="PickReasons.SolvedOnlyLine"/>).</summary>
     public static List<CardReasons> Judge(RunFacts run, IReadOnlyList<CardFacts> offered)
+    {
+        List<CardReasons> judged = JudgeCards(run, offered);
+        if (!Solved(run).Both) return judged;
+        for (int i = 0; i < judged.Count; i++)
+        {
+            CardFacts card = offered[i];
+            // The Gambit and Pillage keep their yellow cap, over the energy and draw green.
+            if (PickReasons.SituationalLines.ContainsKey(card.Id)) continue;
+            string? adds = AddsEnergyOrDraw(card, run.Lists);
+            judged[i] = adds == null
+                ? new(card.Name, [], [], PickState.FewCostly, PickReasons.SolvedOnlyLine)
+                : new(card.Name, [], [], PickState.Strong,
+                    adds == "energy" ? PickReasons.SolvedEnergyLine : PickReasons.SolvedDrawLine);
+        }
+        return judged;
+    }
+
+    /// <summary>"energy" or "draw" when the card gains energy or draws cards; else null. From the game's card vars: Energy (the
+    /// EnergyVar its energy gain reads; a discount card's is the amount it takes off, so it is left out) and Cards (the CardsVar its
+    /// CardPileCmd.Draw reads), or the solves file's energy and draw lists. Draft, for the owner to approve.</summary>
+    public static string? AddsEnergyOrDraw(CardFacts c, SolveLists? solves) =>
+        (c.Vars.GetValueOrDefault("Energy") > 0 && solves?.OnList(SolveLists.Discount, c.Id) != true) ||
+        (solves?.OnList("energy", c.Id) ?? false) ? "energy" :
+        c.HasVar("Cards") || (solves?.OnList("draw", c.Id) ?? false) ? "draw" : null;
+
+    /// <summary>Whether the deck has Block and damage solved (draft rule, <see cref="PickReasons.SolvedOnlyLine"/>); damage is the
+    /// existing <see cref="SolveLists.DamageSolved"/>, unchanged (it already holds for the owner's Rupture and Tear Asunder deck).</summary>
+    public sealed record SolvedState(bool Block, bool Damage)
+    {
+        public bool Both => Block && Damage;
+    }
+
+    public static SolvedState Solved(RunFacts run)
+    {
+        JsonObject? table = run.Table;
+        SolveLists? solves = run.Lists;
+        IReadOnlyList<CardFacts> cards = run.Deck;
+        if (table == null || solves == null) return new(false, false);
+        int addedBlock = cards.Count(c => c.Rarity != "Basic" && SolveLists.CountsAsBlock(c.GainsBlock, c.Has("Exhaust")));
+        int blockCards = cards.Count(c => SolveLists.CountsAsBlock(c.GainsBlock, c.Has("Exhaust")));
+        bool blockOpen = SolveLists.NeedsPlainBlock(true, addedBlock) || SolveLists.NeedsMoreBlock(true, blockCards) ||
+            SolveLists.WeakBlock(run.Recent) || solves.BlockGapOpen(run.Act, cards.Select(c => c.Id).ToList());
+        bool block = cards.Any(c => c.Id == PickReasons.Barricade) && !blockOpen;
+        return new(block, solves.DamageSolved(cards.Select(c => c.Id).ToList(), run.Act));
+    }
+
+    private static List<CardReasons> JudgeCards(RunFacts run, IReadOnlyList<CardFacts> offered)
     {
         SolveLists? solves = run.Lists;
         IReadOnlyList<CardFacts> cards = run.Deck;

@@ -53,6 +53,8 @@ public static class Advice
             act, ascension, floor, recent);
         foreach (CardReasons card in judged) Console.WriteLine($"{card.Name}: {card.State}");
         Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
+        if (CardJudge.Solved(Run(lists, table, new CardCatalog(cardData), character, have, act, ascension, floor, recent)) is var sol)
+            Console.WriteLine($"solved: block {sol.Block}, damage {sol.Damage}");
         Console.WriteLine(PickReasons.Words(judged));
         if (cardData == null) Console.WriteLine("(no card_data.json given: card types, costs, keywords and vars are unknown)");
         return 0;
@@ -71,11 +73,15 @@ public static class Advice
         List<SynergyItem> have, IReadOnlyList<(SynergyItem Card, int Cost)> offered, int act, int ascension, int floor,
         RecentFights? recent = null, (double Took, double Winners)? actDamage = null)
     {
-        RunFacts run = new(character, 3, act, floor, ascension,
-            have.Where(i => !i.Relic).Select(i => catalog.Facts(i)).ToList(), have.Where(i => i.Relic).ToList(), table,
-            lists, actDamage, recent);
+        RunFacts run = Run(lists, table, catalog, character, have, act, ascension, floor, recent, actDamage);
         return CardJudge.Judge(run, offered.Select(o => catalog.Facts(o.Card, o.Cost)).ToList());
     }
+
+    private static RunFacts Run(SolveLists? lists, JsonObject table, CardCatalog catalog, string character,
+        List<SynergyItem> have, int act, int ascension, int floor, RecentFights? recent = null,
+        (double Took, double Winners)? actDamage = null) => new(character, 3, act, floor, ascension,
+        have.Where(i => !i.Relic).Select(i => catalog.Facts(i)).ToList(), have.Where(i => i.Relic).ToList(), table,
+        lists, actDamage, recent);
 
     public static int SelfTest()
     {
@@ -1104,6 +1110,40 @@ public static class Advice
             gambit is { State: PickState.AlwaysGood, Green: false, Detail: "can get you killed if any attack damage gets through" } &&
             pillage is { State: PickState.AlwaysGood, Green: false, Detail: "situational, stops drawing at the first non-Attack" } &&
             gambit.With.Count == 0 && pillage.With.Count == 0);
+
+        // Solved deck, draft rule for the owner to approve (owner, 2026-12-02: "This is one deck where I can say any more pickups are
+        // highly situational. I have block solved through barricade, and good block cards. I have damage solved through rupture and
+        // tear asunder ... Right now if it's not energy or draw, I'm not interested."): Block and damage solved, only energy and
+        // draw cards are green, the rest get no mark; Gambit and Pillage stay yellow; an unsolved deck is judged as before.
+        SolveLists solvedLists = SolveLists.Parse(Encoding.UTF8.GetBytes("""
+            {"v":2,"damage":["RUP"],"block":["B1","B2","B3","B4","B5","B6"],"energy":[],"draw":["DRAWPOWER"],"stars":[],"multi":["M1","M2"],
+             "attack":["A1","A2","A3"],"singleStack":[],"relics":{"damage":[],"block":[],"energy":[],"draw":[]},"strong":[],"costly":[]}
+            """))!;
+        CardFacts Solid(string id, string type = "Attack", bool block = false) => new(new SynergyItem(id, id), id, type, "Rare", false, 1, -1,
+            block, false, false, new HashSet<string>(), new Dictionary<string, int>());
+        List<CardFacts> solvedDeck = new[] { "RUP", "M1", "M2", "A1", "A2", "A3", "CARD.BARRICADE" }.Select(i => Solid(i, i is "RUP" or "CARD.BARRICADE" ? "Power" : "Attack")).ToList();
+        solvedDeck.AddRange(new[] { "B1", "B2", "B3", "B4", "B5", "B6" }.Select(i => Solid(i, "Skill", true)));
+        List<CardReasons> Solving(List<CardFacts> deck, params CardFacts[] offers) => CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, 2, 27, 1, deck, [], bTable, solvedLists, null, null), offers);
+        CardFacts drawCard = new(new SynergyItem("DRAWC", "DRAWC"), "DRAWC", "Skill", "Common", false, 1, -1, false, false, false,
+            new HashSet<string>(), new Dictionary<string, int> { ["Cards"] = 2 }),
+            energyCard = new(new SynergyItem("ENERGYC", "ENERGYC"), "ENERGYC", "Skill", "Common", false, 1, -1, false, false, false,
+            new HashSet<string>(), new Dictionary<string, int> { ["Energy"] = 1 });
+        List<CardReasons> solvedOut = Solving(solvedDeck, drawCard, energyCard, BFact("STONE", "Power"), BFact("CARD.PILLAGE", "Attack", "Rare"));
+        Check("solved deck: Barricade, Rupture-style damage and Block cards give the solved state",
+            CardJudge.Solved(new RunFacts("IRONCLAD", 3, 2, 27, 1, solvedDeck, [], bTable, solvedLists, null, null)) is { Block: true, Damage: true } &&
+            CardJudge.Solved(new RunFacts("IRONCLAD", 3, 2, 27, 1, solvedDeck.Where(c => c.Id != "CARD.BARRICADE").ToList(), [], bTable,
+                solvedLists, null, null)) is { Block: false });
+        Check("solved deck: a draw card is green with the draw line, an energy card with the energy line",
+            solvedOut[0] is { State: PickState.Strong, Green: true, Detail: PickReasons.SolvedDrawLine } &&
+            solvedOut[1] is { State: PickState.Strong, Green: true, Detail: PickReasons.SolvedEnergyLine });
+        Check("solved deck: Stone Armor style Plating cards get no mark, Pillage keeps its yellow cap",
+            solvedOut[2] is { State: PickState.FewCostly, Green: false, Detail: PickReasons.SolvedOnlyLine } &&
+            solvedOut[3] is { State: PickState.AlwaysGood, Green: false } &&
+            PickReasons.SkipIsGood(2, Solving(solvedDeck, BFact("STONE", "Power"))));
+        List<CardReasons> unsolved = Solving(solvedDeck.Where(c => c.Id != "CARD.BARRICADE").ToList(), drawCard, BFact("STONE", "Power"));
+        Check("solved deck: without Barricade or two Block Powers the deck is judged as before",
+            unsolved[0].Detail != PickReasons.SolvedDrawLine && unsolved[1].Detail != PickReasons.SolvedOnlyLine);
 
         // Fetch targets need real scaling (owner, 2026-12-02, Headbutt on floor 18: Body Slam and Perfected Strike with little
         // behind them; "Real scaling only"): green only when a target has a Power that gives what it needs (or Barricade),
