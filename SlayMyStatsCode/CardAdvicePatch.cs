@@ -105,6 +105,12 @@ public static class CardAdvicePatch
                 c.TargetType != TargetType.Self);
         int addedAttacks = me.Deck.Cards.Count(c => SolveLists.CountsAsEarlyDamage(c.Rarity == CardRarity.Basic,
             c.Type == CardType.Attack, DoomOrPoison(c)));
+        // Doom is read from the same vars: a Doom var that targets enemies, or Countdown's own power var (it puts Doom on
+        // a random enemy each turn but is itself a Self-target Power).
+        static bool AppliesDoom(CardModel c) =>
+            SolveLists.AppliesDoom(c.DynamicVars.ContainsKey("DoomPower"), c.TargetType != TargetType.Self,
+                c.DynamicVars.ContainsKey("CountdownPower"));
+        int doomCards = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic && AppliesDoom(c));
         int summonCards = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic && c.DynamicVars.ContainsKey("Summon"));
         RecentFights? recent = LiveRun.RecentDamage(SolveLists.HurtFights);
         // A relic that makes one orb as the fight starts is not a source of that orb.
@@ -173,9 +179,10 @@ public static class CardAdvicePatch
                 table != null && LiveRun.Item(card) is { } eater && PickReasons.Hungry.TryGetValue(id, out var hungry)
                     ? PickReasons.HungryWords(id, Synergy.MakerCount(table, eater, sources, hungry.Key)) : null,
                 PickReasons.EnoughBlockWords(card.GainsBlock, needs, blockCards),
-                table != null && LiveRun.Item(card) is { } payer
+                PickReasons.DoomWords(AppliesDoom(card), doomCards) ??
+                (table != null && LiveRun.Item(card) is { } payer
                     ? PickReasons.KindWords(id, Synergy.OrbKinds(table, payer, sources, PickReasons.OrbKinds)) ??
-                      PickReasons.SlotWords(id, Synergy.OrbCards(table, payer, held), deck.Count(c => c == id)) : null,
+                      PickReasons.SlotWords(id, Synergy.OrbCards(table, payer, held), deck.Count(c => c == id)) : null),
                 PickReasons.OrbSlots.Contains(id),
                 table != null && LiveRun.Item(card) is { } slots
                     ? PickReasons.SlotPlentyWords(id, Synergy.OrbCards(table, slots, held), deck.Count(c => c == id)) : null,

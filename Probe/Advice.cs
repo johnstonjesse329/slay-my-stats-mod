@@ -793,6 +793,32 @@ public static class Advice
             !SolveLists.CountsAsEarlyDamage(false, false, false) &&
             string.Join(",", early.Solved("IRONCLAD", "HEMO", 1, [], [], addedAttacks: 2)) == "attack" &&
             string.Join(",", early.Solved("IRONCLAD", "HEMO", 1, [], [], addedAttacks: 3)) == "");
+        // Stand-in deck for the Doom count: each card's vars as the game's models give them, Basic ones skipped.
+        int DoomCount(string[] ids) => ids.Count(id => id != "BASIC_DOOM" && SolveLists.AppliesDoom(
+            id.StartsWith("DOOM"), true, id == "COUNTDOWN"));
+        // Doom deck (owner's draft rule, 2026-12-02): 3 non-Basic Doom cards held turn an offered Doom card green.
+        string? doom3 = PickReasons.DoomWords(true, 3), doom2 = PickReasons.DoomWords(true, 2);
+        CardReasons Doomed(string name, string? line, int act = 2, bool listed = false) =>
+            PickReasons.Judge(name, [], [], false, listed, false, false, act, strong: line);
+        Check("doom deck: Countdown and Scourge are green with 3 Doom cards held, even where they would be too late",
+            doom3 == "adds to your Doom: 3 Doom cards in your deck" &&
+            Doomed("Countdown", doom3).State == PickState.Strong && Doomed("Countdown", doom3).Green &&
+            Doomed("Scourge", doom3, 3).State == PickState.Strong &&
+            Doomed("Scourge", PickReasons.DoomWords(true, 5)).Detail == "adds to your Doom: 5 Doom cards in your deck" &&
+            Words(Doomed("Scourge", doom3)) == "[gold]Scourge[/gold]: adds to your Doom: 3 Doom cards in your deck");
+        Check("doom deck: with 2 Doom cards, or for a card that does not apply Doom, nothing is green and too late stays red",
+            doom2 == null && PickReasons.DoomWords(false, 4) == null && !Doomed("Countdown", doom2).Green &&
+            Doomed("Countdown", doom2).State == PickState.TooLate);
+        Check("doom deck: Doom needs a Doom var on an enemy-target card or Countdown's var; Poison does not count",
+            SolveLists.AppliesDoom(true, true) && !SolveLists.AppliesDoom(true, false) &&
+            !SolveLists.AppliesDoom(false, true) && SolveLists.AppliesDoom(false, false, true) &&
+            !SolveLists.AppliesDoom(false, true, false) &&
+            // A Poison var is no Doom var: a deck of three Poison cards leaves a Doom card unmarked.
+            DoomCount(["POISON_A", "POISON_B", "POISON_C"]) == 0 &&
+            PickReasons.DoomWords(true, DoomCount(["POISON_A", "POISON_B", "POISON_C"])) == null &&
+            PickReasons.DoomWords(true, DoomCount(["DOOM_A", "DOOM_B", "POISON_A", "BASIC_DOOM"])) == null &&
+            PickReasons.DoomWords(true, DoomCount(["DOOM_A", "DOOM_B", "COUNTDOWN"])) == doom3);
+        Check("nothing line: the owner's wording", PickReasons.Nothing == "Nothing identified your deck strongly needs.");
         Check("few summons: Reanimate is yellow under 3 Summon cards, green needs and pairings win, 3 judge as before",
             PickReasons.FewSummons("CARD.REANIMATE", 2) && !PickReasons.FewSummons("CARD.REANIMATE", 3) &&
             !PickReasons.FewSummons("CARD.INVOKE", 0) &&
