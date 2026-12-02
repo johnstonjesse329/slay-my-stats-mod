@@ -1113,6 +1113,12 @@ public static class Advice
             thrashEats is { State: PickState.FewCostly, Green: false, Detail: "can eat BODYSLAM" } && thrashEats.With.Count == 0 &&
             PickReasons.ThrashWords("CARD.THRASH", ["A", "B"]) == "can eat A, B" && PickReasons.ThrashWords("CARD.THRASH", []) == null &&
             PickReasons.ThrashWords("CARD.RAGE", ["A"]) == null && thrashSafe.State != PickState.FewCostly);
+        CardReasons ruptureHeld(int n) => Offer("CARD.RUPTURE", "Power", Enumerable.Range(0, n).Select(_ => BFact("CARD.RUPTURE", "Power")).ToArray());
+        Check("rupture: with 1 held it is yellow 'you already have one for scaling', with 2 or more no mark, with none the logic is unchanged",
+            ruptureHeld(1) is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.HaveOneLine } &&
+            ruptureHeld(2) is { State: PickState.FewCostly, Green: false, Detail: PickReasons.HaveCapLine } &&
+            ruptureHeld(3).Detail == PickReasons.HaveCapLine && ruptureHeld(0).Detail != PickReasons.HaveOneLine &&
+            PickReasons.CopyCap("A", "CARD.PYRE", 2) == null);
         Check("pyre: under 3 draw cards it is yellow with a line, with 3 it is not capped; others are left alone",
             pyre2 is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.LittleDrawLine } &&
             pyre3.State != PickState.AlwaysGood && PickReasons.DrawWords("CARD.PYRE", 2) == PickReasons.LittleDrawLine &&

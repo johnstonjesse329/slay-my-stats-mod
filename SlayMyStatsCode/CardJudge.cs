@@ -313,6 +313,7 @@ public static class CardJudge
                     PickReasons.StrikeWords(id, nonBasicStrikes) ?? PickReasons.RageWords(id, cheapAttacks) ??
                     PickReasons.ThrashWords(id, scalingAttacks),
                 littleDraw: PickReasons.DrawWords(id, drawCards),
+                copyCap: PickReasons.CopyCap(card.Name, id, deck.Count(c => c == id)),
                 firstCopyLine: deck.Contains(id) ? null : PickReasons.FirstCopyLines.GetValueOrDefault(id),
                 feedsPayoffs: table != null ? Synergy.PayoffsFed(table, item, owned, PickReasons.Boost, PickReasons.NotALink,
                     bid => cards.Any(c => c.Id == bid && c.Rarity == "Basic")) : 0,

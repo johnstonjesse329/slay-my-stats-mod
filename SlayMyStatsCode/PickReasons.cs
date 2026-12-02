@@ -1121,6 +1121,7 @@ public static class PickReasons
     /// <param name="copies">How many copies of it the deck holds, for the Rule D line.</param>
     /// <param name="stackingLine">The line of a card that stacks a permanent scaling Power (<see cref="StackingScalers"/>):
     /// green whatever the copy count or Block surplus says, a pairing green keeps its own line.</param>
+    /// <param name="copyCap">The verdict of a card capped by copies held (<see cref="CopyCap"/>); returned as it is.</param>
     /// <param name="littleDraw">The line of a card that wants draw when the deck has too little (<see cref="DrawWords"/>): yellow,
     /// over any green.</param>
     /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
@@ -1137,13 +1138,15 @@ public static class PickReasons
         string? summonEnergy = null, int feederCards = -1, int deckSize = 0, bool otherScaling = false,
         bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
         string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0,
-        string? stackingLine = null, string? littleDraw = null)
+        string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
         // Too little exhaust for Pact's End: a line and no mark, over any green (the same state as too few costly Attacks).
         if (fewCostly != null && !manyCopies && (fewCostly is FewExhaustLine or FewStrikesLine or FewCheapAttacksLine ||
             fewCostly.StartsWith("can eat ", StringComparison.Ordinal))) return new(name, [], [], PickState.FewCostly, fewCostly);
+        // Rupture held: a line over any mark, and none from the second copy on (draft rule at <see cref="RuptureCap"/>).
+        if (copyCap != null) return copyCap;
         // Wants draw and the deck has little: yellow whatever else marked it, a third copy says nothing.
         if (littleDraw != null) return manyCopies ? new(name, [], []) : new(name, [], [], PickState.AlwaysGood, littleDraw);
         // A card that is situational in any deck is yellow with its own line; a third copy says nothing.
@@ -1357,6 +1360,18 @@ public static class PickReasons
     /// <summary>The line of Thrash when the deck holds scaling Attacks it could exhaust; null when it does not apply.</summary>
     public static string? ThrashWords(string id, IReadOnlyList<string> scalingAttacks) =>
         id == Thrash && scalingAttacks.Count > 0 ? string.Format(CanEatLine, string.Join(", ", scalingAttacks)) : null;
+    // Draft rule, cap of 2 and lines, for the owner to approve (owner, 2026-12-02: "Rupture stacks with your 1 rupture doesn't really
+    // read good or bad and it's yellow. I'd say no more than 2 of these in your deck. It should flag that we already have one for
+    // scaling."): with 1 Rupture held it is yellow and says so; with 2 or more it gets no mark.
+    public const string Rupture = "CARD.RUPTURE";
+    public const int RuptureCap = 2;
+    public const string HaveOneLine = "you already have one for scaling";
+    public const string HaveCapLine = "you already have 2, more won't add much";
+    /// <summary>Rupture's held-copy verdict, over any green or other yellow; null when it does not apply.</summary>
+    public static CardReasons? CopyCap(string name, string id, int copies) =>
+        id != Rupture || copies < 1 ? null :
+        copies >= RuptureCap ? new(name, [], [], PickState.FewCostly, HaveCapLine) :
+        new(name, [], [], PickState.AlwaysGood, HaveOneLine);
     public const string BlockScalingKey = "block scaling";
     public const string Hellraiser = "CARD.HELLRAISER", StrikeKey = "Strike cards";
     public const int HellraiserStrikes = 4;
