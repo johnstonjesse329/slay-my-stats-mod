@@ -94,6 +94,9 @@ public sealed class SolveLists
     /// or onto the top of the draw pile (data/solves.json). Not a need list.</summary>
     public const string Fetch = "fetch";
 
+    /// <summary>The "cleanse" list: cards whose game code exhausts a card the player picks (data/solves.json). Not a need list.</summary>
+    public const string Cleanse = "cleanse";
+
     /// <summary>What grows an Attack's own hit, as the synergy file writes it. Poison and draw are left out: a
     /// Poison kill doesn't pay a Fatal card (owner, 2026-12-01, Hand of Greed paired with Haze and Snakebite).</summary>
     public static readonly IReadOnlySet<string> HitGrowers = new HashSet<string> { "power:Strength", "power:Vigor" };
@@ -356,6 +359,7 @@ public sealed class SolveLists
             cards[AttackCount] = root.TryGetProperty(AttackCount, out JsonElement count) ? Ids(count) : [];
             cards[Kill] = root.TryGetProperty(Kill, out JsonElement kill) ? Ids(kill) : [];
             cards[Fetch] = root.TryGetProperty(Fetch, out JsonElement fetch) ? Ids(fetch) : [];
+            cards[Cleanse] = root.TryGetProperty(Cleanse, out JsonElement cleanse) ? Ids(cleanse) : [];
             foreach (string gap in RelicGaps) relics[gap] = Ids(root.GetProperty("relics").GetProperty(gap));
             return new SolveLists(cards, relics, Ids(root.GetProperty("strong")), Ids(root.GetProperty("costly")));
         }
@@ -366,7 +370,7 @@ public sealed class SolveLists
     }
 
     /// <summary>True when the card is on a need list (energy too), whether or not that need is open.</summary>
-    public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount or Kill or Fetch) && list.Value.Contains(card));
+    public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount or Kill or Fetch or Cleanse) && list.Value.Contains(card));
 
     /// <summary>The needs this card would fill for this deck in this act.</summary>
     /// <param name="character">"REGENT" or "CHARACTER.REGENT". Stars are only the Regent's.</param>
@@ -529,6 +533,25 @@ public static class PickReasons
 
     /// <summary>A card worth fetching: non-Basic, without the Exhaust keyword, and a payoff (<see cref="Synergy.IsPayoff"/>).</summary>
     public static bool WorthFetching(bool basic, bool exhaust, bool payoff) => !basic && !exhaust && payoff;
+
+    // Draft rule and line, for the owner to approve (owner, 2026-12-02, Necrobinder with 3 Curses offered Cleanse, no
+    // mark): a cleanse card (SolveLists.Cleanse) is green once the deck holds this many Curse cards (CardType.Curse;
+    // Status cards are combat-only and never sit in the deck, so they are not counted). Same strong slot as Doom and Fetch.
+    public const int CurseCards = 2; // owner's draft
+    public const string CurseLine = "exhausts your Curses: {0} in your deck";
+
+    /// <summary>The green line of a cleanse card offered to a deck holding <see cref="CurseCards"/> or more Curses; null otherwise.</summary>
+    public static string? CurseWords(bool cleanse, int curseCards) =>
+        cleanse && curseCards >= CurseCards ? string.Format(CurseLine, curseCards) : null;
+
+    /// <summary>Keys that are Doom itself in the synergy file; a Doom card that makes only these (or boosts and
+    /// non-links) is a Doom-only card.</summary>
+    public static bool DoomKey(string key) => key is "Doom application" or "power:Doom";
+
+    /// <summary>A second copy of a Doom card is green in a Doom deck (owner, 2026-12-02: "If it's JUST doom - yeah,
+    /// yellow. Some have secondary stats we might want more of."): true when the Doom line is given and the card also
+    /// makes something besides Doom.</summary>
+    public static bool DoomAgain(string? doomLine, bool makesMore) => doomLine != null && makesMore;
 
     /// <summary>The green line of a Doom card offered to a deck holding <see cref="DoomDeckCards"/> or more; null otherwise.</summary>
     /// <param name="appliesDoom">The offered card applies Doom (<see cref="SolveLists.AppliesDoom"/>).</param>

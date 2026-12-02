@@ -111,6 +111,8 @@ public static class CardAdvicePatch
             SolveLists.AppliesDoom(c.DynamicVars.ContainsKey("DoomPower"), c.TargetType != TargetType.Self,
                 c.DynamicVars.ContainsKey("CountdownPower"));
         int doomCards = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic && AppliesDoom(c));
+        // Curse cards in the deck (game card type; Status cards never sit in the deck).
+        int curseCards = me.Deck.Cards.Count(c => c.Type == CardType.Curse);
         int summonCards = me.Deck.Cards.Count(c => c.Rarity != CardRarity.Basic && c.DynamicVars.ContainsKey("Summon"));
         // Cards worth fetching: non-Basic payoffs without Exhaust (game keywords), each card once by name.
         List<string> worthFetching = table == null ? [] : me.Deck.Cards
@@ -185,11 +187,15 @@ public static class CardAdvicePatch
                     ? PickReasons.HungryWords(id, Synergy.MakerCount(table, eater, sources, hungry.Key)) : null,
                 PickReasons.EnoughBlockWords(card.GainsBlock, needs, blockCards),
                 PickReasons.DoomWords(AppliesDoom(card), doomCards) ??
+                PickReasons.CurseWords(Solves?.OnList(SolveLists.Cleanse, id) ?? false, curseCards) ??
                 PickReasons.FetchWords(Solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching) ??
                 (table != null && LiveRun.Item(card) is { } payer
                     ? PickReasons.KindWords(id, Synergy.OrbKinds(table, payer, sources, PickReasons.OrbKinds)) ??
                       PickReasons.SlotWords(id, Synergy.OrbCards(table, payer, held), deck.Count(c => c == id)) : null),
-                PickReasons.OrbSlots.Contains(id),
+                PickReasons.OrbSlots.Contains(id) ||
+                (table != null && LiveRun.Item(card) is { } doomer && PickReasons.DoomAgain(
+                    PickReasons.DoomWords(AppliesDoom(card), doomCards),
+                    Synergy.MakesBesides(table, doomer, k => PickReasons.DoomKey(k) || PickReasons.Boost(k) || PickReasons.NotALink.Contains(k)))),
                 table != null && LiveRun.Item(card) is { } slots
                     ? PickReasons.SlotPlentyWords(id, Synergy.OrbCards(table, slots, held), deck.Count(c => c == id)) : null,
                 PickReasons.UproarWords(id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar)) ?? Solves?.DrawWords(id, deck, relics),

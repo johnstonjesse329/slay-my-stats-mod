@@ -94,6 +94,7 @@ public static class Advice
         bool DoomOrPoison(string id) => SolveLists.AppliesDoomOrPoison(Var(id, "DoomPower") || Var(id, "PoisonPower"), true);
         int addedAttacks = cardData == null ? -1 : deck.Count(id => SolveLists.CountsAsEarlyDamage(
             (string?)cardData[id]?["rarity"] == "Basic", (string?)cardData[id]?["type"] == "Attack", DoomOrPoison(id)));
+        int curseCards = deck.Count(id => (string?)cardData?[id]?["type"] == "Curse");
         int summonCards = deck.Count(id => (string?)cardData?[id]?["rarity"] != "Basic" && Var(id, "Summon"));
         List<string> worthFetching = have.Where(i => !i.Relic && PickReasons.WorthFetching(
                 (string?)cardData?[i.Id]?["rarity"] == "Basic", Exhausts(i.Id),
@@ -166,6 +167,7 @@ public static class Advice
                 PickReasons.Hungry.TryGetValue(card.Id, out var hungry)
                     ? PickReasons.HungryWords(card.Id, Synergy.MakerCount(table, card, sources, hungry.Key)) : null,
                 cardData == null ? null : PickReasons.EnoughBlockWords(Blocks(card.Id), needs, blockCards),
+                PickReasons.CurseWords(lists?.OnList(SolveLists.Cleanse, card.Id) ?? false, curseCards) ??
                 PickReasons.FetchWords(lists?.OnList(SolveLists.Fetch, card.Id) ?? false, worthFetching) ??
                 PickReasons.KindWords(card.Id, Synergy.OrbKinds(table, card, sources, PickReasons.OrbKinds)) ??
                 PickReasons.SlotWords(card.Id, Synergy.OrbCards(table, card, have), deck.Count(c => c == card.Id)),
@@ -857,6 +859,43 @@ public static class Advice
             !Fetched("CARD.INFLAME", two).Green && PickReasons.FetchWords(false, two) == null &&
             PickReasons.FetchWords(true, ["A", "B", "C", "D", "E"]) == "brings back A, B, C +2" &&
             !fetchLists.Listed("CARD.GRAVEBLAST"));
+        // Cleanse rule (owner's draft, 2026-12-02): a cleanse card is green with 2+ Curses held.
+        SolveLists cleanseLists = SolveLists.Parse(Encoding.UTF8.GetBytes("""
+            {"v":2,"damage":[],"block":[],"energy":[],"draw":[],"stars":[],"cleanse":["CARD.CLEANSE"],
+             "relics":{"damage":[],"block":[],"energy":[],"draw":[]},"strong":[],"costly":[]}
+            """))!;
+        CardReasons Cleansed(string id, int curseCount, int act = 2) => PickReasons.Judge("Cleanse", [], [], false, false,
+            false, false, act, strong: PickReasons.CurseWords(cleanseLists.OnList(SolveLists.Cleanse, id), curseCount));
+        Check("cleanse: green with 2+ Curses held, with the owner's draft line, and beats too late",
+            PickReasons.CurseCards == 2 && Cleansed("CARD.CLEANSE", 3).State == PickState.Strong &&
+            Cleansed("CARD.CLEANSE", 2).Green && Cleansed("CARD.CLEANSE", 3, 3).Green &&
+            Words(Cleansed("CARD.CLEANSE", 3)) == "[gold]Cleanse[/gold]: exhausts your Curses: 3 in your deck");
+        Check("cleanse: not green with 1 Curse; a card off the cleanse list is unaffected; not a need list",
+            !Cleansed("CARD.CLEANSE", 1).Green && Cleansed("CARD.CLEANSE", 1).State == PickState.TooLate &&
+            !Cleansed("CARD.INFLAME", 5).Green && PickReasons.CurseWords(false, 5) == null &&
+            !cleanseLists.Listed("CARD.CLEANSE"));
+        // Doom second copy (owner, 2026-12-02): green with the Doom line only when the card makes something besides Doom.
+        JsonObject doomTable = JsonNode.Parse("""
+            {"synergy":{"cards":{"SCOURGE":[["Doom application","card draw","power:Doom"],[]],
+                          "ONLY":[["Doom application","power:Doom"],[]],
+                          "WEAK":[["Doom application","power:Doom","power:Weak","attacks"],[]]}}}
+            """)!.AsObject();
+        bool Extra(string id) => Synergy.MakesBesides(doomTable, new(id, id),
+            k => PickReasons.DoomKey(k) || PickReasons.Boost(k) || PickReasons.NotALink.Contains(k));
+        CardReasons DoomCopy(string id, int held, int act = 2)
+        {
+            string? line = PickReasons.DoomWords(true, 4);
+            return PickReasons.Judge(id, [], [], false, false, false, false, act, heldCopy: held >= 1,
+                manyCopies: held >= PickReasons.CopiesPlenty, strong: line, strongAgain: PickReasons.DoomAgain(line, Extra(id)));
+        }
+        Check("doom second copy: Scourge (also makes card draw) is green with the Doom line, a Doom-only card stays yellow",
+            Extra("SCOURGE") && !Extra("ONLY") && !Extra("WEAK") &&
+            DoomCopy("SCOURGE", 1).State == PickState.Strong && DoomCopy("SCOURGE", 1).Green &&
+            DoomCopy("SCOURGE", 1).Detail == "adds to your Doom: 4 Doom cards in your deck" &&
+            DoomCopy("ONLY", 1).State == PickState.SecondCopy && DoomCopy("WEAK", 1).State == PickState.SecondCopy);
+        Check("doom second copy: a first copy is green either way, a third copy gets no mark",
+            DoomCopy("ONLY", 0).State == PickState.Strong && DoomCopy("SCOURGE", 0).State == PickState.Strong &&
+            DoomCopy("SCOURGE", PickReasons.CopiesPlenty).State == PickState.Plain);
         Check("nothing line: the owner's wording", PickReasons.Nothing == "Nothing identified your deck strongly needs.");
         Check("few summons: Reanimate is yellow under 3 Summon cards, green needs and pairings win, 3 judge as before",
             PickReasons.FewSummons("CARD.REANIMATE", 2) && !PickReasons.FewSummons("CARD.REANIMATE", 3) &&
