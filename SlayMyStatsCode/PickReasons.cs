@@ -7,7 +7,9 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// card draw, and Stars for the Regent. A need is a count: an offered card fills it while the deck's cards from
 /// that list (every copy) are under the need's target, in the acts the need is live. Relics count toward nothing,
 /// the file's relic lists included: a relic supports strong cards, it doesn't replace them (owner, 2026-12-01),
-/// so its only say is through a synergy link. Energy lists are kept in the file but energy is never a need for a card. The file also grades the
+/// so its only say is through a synergy link. Energy lists are kept in the file but energy is never a need for a card
+/// (it counts toward no target); the one exception is <see cref="PickReasons.EnergyWords"/>: an energy card is yellow, a
+/// strong one green, while the deck holds enough costly cards to spend it on. The file also grades the
 /// listed items: "strong" ones, and "costly" cards that are held back once a strong card is owned (see
 /// <see cref="Covered"/>). Frost cards count without checking for a free Orb slot. The optional "multi" list is the
 /// attacks that hit every enemy: its target changes by act, and in act 1 below Ascension 8 the need is only a soft
@@ -319,6 +321,9 @@ public sealed class SolveLists
 
     public IReadOnlySet<string> Cards(string gap) => _cards.TryGetValue(gap, out var cards) ? cards : new HashSet<string>();
 
+    /// <summary>True when the card is graded strong in the file.</summary>
+    public bool IsStrong(string card) => _strong.Contains(card);
+
     public int StrongCount => _strong.Count;
 
     public int CostlyCount => _costly.Count;
@@ -590,6 +595,13 @@ public static class PickReasons
     public const int EnergyUses = 3;
     // Approved by the owner, 2026-12-01 ("Yes, all OK"). With costly cards the line is FreePlaysLine, already approved.
     public const string XCostLine = "energy for your X-cost card";
+    /// <summary>The line of an energy-list card (not Supercritical, which has its own rule) when the deck holds
+    /// <see cref="EnergyUses"/> or more cards costing <see cref="FreePlayCost"/> or more; null otherwise. The card is
+    /// green when it is also a strong one, else yellow (owner, 2026-12-02: "2 three cost cards and 2 2 cost cards
+    /// warrants a borrowed time IMO here. 2 invoke seems fine too.").</summary>
+    public static string? EnergyWords(string id, bool onEnergyList, int costly) =>
+        id != Supercritical && onEnergyList && costly >= EnergyUses ? FreePlaysWords(costly) : null;
+
     /// <summary>The line of a card that is at least a yellow pick in this deck; null when it is not one.</summary>
     /// <param name="costly">Deck cards costing <see cref="FreePlayCost"/> or more, X-cost ones aside.</param>
     /// <param name="hasX">The deck holds an X-cost card.</param>
@@ -762,6 +774,8 @@ public static class PickReasons
     /// <param name="forgeEarly">A Forge card in a deck that does not lean on Forge yet (<see cref="Synergy.ForgeEarly"/>):
     /// speculative.</param>
     /// <param name="xStarved">An X-cost card with too little energy behind it (<see cref="SolveLists.XStarved"/>): no mark.</param>
+    /// <param name="energy">The line of an energy card with costly cards to spend it on (<see cref="EnergyWords"/>).</param>
+    /// <param name="energyStrong">With <paramref name="energy"/>, the card is also a strong one: green, not yellow.</param>
     /// <param name="fewSummons">Reanimate with fewer than <see cref="SummonCardsTarget"/> Summon cards in the deck
     /// (<see cref="FewSummons"/>): yellow unless something makes it green.</param>
     /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
@@ -774,7 +788,7 @@ public static class PickReasons
         bool voidForm = false, bool situational = false, bool heldCopy = false, bool gamble = false,
         bool thin = false, bool thinStrong = false, string? always = null, string? hungry = null,
         string? enoughBlock = null, string? strong = null, bool strongAgain = false, string? plenty = null,
-        string? dicey = null, bool fewSummons = false)
+        string? dicey = null, bool fewSummons = false, string? energy = null, bool energyStrong = false)
     {
         // A further copy of a card that is green twice is a soft recommendation with its own line.
         if (plenty != null) return new(name, [], [], PickState.BarelyFed, plenty);
@@ -783,7 +797,8 @@ public static class PickReasons
             return heldCopy && !strongAgain ? new(name, [], [], PickState.SecondCopy) : new(name, [], [], PickState.Strong, strong);
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
-            forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons);
+            forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons, energy,
+            energyStrong);
         // In act 3 a card nothing feeds is too late, not a maybe (owner, 2026-12-01, Iteration yellow on floor 39:
         // "Nothing in your deck feeds it is a signal in act 3 we probably don't want it this late").
         if (marked.State == PickState.Unfed && act >= UnfedLateAct) marked = new(name, [], [], PickState.TooLate);
@@ -798,7 +813,7 @@ public static class PickReasons
         bool xStarved, bool manyCopies, bool noPayoff, bool lateCommon,
         bool freePower, bool starStarved, bool forgeEarly,
         bool voidForm, bool situational, bool heldCopy, bool gamble,
-        bool thin, bool thinStrong, string? always, string? hungry, string? dicey, bool fewSummons)
+        bool thin, bool thinStrong, string? always, string? hungry, string? dicey, bool fewSummons, string? energy, bool energyStrong)
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark (owner,
         // 2026-12-01: "It's definitely not too late for hidden gem. That's a speculative (risk) any time card").
@@ -817,6 +832,11 @@ public static class PickReasons
             // Reanimate with few Summon cards is yellow whatever else (not) marked it, unless it is a third copy.
             if (fewSummons && !manyCopies) return new(name, [], [], PickState.FewSummons);
             if (always != null && !manyCopies) return new(name, [], [], PickState.AlwaysGood, always);
+            // An energy card with costly cards to spend it on (owner, 2026-12-02): green when strong, else yellow. It
+            // never replaces a reason the card already earns, only no mark, too late or speculative.
+            if (energy != null && !manyCopies && found.State is PickState.Plain or PickState.TooLate or PickState.Speculative)
+                return energyStrong ? new(name, [], [], PickState.Strong, energy)
+                    : new(name, [], [], PickState.AlwaysGood, energy);
             if (!thin || manyCopies) return found;
             if (thinStrong) return new(name, [], [], PickState.ThinStrong);
             return found.State is PickState.Plain or PickState.TooLate ? new(name, [], [], PickState.Thin) : found;

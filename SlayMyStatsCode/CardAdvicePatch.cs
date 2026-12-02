@@ -180,7 +180,9 @@ public static class CardAdvicePatch
                 table != null && LiveRun.Item(card) is { } slots
                     ? PickReasons.SlotPlentyWords(id, Synergy.OrbCards(table, slots, held), deck.Count(c => c == id)) : null,
                 PickReasons.UproarWords(id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar)) ?? Solves?.DrawWords(id, deck, relics),
-                PickReasons.FewSummons(id, summonCards)), strikes, curses, costly, me.Deck.Cards.Count()));
+                PickReasons.FewSummons(id, summonCards),
+                PickReasons.EnergyWords(id, Solves?.OnList("energy", id) ?? false, costly),
+                Solves?.IsStrong(id) ?? false), strikes, curses, costly, me.Deck.Cards.Count()));
         }).ToList());
     }
 
