@@ -1100,12 +1100,12 @@ public static class Advice
         CardReasons rage = Offer("CARD.RAGE", "Skill", slamDeck);
         CardFacts Cheap(string id, int cost, bool x = false, string rarity = "Common") => new(new SynergyItem(id, id), id, "Attack", rarity, x, cost,
             -1, false, false, false, new HashSet<string>(), new Dictionary<string, int>());
-        Check("rage: under 6 non-Basic Attacks costing 1 or less it has a line and no mark; X counts as 0, Basic and costly ones do not",
+        Check("rage: under 8 non-Basic Attacks costing 1 or less it has a line and no mark; X counts as 0, Basic and costly ones do not",
             rage is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewCheapAttacksLine } &&
-            PickReasons.RageWords("CARD.RAGE", 5) == PickReasons.FewCheapAttacksLine && PickReasons.RageWords("CARD.RAGE", 6) == null &&
+            PickReasons.RageWords("CARD.RAGE", 7) == PickReasons.FewCheapAttacksLine && PickReasons.RageWords("CARD.RAGE", 8) == null &&
             Offer("CARD.RAGE", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("C", 1), Cheap("D", 0, true), Cheap("E", 1), Cheap("F", 2),
                 Cheap("G", 1, rarity: "Basic")]).Detail == PickReasons.FewCheapAttacksLine &&
-            Offer("CARD.RAGE", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("C", 1), Cheap("D", 0, true), Cheap("E", 1), Cheap("F", 1)]).Detail
+            Offer("CARD.RAGE", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("C", 1), Cheap("D", 0, true), Cheap("E", 1), Cheap("F", 1), Cheap("H", 0), Cheap("I", 1)]).Detail
                 != PickReasons.FewCheapAttacksLine);
         CardReasons thrashEats = Offer("CARD.THRASH", "Attack", BFact("BODYSLAM", "Attack"), BFact("PERF", "Attack"), BFact("STONE", "Power")),
             thrashSafe = Offer("CARD.THRASH", "Attack", BFact("STONE", "Power"), BFact("POMMEL", "Attack"));

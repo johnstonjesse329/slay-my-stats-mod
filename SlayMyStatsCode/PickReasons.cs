@@ -1341,11 +1341,11 @@ public static class PickReasons
     public const string SolvedEnergyLine = "block and damage are covered, this adds energy";
     public const string SolvedDrawLine = "block and damage are covered, this adds draw";
     public const string SolvedOnlyLine = "block and damage are covered; only energy or draw helps now";
-    // Draft rule, bar of 6 and line, for the owner to approve (owner, 2026-12-02, Rage offered with Body Slam and Barricade+ held: "I can't
+    // Bar of 8 set by the owner (2026-12-02: "8 or so 1 energy or less cards I'd say"); line is a draft for the owner to approve (owner, 2026-12-02, Rage offered with Body Slam and Barricade+ held: "I can't
     // play enough attacks to make rage worth it here."): Rage pays out for each Attack played in a turn, so it wants this many
     // non-Basic Attacks costing 1 or less (X-cost counts as 0); fewer gives a line and no mark, even over a pairing green.
     public const string Rage = "CARD.RAGE";
-    public const int RageCheapAttacks = 6;
+    public const int RageCheapAttacks = 8;
     public const string FewCheapAttacksLine = "not enough cheap attacks to play several a turn";
     /// <summary>The line of Rage when the deck holds too few cheap non-Basic Attacks; null when it does not apply.</summary>
     public static string? RageWords(string id, int cheapAttacks) =>

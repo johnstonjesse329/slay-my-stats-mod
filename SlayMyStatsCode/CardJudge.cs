@@ -58,6 +58,9 @@ public static class CardJudge
             CardFacts card = offered[i];
             // The Gambit and Pillage keep their yellow cap, over the energy and draw green.
             if (PickReasons.SituationalLines.ContainsKey(card.Id)) continue;
+            // A card-specific warning (Thrash eating scaling Attacks, Rupture copies, Rage short of cheap Attacks) says more
+            // than the solved line, so it stays (owner, 2026-12-02).
+            if (KeepsOwnWarning(judged[i].Detail)) continue;
             string? adds = AddsEnergyOrDraw(card, run.Lists);
             judged[i] = adds == null
                 ? new(card.Name, [], [], PickState.FewCostly, PickReasons.SolvedOnlyLine)
@@ -66,6 +69,10 @@ public static class CardJudge
         }
         return judged;
     }
+
+    static bool KeepsOwnWarning(string? detail) => detail != null &&
+        (detail.StartsWith("can eat ", StringComparison.Ordinal) || detail is PickReasons.HaveOneLine or PickReasons.HaveCapLine
+            or PickReasons.FewCheapAttacksLine);
 
     /// <summary>Off only for the probe's side-by-side replay (SMST_NO_SOLVED); always on in the game.</summary>
     public static bool SolvedRuleOn { get; set; } = true;
