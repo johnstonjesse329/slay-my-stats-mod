@@ -69,6 +69,12 @@ public sealed class SolveLists
     public static bool AppliesDoomOrPoison(bool hasDoomOrPoisonVar, bool targetsEnemies) =>
         hasDoomOrPoisonVar && targetsEnemies;
 
+    /// <summary>True for a card that puts Doom on enemies: a Doom power var on a card that targets enemies, or the
+    /// Countdown power var (Countdown is a Self-target Power whose power applies Doom to a random enemy each turn).
+    /// Poison does not count.</summary>
+    public static bool AppliesDoom(bool hasDoomVar, bool targetsEnemies, bool hasCountdownVar = false) =>
+        (hasDoomVar && targetsEnemies) || hasCountdownVar;
+
     /// <summary>True for a card that applies Weak to every enemy: its target is all enemies and it carries a
     /// WeakPower power var (Deathbringer, Haze, Meteor Shower). Its multi-enemy need is never soft.</summary>
     public static bool AppliesWeakToAll(bool targetsAllEnemies, bool hasWeakVar) => targetsAllEnemies && hasWeakVar;
@@ -468,7 +474,7 @@ public static class PickReasons
 
     // Draft wording.
     public const string TipTitle = "Card suggestions";
-    public const string Nothing = "Nothing here synergizes with your deck.";
+    public const string Nothing = "Nothing identified your deck strongly needs.";
     public const string SpeculativeLine = "nothing in your deck uses it yet";
     public const string UnfedLine = "nothing in your deck feeds it yet";
     /// <summary>From this act an unfed card is too late.</summary>
@@ -477,6 +483,17 @@ public static class PickReasons
     // Line. The number is a draft: Reanimate is yellow while
     // the deck holds fewer than this many non-Basic cards that Summon (a SummonVar).
     public const string FewSummonsLine = "good Osty block, but few Summon cards in your deck yet";
+    // Draft rule and line: with this many non-Basic Doom cards held, an
+    // offered card that applies Doom is green. It outranks the yellows and too-late of the other rules, because a
+    // Doom card is what a Doom deck wants.
+    public const int DoomDeckCards = 3;
+    public const string DoomLine = "adds to your Doom: {0} Doom cards in your deck";
+
+    /// <summary>The green line of a Doom card offered to a deck holding <see cref="DoomDeckCards"/> or more; null otherwise.</summary>
+    /// <param name="appliesDoom">The offered card applies Doom (<see cref="SolveLists.AppliesDoom"/>).</param>
+    /// <param name="doomCards">Non-Basic deck cards that apply Doom.</param>
+    public static string? DoomWords(bool appliesDoom, int doomCards) =>
+        appliesDoom && doomCards >= DoomDeckCards ? string.Format(DoomLine, doomCards) : null;
     public const string Reanimate = "CARD.REANIMATE";
     public const int SummonCardsTarget = 3;
 
@@ -639,7 +656,6 @@ public static class PickReasons
     public static readonly HashSet<string> StartOnly = ["RELIC.CRACKED_CORE"];
 
     // Added after Charge Battery went unmarked on floor 30 under the "nothing identified" line.
-    // "Nothing here synergizes with your deck." ("Incomplete - sufficient block too").
     // SlowLine is a draft.
     public const string EnoughBlockLine = "{0} Block cards in your deck already";
     public const string HurtLine = "{0} damage taken in your last 3 fights, winners take {1}";
