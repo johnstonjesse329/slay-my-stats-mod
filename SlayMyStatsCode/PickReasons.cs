@@ -254,6 +254,26 @@ public sealed class SolveLists
     public static string HurtKey(RecentFights recent) =>
         $"{Hurt}:{Math.Round(recent.Took)}:{Math.Round(recent.Winners)}";
 
+    // Rule and line approved by the owner, 2026-12-02 ("I've taken enough damage that I think undeath might make sense
+    // here"); +10 is the drafted cut-off. While the act's total damage taken (the "Act total" of the top-bar stats panel,
+    // <see cref="Strength"/>) is this far above the winners' for the same fights, a block-list card is green even when
+    // the deck holds enough Block cards. No ruler data for the act: the rule does not apply.
+    public const int DamageOverWinners = 10;
+    public const string OverWinnersLine = "you've taken {0} more damage than winners this act";
+
+    /// <summary>The line of a block-list card while the act's damage taken is <see cref="DamageOverWinners"/> or more
+    /// above the winners'; null when it is not, the card is not on the block list, or there is no reading.</summary>
+    /// <param name="onBlockList">The offered card is on the block list.</param>
+    /// <param name="took">The act's damage taken as the stats panel shows it; null with no reading.</param>
+    /// <param name="winners">What winners took on the same fights.</param>
+    public static string? OverWinnersWords(bool onBlockList, double? took, double winners)
+    {
+        if (!onBlockList || took is not { } t) return null;
+        // Compared as the panel shows them: each rounded to a whole number.
+        double excess = Math.Round(t, MidpointRounding.AwayFromZero) - Math.Round(winners, MidpointRounding.AwayFromZero);
+        return excess >= DamageOverWinners ? string.Format(OverWinnersLine, excess) : null;
+    }
+
     /// <summary>True for a need that keeps a late Common Block card from being called too late.</summary>
     public static bool BlockNeed(string need) =>
         need is PlainBlock or FewBlock || need.StartsWith(Hurt + ":", StringComparison.Ordinal);

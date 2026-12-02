@@ -126,6 +126,7 @@ public static class CardAdvicePatch
             .GroupBy(c => c.Id.ToString()).Select(g => g.First().Title).ToList();
         // A Doom deck: enough Doom cards and a card that needs Doom (a payoff for it).
         bool doomDeck = table != null && PickReasons.DoomDeck(doomCards, Synergy.AnyNeeds(table, owned, PickReasons.DoomTag));
+        (double Took, double Winners)? actDamage = LiveRun.ActDamage();
         RecentFights? recent = LiveRun.RecentDamage(SolveLists.HurtFights);
         // A relic that makes one orb as the fight starts is not a source of that orb.
         List<SynergyItem> sources = held.Where(h => !PickReasons.StartOnly.Contains(h.Id)).ToList();
@@ -196,6 +197,7 @@ public static class CardAdvicePatch
                 PickReasons.DoomWords(AppliesDoom(card), doomCards) ??
                 PickReasons.CurseWords(Solves?.OnList(SolveLists.Cleanse, id) ?? false, curseCards) ??
                 PickReasons.FetchWords(Solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching) ??
+                SolveLists.OverWinnersWords(Solves?.OnList("block", id) ?? false, actDamage?.Took, actDamage?.Winners ?? 0) ??
                 (table != null && LiveRun.Item(card) is { } payer
                     ? PickReasons.KindWords(id, Synergy.OrbKinds(table, payer, sources, PickReasons.OrbKinds)) ??
                       PickReasons.SlotWords(id, Synergy.OrbCards(table, payer, held), deck.Count(c => c == id)) : null),

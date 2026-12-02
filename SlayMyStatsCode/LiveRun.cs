@@ -49,6 +49,18 @@ public static class LiveRun
             won: state.CurrentRoom?.IsVictoryRoom == true);
     }
 
+    /// <summary>The current act's total damage taken and what winners took on the same fights, the figures of the
+    /// stats panel's "Act total" row (<see cref="SlayMyStatsCode.Strength.Of"/>), whether or not the panel is switched on;
+    /// null outside a run, without the stats file, or with no fight to read in the current act.</summary>
+    public static (double Took, double Winners)? ActDamage()
+    {
+        if (Pack?.Data.Ruler is not { } demand || Record() is not { } run ||
+            RunManager.Instance.DebugOnlyGetState() is not { } state) return null;
+        if (SlayMyStatsCode.Strength.Of(run, demand, state.CurrentActIndex, LocalPlayer()) is not { } strength ||
+            strength.Current.Act != state.CurrentActIndex) return null;
+        return (strength.Current.Taken, strength.Current.WinTaken);
+    }
+
     /// <summary>Read on hover so a record from the current fight shows without waiting for combat to end.</summary>
     public static CombatRecords? RecordsSoFar(int fights)
     {

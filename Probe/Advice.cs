@@ -881,6 +881,17 @@ public static class Advice
             """))!;
         Check("stacking power: the singleStack list holds Tank, not Shroud",
             stackLists.OnList(SolveLists.SingleStack, "CARD.TANK") && !stackLists.OnList(SolveLists.SingleStack, "CARD.SHROUD"));
+        // Rule E (owner, 2026-12-02): damage taken over winners' this act opens the block need again.
+        CardReasons Undeath(double? took, double winners) =>
+            PickReasons.Judge("Undeath", [], [], false, true, false, false, 2,
+                strong: SolveLists.OverWinnersWords(true, took, winners));
+        Check("over winners: block need met and 15 over is green 'you've taken 15 more damage than winners this act'",
+            Undeath(60, 45) is { Green: true, State: PickState.Strong } &&
+            Words(Undeath(60, 45)) == "[gold]Undeath[/gold]: you've taken 15 more damage than winners this act" &&
+            SolveLists.OverWinnersWords(true, 55, 45) != null);
+        Check("over winners: 9 over, a card off the block list, or no ruler data leaves it unchanged",
+            Undeath(54, 45).State == PickState.Plain && SolveLists.OverWinnersWords(true, 54.4, 45) == null &&
+            SolveLists.OverWinnersWords(false, 60, 45) == null && Undeath(null, 0).State == PickState.Plain);
         Check("doom deck: Doom needs a Doom var on an enemy-target card or Countdown's var; Poison does not count",
             SolveLists.AppliesDoom(true, true) && !SolveLists.AppliesDoom(true, false) &&
             !SolveLists.AppliesDoom(false, true) && SolveLists.AppliesDoom(false, false, true) &&
