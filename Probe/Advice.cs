@@ -275,8 +275,9 @@ public static class Advice
             PickReasons.Judge("A", [], [], false, false, false, false, 3, thin: true, manyCopies: true).State != PickState.Thin &&
             PickReasons.Judge("A", ["x"], ["damage"], false, true, false, true, 1, thin: true).Green &&
             PickReasons.Words([PickReasons.Detailed(new CardReasons("A", [], [], PickState.Thin), 4, 1, 0)])
-                .EndsWith("[gold]A[/gold]: you still have 4 Strikes and 1 curse") &&
-            PickReasons.ThinWords(1, 0) == "you still have 1 Strike" && PickReasons.ThinWords(0, 2) == "you still have 2 curses");
+                .EndsWith("[gold]A[/gold]: you still have 4 Strikes and 1 curse - this helps remove them during combat") &&
+            PickReasons.ThinWords(1, 0) == "you still have 1 Strike - this helps remove it during combat" &&
+            PickReasons.ThinWords(0, 2) == "you still have 2 curses - this helps remove them during combat");
         Check("thin: 4 Strikes or 2 curses is green, 2-3 Strikes yellow, 1 Strike or 1 curse nothing",
             PickReasons.ThinLevel(4, 0) == 2 && PickReasons.ThinLevel(0, 2) == 2 && PickReasons.ThinLevel(1, 2) == 2 &&
             PickReasons.ThinLevel(3, 1) == 1 && PickReasons.ThinLevel(2, 0) == 1 && PickReasons.ThinLevel(1, 1) == 0 &&
@@ -288,7 +289,7 @@ public static class Advice
             PickReasons.Judge("A", ["x"], ["damage"], false, true, false, true, 1, thin: true, thinStrong: true).State == PickState.Need &&
             !PickReasons.SkipIsGood(3, [new CardReasons("A", [], [], PickState.ThinStrong)]) &&
             PickReasons.Words([PickReasons.Detailed(new CardReasons("A", [], [], PickState.ThinStrong), 4, 1, 0)])
-                .EndsWith("[gold]A[/gold]: you still have 4 Strikes and 1 curse"));
+                .EndsWith("[gold]A[/gold]: you still have 4 Strikes and 1 curse - this helps remove them during combat"));
         Check("forge: a Forge card is speculative until 2 other owned cards Forge or use the blade",
             Synergy.ForgeEarly(regent, RC("SPOILS"), [], 2) && Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("REFINE")], 2) &&
             Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("SPOILS"), RC("REFINE")], 2) &&
