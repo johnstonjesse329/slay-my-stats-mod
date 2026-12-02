@@ -547,11 +547,11 @@ public static class PickReasons
         OrbSlots.Contains(id) && orbCards >= SolveLists.FocusCommitted && copies >= OrbSlotsCopies
             ? string.Format(OrbSlotsPlentyLine, copies) : null;
 
-    // dicey in act 3 as well without lots of big attacks to hit on your deck or claws for scaling"): from act 3
-    // Uproar is yellow at most unless the deck holds this many Attacks costing 2 or more, or this many Claws.
+    // Draft numbers and lines: from act 2 Uproar is yellow at most unless
+    // the deck holds this many Attacks costing 2 or more, this many Claws, or another Uproar.
     public const string Uproar = "CARD.UPROAR";
     public const string Claw = "CARD.CLAW";
-    public const int UproarAct = 3;
+    public const int UproarAct = 2;
     public const int UproarAttacks = 3;
     public const int UproarClaws = 2;
     public const string UproarLine = "only {0} big Attacks in your deck";
@@ -559,8 +559,8 @@ public static class PickReasons
     public const string UproarNone = "no big Attacks in your deck";
 
     /// <summary>The line that keeps Uproar from green late in the run; null when it does not apply.</summary>
-    public static string? UproarWords(string id, int act, int bigAttacks, int claws) =>
-        id != Uproar || act < UproarAct || bigAttacks >= UproarAttacks || claws >= UproarClaws ? null :
+    public static string? UproarWords(string id, int act, int bigAttacks, int claws, int uproars = 0) =>
+        id != Uproar || act < UproarAct || bigAttacks >= UproarAttacks || claws >= UproarClaws || uproars > 0 ? null :
         bigAttacks == 0 ? UproarNone : bigAttacks == 1 ? UproarOne : string.Format(UproarLine, bigAttacks);
 
     /// <summary>Relics that make something once, as a fight starts, and so are not a source of it.</summary>
