@@ -200,6 +200,7 @@ public static class MapAdvicePatch
         return PathHints.Compute(state.CurrentActIndex + 1, state.AscensionLevel, me.Creature.CurrentHp,
             me.Creature.MaxHp, me.Deck.Cards.Select(c => c.Id.ToString()), me.Relics.Select(r => r.Id.ToString()),
             solves.Cards(SolveLists.Multi), graph, state.CurrentMapPoint is { } here ? Id(here) : null,
-            state.Odds.UnknownMapPoint.MonsterOdds, me.Gold);
+            state.Odds.UnknownMapPoint.MonsterOdds,
+            PathHints.PlanningGold(me.Gold, me.Potions.Select(p => p.Id.ToString())));
     }
 }
