@@ -106,6 +106,10 @@ public static class CardJudge
             cards.Count);
         // Cards worth fetching: non-Basic payoffs that do not Exhaust and are not Powers (a played Power leaves combat,
         // so no fetch card brings it back), each card once by name.
+        // Non-Basic Strike cards, every copy (Hellraiser's bar), and the deck's draw cards (Pyre's): see PickReasons.
+        int nonBasicStrikes = table == null ? 0 : cards.Count(c => c.Rarity != "Basic" &&
+            Synergy.Makers(table, [c.Item], new HashSet<string> { PickReasons.StrikeKey }).Count > 0);
+        int drawCards = cards.Count(c => c.HasVar("Cards") || (solves?.OnList("draw", c.Id) ?? false));
         List<string> worthFetching = table == null ? [] : cards
             .Where(c => PickReasons.WorthFetching(c.Rarity == "Basic", c.Has("Exhaust"),
                 Synergy.IsPayoff(table, c.Item, PickReasons.Boost, PickReasons.NotALink), c.Is("Power")))
@@ -160,6 +164,18 @@ public static class CardJudge
             bool fedPayoff = links is { Wants.Count: > 0 } && feedCards >= PickReasons.FeedersNeeded(cards.Count);
             HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
             int fed = table != null ? Synergy.Feeders(table, item, held, PickReasons.Boost, PickReasons.NotALink) : -1;
+            // A payoff that wants Block scaling names the real makers first (Powers that keep adding Block: Stone Armor x4)
+            // and the cards that use the Block (Body Slam), without the plain Block cards (owner, 2026-12-02, Barricade:
+            // "Easy pick for barricade here with 4 stone armors, big block cards on top of that, and a body slam").
+            if (table != null && links is { } bl && bl.Wants.FirstOrDefault(l => l.Tag == PickReasons.BlockScalingKey) is { } scaleLink)
+            {
+                List<string> real = Synergy.Makers(table, owned, new HashSet<string> { PickReasons.BlockScalingKey })
+                    .Where(m => m.Id != id && (powerIds.Contains(m.Id) || alsoScales.Contains(m.Id)))
+                    .Select(m => owned.Count(o => o.Id == m.Id) is var n and > 1 ? $"{m.Name} x{n}" : m.Name).ToList();
+                if (real.Count > 0)
+                    with = real.Concat(Synergy.Needing(table, owned, PickReasons.BlockScalingKey).Where(u => u.Id != id).Select(u => u.Name))
+                        .Concat(with.Where(w => !scaleLink.Names.Contains(w))).Distinct().ToList();
+            }
             // A multi-hit solve with no listed link still names the Strength makers it pairs with.
             IReadOnlyList<string> judgeWith = strengthSolve && with.Count == 0
                 ? strengthMakers.Select(m => m.Name).Distinct().ToList() : with;
@@ -236,7 +252,9 @@ public static class CardJudge
                 deck.Count(c => c == id),
                 strengthSolve, PickReasons.SituationalLines.GetValueOrDefault(id),
                 PickReasons.FetchLittleWords(solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching, wellBuilt),
-                fewCostly: PickReasons.CostlyWords(id, stampedeAttacks) ?? PickReasons.ExhaustWords(id, exhausters, exhaustOthers),
+                fewCostly: PickReasons.CostlyWords(id, stampedeAttacks) ?? PickReasons.ExhaustWords(id, exhausters, exhaustOthers) ??
+                    PickReasons.StrikeWords(id, nonBasicStrikes),
+                littleDraw: PickReasons.DrawWords(id, drawCards),
                 firstCopyLine: deck.Contains(id) ? null : PickReasons.FirstCopyLines.GetValueOrDefault(id),
                 feedsPayoffs: table != null ? Synergy.PayoffsFed(table, item, owned, PickReasons.Boost, PickReasons.NotALink,
                     bid => cards.Any(c => c.Id == bid && c.Rarity == "Basic")) : 0,

@@ -272,6 +272,11 @@ public sealed record Synergy(
         IReadOnlySet<string> keys) => data["synergy"] is not { } table ? [] :
         owned.Where(o => Strings(Row(table, o)?[Makes]).Any(keys.Contains)).DistinctBy(o => o.Id).ToList();
 
+    /// <summary>The owned cards (relics not counted) that need <paramref name="key"/>, each once.</summary>
+    public static IReadOnlyList<SynergyItem> Needing(JsonObject data, IReadOnlyList<SynergyItem> owned, string key) =>
+        data["synergy"] is not { } table ? [] :
+        owned.Where(o => !o.Relic && Strings(Row(table, o)?[Needs]).Contains(key)).DistinctBy(o => o.Id).ToList();
+
     /// <summary>True when the item makes <paramref name="key"/>, doesn't use it itself, and no owned card or relic
     /// uses it either.</summary>
     public static bool NoPayoff(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned, string key)

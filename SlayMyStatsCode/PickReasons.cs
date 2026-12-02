@@ -1112,6 +1112,8 @@ public static class PickReasons
     /// <param name="copies">How many copies of it the deck holds, for the Rule D line.</param>
     /// <param name="stackingLine">The line of a card that stacks a permanent scaling Power (<see cref="StackingScalers"/>):
     /// green whatever the copy count or Block surplus says, a pairing green keeps its own line.</param>
+    /// <param name="littleDraw">The line of a card that wants draw when the deck has too little (<see cref="DrawWords"/>): yellow,
+    /// over any green.</param>
     /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
     /// reason is a pairing then gets no mark. A need it fills keeps its mark.</param>
     public static CardReasons Judge(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
@@ -1126,12 +1128,14 @@ public static class PickReasons
         string? summonEnergy = null, int feederCards = -1, int deckSize = 0, bool otherScaling = false,
         bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
         string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0,
-        string? stackingLine = null)
+        string? stackingLine = null, string? littleDraw = null)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
         // Too little exhaust for Pact's End: a line and no mark, over any green (the same state as too few costly Attacks).
-        if (fewCostly == FewExhaustLine && !manyCopies) return new(name, [], [], PickState.FewCostly, fewCostly);
+        if (fewCostly is FewExhaustLine or FewStrikesLine && !manyCopies) return new(name, [], [], PickState.FewCostly, fewCostly);
+        // Wants draw and the deck has little: yellow whatever else marked it, a third copy says nothing.
+        if (littleDraw != null) return manyCopies ? new(name, [], []) : new(name, [], [], PickState.AlwaysGood, littleDraw);
         // A card that is situational in any deck is yellow with its own line; a third copy says nothing.
         if (situationalLine != null)
             return manyCopies ? new(name, [], []) : new(name, [], [], PickState.AlwaysGood, situationalLine);
@@ -1307,6 +1311,29 @@ public static class PickReasons
     /// Not Strength makers (they keep the multi-hit rules) and not the other Counter Powers, which pay per event or
     /// once (Noxious Fumes, Juggernaut, Feel No Pain, Demon Form...).</summary>
     public static readonly HashSet<string> StackingScalers = ["CARD.STONE_ARMOR", "CARD.ETERNAL_ARMOR", "CARD.NEUTRON_AEGIS"];
+
+    // Draft rule, line and bar of 4, for the owner to approve (owner, 2026-12-02, Barricade, Hellraiser and Pyre offered with 4
+    // Stone Armor, Body Slam and 3 non-Basic Strikes held: "Hellraiser doesn't have enough non-basic strikes to make it worth
+    // it."): Hellraiser plays the Strike cards it finds, so it wants this many non-Basic ones; fewer gives a line and no
+    // mark, even over a pairing green (the FewCostly state).
+    public const string BlockScalingKey = "block scaling";
+    public const string Hellraiser = "CARD.HELLRAISER", StrikeKey = "Strike cards";
+    public const int HellraiserStrikes = 4;
+    public const string FewStrikesLine = "not enough non-Basic Strikes to make it worth it";
+    /// <summary>The line of Hellraiser when the deck holds too few non-Basic Strike cards; null when it does not apply.</summary>
+    public static string? StrikeWords(string id, int nonBasicStrikes) =>
+        id == Hellraiser && nonBasicStrikes < HellraiserStrikes ? FewStrikesLine : null;
+
+    // Draft rule, line and bar of 3, for the owner to approve (owner, 2026-12-02: "Pyre is alright here but not better than
+    // barricade for the current deck setup. Pyre also wants draw which I don't really have right now."): Pyre's energy needs
+    // cards to spend it on, so with fewer than this many draw cards it is yellow, over any green. A draw card is one with the
+    // game's Cards var (the CardsVar its CardPileCmd.Draw reads) or on the solves.json draw list (Powers that draw).
+    public const string Pyre = "CARD.PYRE";
+    public const int DrawCardsNeeded = 3;
+    public const string LittleDrawLine = "wants draw, and your deck has little";
+    /// <summary>The line of a card that wants draw when the deck has too little; null when it does not apply.</summary>
+    public static string? DrawWords(string id, int drawCards) =>
+        id == Pyre && drawCards < DrawCardsNeeded ? LittleDrawLine : null;
 
     // Draft wording, for the owner to approve.
     public const string StackingLine = "Plating stacks, each copy adds more Block every turn";

@@ -1063,6 +1063,38 @@ public static class Advice
             !notYet.Green && PickReasons.SituationalLines.Count == 1 && notYet3.State == PickState.Plain &&
             PickReasons.AlwaysGood.ContainsKey("CARD.ALCHEMIZE"));
 
+        // Draft rules, for the owner to approve (owner, 2026-12-02, Barricade, Hellraiser and Pyre with 4 Stone Armor, Body Slam and
+        // 3 non-Basic Strikes held: "Easy pick for barricade here with 4 stone armors, big block cards on top of that, and a body
+        // slam to infinitely scale the block damage I accumulate. Hellraiser doesn't have enough non-basic strikes to make it worth
+        // it. ... Pyre also wants draw which I don't really have right now.").
+        JsonObject bTable = JsonNode.Parse("""
+            {"basic":["DEF"],"synergy":{"cards":{"CARD.BARRICADE":[[],["block scaling"]],"STONE":[["block scaling"],[]],
+              "DEF":[["block scaling"],[]],"BODYSLAM":[[],["block scaling"]],"CARD.HELLRAISER":[[],["Strike cards"]],
+              "SETUP":[["Strike cards"],[]],"PERF":[["Strike cards"],[]],"STRIKE":[["Strike cards"],[]],"POMMEL":[["Strike cards"],[]],
+              "CARD.PYRE":[[],[]]},"relics":{}}}
+            """)!.AsObject();
+        CardFacts BFact(string id, string type, string rarity = "Common", bool draw = false) => new(new SynergyItem(id, id), id, type, rarity,
+            false, 1, -1, false, false, false, new HashSet<string>(), draw ? new Dictionary<string, int> { ["Cards"] = 1 } : []);
+        CardReasons Offer(string offer, string type, params CardFacts[] deck) => CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, 2, 25, 1, deck, [], bTable, null, null, null), [BFact(offer, type, "Rare")])[0];
+        CardFacts[] slamDeck = [BFact("STONE", "Power"), BFact("STONE", "Power"), BFact("STONE", "Power"), BFact("DEF", "Skill", "Basic"),
+            BFact("BODYSLAM", "Attack"), BFact("SETUP", "Attack"), BFact("PERF", "Attack"), BFact("POMMEL", "Attack", draw: true)];
+        CardReasons barrOffer = Offer("CARD.BARRICADE", "Power", slamDeck), hell3 = Offer("CARD.HELLRAISER", "Power", slamDeck),
+            hell4 = Offer("CARD.HELLRAISER", "Power", [.. slamDeck, BFact("STRIKE", "Attack")]),
+            pyre2 = Offer("CARD.PYRE", "Skill", slamDeck),
+            pyre3 = Offer("CARD.PYRE", "Skill", [.. slamDeck, BFact("DRAW2", "Skill", draw: true), BFact("DRAW3", "Skill", draw: true)]);
+        Check("block scaling: Barricade stays green and lists the real makers (Stone Armor x3) and Body Slam, not the Defend",
+            barrOffer is { State: PickState.PaysOff, Green: true } &&
+            barrOffer.With.SequenceEqual(["STONE x3", "BODYSLAM"]) && !barrOffer.With.Contains("DEF"));
+        Check("hellraiser: under 4 non-Basic Strikes it has a line and no mark; with 4 it keeps its green",
+            hell3 is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewStrikesLine } &&
+            PickReasons.StrikeWords("CARD.HELLRAISER", 3) == PickReasons.FewStrikesLine && PickReasons.StrikeWords("CARD.HELLRAISER", 4) == null &&
+            PickReasons.StrikeWords("CARD.PYRE", 0) == null && hell4.State == PickState.PaysOff);
+        Check("pyre: under 3 draw cards it is yellow with a line, with 3 it is not capped; others are left alone",
+            pyre2 is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.LittleDrawLine } &&
+            pyre3.State != PickState.AlwaysGood && PickReasons.DrawWords("CARD.PYRE", 2) == PickReasons.LittleDrawLine &&
+            PickReasons.DrawWords("CARD.PYRE", 3) == null && PickReasons.DrawWords("CARD.INVOKE", 0) == null);
+
         // Fetch targets need real scaling (owner, 2026-12-02, Headbutt on floor 18: Body Slam and Perfected Strike with little
         // behind them; "Real scaling only"): green only when a target has a Power that gives what it needs (or Barricade),
         // else yellow with its own line. Plain Block cards and Strikes are no buildup.
