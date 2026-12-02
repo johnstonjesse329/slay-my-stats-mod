@@ -1340,6 +1340,7 @@ public static class PickReasons
     // solved as SolveLists.DamageSolved reads it (unchanged: it already holds for that deck).
     public const string SolvedEnergyLine = "block and damage are covered, this adds energy";
     public const string SolvedDrawLine = "block and damage are covered, this adds draw";
+    public const string SolvedBothLine = "block and damage are covered, this adds energy and draw";
     public const string SolvedOnlyLine = "block and damage are covered; only energy or draw helps now";
     // Bar of 8 set by the owner (2026-12-02: "8 or so 1 energy or less cards I'd say"); line is a draft for the owner to approve (owner, 2026-12-02, Rage offered with Body Slam and Barricade+ held: "I can't
     // play enough attacks to make rage worth it here."): Rage pays out for each Attack played in a turn, so it wants this many
@@ -1372,6 +1373,19 @@ public static class PickReasons
         id != Rupture || copies < 1 ? null :
         copies >= RuptureCap ? new(name, [], [], PickState.FewCostly, HaveCapLine) :
         new(name, [], [], PickState.AlwaysGood, HaveOneLine);
+    // Draft rule and line, for the owner to approve (owner, 2026-12-02, act 3 with Body Slam, Barricade and Unmovable held: "Iron
+    // wave too weak for past act 1 I think."): from act 2 Iron Wave gets no mark and says so, over any pairing green.
+    public const string IronWave = "CARD.IRON_WAVE";
+    public const int WeakLateAct = 2;
+    public const string WeakLateLine = "too weak after act 1";
+    public static CardReasons? WeakLate(string name, string id, int act) =>
+        id == IronWave && act >= WeakLateAct ? new(name, [], [], PickState.FewCostly, WeakLateLine) : null;
+    // Draft rule and line, for the owner to approve (owner, 2026-12-02, Inflame+ offered with Rupture held: "Inflame not needed
+    // since I have a forever scaling option via rupture - yellow here I think."): Inflame is yellow with Rupture in the deck.
+    public const string Inflame = "CARD.INFLAME";
+    public const string AlreadyScalesLine = "you already scale with Rupture";
+    public static CardReasons? AlreadyScales(string name, string id, bool ruptureHeld) =>
+        id == Inflame && ruptureHeld ? new(name, [], [], PickState.AlwaysGood, AlreadyScalesLine) : null;
     public const string BlockScalingKey = "block scaling";
     public const string Hellraiser = "CARD.HELLRAISER", StrikeKey = "Strike cards";
     public const int HellraiserStrikes = 4;

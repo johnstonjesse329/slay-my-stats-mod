@@ -1123,6 +1123,11 @@ public static class Advice
             pyre2 is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.LittleDrawLine } &&
             pyre3.State != PickState.AlwaysGood && PickReasons.DrawWords("CARD.PYRE", 2) == PickReasons.LittleDrawLine &&
             PickReasons.DrawWords("CARD.PYRE", 3) == null && PickReasons.DrawWords("CARD.INVOKE", 0) == null);
+        Check("iron wave: no mark with a line from act 2, left alone in act 1; inflame: yellow with Rupture held, left alone without",
+            PickReasons.WeakLate("A", PickReasons.IronWave, 2) is { State: PickState.FewCostly, Green: false, Detail: PickReasons.WeakLateLine } &&
+            PickReasons.WeakLate("A", PickReasons.IronWave, 1) == null && PickReasons.WeakLate("A", "CARD.PYRE", 3) == null &&
+            PickReasons.AlreadyScales("A", PickReasons.Inflame, true) is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.AlreadyScalesLine } &&
+            PickReasons.AlreadyScales("A", PickReasons.Inflame, false) == null && PickReasons.AlreadyScales("A", "CARD.PYRE", true) == null);
 
         // Draft lines, for the owner to approve (owner, 2026-12-02: "Gambit is ALWAYS yellow because of the condition... It can get
         // you killed. Pillage is situational and conditional - always yellow"): capped at yellow over any green, pairing names dropped.

@@ -65,25 +65,31 @@ public static class CardJudge
             judged[i] = adds == null
                 ? new(card.Name, [], [], PickState.FewCostly, PickReasons.SolvedOnlyLine)
                 : new(card.Name, [], [], PickState.Strong,
+                    adds == "both" ? PickReasons.SolvedBothLine :
                     adds == "energy" ? PickReasons.SolvedEnergyLine : PickReasons.SolvedDrawLine);
         }
         return judged;
     }
 
     static bool KeepsOwnWarning(string? detail) => detail != null &&
-        (detail.StartsWith("can eat ", StringComparison.Ordinal) || detail is PickReasons.HaveOneLine or PickReasons.HaveCapLine
+        (detail.StartsWith("can eat ", StringComparison.Ordinal) || detail is PickReasons.HaveOneLine or PickReasons.HaveCapLine or PickReasons.WeakLateLine
+            or PickReasons.AlreadyScalesLine
             or PickReasons.FewCheapAttacksLine);
 
     /// <summary>Off only for the probe's side-by-side replay (SMST_NO_SOLVED); always on in the game.</summary>
     public static bool SolvedRuleOn { get; set; } = true;
 
-    /// <summary>"energy" or "draw" when the card gains energy or draws cards; else null. From the game's card vars: Energy (the
-    /// EnergyVar its energy gain reads; a discount card's is the amount it takes off, so it is left out) and Cards (the CardsVar its
-    /// CardPileCmd.Draw reads), or the solves file's energy and draw lists. Draft, for the owner to approve.</summary>
-    public static string? AddsEnergyOrDraw(CardFacts c, SolveLists? solves) =>
-        (c.Vars.GetValueOrDefault("Energy") > 0 && solves?.OnList(SolveLists.Discount, c.Id) != true) ||
-        (solves?.OnList("energy", c.Id) ?? false) ? "energy" :
-        c.HasVar("Cards") || (solves?.OnList("draw", c.Id) ?? false) ? "draw" : null;
+    /// <summary>"energy", "draw" or "both" when the card gains energy or draws cards; else null. From the game's card vars: Energy
+    /// (the EnergyVar its energy gain reads; a discount card's is the amount it takes off, so it is left out) and Cards (the CardsVar
+    /// its CardPileCmd.Draw reads), or the solves file's energy and draw lists. A card that does both says both (owner, 2026-12-02,
+    /// Drum of Battle: "Drum of battle is draw OR energy. It should fit both cases."). Draft, for the owner to approve.</summary>
+    public static string? AddsEnergyOrDraw(CardFacts c, SolveLists? solves)
+    {
+        bool energy = (c.Vars.GetValueOrDefault("Energy") > 0 && solves?.OnList(SolveLists.Discount, c.Id) != true) ||
+            (solves?.OnList("energy", c.Id) ?? false);
+        bool draw = c.HasVar("Cards") || (solves?.OnList("draw", c.Id) ?? false);
+        return energy && draw ? "both" : energy ? "energy" : draw ? "draw" : null;
+    }
 
     /// <summary>Whether the deck has Block and damage solved (draft rule, <see cref="PickReasons.SolvedOnlyLine"/>); damage is the
     /// existing <see cref="SolveLists.DamageSolved"/>, unchanged (it already holds for the owner's Rupture and Tear Asunder deck).</summary>
@@ -224,7 +230,11 @@ public static class CardJudge
             with = PickReasons.PlannerFit(with, planner, card.Is("Skill"), card.CostsX, card.Cost);
             // An Attack that needs what the deck makes (a Wants link) and is fed by enough deck cards is a payoff the
             // surplus rule leaves alone (owner, 2026-12-02: Ashen Strike with Stoke, Thrash, Forgotten Ritual and 2 Tremble).
+            // A card that draws or gains energy does its job with nothing feeding it, so few feeders never take its mark
+            // (owner, 2026-12-02, Drum of Battle yellow with "only 1 card in your deck feeds it").
             int feedCards = table != null ? Synergy.FeederCards(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1;
+            bool standsAlone = AddsEnergyOrDraw(card, solves) != null;
+            int feedCardsForMark = standsAlone ? -1 : feedCards;
             bool fedPayoff = links is { Wants.Count: > 0 } && feedCards >= PickReasons.FeedersNeeded(cards.Count);
             HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
             int fed = table != null ? Synergy.Feeders(table, item, held, PickReasons.Boost, PickReasons.NotALink) : -1;
@@ -259,7 +269,7 @@ public static class CardJudge
                 (table != null && PickReasons.Enough(Synergy.Supply(table, links, owned), links, plans)) ||
                 (solves?.PlentyMulti(id, deck, card.Rarity == "Common") ?? false) ||
                 (solves?.AttackSurplus(id, card.Is("Attack"), deck, act, fedPayoff || plans.Count > 0) ?? false),
-                fed,
+                standsAlone ? -1 : fed,
                 solves?.NoTarget(id, costlyAttacks, card.Cost, run.MaxEnergy, card.Vars.GetValueOrDefault("Energy"),
                     cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost == card.Vars.GetValueOrDefault("Energy"))) ?? false,
                 solves?.CheapWithAttacks(id, act, attacks, deck.Count) ?? false,
@@ -306,7 +316,7 @@ public static class CardJudge
                 (solves?.IsStrong(id) ?? false) && !deck.Contains(id),
                 table != null ? Synergy.Users(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1,
                 PickReasons.SummonEnergyWords(card.HasVar("Summon"), energyPerTurn),
-                feedCards,
+                feedCardsForMark,
                 cards.Count,
                 doomDeck && table != null &&
                 !Synergy.Touches(table, item, PickReasons.DoomKey) &&
@@ -320,7 +330,8 @@ public static class CardJudge
                     PickReasons.StrikeWords(id, nonBasicStrikes) ?? PickReasons.RageWords(id, cheapAttacks) ??
                     PickReasons.ThrashWords(id, scalingAttacks),
                 littleDraw: PickReasons.DrawWords(id, drawCards),
-                copyCap: PickReasons.CopyCap(card.Name, id, deck.Count(c => c == id)),
+                copyCap: PickReasons.CopyCap(card.Name, id, deck.Count(c => c == id)) ?? PickReasons.WeakLate(card.Name, id, act) ??
+                    PickReasons.AlreadyScales(card.Name, id, deck.Contains(PickReasons.Rupture)),
                 firstCopyLine: deck.Contains(id) ? null : PickReasons.FirstCopyLines.GetValueOrDefault(id),
                 feedsPayoffs: table != null ? Synergy.PayoffsFed(table, item, owned, PickReasons.Boost, PickReasons.NotALink,
                     bid => cards.Any(c => c.Id == bid && c.Rarity == "Basic")) : 0,
