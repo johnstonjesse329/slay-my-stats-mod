@@ -91,7 +91,9 @@ public static class CardJudge
         // EnergyVar of 1), and the Energy var of every deck card, now or next turn (Delay), averaged over a 5-card hand.
         double energyPerTurn = PickReasons.EnergyPerTurn(run.MaxEnergy,
             run.Relics.Count(r => solves?.OnRelicList("energy", r.Id) ?? false),
-            cards.Select(c => c.Vars.GetValueOrDefault("Energy")), cards.Count);
+            // A discount card's Energy var is the amount it takes off (Expect a Fight: 1 less), not energy gained.
+            cards.Select(c => solves?.OnList(SolveLists.Discount, c.Id) == true ? 0 : c.Vars.GetValueOrDefault("Energy")),
+            cards.Count);
         // Cards worth fetching: non-Basic payoffs that do not Exhaust and are not Powers (a played Power leaves combat,
         // so no fetch card brings it back), each card once by name.
         List<string> worthFetching = table == null ? [] : cards
@@ -142,7 +144,8 @@ public static class CardJudge
                 (solves?.PlentyMulti(id, deck, card.Rarity == "Common") ?? false) ||
                 (solves?.AttackSurplus(id, card.Is("Attack"), deck, act) ?? false),
                 fed,
-                solves?.NoTarget(id, costlyAttacks) ?? false,
+                solves?.NoTarget(id, costlyAttacks, card.Cost, run.MaxEnergy, card.Vars.GetValueOrDefault("Energy"),
+                    cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost == card.Vars.GetValueOrDefault("Energy"))) ?? false,
                 solves?.CheapWithAttacks(id, act, attacks, deck.Count) ?? false,
                 card.Is("Power") && deck.Contains(id),
                 solves?.XStarved(card.CostsX, deck, relics, id) ?? false,

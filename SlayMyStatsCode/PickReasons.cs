@@ -144,7 +144,19 @@ public sealed class SolveLists
 
     /// <summary>A discount card is offered and the deck holds no Attack costing <see cref="CostlyAttack"/> or more.</summary>
     /// <param name="costlyAttacks">How many of the deck's cards are Attacks of that cost.</param>
-    public bool NoTarget(string card, int costlyAttacks) => costlyAttacks == 0 && OnList(Discount, card);
+    /// <param name="cardCost">The offered card's own cost.</param>
+    /// <param name="maxEnergy">The character's max energy.</param>
+    /// <param name="discount">How much the offered card takes off ("Energy" var; 0 when it makes Attacks free outright).</param>
+    /// <param name="discountedAttacks">How many of the deck's Attacks cost exactly <paramref name="discount"/>.</param>
+    public bool NoTarget(string card, int costlyAttacks, int cardCost = 0, int maxEnergy = 0, int discount = 0,
+        int discountedAttacks = 0)
+    {
+        if (!OnList(Discount, card)) return false;
+        // Owner, 2026-12-02 (Expect a Fight, cost 3 of 3 energy): a card that takes a little off and itself costs all or
+        // nearly all of the turn's energy only helps Attacks that then go free, those costing exactly the discount.
+        if (discount > 0 && maxEnergy > 0 && cardCost >= maxEnergy - 1) return discountedAttacks == 0;
+        return costlyAttacks == 0;
+    }
 
     /// <summary>Act 1 only: a card that gets cheaper with Attacks, in a deck at least <see cref="AttackHeavy"/> Attacks.</summary>
     /// <param name="attacks">How many of the deck's cards are Attacks.</param>
