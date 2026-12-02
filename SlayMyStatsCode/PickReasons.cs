@@ -254,8 +254,8 @@ public sealed class SolveLists
             (_relics.TryGetValue("energy", out var list) ? held.Count(list.Contains) : 0) < XEnergySources;
     }
 
-    // Draft rule and line:
-    // a further card-draw card is yellow at most while the deck holds one already and nothing from the
+    // Rule and line (from a won run with two Compile Drivers and no energy cards or relics, where the draw sat
+    // unused for lack of energy): a further card-draw card is yellow at most while the deck holds one already and nothing from the
     // energy lists.
     public const string DrawStarvedLine = "no extra energy to play more card draw";
 
