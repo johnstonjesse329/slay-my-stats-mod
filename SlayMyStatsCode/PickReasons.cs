@@ -412,9 +412,11 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
 public static class PickReasons
 {
     /// <summary>Things nearly every deck has, so sharing one is no reason to pick a card. "aim" comes with the Fool's
-    /// starting Song Bow, so it never feeds a Shot card.</summary>
+    /// starting Song Bow, so it never feeds a Shot card.
+    /// "impale" likewise: the starting Foolish Shot lodges
+    /// an Arrow, and it stays until 3 attacks or a card removes it.</summary>
     public static readonly IReadOnlySet<string> NotALink =
-        new HashSet<string> { "attacks", "power:Vigor", "zero-cost", "zero-cost attacks", "stretch", "aim" };
+        new HashSet<string> { "attacks", "power:Vigor", "zero-cost", "zero-cost attacks", "stretch", "aim", "impale" };
 
     /// <summary>
     /// Things a card is better with but works without (Strength, Focus, orb slots), so lacking them never makes a
