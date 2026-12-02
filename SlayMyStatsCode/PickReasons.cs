@@ -360,6 +360,7 @@ public static class PickReasons
     // free cards. The challenge is like all character powers - 3 energy (all a standard turn) to get it into play").
     // The line says why this deck wants it, not what the card does (owner, 2026-12-01: "Why are we describing exatly
     // what the cards do instead of why you might want them?").
+    // Wording approved by the owner, 2026-12-01 ("6 of your cards cost 2 or more").
     public const string FreePlaysLine = "{0} of your cards cost {1} or more";
     public const string FreePlaysOne = "1 of your cards costs {1} or more";
     /// <summary>Draft number, for the owner to approve: a card costing this much or more is one Void Form's free
