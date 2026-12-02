@@ -293,7 +293,10 @@ public static class Advice
             PickReasons.Judge("A", ["y"], [], false, false, false, true, 2, always: "x").Green &&
             PickReasons.Judge("A", [], [], false, false, false, false, 2, always: "x", manyCopies: true).State == PickState.Plain &&
             PickReasons.Words([PickReasons.Detailed(PickReasons.Judge("A", [], [], false, false, false, false, 3, always: "why"), 0, 0, 0)])
-                .EndsWith("[gold]A[/gold]: why"));
+                .EndsWith("[gold]A[/gold]: why") &&
+            PickReasons.AlwaysGood.ContainsKey("CARD.WHITE_NOISE") && PickReasons.AlwaysGood.ContainsKey("CARD.SUPERCRITICAL") &&
+            !PickReasons.SkipIsGood(3, [new CardReasons("A", [], [], PickState.AlwaysGood)]) &&
+            PickReasons.SkipIsGood(3, [new CardReasons("A", [], [], PickState.Gamble)]));
         Check("block: a Block card that Exhausts does not count toward enough Block",
             SolveLists.CountsAsBlock(true, false) && !SolveLists.CountsAsBlock(true, true) &&
             !SolveLists.CountsAsBlock(false, false) &&

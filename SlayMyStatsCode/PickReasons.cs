@@ -449,11 +449,17 @@ public static class PickReasons
     /// <summary>Cards the owner called at least a yellow pick in any deck, each with its own line. Both lines
     /// approved by the owner, 2026-12-01 (owner, 2026-12-01: "Alchemize is always at least a yellow pick. Free potion is crazy
     /// good"; "dark shackles is an amazing "block card" where you can fully nullify huge multi-hit damage attacks.
-    /// Yellow too at least"). Only the ones named so far.</summary>
+    /// Yellow too at least"). Only the ones named so far.
+    /// White Noise and Supercritical: draft wording, for the owner to approve (owner, 2026-12-01, offered both with
+    /// nothing marked and Skip suggested: "Declining free powers and free energy is crazy here"). Defect decks
+    /// holding either beat the act 2 and act 3 boss as often or more often than decks without, at both tiers;
+    /// Turbo and Double Energy did not, so they are not here.</summary>
     public static readonly Dictionary<string, string> AlwaysGood = new()
     {
         ["CARD.ALCHEMIZE"] = "a free potion every fight",
         ["CARD.DARK_SHACKLES"] = "shuts down a big multi-hit attack",
+        ["CARD.WHITE_NOISE"] = "a free Power every fight",
+        ["CARD.SUPERCRITICAL"] = "free energy for one big turn",
     };
     /// <summary>Cards that cost the player Focus: no mark in an orb deck (<see cref="Synergy.OrbBuild"/>; owner,
     /// 2026-12-01: "Hyperbeam counters my orb build because it makes me lose focus"). Only the ones named so far.</summary>
@@ -669,8 +675,10 @@ public static class PickReasons
         return [planner, .. with];
     }
 
-    /// <summary>Skipping is the suggestion when the act is 2 or 3 and no offered card is green.</summary>
-    public static bool SkipIsGood(int act, IEnumerable<CardReasons> offered) => act >= 2 && !offered.Any(c => c.Green);
+    /// <summary>Skipping is the suggestion when the act is 2 or 3 and no offered card is green or good in any deck
+    /// (<see cref="AlwaysGood"/>; owner, 2026-12-01: "Declining free powers and free energy is crazy here").</summary>
+    public static bool SkipIsGood(int act, IEnumerable<CardReasons> offered) =>
+        act >= 2 && !offered.Any(c => c.Green || c.State == PickState.AlwaysGood);
 
     /// <summary>
     /// Green cards first, the one with the most reasons on top; then the speculative ones, then the too-late ones.
