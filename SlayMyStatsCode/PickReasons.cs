@@ -350,6 +350,9 @@ public enum PickState
     AlwaysGood,
     /// <summary>A card that gains Block, offered to a deck that holds enough of them: a line in the tip, no mark.</summary>
     EnoughBlock,
+    /// <summary>A card the deck feeds well by a count of its own (<see cref="PickReasons.KindWords"/>), at any
+    /// point of the run (green).</summary>
+    Strong,
     /// <summary>A thinning card for a deck with plenty to thin away: a strong recommendation (green).</summary>
     ThinStrong,
 }
@@ -360,7 +363,7 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
 {
     public int Count => With.Count + Solves.Count;
 
-    public bool Green => State is PickState.Need or PickState.PaysOff or PickState.ThinStrong;
+    public bool Green => State is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong;
 }
 
 /// <summary>The card suggestions: each offered card's state, and the words of the tip.</summary>
@@ -485,6 +488,17 @@ public static class PickReasons
     public const string HungryOne = "only 1 Lightning source in your deck";
     /// <summary>The line of a hungry card with too little behind it; null when it has enough, or nothing at all
     /// (then it is <see cref="PickState.Unfed"/>).</summary>
+    // Draft number and line. A card that pays per kind of Orb is a strong pick, early or late, once the deck's
+    // cards make this many kinds.
+    public const int OrbKindsEnough = 3;
+    public static readonly string[] OrbKinds = ["lightning", "frost", "dark", "glass", "plasma"];
+    public static readonly HashSet<string> PerOrbKind = ["CARD.COMPILE_DRIVER"];
+    public const string OrbKindsLine = "your deck makes {0} kinds of Orb";
+
+    /// <summary>The line of a card that pays per kind of Orb when the deck makes enough kinds; null otherwise.</summary>
+    public static string? KindWords(string id, int kinds) =>
+        PerOrbKind.Contains(id) && kinds >= OrbKindsEnough ? string.Format(OrbKindsLine, kinds) : null;
+
     /// <summary>Relics that make something once, as a fight starts, and so are not a source of it.</summary>
     public static readonly HashSet<string> StartOnly = ["RELIC.CRACKED_CORE"];
 
@@ -589,8 +603,11 @@ public static class PickReasons
         bool freePower = false, bool starStarved = false, bool forgeEarly = false,
         bool voidForm = false, bool situational = false, bool heldCopy = false, bool gamble = false,
         bool thin = false, bool thinStrong = false, string? always = null, string? hungry = null,
-        string? enoughBlock = null)
+        string? enoughBlock = null, string? strong = null)
     {
+        // A third copy still gets no mark, and a second one stays a soft recommendation.
+        if (strong != null && !manyCopies)
+            return heldCopy ? new(name, [], [], PickState.SecondCopy) : new(name, [], [], PickState.Strong, strong);
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
             forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry);
@@ -742,7 +759,7 @@ public static class PickReasons
     {
         List<CardReasons> cards = offered.ToList();
         List<string> lines = cards.Where(c => c.Green && c.Count > 0).OrderByDescending(c => c.Count).Select(Line)
-            .Concat(cards.Where(c => c.State == PickState.ThinStrong).Select(c => Line(c.Name, c.Detail ?? "")))
+            .Concat(cards.Where(c => c.State is PickState.ThinStrong or PickState.Strong).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Speculative).Select(c => Line(c.Name, SpeculativeLine)))
             .Concat(cards.Where(c => c.State == PickState.Unfed).Select(c => Line(c.Name, UnfedLine)))
             .Concat(cards.Where(c => c.State == PickState.BarelyFed).Select(c => Line(c.Name, c.Detail ?? BarelyFedLine)))

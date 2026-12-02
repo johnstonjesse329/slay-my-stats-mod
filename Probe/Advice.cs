@@ -144,7 +144,8 @@ public static class Advice
                 PickReasons.AlwaysLine(card.Id, costly, deck.Any(id => (bool)(cardData?[id]?["costsX"] ?? false))),
                 PickReasons.Hungry.TryGetValue(card.Id, out var hungry)
                     ? PickReasons.HungryWords(card.Id, Synergy.MakerCount(table, card, sources, hungry.Key)) : null,
-                cardData == null ? null : PickReasons.EnoughBlockWords(Blocks(card.Id), needs, blockCards)), strikes, curses, costly, deck.Count());
+                cardData == null ? null : PickReasons.EnoughBlockWords(Blocks(card.Id), needs, blockCards),
+                PickReasons.KindWords(card.Id, Synergy.OrbKinds(table, card, sources, PickReasons.OrbKinds))), strikes, curses, costly, deck.Count());
         }).ToList();
     }
 
@@ -331,6 +332,15 @@ public static class Advice
             PickReasons.Words([new CardReasons("A", [], [], PickState.EnoughBlock, "e")]) == PickReasons.Nothing + "\n[gold]A[/gold]: e" &&
             PickReasons.SkipIsGood(2, [new CardReasons("A", [], [], PickState.EnoughBlock, "e")]) &&
             PickReasons.StartOnly.Contains("RELIC.CRACKED_CORE"));
+        Check("orb kinds: Compile Driver is green at any floor with 3 kinds of Orb, by its count",
+            PickReasons.KindWords("CARD.COMPILE_DRIVER", 4) == "your deck makes 4 kinds of Orb" &&
+            PickReasons.KindWords("CARD.COMPILE_DRIVER", 2) == null && PickReasons.KindWords("CARD.ZAP", 5) == null &&
+            PickReasons.Judge("A", [], ["draw"], false, true, false, true, 3, lateCommon: true).State == PickState.TooLate &&
+            PickReasons.Judge("A", [], ["draw"], false, true, false, true, 3, lateCommon: true, strong: "s") is { Green: true, State: PickState.Strong } &&
+            PickReasons.Judge("A", [], [], false, true, false, true, 3, strong: "s", manyCopies: true).State == PickState.Plain &&
+            PickReasons.Judge("A", [], [], false, true, false, true, 3, strong: "s", heldCopy: true).State == PickState.SecondCopy &&
+            PickReasons.Words([PickReasons.Judge("A", [], [], false, true, false, true, 3, strong: "s")]).EndsWith("[gold]A[/gold]: s") &&
+            !PickReasons.SkipIsGood(3, [new CardReasons("A", [], [], PickState.Strong, "s")]));
         Check("block: a Block card that Exhausts does not count toward enough Block",
             SolveLists.CountsAsBlock(true, false) && !SolveLists.CountsAsBlock(true, true) &&
             !SolveLists.CountsAsBlock(false, false) &&

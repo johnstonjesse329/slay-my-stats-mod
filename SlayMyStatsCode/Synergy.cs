@@ -129,6 +129,11 @@ public sealed record Synergy(
         data["synergy"] is not { } table ? 0 :
         owned.Count(o => o.Id != item.Id && Strings(Row(table, o)?[Makes]).Contains(key));
 
+    /// <summary>How many of <paramref name="kinds"/> of Orb the owned items other than <paramref name="item"/> make.</summary>
+    public static int OrbKinds(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned, IEnumerable<string> kinds) =>
+        data["synergy"] is not { } table ? 0 :
+        kinds.Count(kind => owned.Any(o => o.Id != item.Id && Strings(Row(table, o)?[Makes]).Contains(kind + " passive")));
+
     /// <summary>The owned cards and relics that make any of <paramref name="keys"/>, each once.</summary>
     public static IReadOnlyList<SynergyItem> Makers(JsonObject data, IReadOnlyList<SynergyItem> owned,
         IReadOnlySet<string> keys) => data["synergy"] is not { } table ? [] :
