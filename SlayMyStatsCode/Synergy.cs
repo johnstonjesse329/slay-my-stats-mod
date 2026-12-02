@@ -40,7 +40,9 @@ public sealed record Synergy(
             .Where(key => leaveOut?.Contains(key) != true)
             .Order(StringComparer.Ordinal)
             .Select(key => (Key: key, Matches: others.Where(o => Strings(o.Row?[theirs]).Contains(key))
-                .Select(o => o.Item).DistinctBy(o => o.Id).ToList()))
+                .Select(o => o.Item).DistinctBy(o => o.Id)
+                .Where(m => !StarterKeys.Contains(key) || !(basic.Contains(m.Id) || StarterRelics.Contains(m.Id)))
+                .ToList()))
             .Where(l => l.Matches.Count > 0 &&
                         !(basic.Contains(item.Id) && l.Matches.All(m => basic.Contains(m.Id))))
             .Select(l => new SynergyLink(Label(l.Key), l.Matches.Select(m => m.Name).ToList(), l.Key))
@@ -107,7 +109,9 @@ public sealed record Synergy(
         if (needs.All(boost)) return false;
         HashSet<string> made = owned.SelectMany(o => Strings(Row(table, o)?[Makes])).Concat(Strings(row[Makes]))
             .ToHashSet();
-        return !needs.Any(made.Contains);
+        // A boost on hand feeds nothing the card depends on (owner, 2026-12-01: Song Bow's Aim made Quick Shot look
+        // fed with nothing to get Arrows back).
+        return !needs.Where(key => !boost(key)).Any(made.Contains);
     }
 
     /// <summary>
@@ -225,10 +229,32 @@ public sealed record Synergy(
     // A rolled card reads only its own roll: the card's plain row is every roll at once, which made a Skill
     // Mad Science an Attack source (owner, 2026-12-01, Calamity "synergizes with Mad Science": "Huh about the
     // calamity one"). A roll the table does not list links with nothing.
-    private static JsonArray? Row(JsonNode table, SynergyItem item) => (item.Relic
+    private static JsonArray? Row(JsonNode table, SynergyItem item) => Arrows((item.Relic
         ? table["relics"]?[item.Id]
         : item.Roll != null ? table["cardRolls"]?[item.Id]?[$"{item.Id}.{item.Roll}"]?[item.Upgraded ? 1 : 0]
-        : table["cardVariants"]?[item.Id]?[item.Upgraded ? 1 : 0] ?? table["cards"]?[item.Id]) as JsonArray;
+        : table["cardVariants"]?[item.Id]?[item.Upgraded ? 1 : 0] ?? table["cards"]?[item.Id]) as JsonArray);
+
+    /// <summary>Things every deck of a character starts with: a link to a starting card or relic through one of these
+    /// says nothing (owner, 2026-12-01: Song Bow's Aim and the starting Foolish Shot's Arrow are always there).</summary>
+    private static readonly HashSet<string> StarterKeys = ["aim", "impale"];
+
+    private static readonly HashSet<string> StarterRelics = ["RELIC.SONG_BOW"];
+
+    private const string ArrowsKey = "arrows", Dislodge = "dislodge", Impale = "impale", Aim = "aim";
+
+    /// <summary>A card that adds Arrows without pulling lodged ones out (Quiver) means more Shots, so it also counts
+    /// as lodging Arrows (impale) and as spending Aim (owner, 2026-12-01: "I have nail brace and showoff which all
+    /// synergize with arrows which quiver gives me"). Cards that dislodge are left as the table has them.</summary>
+    private static JsonArray? Arrows(JsonArray? row)
+    {
+        if (row == null) return null;
+        List<string> makes = Strings(row[Makes]).ToList(), needs = Strings(row[Needs]).ToList();
+        if (!makes.Contains(ArrowsKey) || makes.Contains(Dislodge)) return row;
+        if (!makes.Contains(Impale)) makes.Add(Impale);
+        if (!needs.Contains(Aim)) needs.Add(Aim);
+        return new JsonArray(new JsonArray(makes.Select(k => (JsonNode?)k).ToArray()),
+            new JsonArray(needs.Select(k => (JsonNode?)k).ToArray()));
+    }
 
     private static IEnumerable<string> Strings(JsonNode? list) =>
         (list as JsonArray)?.Select(n => n!.GetValue<string>()) ?? [];
