@@ -427,11 +427,17 @@ public static class PickReasons
     /// <summary>Cards that are a gamble worth a look at any time. Only the ones named so far.</summary>
     public static readonly HashSet<string> Gambles = ["CARD.HIDDEN_GEM"];
     /// <summary>Cards that are at least a yellow pick in any deck, each with its own line. Both lines
-    /// Yellow too at least"). Only the ones named so far.</summary>
+    ///. Only the ones named so far.
+    /// White Noise and Supercritical: draft wording.
+    /// Defect decks
+    /// holding either beat the act 2 and act 3 boss as often or more often than decks without, at both tiers;
+    /// Turbo and Double Energy did not, so they are not here.</summary>
     public static readonly Dictionary<string, string> AlwaysGood = new()
     {
         ["CARD.ALCHEMIZE"] = "a free potion every fight",
         ["CARD.DARK_SHACKLES"] = "shuts down a big multi-hit attack",
+        ["CARD.WHITE_NOISE"] = "a free Power every fight",
+        ["CARD.SUPERCRITICAL"] = "free energy for one big turn",
     };
     /// <summary>Cards that cost the player Focus: no mark in an orb deck.
     /// Only the ones named so far.</summary>
@@ -636,8 +642,10 @@ public static class PickReasons
         return [planner, .. with];
     }
 
-    /// <summary>Skipping is the suggestion when the act is 2 or 3 and no offered card is green.</summary>
-    public static bool SkipIsGood(int act, IEnumerable<CardReasons> offered) => act >= 2 && !offered.Any(c => c.Green);
+    /// <summary>Skipping is the suggestion when the act is 2 or 3 and no offered card is green or good in any deck
+    /// (<see cref="AlwaysGood"/>; ).</summary>
+    public static bool SkipIsGood(int act, IEnumerable<CardReasons> offered) =>
+        act >= 2 && !offered.Any(c => c.Green || c.State == PickState.AlwaysGood);
 
     /// <summary>
     /// Green cards first, the one with the most reasons on top; then the speculative ones, then the too-late ones.
