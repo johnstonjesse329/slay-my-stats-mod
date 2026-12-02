@@ -365,7 +365,8 @@ public static class PickReasons
     // Draft wording.
     //. It is Restlessness's own reason: a second card in Situational needs its own line.
     public const string SituationalLine = "only pays off when your hand is empty";
-    public const string SecondCopyLine = "you already have one";
+    //.
+    public const string SecondCopyLine = "situational, you already have one";
     // Draft wording.
     // The mark stays at every deck size; the line says how often the Replay card comes back.
     // Both lines.
