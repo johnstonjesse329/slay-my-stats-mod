@@ -120,7 +120,7 @@ public static class CardJudge
         List<string> relics = run.Relics.Select(r => r.Id).ToList();
         string character = run.Character;
         List<SynergyItem> owned = cards.Select(c => c.Item).ToList();
-        List<SynergyItem> held = [.. owned, .. run.Relics];
+        List<SynergyItem> held = [.. owned, .. run.Relics.Where(r => !PickReasons.NoLinks.Contains(r.Id))];
         int floor = run.Floor;
         int act = run.Act;
         JsonObject? table = run.Table;
@@ -288,7 +288,7 @@ public static class CardJudge
                 card.Is("Power") && deck.Contains(id),
                 solves?.XStarved(card.CostsX, deck, relics, id) ?? false,
                 deck.Count(c => c == id) >= PickReasons.CopiesPlenty,
-                table != null && Synergy.NoPayoff(table, item, held, PickReasons.Shiv),
+                table != null && Synergy.NoPayoff(table, item, PickReasons.ShivPayoffs(held), PickReasons.Shiv),
                 PickReasons.LateCommon(card.Rarity == "Common", floor),
                 PickReasons.FreePower(card.Is("Power"), card.Has("Sly"), fed),
                 PickReasons.AllyBlock.Contains(id) ||
