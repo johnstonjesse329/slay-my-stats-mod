@@ -12,6 +12,23 @@ namespace SlayMyStats.Probe;
 /// <summary>The in-game stats pieces, without the game.</summary>
 public static class Stats
 {
+    /// <summary>Prints the stats tip's fight rows for a run's last act, as the local (first) player.</summary>
+    public static int Show(string packFile, string runFile)
+    {
+        using GZipStream zip = new(File.OpenRead(packFile), CompressionMode.Decompress);
+        RulerData? demand = JsonSerializer.Deserialize<PackData>(zip)?.Ruler;
+        RunRecord? run = JsonSerializer.Deserialize<RunRecord>(File.ReadAllText(runFile));
+        if (demand == null || run == null) { Console.WriteLine("FAIL the pack's ruler or the run did not load"); return 1; }
+        if (Strength.Of(run, demand, (run.Acts?.Count ?? 1) - 1, 0) is not { } s) { Console.WriteLine("no reading"); return 0; }
+        Console.WriteLine($"act {s.Current.Act + 1}, {s.Current.Verdict}");
+        foreach (FightLine f in s.Fights)
+            Console.WriteLine($"  {f.Encounter}: taken {f.Taken} / {f.WinTaken:0}, turns {f.Turns} / {f.WinTurns:0}");
+        Console.WriteLine(s.Lost is { } l
+            ? $"  lost: {l.Encounter}: taken {l.Taken} / {l.WinTaken:0}, turns {l.Turns} / {l.WinTurns:0}"
+            : "  lost: none");
+        return 0;
+    }
+
     /// <summary>Reads every run in a file written by the site repo's tools/power_curve/ruler_fixture.py and fails
     /// unless Ruler reads what the site's Python did.</summary>
     public static int Parity(string file)
@@ -132,35 +149,72 @@ public static class Stats
         PackData rated = JsonSerializer.Deserialize<PackData>("""
             {"v":1,"lanes":{"solo":{"cards":{"A":[200,81],"B":[19,19]},"relics":{"R":[20,5]},
               "picks":{"X":{"cards":{"A":[3,0,15,0],"B":[1,0,19,0]},"relics":{}},
-                       "Y":{"cards":{"A":[7,0,25,0]},"relics":{}}}}}}
+                       "Y":{"cards":{"A":[7,0,25,0]},"relics":{}}},
+              "actPicks":{"1":{"X":{"cards":{"A":[2,0,10,0]},"relics":{}},"Y":{"cards":{"A":[6,0,10,0]},"relics":{}}},
+                          "2":{"X":{"cards":{"A":[1,0,5,0]},"relics":{}}}}}}}
             """)!;
         Check("rates: wins and picks summed over characters", Rates.Of(rated, false, "A", false) == new Rates(41, 25));
         Check("rates: under 20 runs and offers shows nothing", Rates.Of(rated, false, "B", false) == null);
+        Check("rates: an act's pick rate from that act's offers, summed over characters",
+            Rates.Of(rated, false, "A", false, 1) == new Rates(41, 25, 40, 1));
+        Check("rates: an act with under 20 offers, or none in the snapshot, adds nothing",
+            Rates.Of(rated, false, "A", false, 2) == new Rates(41, 25) &&
+            Rates.Of(rated, false, "A", false, 3) == new Rates(41, 25));
         Check("rates: a relic with no offers shows its win rate", Rates.Of(rated, false, "R", true) == new Rates(25, null));
         Check("rates: an unknown id or missing lane shows nothing",
             Rates.Of(rated, false, "Z", false) == null && Rates.Of(rated, true, "A", false) == null);
 
         PackData chosen = JsonSerializer.Deserialize<PackData>("""
-            {"v":1,"lanes":{"solo":{"events":{"EVENT.A":{"v":80,"o":{"X":[20,9],"Y":[19,19]}},
-                                              "EVENT.B":{"o":{"X":[40,10]}}}}}}
+            {"v":1,"lanes":{"solo":{"events":{"EVENT.A":{"v":80,"o":{"X":[20,9],"Y":[9,9]}},
+                                              "EVENT.B":{"o":{"X":[40,10]}},"EVENT.C":{"o":{"X":[10,5]}}}}}}
             """)!;
         string Key(string option, string page = "INITIAL") => $"A.pages.{page}.options.{option}.title";
         EventRates? Choice(string id, string key, bool multi = false) => EventRates.Of(chosen, multi, id, key);
         Check("events: pick and win rate", Choice("EVENT.A", Key("X")) == new EventRates(25, 45, 20));
         Check("events: no visit count, no pick rate", Choice("EVENT.B", Key("X")) == new EventRates(null, 25, 40));
-        Check("events: under 20 takes shows nothing", Choice("EVENT.A", Key("Y")) == null);
-        Check("events: a later page, other key, unknown event or missing lane shows nothing",
-            Choice("EVENT.A", Key("X", "ALL")) == null && Choice("EVENT.A", "PROCEED") == null &&
-            Choice("EVENT.Z", Key("X")) == null && Choice("EVENT.A", Key("X"), true) == null);
+        Check("events: 10 takes is enough", Choice("EVENT.C", Key("X")) == new EventRates(null, 50, 10));
+        Check("events: under 10 takes shows nothing", Choice("EVENT.A", Key("Y")) == null);
+        Check("events: other key, unknown event or missing lane shows nothing",
+            Choice("EVENT.A", "PROCEED") == null && Choice("EVENT.Z", Key("X")) == null &&
+            Choice("EVENT.A", Key("X"), true) == null);
+        Check("events: a later page without stages (old pack) shows nothing", Choice("EVENT.A", Key("X", "P")) == null);
+
+        PackData staged = JsonSerializer.Deserialize<PackData>("""
+            {"v":1,"lanes":{"solo":{"events":{
+              "EVENT.A":{"h":90,"s":{"P":{"P.X":[30,15],"P.Y":[9,5],"P.Z":[6,5]},"Q":{"Q.ONLY":[40,20]}}},
+              "EVENT.ENDLESS_CONVEYOR":{"s":{"ALL":{"ALL.CAVIAR":[30,12],"OBSERVE_CHEF":[25,5]},"ALL.2":{"ALL.CAVIAR":[10,8]}}},
+              "EVENT.SLIPPERY_BRIDGE":{"o":{"OVERCOME":[50,25],"HOLD_ON_1":[50,10]},
+                "s":{"HOLD_ON_2":{"OVERCOME":[30,24],"HOLD_ON_2.HOLD_ON_3":[30,6]},"HOLD_ON_2.2":{"OVERCOME":[10,8],"HOLD_ON_2.HOLD_ON_3":[10,2]}}},
+              "EVENT.TABLET_OF_TRUTH":{"s":{"DECIPHER_2":{"DECIPHER.GIVE_UP":[40,10],"DECIPHER_2.DECIPHER_3":[40,30]}}}}}}}
+            """)!;
+        EventRates? Later(string id, string key) => EventRates.Of(staged, false, id, key);
+        Check("events: later page pick rate over the page's takes, win rate over takes",
+            Later("EVENT.A", Key("X", "P")) == new EventRates(67, 50, 30));
+        Check("events: later page under 10 takes shows nothing", Later("EVENT.A", Key("Y", "P")) == null);
+        Check("events: a page with one choice shows nothing", Later("EVENT.A", Key("ONLY", "Q")) == null);
+        Check("events: Endless Conveyor courses and Observe Chef read stage ALL, win rate only",
+            Later("EVENT.ENDLESS_CONVEYOR", Key("CAVIAR", "ALL")) == new EventRates(null, 50, 40) &&
+            Later("EVENT.ENDLESS_CONVEYOR", Key("OBSERVE_CHEF")) == new EventRates(null, 20, 25));
+        EventRates? Screen(string id, string key, params string[] siblings) =>
+            EventRates.Of(staged, false, id, key, siblings);
+        string Bridge(string option, string page) => $"SLIPPERY_BRIDGE.pages.{page}.options.{option}.title";
+        Check("events: repeat stages (ALL.2) add into their stage", Later("EVENT.ENDLESS_CONVEYOR", Key("CAVIAR", "ALL")) is { Taken: 40, Win: 50 });
+        Check("events: bridge first page keeps the first-page rate",
+            Screen("EVENT.SLIPPERY_BRIDGE", Bridge("OVERCOME", "INITIAL"), Bridge("HOLD_ON_1", "INITIAL")) == new EventRates(null, 50, 50));
+        Check("events: bridge Overcome after a HOLD_ON takes that prompt's stage, repeats merged",
+            Screen("EVENT.SLIPPERY_BRIDGE", Bridge("OVERCOME", "INITIAL"), Bridge("HOLD_ON_3", "HOLD_ON_2")) == new EventRates(50, 80, 40));
+        Check("events: tablet Give Up takes its DECIPHER_n sibling's stage",
+            Screen("EVENT.TABLET_OF_TRUTH", "TABLET_OF_TRUTH.pages.DECIPHER.options.GIVE_UP.title",
+                "TABLET_OF_TRUTH.pages.DECIPHER_2.options.DECIPHER_3.title") == new EventRates(50, 25, 40));
 
         RulerData ruler = new()
         {
             Encounters = new() { ["E"] = new() { Tiers = [new Line { Turns = 4, Taken = 10 }], Pool = [40] } },
             Cuts = new() { Acts = [], Run = new() { Guard = [0.8, 1.2], Pace = [0.8, 1.2] } },
         };
-        RunRecord Played(int fights) => new()
+        RunRecord Played(int fights, bool lost = false) => new()
         {
-            InProgress = true,
+            InProgress = !lost,
             Players = [new RunPlayer()],
             Acts = [Enumerable.Repeat(new RunPoint
             {
@@ -176,6 +230,10 @@ public static class Stats
             Strength.Of(Played(3), ruler, 0, 0) is { Current.Verdict: Ruler.Ahead, Fights.Count: 3, Earlier.Count: 0 });
         Check("strength: a new act keeps the last reading until its first fight",
             Strength.Of(Played(3), ruler, 1, 0) is { Current.Act: 0, Earlier.Count: 0 });
+        RunRecord lostRun = Played(3, lost: true);
+        Check("strength: the fight the run was lost in is listed apart, not counted",
+            Strength.Of(lostRun, ruler, 0, 0) is { Fights.Count: 2, Lost: { Encounter: "E", WinTurns: 4 } } &&
+            Strength.Of(Played(3), ruler, 0, 0) is { Lost: null });
 
         JsonObject links = JsonNode.Parse("""
             {"basic":["STRIKE","BASH"],
@@ -324,12 +382,16 @@ public static class Stats
         string user = Path.Combine(root, "user");
         string config = Path.Combine(user, "config.json");
         DisplaySettings Read() => DisplaySettings.Read(user, log.Add);
-        Check("new config: everything on", Read() == new DisplaySettings(true, true, true, true) &&
+        Check("new config: everything on", Read() == new DisplaySettings(true, true, true, true, true, true) &&
                                            File.ReadAllText(config).Contains("\"showSynergyHints\": true"));
         File.WriteAllText(config, "{\"uploadsEnabled\": true}");
-        Check("a config from before these keys: everything on", Read() == new DisplaySettings(true, true, true, true));
+        Check("a config from before these keys: everything on", Read() == new DisplaySettings(true, true, true, true, true, true));
         File.WriteAllText(config, "{// mine\n\"uploadsEnabled\": false, \"showRunStrength\": false,}");
-        Check("one switched off, uploads off", Read() == new DisplaySettings(true, false, true, true));
+        Check("one switched off, uploads off", Read() == new DisplaySettings(true, false, true, true, true, true));
+        File.WriteAllText(config, "{\"showCardSuggestions\": false}");
+        Check("card suggestions switched off, the rest on", Read() == new DisplaySettings(true, true, true, true, false, true));
+        File.WriteAllText(config, "{\"showPathHints\": false}");
+        Check("path hints switched off, the rest on", Read() == new DisplaySettings(true, true, true, true, true, false));
         File.WriteAllText(config, "{\"showCardStats\": \"no\"}");
         Check("wrong kind of value: all off, with the notice", !Read().Any && UploadSettings.Notice != null);
         File.WriteAllText(config, "{,,");

@@ -27,6 +27,10 @@ public static class SettingsTabPatch
             "When on, card and relic tips show what they give your deck or want from it."),
         ("showEventStats", "Event stats",
             "When on, event choice tips show pick rates and win rates."),
+        ("showCardSuggestions", "Card suggestions",
+            "When on, the question mark in the top bar works on offered cards. Click it to mark the cards that suit your deck."),
+        ("showPathHints", "Path hints",
+            "When on, the question mark in the top bar works on the map. Click it to mark the elites ahead that look risky and the route with the most elites."),
     ];
 
     [HarmonyPostfix]

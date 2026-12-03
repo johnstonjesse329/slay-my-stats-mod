@@ -28,6 +28,11 @@
         <Compile Include="..\SlayMyStatsCode\EventRates.cs" Link="EventRates.cs"/>
         <Compile Include="..\SlayMyStatsCode\Strength.cs" Link="Strength.cs"/>
         <Compile Include="..\SlayMyStatsCode\Synergy.cs" Link="Synergy.cs"/>
+        <Compile Include="..\SlayMyStatsCode\PickReasons.cs" Link="PickReasons.cs"/>
+        <Compile Include="..\SlayMyStatsCode\PathHints.cs" Link="PathHints.cs"/>
+        <Compile Include="..\SlayMyStatsCode\ShopRules.cs" Link="ShopRules.cs"/>
+        <Compile Include="..\SlayMyStatsCode\CardJudge.cs" Link="CardJudge.cs"/>
+        <Compile Include="..\SlayMyStatsCode\HelpLog.cs" Link="HelpLog.cs"/>
     </ItemGroup>
 
     <!-- Outside the game nothing is loaded yet, so the probe carries its own copies of the game's Steam libraries. -->

@@ -3,6 +3,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
@@ -46,6 +47,18 @@ public static class LiveRun
         // The room after the last boss: the run is won.
         return SlayMyStatsCode.Strength.Of(run, demand, state.CurrentActIndex, LocalPlayer(),
             won: state.CurrentRoom?.IsVictoryRoom == true);
+    }
+
+    /// <summary>The current act's total damage taken and what winners took on the same fights, the figures of the
+    /// stats panel's "Act total" row (<see cref="SlayMyStatsCode.Strength.Of"/>), whether or not the panel is switched on;
+    /// null outside a run, without the stats file, or with no fight to read in the current act.</summary>
+    public static (double Took, double Winners)? ActDamage()
+    {
+        if (Pack?.Data.Ruler is not { } demand || Record() is not { } run ||
+            RunManager.Instance.DebugOnlyGetState() is not { } state) return null;
+        if (SlayMyStatsCode.Strength.Of(run, demand, state.CurrentActIndex, LocalPlayer()) is not { } strength ||
+            strength.Current.Act != state.CurrentActIndex) return null;
+        return (strength.Current.Taken, strength.Current.WinTaken);
     }
 
     /// <summary>Read on hover so a record from the current fight shows without waiting for combat to end.</summary>
@@ -96,17 +109,64 @@ public static class LiveRun
 
     /// <summary>How a card or relic connects to the local player's deck and relics; null outside a run or with
     /// nothing to show.</summary>
-    public static Synergy? Synergy(JsonObject data, AbstractModel model)
+    public static Synergy? Synergy(JsonObject data, AbstractModel model, IReadOnlySet<string>? leaveOut = null)
     {
         if (RunManager.Instance.DebugOnlyGetState() is not { } state || Item(model) is not { } item) return null;
         var player = state.Players[LocalPlayer()];
         List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Concat(player.Relics)
             .Select(Item).OfType<SynergyItem>().ToList();
-        return SlayMyStatsCode.Synergy.Of(data, player.Character.Id.Entry, item, owned);
+        return SlayMyStatsCode.Synergy.Of(data, player.Character.Id.Entry, item, owned, leaveOut);
     }
 
-    private static SynergyItem? Item(AbstractModel model) => model switch
+    /// <summary>The card needs a resource nothing in the local player's deck and relics makes; false outside a run.</summary>
+    public static bool Unfed(JsonObject data, AbstractModel model, Func<string, bool> boost,
+        IReadOnlySet<string>? leaveOut = null)
     {
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state || Item(model) is not { } item) return false;
+        var player = state.Players[LocalPlayer()];
+        List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Concat(player.Relics)
+            .Select(Item).OfType<SynergyItem>().ToList();
+        return SlayMyStatsCode.Synergy.Unfed(data, item, owned, boost, leaveOut);
+    }
+
+    /// <summary>How many of the local player's deck cards and relics make what the card depends on
+    /// (<see cref="SlayMyStatsCode.Synergy.Feeders"/>); -1 outside a run or when it depends on nothing.</summary>
+    public static int Feeders(JsonObject data, AbstractModel model, Func<string, bool> boost,
+        IReadOnlySet<string>? leaveOut = null)
+    {
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state || Item(model) is not { } item) return -1;
+        var player = state.Players[LocalPlayer()];
+        List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Concat(player.Relics)
+            .Select(Item).OfType<SynergyItem>().ToList();
+        return SlayMyStatsCode.Synergy.Feeders(data, item, owned, boost, leaveOut);
+    }
+
+    /// <summary>How many distinct deck cards (relics not counted) make what the card depends on
+    /// (<see cref="SlayMyStatsCode.Synergy.FeederCards"/>); -1 outside a run or when it depends on nothing.</summary>
+    public static int FeederCards(JsonObject data, AbstractModel model, Func<string, bool> boost,
+        IReadOnlySet<string>? leaveOut = null)
+    {
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state || Item(model) is not { } item) return -1;
+        var player = state.Players[LocalPlayer()];
+        List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Select(Item).OfType<SynergyItem>().ToList();
+        return SlayMyStatsCode.Synergy.FeederCards(data, item, owned, boost, leaveOut);
+    }
+
+    /// <summary>How many of the local player's deck cards use what the card makes
+    /// (<see cref="SlayMyStatsCode.Synergy.Users"/>); -1 outside a run or when the rule does not apply.</summary>
+    public static int Users(JsonObject data, AbstractModel model, Func<string, bool> boost,
+        IReadOnlySet<string>? leaveOut = null)
+    {
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state || Item(model) is not { } item) return -1;
+        var player = state.Players[LocalPlayer()];
+        List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Select(Item).OfType<SynergyItem>().ToList();
+        return SlayMyStatsCode.Synergy.Users(data, item, owned, boost, leaveOut);
+    }
+
+    internal static SynergyItem? Item(AbstractModel model) => model switch
+    {
+        MadScience mad => new(mad.Id.ToString(), mad.Title, Upgraded: mad.IsUpgraded,
+            Roll: $"{(int)mad.TinkerTimeType}.{(int)mad.TinkerTimeRider}"),
         CardModel card => new(card.Id.ToString(), card.Title, Upgraded: card.IsUpgraded),
         RelicModel relic => new(relic.Id.ToString(), relic.Title.GetFormattedText(), Relic: true),
         _ => null,
@@ -129,6 +189,16 @@ public static class LiveRun
             EventLog.Reset();
         };
         CombatManager.Instance.CombatWon += OnCombatWon;
+    }
+
+    /// <summary>What the local player took over the last fights against what winners took on them
+    /// (<see cref="Ruler.Recent"/>); null outside a run, without the stats file, or with too few fights.</summary>
+    public static RecentFights? RecentDamage(int last)
+    {
+        if (Pack?.Data.Ruler is not { } demand || Record() is not { } run) return null;
+        int player = LocalPlayer();
+        return Ruler.Recent(Ruler.RunFights(run), demand,
+            f => f.Coop && player < f.Each.Length ? f.Each[player] : f.Taken, last);
     }
 
     /// <summary>The run so far, as its run file would have it; null outside a run.</summary>

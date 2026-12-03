@@ -20,6 +20,29 @@ namespace SlayMyStats.Probe;
 ///       Self-test of the stats snapshot cache and display settings against a server on this computer. With a
 ///       folder and address, loads and downloads there as the mod does at launch.
 ///
+///   SlayMyStatsProbe help
+///       Self-test of the help log (HelpLog), what the question mark asks are recorded as. Needs no game or Steam.
+///
+///   SlayMyStatsProbe shop
+///       Self-test of the shop's card removal advice (ShopRules). Needs no game or Steam.
+///
+///   SlayMyStatsProbe pathhints
+///   SlayMyStatsProbe advice [<solves.json>]
+///       Self-test of the card suggestions words (PickReasons); with a file, checks it loads and counts its lists.
+///
+///   SlayMyStatsProbe advice <solves.json> <synergy.json> <CHARACTER> <deck and relic ids> <offered ids> [act] [ascension] [card_data.json]
+///       The tip's words for that deck and offer. Ids are comma separated; the synergy file is the site's, unzipped.
+///
+///   SlayMyStatsProbe replay <solves.json> <synergy.json> <card_data.json> <pack.json.gz> <out.tsv> <history folder>... [--any]
+///       Replays the card suggestions over every combat reward of the won solo runs rated OP in the history folders
+///       and counts where they disagree with the card taken. Every screen goes to the out file. It runs the same
+///       rule code as the game (CardJudge); card targets and GainsBlock come from the decompiled card classes
+///       (folder in the SMST_CARD_SOURCE environment variable, else the sibling dashboard repo's pck_recover_full).
+///       --any replays every solo standard run, won or lost, whatever the ruler rates it.
+///
+///   SlayMyStatsProbe strength <pack.json.gz> <file.run>
+///       The stats tip's fight rows for that run's last act, solo: counted fights, then the fight it was lost in.
+///
 ///   SlayMyStatsProbe ticket
 ///       Ask Steam for a ticket and say whether one came back. Sends nothing anywhere.
 ///
@@ -51,8 +74,35 @@ public static class Program
         if (args is ["configedit"]) return ConfigEdit();
 
         if (args is ["ruler", var fixture]) return Stats.Parity(fixture);
+        if (args is ["strength", var sPack, var sRun]) return Stats.Show(sPack, sRun);
 
         if (args is ["stats"]) return await Stats.SelfTest();
+        if (args is ["pathhints"]) return PathHintsTest.SelfTest();
+        if (args is ["shop"]) return ShopTest.SelfTest();
+        if (args is ["help"]) return HelpTest.SelfTest();
+        if (args is ["replay", var rSolves, var rSynergy, var rCards, var rPack, var rOut, .. var rFolders])
+            return Replay.Run(rSolves, rSynergy, rCards, rPack, rOut, rFolders.Where(f => f != "--any").ToList(),
+                any: rFolders.Contains("--any"));
+        if (args is ["advice"]) return Advice.SelfTest();
+        if (args is ["advice", var solves]) return Advice.Lists(solves);
+        if (args is ["advice", var solveFile, var synergyFile, var who, var owned, var offered])
+            return Advice.Preview(solveFile, synergyFile, who, owned, offered);
+        if (args is ["advice", var solveFile2, var synergyFile2, var who2, var owned2, var offered2, var act])
+            return Advice.Preview(solveFile2, synergyFile2, who2, owned2, offered2, int.Parse(act));
+        if (args is ["advice", var solveFile3, var synergyFile3, var who3, var owned3, var offered3, var act3, var asc])
+            return Advice.Preview(solveFile3, synergyFile3, who3, owned3, offered3, int.Parse(act3), int.Parse(asc));
+        if (args is ["advice", var solveFile4, var synergyFile4, var who4, var owned4, var offered4, var act4, var asc4,
+                var cardData])
+            return Advice.Preview(solveFile4, synergyFile4, who4, owned4, offered4, int.Parse(act4), int.Parse(asc4),
+                cardData);
+        if (args is ["advice", var solveFile5, var synergyFile5, var who5, var owned5, var offered5, var act5, var asc5,
+                var cardData5, var floor])
+            return Advice.Preview(solveFile5, synergyFile5, who5, owned5, offered5, int.Parse(act5), int.Parse(asc5),
+                cardData5, int.Parse(floor));
+        if (args is ["advice", var solveFile6, var synergyFile6, var who6, var owned6, var offered6, var act6, var asc6,
+                var cardData6, var floor6, var recent])
+            return Advice.Preview(solveFile6, synergyFile6, who6, owned6, offered6, int.Parse(act6), int.Parse(asc6),
+                cardData6, int.Parse(floor6), recent);
 
         if (args is ["stats", var cache, var packUrl]) return await Stats.Fetch(cache, new Uri(packUrl));
 

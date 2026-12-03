@@ -1,28 +1,33 @@
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// Which in-game stats the player wants, from four keys in their config.json:
+/// Which in-game stats the player wants, from six keys in their config.json:
 ///
 ///   showCardStats      true; card and relic win and pick rates
 ///   showRunStrength    true; how the run is keeping up with winning runs
 ///   showSynergyHints   true; what a card gives the deck or wants from it
 ///   showEventStats     true; event option pick and win rates
+///   showCardSuggestions true; the question mark that marks offered cards
+///   showPathHints      true; the question mark on the map that marks risky elites ahead
 ///
 /// Separate from uploading: turning uploads off, either way, leaves these alone. A config.json that doesn't
-/// parse (or has a key of the wrong kind) turns all four off, with the notice <see cref="UploadSettings"/>
+/// parse (or has a key of the wrong kind) turns all six off, with the notice <see cref="UploadSettings"/>
 /// raises for it. Read from the file each time, so a hand edit applies without restarting.
 /// </summary>
-public sealed record DisplaySettings(bool CardStats, bool RunStrength, bool SynergyHints, bool EventStats)
+public sealed record DisplaySettings(bool CardStats, bool RunStrength, bool SynergyHints, bool EventStats,
+    bool CardSuggestions, bool PathHints)
 {
     public const string CardStatsKey = "showCardStats";
     public const string RunStrengthKey = "showRunStrength";
     public const string SynergyHintsKey = "showSynergyHints";
     public const string EventStatsKey = "showEventStats";
+    public const string CardSuggestionsKey = "showCardSuggestions";
+    public const string PathHintsKey = "showPathHints";
 
-    private static readonly DisplaySettings Off = new(false, false, false, false);
+    private static readonly DisplaySettings Off = new(false, false, false, false, false, false);
 
     /// <summary>Whether anything shows, and so whether the snapshot is worth downloading.</summary>
-    public bool Any => CardStats || RunStrength || SynergyHints || EventStats;
+    public bool Any => CardStats || RunStrength || SynergyHints || EventStats || CardSuggestions || PathHints;
 
     /// <summary>Read the player's config now. Never throws.</summary>
     public static DisplaySettings Read(string userFolder, Action<string> log)
@@ -34,7 +39,7 @@ public sealed record DisplaySettings(bool CardStats, bool RunStrength, bool Syne
         try
         {
             return new DisplaySettings(On(CardStatsKey), On(RunStrengthKey), On(SynergyHintsKey),
-                On(EventStatsKey));
+                On(EventStatsKey), On(CardSuggestionsKey), On(PathHintsKey));
         }
         catch (Exception)
         {

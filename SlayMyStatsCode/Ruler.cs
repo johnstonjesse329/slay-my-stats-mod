@@ -56,6 +56,9 @@ public sealed class RelicChoice
     [JsonPropertyName("was_picked")] public bool WasPicked { get; init; }
 }
 
+/// <summary>The last fights added up: the damage and turns they cost, and what they cost winners.</summary>
+public sealed record RecentFights(double Took, double Winners, double Turns, double WinTurns);
+
 public sealed record Fight(string Encounter, int Turns, double Taken, double[] Each, int Ascension, string? Kind,
     int Act, bool Coop, double Share, bool PossibleFurCoat)
 {
@@ -132,6 +135,23 @@ public static class Ruler
     }
 
     public static int Tier(int ascension) => ascension >= Tough ? 1 : 0;
+
+    /// <summary>The damage and turns of the last <paramref name="last"/> fights that can be read, and what winners
+    /// took on those same fights at that tier; null with fewer such fights. A fight is left out as the run strength
+    /// leaves it out: one died in, one Fur Coat may have shortened, one too few have won.</summary>
+    /// <param name="taken">The damage one fight cost the player it is read for.</param>
+    public static RecentFights? Recent(IEnumerable<Fight> fights, RulerData demand,
+        Func<Fight, double> taken, int last)
+    {
+        List<RecentFights> read = [];
+        foreach (Fight f in fights)
+            if (!f.Died && !f.PossibleFurCoat && demand.Encounters.TryGetValue(f.Encounter, out Encounter? d) &&
+                WinnersOf(f, d) is { } how)
+                read.Add(new(taken(f), how.Taken, f.Turns, how.Turns!.Value));
+        if (read.Count < last) return null;
+        List<RecentFights> tail = read.TakeLast(last).ToList();
+        return new(tail.Sum(r => r.Took), tail.Sum(r => r.Winners), tail.Sum(r => r.Turns), tail.Sum(r => r.WinTurns));
+    }
 
     /// <summary>The line a fight reads against, or null if too few have won it at its tier.</summary>
     public static Line? WinnersOf(Fight fight, Encounter encounter)
