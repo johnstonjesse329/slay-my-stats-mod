@@ -780,6 +780,8 @@ public static class PickReasons
         ["CARD.DARK_SHACKLES"] = "shuts down a big multi-hit attack",
         ["CARD.WHITE_NOISE"] = "a free Power every fight",
         ["CARD.MYTHIC_FORM"] = "great in any deck, costly",
+        // Nightmare is listed so it never reads as "nothing in your deck uses it".
+        ["CARD.NIGHTMARE"] = "3 copies of your best card next turn",
     };
     /// <summary>Cards that are situational in any deck, each with its own line; always yellow, a third copy gets no
     /// ones named so far. Restlessness has its own rule (<see cref="Situational"/>).</summary>
@@ -858,13 +860,21 @@ public static class PickReasons
     /// <summary>Cards that only pay off with a lot of one thing behind them: the synergy key, and how many owned
     /// cards and relics must make it. With fewer the card is yellow, never green.
     /// Number. Only the ones named so far.</summary>
-    public static readonly Dictionary<string, (string Key, int Enough)> Hungry = new()
+    public static readonly Dictionary<string, (string Key, int Enough, string One, string Many)> Hungry = new()
     {
-        ["CARD.VOLTAIC"] = ("lightning", 4),
+        ["CARD.VOLTAIC"] = ("lightning", 4, HungryOne, HungryLine),
+        // Hand Trick green for Survivor, Blur and Diamond Diadem.
+        // Its Sly only pays when the deck discards; the number is the Sly bar (SlyFedSources).
+        ["CARD.HAND_TRICK"] = ("discard", SlyFedSources, DiscardOne, DiscardLine),
     };
     //.
     public const string HungryLine = "only {0} Lightning sources in your deck";
     public const string HungryOne = "only 1 Lightning source in your deck";
+    public const string DiscardLine = "only {0} cards in your deck discard";
+    public const string DiscardOne = "only 1 card in your deck discards";
+
+    /// <summary>Relics that count for no synergy link: their tags overstate them. Only the ones named so far.</summary>
+    public static readonly HashSet<string> NoLinks = ["RELIC.DIAMOND_DIADEM"];
     /// <summary>The line of a hungry card with too little behind it; null when it has enough, or nothing at all
     /// (then it is <see cref="PickState.Unfed"/>).</summary>
     // Draft number and line. A card that pays per kind of Orb is a strong pick, early or late, once the deck's
@@ -949,7 +959,7 @@ public static class PickReasons
 
     public static string? HungryWords(string id, int makers) =>
         !Hungry.TryGetValue(id, out var h) || makers <= 0 || makers >= h.Enough ? null :
-        makers == 1 ? HungryOne : string.Format(HungryLine, makers);
+        makers == 1 ? h.One : string.Format(h.Many, makers);
     /// <summary>Cards that cost the player Focus: no mark in an orb deck.
     /// Only the ones named so far.</summary>
     public static readonly HashSet<string> FocusLosers = ["CARD.HYPERBEAM"];
@@ -1039,7 +1049,7 @@ public static class PickReasons
     /// in place of a need or pairing green.</param>
     /// <param name="noTarget">A discount card with no costly Attack in the deck (<see cref="SolveLists.NoTarget"/>).</param>
     /// <param name="attackCheap">Gets cheaper with Attacks, act 1, Attack-heavy deck (<see cref="SolveLists.CheapWithAttacks"/>).</param>
-    /// <param name="noPayoff">Makes Shivs and nothing owned pays out for them (<see cref="Synergy.NoPayoff"/>): no mark.</param>
+    /// <param name="noPayoff">Makes Shivs and no Accuracy is owned (<see cref="ShivPayoffs"/>): no mark.</param>
     /// <param name="lateCommon">A Common late in the run (<see cref="LateCommon"/>): a need alone makes it too late.</param>
     /// <param name="freePower">A Sly Power the deck discards freely (<see cref="FreePower"/>): a copy held or enough
     /// of its pairings no longer take its mark away.</param>
@@ -1210,8 +1220,10 @@ public static class PickReasons
         // A second copy of a Power the deck already holds is never marked, whatever it would fill, unless it is a
         // Sly one the deck plays for free.
         if (ownedPower && !freePower) return new(name, [], []);
-        // A card that makes Shivs is no candidate until something owned pays out for them.
-        if (noPayoff) return new(name, [], []);
+        // A card that makes Shivs is no candidate until Accuracy is owned. Except while it fills the act 1 early damage need: its Shivs are the damage, and that need is
+        // its reason, whatever else owned uses Shivs.
+        if (noPayoff)
+            return needs.Contains(SolveLists.Attack) ? new(name, [], needs, PickState.Need) : new(name, [], []);
         // A Forge card is speculative until the deck leans on Forge, whatever need it would fill.
         if (forgeEarly) return new(name, [], [], PickState.Speculative);
         if (noTarget) return new(name, [], [], PickState.NoTarget);
@@ -1225,7 +1237,9 @@ public static class PickReasons
             return new(name, [], [], PickState.TooLate);
         // A card that needs nothing itself and has a single owned card to pay it off is speculative, whatever need or
         // pairing would make it green.
-        if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0)) return new(name, [], [], PickState.BarelyUsed);
+        // The act 1 early damage need stands on its own: a single owned payoff doesn't make it speculative.
+        if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0) && !needs.Contains(SolveLists.Attack))
+            return new(name, [], [], PickState.BarelyUsed);
         if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
         if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < FedSources && feedsPayoffs < 1)
             return new(name, [], [], PickState.BarelyFed);
@@ -1252,6 +1266,12 @@ public static class PickReasons
 
     /// <summary>What a Shiv maker makes; a card that makes it wants something owned that pays out for it.</summary>
     public const string Shiv = "shiv";
+
+    /// <summary>The owned items that make a Shiv maker worth taking: Accuracy alone, whatever else pays out for Shivs
+    ///.</summary>
+    public const string Accuracy = "CARD.ACCURACY";
+    public static IReadOnlyList<SynergyItem> ShivPayoffs(IEnumerable<SynergyItem> held) =>
+        held.Where(o => o.Id == Accuracy).ToList();
 
     // Draft number: from this floor of the run (counted across acts) a Common is late.
     // Predator on floor 29 reads late; Backflip on floor 19 is a fair pick.
