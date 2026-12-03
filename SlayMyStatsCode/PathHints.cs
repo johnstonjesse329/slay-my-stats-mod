@@ -204,7 +204,7 @@ public static class PathHints
     /// 2026-12-02: "If you have 500 or more gold, prefer 2 shops if safe").</summary>
     public const int TwoShopGold = 500;
 
-    /// <summary>Draft wording, for the owner to approve.</summary>
+    /// <summary>Owner approved 2026-12-03.</summary>
     public const string TwoShopLine = "[gold]Gold[/gold] route: 2 shops in {1} steps for {0} gold, {2} elites (rest sites: {3}), {4}";
     public const string LastShopLine = "[gold]Gold[/gold] route: last shop in {1} steps for {0} gold, {2} elites (rest sites: {3}), {4}";
 
