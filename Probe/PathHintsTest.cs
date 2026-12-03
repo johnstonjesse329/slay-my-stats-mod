@@ -87,12 +87,12 @@ public static class PathHintsTest
         Check("words: no elites ahead", Run("e2").Words == PathHints.NoElites && Run("e2").MostElites == 0);
         HintResult clearOfWorries = Run("o", graph: new HintGraph(
             [N("o", HintKind.Other, "e", "b"), N("e", HintKind.Elite, "b"), N("b", HintKind.Boss)], ["o"]));
-        Check("words: elites ahead, none to warn about", clearOfWorries.Words == PathHints.AllClear + "\n[red]Red[/red] route: 1 elites, the most\nForks to a rest site on the red route: 0\n[green]Green[/green] route: 1 elites (rest sites: 0)");
+        Check("words: elites ahead, none to warn about", clearOfWorries.Words == PathHints.AllClear + "\n[red]Red[/red] route: 1 elites, the most (rest sites: 0), safe\nForks to a rest site on the red route: 0\n[green]Green[/green] route: 1 elites (rest sites: 0), safe");
         HintResult low1 = Run(null, hp: 30, max: 80, act: 1);
         Check("words: low, gap, rests and unavoidable, in that order",
             low1.Words == "HP 30/80: low for an elite\nNo card that hits all enemies\n" +
                           "2 of 3 elites ahead have a rest site before them\n1 elite ahead can't be avoided\n" +
-                          "[red]Red[/red] route: 2 elites, the most\nForks to a rest site on the red route: 0\n[green]Green[/green] route: 1 elites (rest sites: 1)");
+                          "[red]Red[/red] route: 2 elites, the most (rest sites: 1), risky\nForks to a rest site on the red route: 0\n[green]Green[/green] route: 1 elites (rest sites: 1), safe");
         Check("words: risky line uses the un-eased band",
             Lines(Run(null, hp: 45, act: 3))[0] == "HP 45/100: risky for an elite" &&
             Lines(Run("r", hp: 30, act: 3))[0] == "HP 30/100: low for an elite");
@@ -106,10 +106,10 @@ public static class PathHintsTest
             N("a", HintKind.Other, "e1"), N("e1", HintKind.Elite, "e2"), N("e2", HintKind.Elite, "b"), N("b", HintKind.Boss),
         ], ["a"]);
         Check("words: plural unavoidable",
-            Run(null, graph: twoStuck).Words == "2 elites ahead can't be avoided\n[red]Red[/red] route: 2 elites, the most\nForks to a rest site on the red route: 0\n[green]Green[/green] route: 2 elites (rest sites: 0)");
+            Run(null, graph: twoStuck).Words == "2 elites ahead can't be avoided\n[red]Red[/red] route: 2 elites, the most (rest sites: 0), risky\nForks to a rest site on the red route: 0\n[green]Green[/green] route: 2 elites (rest sites: 0), risky");
         Check("words: a gap alone", Run("o", act: 2, graph: new HintGraph(
             [N("o", HintKind.Other, "e", "b"), N("e", HintKind.Elite, "b"), N("b", HintKind.Boss)], ["o"])).Words ==
-            "No card that hits all enemies\n[red]Red[/red] route: 1 elites, the most\nForks to a rest site on the red route: 0\n[green]Green[/green] route: 1 elites (rest sites: 0)");
+            "No card that hits all enemies\n[red]Red[/red] route: 1 elites, the most (rest sites: 0), safe\nForks to a rest site on the red route: 0\n[green]Green[/green] route: 1 elites (rest sites: 0), safe");
 
         string R(HintResult r) => string.Join(",", r.Route);
         string Shop(HintResult r) => string.Join(",", r.ShopRoute);
@@ -126,8 +126,8 @@ public static class PathHintsTest
             Shop(Run("f", graph: shops, gold: 301)) == "f,o,s2" && Shop(Run(null, graph: shops, gold: 199)) == "" &&
             Shop(Run(null, graph: shops, gold: 200)) == "a,q,s1" && Shop(Run(null, graph: shops, gold: 261)) == "a,q,s1" &&
             Shop(Run("s1", graph: shops, gold: 999)) == "" &&
-            Run("a", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: shop in 2 steps") &&
-            Run("q", graph: shops, gold: 301).Words.EndsWith("301 gold to spend: a shop is the next step"));
+            Run("a", graph: shops, gold: 301).Words.EndsWith("[gold]Gold[/gold] route: shop in 2 steps for 301 gold, 0 elites (rest sites: 0), safe") &&
+            Run("q", graph: shops, gold: 301).Words.EndsWith("[gold]Gold[/gold] route: shop next for 301 gold"));
         Check("shop: a held Foul Potion counts as 100 gold, so 120 gold and one reaches the shop and 120 alone does not",
             PathHints.FoulPotionGold == 100 &&
             PathHints.PlanningGold(120, ["POTION.FOUL_POTION"]) == 220 && PathHints.PlanningGold(120, []) == 120 &&
@@ -197,6 +197,11 @@ public static class PathHintsTest
             Shop(Run("a", graph: twoElites, gold: 400)) == "a,e1,e2,s" && Shop(Run("a", graph: restBetween, gold: 400)) == "a,e1,r,e2,s" &&
             Shop(Run("e1", graph: twoElites, gold: 400)) == "e1,e2,s" && Shop(Run("e1", hp: 30, graph: twoElites, gold: 400)) == "e1,e2,s" &&
             Shop(Run("a", hp: 30, graph: restBetween, gold: 400)) == "a,e1,r,e2,s" && Shop(Run("a", hp: 45, graph: restBetween, gold: 400)) == "a,e1,r,e2,s");
+        Check("shop: the gold route counts its elites and rest sites; two elites with no rest between is risky",
+            Run("a", graph: twoElites, gold: 400) is { ShopElites: 2, ShopRests: 0, ShopRisky: true } &&
+            Run("a", graph: restBetween, gold: 400) is { ShopElites: 2, ShopRests: 1, ShopRisky: false } &&
+            Run("a", graph: restBetween, gold: 400).Words.EndsWith("2 elites (rest sites: 1), safe") &&
+            Run("a", graph: twoElites, gold: 400).Words.EndsWith("2 elites (rest sites: 0), risky"));
         // Near shop only through two elites; a safe shop one floor farther than the slack allows, and a shop on the last floors.
         HintGraph farSafe = new(
         [
@@ -242,7 +247,7 @@ public static class PathHintsTest
             Run(null, hp: 30).ModerateRests == 1);
         Check("moderate: always shown, at any health",
             M(Run(null, hp: 45)) == "s,r,o,m,e2,b" && M(Run(null)) == "s,r,o,m,e2,b" &&
-            Run(null).Words.EndsWith("[green]Green[/green] route: 1 elites (rest sites: 1)"));
+            Run(null).Words.EndsWith("[green]Green[/green] route: 1 elites (rest sites: 1), safe"));
         Check("moderate: from a node it starts at that node", M(Run("r", hp: 30)) == "r,o,m,e2,b");
         Check("moderate: one way on still shows", M(Run("m")) == "m,e2,b" && Run("m").Words.Contains("[green]Green[/green] route: 1 elites"));
         Check("moderate: no line when no elite is ahead", Run("e2").Words == PathHints.NoElites);

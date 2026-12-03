@@ -15,8 +15,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// words in the tip, tints the outline of each elite ahead that is worth a warning, red or yellow, using the game's own
 /// card highlight colours, and colours the dots of the aggressive route with the most elites (<see cref="RouteColor"/>,
 /// red) and of the moderate route, the most elites that are not dangerous, which is always shown
-/// (<see cref="SafeColor"/>, green, which wins where the two share a step), and the way to a shop when there is gold to
-/// spend (<see cref="ShopColor"/>, yellow, which wins over both). The game
+/// (<see cref="SafeColor"/>, green), and the way to a shop when there is gold to spend (<see cref="ShopColor"/>,
+/// yellow). A step two or three routes share gets one lane of dots per route, side by side. The game
 /// tweens the outlines when the mouse moves over them, so the tints are set again every frame while the hints are on.
 /// A second click, a new map or closing the screen puts the act's colours back.
 /// </summary>
@@ -60,22 +60,27 @@ public static class MapAdvicePatch
     {
         string? words = null;
         List<(NNormalMapPoint Point, Color Tint)> tinted = [];
-        List<TextureRect> dots = [];
-        List<TextureRect> safeDots = [];
-        List<TextureRect> shopDots = [];
+        // A step one route takes: its own dots, recoloured.
+        List<(TextureRect Dot, Color Color)> single = [];
+        // A step several routes take: the game's dot is hidden and each route gets a copy beside it.
+        List<(TextureRect Dot, List<(TextureRect Copy, Color Color)> Lanes)> shared = [];
         SceneTree? tree = null;
 
         void Hold()
         {
             foreach (var (point, tint) in tinted)
                 if (GodotObject.IsInstanceValid(point)) Outline(point).Modulate = tint;
-            foreach (TextureRect dot in dots)
+            foreach (var (dot, color) in single)
                 // The game turns a dot dark when the player walks it; leave that be.
-                if (GodotObject.IsInstanceValid(dot) && dot.Modulate != StsColors.pathDotTraveled) dot.Modulate = RouteColor;
-            foreach (TextureRect dot in shopDots)
-                if (GodotObject.IsInstanceValid(dot) && dot.Modulate != StsColors.pathDotTraveled) dot.Modulate = ShopColor;
-            foreach (TextureRect dot in safeDots)
-                if (GodotObject.IsInstanceValid(dot) && dot.Modulate != StsColors.pathDotTraveled) dot.Modulate = SafeColor;
+                if (GodotObject.IsInstanceValid(dot) && dot.Modulate != StsColors.pathDotTraveled) dot.Modulate = color;
+            foreach (var (dot, lanes) in shared)
+            {
+                if (!GodotObject.IsInstanceValid(dot)) continue;
+                bool walked = dot.Modulate == StsColors.pathDotTraveled;
+                if (!walked) dot.Modulate = Colors.Transparent;
+                foreach (var (copy, color) in lanes)
+                    if (GodotObject.IsInstanceValid(copy)) { copy.Visible = !walked; copy.Modulate = color; }
+            }
         }
 
         void Off()
@@ -86,15 +91,20 @@ public static class MapAdvicePatch
             {
                 foreach (var (point, _) in tinted)
                     if (GodotObject.IsInstanceValid(point)) Outline(point).Modulate = state.Act.MapBgColor;
-                foreach (TextureRect dot in dots.Concat(safeDots).Concat(shopDots))
+                foreach (var (dot, _) in single)
                     if (GodotObject.IsInstanceValid(dot) &&
                         (dot.Modulate == RouteColor || dot.Modulate == SafeColor || dot.Modulate == ShopColor))
                         dot.Modulate = state.Act.MapUntraveledColor;
+                foreach (var (dot, _) in shared)
+                    if (GodotObject.IsInstanceValid(dot) && dot.Modulate == Colors.Transparent)
+                        dot.Modulate = state.Act.MapUntraveledColor;
             }
+            foreach (var (_, lanes) in shared)
+                foreach (var (copy, _) in lanes)
+                    if (GodotObject.IsInstanceValid(copy)) copy.QueueFree();
             tinted.Clear();
-            dots.Clear();
-            safeDots.Clear();
-            shopDots.Clear();
+            single.Clear();
+            shared.Clear();
             words = null;
         }
 
@@ -103,7 +113,7 @@ public static class MapAdvicePatch
             bool was = words != null;
             Off();
             if (was || Judge(screen) is not { } result) return null;
-            words = result.Words;
+            words = InMapColors(result.Words);
             NoteAsk(screen, result);
             Traverse fields = Traverse.Create(screen);
             var byCoord = fields.Field("_mapPointDictionary").GetValue<Dictionary<MapCoord, NMapPoint>>();
@@ -114,20 +124,44 @@ public static class MapAdvicePatch
                     tinted.Add((normal, elite.Tint == HintTint.Red ? NCardHighlight.red : NCardHighlight.gold));
             }
             var paths = fields.Field("_paths").GetValue<Dictionary<(MapCoord, MapCoord), IReadOnlyList<TextureRect>>>();
-            for (int i = 0; paths != null && i + 1 < result.Route.Count; i++)
+            // Each step's routes in a fixed order, so the lanes sit the same way round all along the map.
+            Dictionary<(MapCoord, MapCoord), List<Color>> steps = [];
+            foreach (var (route, color) in new[] { (result.Route, RouteColor), (result.ModerateRoute, SafeColor),
+                         (result.ShopRoute, ShopColor) })
+                for (int i = 0; i + 1 < route.Count; i++)
+                {
+                    var key = (Coord(route[i]), Coord(route[i + 1]));
+                    if (!steps.TryGetValue(key, out List<Color>? colors)) steps[key] = colors = [];
+                    if (!colors.Contains(color)) colors.Add(color);
+                }
+            foreach (var (key, colors) in steps)
+            {
                 // An edge the screen has no dots for is skipped.
-                if (paths.TryGetValue((Coord(result.Route[i]), Coord(result.Route[i + 1])), out var edge))
-                    dots.AddRange(edge);
-            for (int i = 0; paths != null && i + 1 < result.ModerateRoute.Count; i++)
-                if (paths.TryGetValue((Coord(result.ModerateRoute[i]), Coord(result.ModerateRoute[i + 1])), out var edge))
-                    safeDots.AddRange(edge);
-            for (int i = 0; paths != null && i + 1 < result.ShopRoute.Count; i++)
-                if (paths.TryGetValue((Coord(result.ShopRoute[i]), Coord(result.ShopRoute[i + 1])), out var edge))
-                    shopDots.AddRange(edge);
-            // A shared step is drawn once: the way to the shop first, then the moderate route (owner, 2026-12-02,
-            // 394 gold with a shop next on the green route: "should be directing me to the shop").
-            safeDots.RemoveAll(shopDots.Contains);
-            dots.RemoveAll(d => safeDots.Contains(d) || shopDots.Contains(d));
+                if (paths == null || !paths.TryGetValue(key, out var edge) || edge.Count == 0) continue;
+                if (colors.Count == 1)
+                {
+                    single.AddRange(edge.Select(d => (d, colors[0])));
+                    continue;
+                }
+                // Routes that share a step are drawn side by side, not over each other (owner, 2026-12-02: "not have
+                // them overwrite each other on the way to a node (for example 2,3 dotted respective line colors to
+                // each node when needed)").
+                Vector2 across = Across(edge, byCoord, key);
+                foreach (TextureRect dot in edge)
+                {
+                    if (dot.GetParent() is not { } parent) continue;
+                    float gap = Math.Max(dot.Size.X * dot.Scale.X, 6f) * LaneGap;
+                    List<(TextureRect, Color)> lanes = [];
+                    for (int lane = 0; lane < colors.Count; lane++)
+                    {
+                        var copy = (TextureRect)dot.Duplicate();
+                        parent.AddChild(copy);
+                        copy.Position = dot.Position + across * gap * (lane - (colors.Count - 1) / 2f);
+                        lanes.Add((copy, colors[lane]));
+                    }
+                    shared.Add((dot, lanes));
+                }
+            }
             tree = screen.GetTree();
             tree.ProcessFrame += Hold;
             Hold();
@@ -165,6 +199,32 @@ public static class MapAdvicePatch
         {
             MainFile.Logger.Error($"Help log couldn't note the path hints: {e}");
         }
+    }
+
+    /// <summary>Each route's name in the tip in the exact colour of its dots, not the text theme's red, green and gold
+    /// (owner, 2026-12-02: "Font coloring for the name to coloring on the map might be helpful too").</summary>
+    internal static string InMapColors(string words)
+    {
+        foreach (var (tag, color) in new[] { ("red", RouteColor), ("green", SafeColor), ("gold", ShopColor) })
+            words = words.Replace($"[{tag}]", $"[color=#{color.ToHtml(false)}]").Replace($"[/{tag}]", "[/color]");
+        return words;
+    }
+
+    /// <summary>Draft number, for the owner to approve: how far apart side-by-side lanes sit, in dot widths.</summary>
+    internal const float LaneGap = 1.1f;
+
+    /// <summary>The unit sideways to a step, pointing right (down when the step runs sideways), so every step's
+    /// lanes sit the same way round. From the step's first and last dot, or from its two map points when it has one.</summary>
+    private static Vector2 Across(IReadOnlyList<TextureRect> edge, Dictionary<MapCoord, NMapPoint> byCoord,
+        (MapCoord From, MapCoord To) key)
+    {
+        Vector2 along = edge[^1].Position - edge[0].Position;
+        if (along.LengthSquared() < 1 && byCoord.TryGetValue(key.From, out NMapPoint? from) &&
+            byCoord.TryGetValue(key.To, out NMapPoint? to))
+            along = to.GlobalPosition - from.GlobalPosition;
+        if (along.LengthSquared() < 1) return Vector2.Right;
+        Vector2 across = new Vector2(-along.Y, along.X).Normalized();
+        return across.X < -0.01f || (Math.Abs(across.X) <= 0.01f && across.Y < 0) ? -across : across;
     }
 
     private static MapCoord Coord(string id)
