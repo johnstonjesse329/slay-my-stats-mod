@@ -74,11 +74,13 @@ public static class CardAdvicePatch
         c.DynamicVars.ToDictionary(v => v.Key, v => v.Value.IntValue));
 
     /// <summary>These cards against the deck and relics as they are now; null outside a run. The rules live in
-    /// <see cref="CardJudge"/>, shared with the probe's replay.</summary>
-    private static Judged? Judge(List<CardModel> cards)
+    /// <see cref="CardJudge"/>, shared with the probe's replay. <paramref name="oneKind"/> keeps one kind of mark
+    /// on the screen (<see cref="PickReasons.OneKind"/>).</summary>
+    private static Judged? Judge(List<CardModel> cards, bool oneKind)
     {
         if (Run() is not { } run) return null;
         List<CardReasons> reasons = CardJudge.Judge(run, cards.Select(Facts).ToList());
+        if (oneKind) reasons = PickReasons.OneKind(reasons);
         return new Judged(run.Act, cards.Zip(reasons).ToList());
     }
 
@@ -223,7 +225,7 @@ public static class CardAdvicePatch
                 // A second click puts the words away again.
                 bool putAway = words != null;
                 List<CardModel> offered = putAway ? [] : cards();
-                Judged? judged = putAway || offered.Count == 0 ? null : Judge(offered);
+                Judged? judged = putAway || offered.Count == 0 ? null : Judge(offered, oneKind: kind != "shop");
                 string? more = putAway ? null : extra?.Invoke();
                 string? cardWords = judged?.Words;
                 if (cardWords == PickReasons.Nothing && more != null) cardWords = null;

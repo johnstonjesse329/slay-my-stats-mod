@@ -1500,6 +1500,29 @@ public static class PickReasons
         return [planner, .. with];
     }
 
+    /// <summary>One screen, one kind of mark (owner, 2026-12-02: "it's not helpful when we recommend everything too
+    /// often"; on their own reward screens two or more cards were marked on 69%). With a green card on offer the
+    /// yellow ones lose their mark and their line, and of the green ones only the strongest kind stays: a card the
+    /// deck feeds by its own count (<see cref="PickState.Strong"/>, <see cref="PickState.ThinStrong"/>), then one
+    /// that fills a need, then one that only links. Red and the lines without a mark stay. Not for the shop, where
+    /// several cards can be bought.</summary>
+    public static List<CardReasons> OneKind(IReadOnlyList<CardReasons> offered)
+    {
+        if (!offered.Any(c => c.Green)) return offered.ToList();
+        int best = offered.Where(c => c.Green).Min(c => GreenRank(c.State));
+        return offered.Select(c => c.Green
+            ? GreenRank(c.State) == best ? c : new CardReasons(c.Name, [], [])
+            : c.State is PickState.TooLate or PickState.EnoughBlock or PickState.FewCostly or PickState.Plain ? c
+            : new CardReasons(c.Name, [], [])).ToList();
+    }
+
+    private static int GreenRank(PickState state) => state switch
+    {
+        PickState.Strong or PickState.ThinStrong => 0,
+        PickState.Need => 1,
+        _ => 2,
+    };
+
     /// <summary>Skipping is the suggestion when the act is 2 or 3 and no offered card is green or good in any deck
     /// (<see cref="AlwaysGood"/>; owner, 2026-12-01: "Declining free powers and free energy is crazy here").</summary>
     public static bool SkipIsGood(int act, IEnumerable<CardReasons> offered) =>
