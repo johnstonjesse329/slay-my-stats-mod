@@ -249,6 +249,9 @@ public sealed record Synergy(
         if (data["synergy"] is not { } table || Row(table, item) is not { } row) return -1;
         bool Counts(string key) => leaveOut?.Contains(key) != true && !boost(key);
         if (Depends(row).Any(Counts)) return -1;
+        // A card that also feeds on what it makes is a payoff for the other makers, not a maker waiting on users
+        //.
+        if (Strings(row[Makes]).Intersect(Strings(row[Needs])).Any(k => leaveOut?.Contains(k) != true)) return -1;
         HashSet<string> makes = Strings(row[Makes]).Where(Counts).ToHashSet();
         if (makes.Count == 0) return -1;
         return owned.Count(o => !o.Relic && o.Id != item.Id && Strings(Row(table, o)?[Needs]).Any(makes.Contains));
@@ -367,10 +370,26 @@ public sealed record Synergy(
 
     // A rolled card reads only its own roll: the card's plain row is every roll at once, which made a Skill
     // Mad Science an Attack source. A roll the table does not list links with nothing.
-    private static JsonArray? Row(JsonNode table, SynergyItem item) => Arrows((item.Relic
+    private static JsonArray? Row(JsonNode table, SynergyItem item) => Conditional(item.Id, Arrows((item.Relic
         ? table["relics"]?[item.Id]
         : item.Roll != null ? table["cardRolls"]?[item.Id]?[$"{item.Id}.{item.Roll}"]?[item.Upgraded ? 1 : 0]
-        : table["cardVariants"]?[item.Id]?[item.Upgraded ? 1 : 0] ?? table["cards"]?[item.Id]) as JsonArray);
+        : table["cardVariants"]?[item.Id]?[item.Upgraded ? 1 : 0] ?? table["cards"]?[item.Id]) as JsonArray));
+
+    /// <summary>What an item makes only now and then, so no card should count on it. Reptile Trinket's Strength comes
+    /// from using a potion and lasts that turn (ReptileTrinketPower is a TemporaryStrengthPower; it is the only relic
+    /// in the decompile that applies one).</summary>
+    private static readonly Dictionary<string, string[]> SometimesMakes = new()
+    {
+        ["RELIC.REPTILE_TRINKET"] = ["power:Strength"],
+    };
+
+    private static JsonArray? Conditional(string id, JsonArray? row)
+    {
+        if (row == null || !SometimesMakes.TryGetValue(id, out string[]? drop)) return row;
+        JsonArray copy = (JsonArray)row.DeepClone();
+        copy[Makes] = new JsonArray(Strings(row[Makes]).Except(drop).Select(k => (JsonNode?)k).ToArray());
+        return copy;
+    }
 
     private const string ArrowsKey = "arrows", Dislodge = "dislodge", Impale = "impale", Aim = "aim";
 
