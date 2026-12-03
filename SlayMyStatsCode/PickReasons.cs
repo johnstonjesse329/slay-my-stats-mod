@@ -1367,7 +1367,6 @@ public static class PickReasons
     public const string AlreadyScalesLine = "you already scale with Rupture";
     public static CardReasons? AlreadyScales(string name, string id, bool ruptureHeld) =>
         id == Inflame && ruptureHeld ? new(name, [], [], PickState.AlwaysGood, AlreadyScalesLine) : null;
-    // Draft rule and lines.
     // Draft rule: a good Block card is any deck card
     // past the starters that gains Block or keeps adding it (Shrug It Off, Stone Armor), every copy counted. With 1 Body
     // Slam is yellow, with none it gets no mark.
