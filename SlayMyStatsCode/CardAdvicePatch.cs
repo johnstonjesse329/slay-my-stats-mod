@@ -77,15 +77,24 @@ public static class CardAdvicePatch
     /// <see cref="CardJudge"/>, shared with the probe's replay.</summary>
     private static Judged? Judge(List<CardModel> cards)
     {
-        if (RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) is not { } me)
-            return null;
-        RunFacts run = new(me.Character.Id.Entry, me.Character.MaxEnergy, state.CurrentActIndex + 1, state.TotalFloor,
-            state.AscensionLevel, me.Deck.Cards.Select(Facts).ToList(),
-            me.Relics.Select(r => LiveRun.Item(r)).OfType<SynergyItem>().ToList(), LiveRun.Pack?.Synergy, Solves,
-            LiveRun.ActDamage(), LiveRun.RecentDamage(SolveLists.HurtFights));
+        if (Run() is not { } run) return null;
         List<CardReasons> reasons = CardJudge.Judge(run, cards.Select(Facts).ToList());
         return new Judged(run.Act, cards.Zip(reasons).ToList());
     }
+
+    /// <summary>The run as the rules read it now; null outside a run.</summary>
+    private static RunFacts? Run()
+    {
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) is not { } me)
+            return null;
+        return new(me.Character.Id.Entry, me.Character.MaxEnergy, state.CurrentActIndex + 1, state.TotalFloor,
+            state.AscensionLevel, me.Deck.Cards.Select(Facts).ToList(),
+            me.Relics.Select(r => LiveRun.Item(r)).OfType<SynergyItem>().ToList(), LiveRun.Pack?.Synergy, Solves,
+            LiveRun.ActDamage(), LiveRun.RecentDamage(SolveLists.HurtFights));
+    }
+
+    /// <summary>Whether the deck's block is covered, the block half of <see cref="CardJudge.Solved"/>.</summary>
+    internal static bool BlockCovered() => Run() is { } run && CardJudge.Solved(run).Block;
 
     private static Color? Outline(PickState state) => state switch
     {
@@ -200,8 +209,11 @@ public static class CardAdvicePatch
     /// <param name="live">Anything more the screen needs to be live.</param>
     /// <param name="cards">Asked on each click, for a screen whose cards change while it is open (the shop).</param>
     /// <param name="paint">Draws what was found on the screen; null takes it away again. Left out, only the tip speaks.</param>
+    /// <param name="extra">Asked on each click for more words, put on their own line after the card words (the shop's
+    /// card removal); null for none. When the cards have nothing to say, only these words show.</param>
+    /// <param name="paintExtra">Draws the extra's mark: true after <paramref name="extra"/> gave words, false to take it away.</param>
     internal static void Offer(Control screen, string kind, Func<bool>? live, Func<List<CardModel>> cards,
-        Action<Judged?>? paint = null)
+        Action<Judged?>? paint = null, Func<string?>? extra = null, Action<bool>? paintExtra = null)
     {
         string? words = null;
         AdviceButton.Offer(screen, PickReasons.TipTitle,
@@ -209,9 +221,16 @@ public static class CardAdvicePatch
             () =>
             {
                 // A second click puts the words away again.
-                Judged? judged = words == null ? Judge(cards()) : null;
-                words = words == null ? judged?.Words ?? PickReasons.Nothing : null;
+                bool putAway = words != null;
+                List<CardModel> offered = putAway ? [] : cards();
+                Judged? judged = putAway || offered.Count == 0 ? null : Judge(offered);
+                string? more = putAway ? null : extra?.Invoke();
+                string? cardWords = judged?.Words;
+                if (cardWords == PickReasons.Nothing && more != null) cardWords = null;
+                words = putAway ? null : cardWords == null ? more ?? PickReasons.Nothing
+                    : more == null ? cardWords : cardWords + "\n" + more;
                 paint?.Invoke(judged);
+                paintExtra?.Invoke(more != null);
                 if (judged != null) NoteAsk(kind, judged);
                 return words;
             },
@@ -219,6 +238,7 @@ public static class CardAdvicePatch
             {
                 words = null;
                 paint?.Invoke(null);
+                paintExtra?.Invoke(false);
             });
     }
 }
