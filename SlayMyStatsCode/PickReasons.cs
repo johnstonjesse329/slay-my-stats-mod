@@ -1473,7 +1473,7 @@ public static class PickReasons
     public const string AlreadyScalesLine = "you already scale with Rupture";
     public static CardReasons? AlreadyScales(string name, string id, bool ruptureHeld) =>
         id == Inflame && ruptureHeld ? new(name, [], [], PickState.AlwaysGood, AlreadyScalesLine) : null;
-    // Draft rule and lines, for the owner to approve (owner, 2026-12-02: "the body slam popped when I only had 1 block card
+    // Draft rule, for the owner to approve; lines owner approved 2026-12-03 (owner, 2026-12-02: "the body slam popped when I only had 1 block card
     // to synergize it with. We should be looking for at least 2 decent block cards."): a good Block card is any deck card
     // past the starters that gains Block or keeps adding it (Shrug It Off, Stone Armor), every copy counted. With 1 Body
     // Slam is yellow, with none it gets no mark.
