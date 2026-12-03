@@ -953,6 +953,10 @@ public static class PickReasons
     /// <summary>Cards that cost the player Focus: no mark in an orb deck.
     /// Only the ones named so far.</summary>
     public static readonly HashSet<string> FocusLosers = ["CARD.HYPERBEAM"];
+    /// <summary>Cards the game marks GainsBlock whose Block goes to another player, not to you (their OnPlay gains
+    /// Block on cardPlay.Target, TargetType.AnyAlly): no mark, since they add nothing to your deck's Block or links
+    ///.</summary>
+    public static readonly HashSet<string> AllyBlock = ["CARD.DEMONIC_SHIELD", "CARD.LIFT", "CARD.CONSTELLATION"];
     /// <summary>Cards that are situational for their play condition. Only the ones named so far.</summary>
     public static readonly HashSet<string> Situational = ["CARD.RESTLESSNESS"];
     private static readonly Dictionary<string, string> Solve = new()
