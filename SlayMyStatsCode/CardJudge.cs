@@ -289,6 +289,7 @@ public static class CardJudge
                 PickReasons.FreePower(card.Is("Power"), card.Has("Sly"), fed),
                 table != null && (Synergy.StarStarved(table, item, held, card.StarCost, SolveLists.StarsPerMaker) ||
                     Synergy.FocusEarly(table, item, held, SolveLists.FocusCommitted) ||
+                    Synergy.SadnessStarved(table, item, held, SolveLists.SadnessPayoffMakers) ||
                     (PickReasons.FocusLosers.Contains(id) &&
                      Synergy.OrbBuild(table, item, held, SolveLists.FocusCommitted))),
                 table != null && Synergy.ForgeEarly(table, item, held, SolveLists.ForgeCommitted),
@@ -342,7 +343,7 @@ public static class CardJudge
                 firstCopyLine: deck.Contains(id) ? null : PickReasons.FirstCopyLines.GetValueOrDefault(id),
                 feedsPayoffs: table != null ? Synergy.PayoffsFed(table, item, owned, PickReasons.Boost, PickReasons.NotALink,
                     bid => cards.Any(c => c.Id == bid && c.Rarity == "Basic")) : 0,
-                stackingLine: PickReasons.StackingScalers.Contains(id) ? PickReasons.StackingLine : null), strikes, curses, costly, cards.Count);
+                stackingLine: PickReasons.StackingLineOf(id)), strikes, curses, costly, cards.Count);
         }).ToList();
     }
 }
