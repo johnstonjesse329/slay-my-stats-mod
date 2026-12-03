@@ -379,6 +379,17 @@ public static class Advice
             PickReasons.Judge("A", ["x"], ["damage"], false, true, false, true, 1, forgeEarly: true).State == PickState.Speculative);
         Check("shivs: a Shiv maker with no payoff owned is never marked",
             PickReasons.Judge("A", ["x"], ["draw"], false, true, false, true, 2, noPayoff: true).State == PickState.Plain);
+        Check("hand trick: fewer than 3 discard cards is yellow with its own line; Diadem links nothing; Nightmare always marked",
+            PickReasons.HungryWords("CARD.HAND_TRICK", 1) == PickReasons.DiscardOne &&
+            PickReasons.HungryWords("CARD.HAND_TRICK", 2) == "only 2 cards in your deck discard" &&
+            PickReasons.HungryWords("CARD.HAND_TRICK", 3) == null &&
+            PickReasons.HungryWords("CARD.VOLTAIC", 1) == PickReasons.HungryOne &&
+            PickReasons.NoLinks.Contains("RELIC.DIAMOND_DIADEM") &&
+            PickReasons.AlwaysLine("CARD.NIGHTMARE", 0, false) != null);
+        Check("shivs: only Accuracy pays out for a Shiv maker, Knife Trap and Fan of Knives aside",
+            PickReasons.ShivPayoffs([new("CARD.KNIFE_TRAP", "Knife Trap"), new("CARD.FAN_OF_KNIVES", "Fan of Knives")]).Count == 0 &&
+            PickReasons.ShivPayoffs([new("CARD.ACCURACY", "Accuracy", Upgraded: true)]).Count == 1 &&
+            PickReasons.Judge("A", ["Knife Trap"], ["attack"], false, true, false, true, 1, noPayoff: true).State == PickState.Need);
         Check("late: a Common that only fills a need is too late from floor 25; a pairing keeps its mark",
             PickReasons.LateCommon(true, 25) && !PickReasons.LateCommon(true, 24) && !PickReasons.LateCommon(false, 40) &&
             PickReasons.Judge("A", [], ["draw"], false, true, true, true, 2, lateCommon: true).State == PickState.TooLate &&
