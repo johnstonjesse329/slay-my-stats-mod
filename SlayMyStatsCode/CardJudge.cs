@@ -205,6 +205,10 @@ public static class CardJudge
         RecentFights? recent = run.Recent;
         // A relic that makes one orb as the fight starts is not a source of that orb.
         List<SynergyItem> sources = held.Where(h => !PickReasons.StartOnly.Contains(h.Id)).ToList();
+        // Deck cards past the starters that gain Block or keep adding it (PickReasons.FewGoodBlock), every copy.
+        HashSet<string> blockScalers = table == null ? [] : Synergy.Makers(table, owned,
+            new HashSet<string> { PickReasons.BlockScalingKey }).Select(m => m.Id).ToHashSet();
+        int goodBlock = cards.Count(c => c.Rarity != "Basic" && (c.GainsBlock || blockScalers.Contains(c.Id)));
         return offered.Select(card =>
         {
             string id = card.Id;
@@ -343,9 +347,10 @@ public static class CardJudge
                 fewCostly: PickReasons.CostlyWords(id, stampedeAttacks) ?? PickReasons.ExhaustWords(id, exhausters, exhaustOthers) ??
                     PickReasons.StrikeWords(id, nonBasicStrikes) ?? PickReasons.RageWords(id, cheapAttacks) ?? PickReasons.ExpectWords(id, expectAttacks) ??
                     PickReasons.ThrashWords(id, scalingAttacks),
-                littleDraw: PickReasons.DrawWords(id, drawCards),
+                littleDraw: SolveLists.DrawCovered(relics) ? null : PickReasons.DrawWords(id, drawCards),
                 copyCap: PickReasons.CopyCap(card.Name, id, deck.Count(c => c == id)) ?? PickReasons.WeakLate(card.Name, id, act) ??
-                    PickReasons.AlreadyScales(card.Name, id, deck.Contains(PickReasons.Rupture)),
+                    PickReasons.AlreadyScales(card.Name, id, deck.Contains(PickReasons.Rupture)) ??
+                    PickReasons.FewGoodBlock(card.Name, id, goodBlock),
                 firstCopyLine: deck.Contains(id) ? null : PickReasons.FirstCopyLines.GetValueOrDefault(id),
                 feedsPayoffs: table != null ? Synergy.PayoffsFed(table, item, owned, PickReasons.Boost, PickReasons.NotALink,
                     bid => cards.Any(c => c.Id == bid && c.Rarity == "Basic")) : 0,

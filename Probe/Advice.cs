@@ -550,6 +550,29 @@ public static class Advice
         Check("arrows: Quiver pairs with Aim and impale cards, a dislodge card does not lodge",
             string.Join(",", Named("QUIVER", Card("NAIL"), Card("BRACE"), Card("FSHOT"), bow)) == "bow,brace,fshot,nail" &&
             !Named("WREST", Card("NAIL")).Contains("nail"));
+        // Owner, 2026-12-02: Reptile Trinket's Strength is conditional (a potion, that turn), so it feeds no Strength card;
+        // Dominate needs the Vulnerable it makes, so Bash and Uppercut feed it and it never waits on "users".
+        JsonObject strength = JsonNode.Parse("""
+            {"basic":["BASH"],
+             "synergy":{"cards":{"THRASH":[["exhaust"],["power:Strength"]],"INFLAME":[["power:Strength"],[]],
+                          "BASH":[["power:Vulnerable"],[]],"UPPERCUT":[["power:Vulnerable"],[]],
+                          "DOMINATE":[["power:Strength","power:Vulnerable"],["power:Vulnerable"]]},
+                        "relics":{"RELIC.REPTILE_TRINKET":[["power:Strength"],[]]}}}
+            """)!.AsObject();
+        SynergyItem trinket = new("RELIC.REPTILE_TRINKET", "trinket", Relic: true);
+        Check("conditional: Reptile Trinket feeds no Strength card, Inflame does; Dominate is fed by Vulnerable, not waiting on users",
+            Synergy.Of(strength, "X", Card("THRASH"), [trinket], PickReasons.NotALink) == null &&
+            Synergy.Of(strength, "X", trinket, [Card("THRASH")], PickReasons.NotALink) == null &&
+            Synergy.Of(strength, "X", Card("THRASH"), [Card("INFLAME")], PickReasons.NotALink) != null &&
+            Synergy.Users(strength, Card("DOMINATE"), [Card("BASH"), Card("UPPERCUT")], PickReasons.Boost, PickReasons.NotALink) == -1 &&
+            Synergy.Feeders(strength, Card("DOMINATE"), [Card("BASH"), Card("UPPERCUT")], PickReasons.Boost, PickReasons.NotALink) == 2);
+        Check("body slam: yellow with 1 good Block card, no mark with none, left alone from 2; other cards untouched",
+            PickReasons.FewGoodBlock("A", PickReasons.BodySlam, 1) is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.OneGoodBlockLine } &&
+            PickReasons.FewGoodBlock("A", PickReasons.BodySlam, 0) is { State: PickState.FewCostly, Green: false, Detail: PickReasons.NoGoodBlockLine } &&
+            PickReasons.FewGoodBlock("A", PickReasons.BodySlam, 2) == null && PickReasons.FewGoodBlock("A", "CARD.PYRE", 0) == null);
+        Check("draw: Unceasing Top closes the draw need and Pyre's little-draw line; other relics don't",
+            SolveLists.DrawCovered([SolveLists.UnceasingTop]) && !SolveLists.DrawCovered(["RELIC.FIDDLE"]) &&
+            !lists.Solved("IRONCLAD", "CARD.BATTLE_TRANCE", 2, [], [SolveLists.UnceasingTop]).Contains("draw"));
         Check("x-cost: Brace needs one energy card, other X cards three",
             !lists.XStarved(true, ["PYRE"], [], "CARD.BRACE") &&
             lists.XStarved(true, [], [], "CARD.BRACE") && lists.XStarved(true, ["PYRE"], [], "CARD.WHIRLWIND"));
