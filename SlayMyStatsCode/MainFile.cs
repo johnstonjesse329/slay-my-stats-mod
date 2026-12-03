@@ -113,13 +113,15 @@ public partial class MainFile : Node
 
         PackStore store = new(Path.Combine(userDir, "cache"), Bundled, log);
         store.Load();
+        CardAdvicePatch.Solves = SolveLists.Parse(Bundled("solves.json"));
+        if (CardAdvicePatch.Solves == null) log("Advice: no usable solves.json in the mod; card suggestions only show synergy.");
         LiveRun.Watch(store, Settings);
         if (Settings().Any && ModConfig.StatsUrl(userDir, modDir) is { } url)
             _ = Task.Run(() => store.Refresh(url, new System.Net.Http.HttpClient()));
     }
 
-    /// <summary>A file built into the .dll by workshop/stage.ps1, or null.</summary>
-    private static byte[]? Bundled(string name)
+    /// <summary>A file built into the .dll (the stats snapshot from workshop/stage.ps1, the mod's own art), or null.</summary>
+    internal static byte[]? Bundled(string name)
     {
         using Stream? from = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
         if (from == null) return null;

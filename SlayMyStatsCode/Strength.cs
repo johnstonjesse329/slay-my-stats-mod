@@ -14,6 +14,11 @@ public sealed record Strength(ActReading Current, IReadOnlyList<FightLine> Fight
     /// <summary>The number of fights the log must cover for the local player's run records.</summary>
     public int FightCount { get; init; }
 
+    /// <summary>The fight the run was lost in, when it is in the act shown: listed in the tip but not counted in the
+    /// act's reading (owner, 2026-12-02, Knowledge Demon missing: "We should see the fight that we lost to there in
+    /// the hover"). Its winners' numbers are NaN when too few have won it at this tier.</summary>
+    public FightLine? Lost { get; init; }
+
     /// <summary>The reading of <paramref name="act"/>, or until it has a fight, of the act before. Null with no
     /// fight to read.</summary>
     /// <param name="player">Whose damage counts in a party: their place in the run's players.</param>
@@ -27,14 +32,20 @@ public sealed record Strength(ActReading Current, IReadOnlyList<FightLine> Fight
 
         // The same fights the act's reading counts.
         List<FightLine> lines = [];
+        FightLine? lost = null;
         foreach (Fight f in fights)
         {
+            if (f.Died && f.Act == current.Act)
+            {
+                Line? win = demand.Encounters.TryGetValue(f.Encounter, out Encounter? e) ? Ruler.WinnersOf(f, e) : null;
+                lost = new FightLine(f.Encounter, f.Turns, win?.Turns ?? double.NaN, Taken(f), win?.Taken ?? double.NaN);
+            }
             if (f.Act != current.Act || f.Died || f.PossibleFurCoat ||
                 !demand.Encounters.TryGetValue(f.Encounter, out Encounter? d)) continue;
             if (Ruler.WinnersOf(f, d) is { } how)
                 lines.Add(new FightLine(f.Encounter, f.Turns, how.Turns!.Value, Taken(f), how.Taken));
         }
         return new Strength(current, lines, acts.Where(a => a.Act < current.Act).ToList(),
-            won ? Ruler.ReadRun(acts, demand.Cuts) : null) { FightCount = fights.Count };
+            won ? Ruler.ReadRun(acts, demand.Cuts) : null) { FightCount = fights.Count, Lost = lost };
     }
 }

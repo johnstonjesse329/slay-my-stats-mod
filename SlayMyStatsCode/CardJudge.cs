@@ -1,0 +1,360 @@
+using System.Text.Json.Nodes;
+
+namespace SlayMyStats.SlayMyStatsCode;
+
+/// <summary>What the card suggestions read off one card, as plain values. The game fills it from the CardModel
+/// (CardAdvicePatch), the probe's replay from the card data and the game's source. No Godot or game code.</summary>
+/// <param name="Item">The card as the synergy table knows it (id, name, upgraded, rolled Mad Science).</param>
+/// <param name="Name">The card's title, as the tip shows it.</param>
+/// <param name="Type">The game's CardType name: Attack, Skill, Power, Curse, Status.</param>
+/// <param name="Rarity">The game's CardRarity name: Basic, Common, Uncommon, Rare, ...</param>
+/// <param name="Cost">The card's printed energy cost (EnergyCost.Canonical, 0 for X cards).</param>
+/// <param name="StarCost">BaseStarCost; negative for none.</param>
+/// <param name="GainsBlock">CardModel.GainsBlock.</param>
+/// <param name="SelfTarget">TargetType is Self.</param>
+/// <param name="AllEnemies">TargetType is AllEnemies.</param>
+/// <param name="Keywords">The game's CardKeyword names the card has now (Exhaust, Ethereal, Sly, ...).</param>
+/// <param name="Vars">The card's DynamicVars by name, as the integer the game's IntValue gives.</param>
+public sealed record CardFacts(SynergyItem Item, string Name, string Type, string Rarity, bool CostsX, int Cost,
+    int StarCost, bool GainsBlock, bool SelfTarget, bool AllEnemies, IReadOnlySet<string> Keywords,
+    IReadOnlyDictionary<string, int> Vars)
+{
+    public string Id => Item.Id;
+    public bool Is(string type) => Type == type;
+    public bool Has(string keyword) => Keywords.Contains(keyword);
+    public bool HasVar(string name) => Vars.ContainsKey(name);
+}
+
+/// <summary>Everything about the run the suggestions read, as plain values.</summary>
+/// <param name="Character">The character's id entry, e.g. IRONCLAD.</param>
+/// <param name="MaxEnergy">The character's max energy.</param>
+/// <param name="Act">1 to 3.</param>
+/// <param name="Floor">The run's total floor.</param>
+/// <param name="Deck">The deck now.</param>
+/// <param name="Relics">The relics now, as synergy items.</param>
+/// <param name="Table">The synergy table; null when there is none.</param>
+/// <param name="Lists">The solves lists; null when there are none.</param>
+/// <param name="ActDamage">This act's damage taken and what winners took on the same fights (the top-bar panel's
+/// "Act total" row); null when there is no reading.</param>
+/// <param name="Recent">The last fights against what winners took on them; null with too few.</param>
+public sealed record RunFacts(string Character, int MaxEnergy, int Act, int Floor, int Ascension,
+    IReadOnlyList<CardFacts> Deck, IReadOnlyList<SynergyItem> Relics, JsonObject? Table, SolveLists? Lists,
+    (double Took, double Winners)? ActDamage, RecentFights? Recent);
+
+/// <summary>
+/// The one place the card suggestions' rules are wired to a deck and an offer. The game (CardAdvicePatch) and the
+/// probe's replay both call <see cref="Judge"/>, so what the replay says is what the game says. No Godot or game code.
+/// </summary>
+public static class CardJudge
+{
+    /// <summary>What the suggestions say about each offered card, in the order given. In a solved deck (<see cref="Solved"/>)
+    /// only energy and draw cards are green and the rest get no mark (draft rule at <see cref="PickReasons.SolvedOnlyLine"/>).</summary>
+    public static List<CardReasons> Judge(RunFacts run, IReadOnlyList<CardFacts> offered)
+    {
+        List<CardReasons> judged = JudgeCards(run, offered);
+        if (!SolvedRuleOn || !Solved(run).Both) return judged;
+        for (int i = 0; i < judged.Count; i++)
+        {
+            CardFacts card = offered[i];
+            // The Gambit and Pillage keep their yellow cap, over the energy and draw green.
+            if (PickReasons.SituationalLines.ContainsKey(card.Id)) continue;
+            // A card-specific warning (Thrash eating scaling Attacks, Rupture copies, Rage short of cheap Attacks) says more
+            // than the solved line, so it stays (owner, 2026-12-02).
+            if (KeepsOwnWarning(judged[i].Detail)) continue;
+            string? adds = AddsEnergyOrDraw(card, run.Lists);
+            judged[i] = adds == null
+                ? new(card.Name, [], [], PickState.FewCostly, PickReasons.SolvedOnlyLine)
+                : new(card.Name, [], [], PickState.Strong,
+                    adds == "both" ? PickReasons.SolvedBothLine :
+                    adds == "energy" ? PickReasons.SolvedEnergyLine : PickReasons.SolvedDrawLine);
+        }
+        return judged;
+    }
+
+    static bool KeepsOwnWarning(string? detail) => detail != null &&
+        (detail.StartsWith("can eat ", StringComparison.Ordinal) || detail is PickReasons.HaveOneLine or PickReasons.HaveCapLine or PickReasons.WeakLateLine
+            or PickReasons.AlreadyScalesLine
+            or PickReasons.FewCheapAttacksLine or PickReasons.FewCheapForCostLine);
+
+    /// <summary>Off only for the probe's side-by-side replay (SMST_NO_SOLVED); always on in the game.</summary>
+    public static bool SolvedRuleOn { get; set; } = true;
+
+    /// <summary>"energy", "draw" or "both" when the card gains energy or draws cards; else null. From the game's card vars: Energy
+    /// (the EnergyVar its energy gain reads; a discount card's is the amount it takes off, so it is left out) and Cards (the CardsVar
+    /// its CardPileCmd.Draw reads), or the solves file's energy and draw lists. A card that does both says both (owner, 2026-12-02,
+    /// Drum of Battle: "Drum of battle is draw OR energy. It should fit both cases."). Draft, for the owner to approve.</summary>
+    public static string? AddsEnergyOrDraw(CardFacts c, SolveLists? solves)
+    {
+        bool energy = (c.Vars.GetValueOrDefault("Energy") > 0 && solves?.OnList(SolveLists.Discount, c.Id) != true) ||
+            (solves?.OnList("energy", c.Id) ?? false);
+        bool draw = c.HasVar("Cards") || (solves?.OnList("draw", c.Id) ?? false);
+        return energy && draw ? "both" : energy ? "energy" : draw ? "draw" : null;
+    }
+
+    /// <summary>Whether the deck has Block and damage solved (draft rule, <see cref="PickReasons.SolvedOnlyLine"/>); damage is the
+    /// existing <see cref="SolveLists.DamageSolved"/>, unchanged (it already holds for the owner's Rupture and Tear Asunder deck).</summary>
+    public sealed record SolvedState(bool Block, bool Damage)
+    {
+        public bool Both => Block && Damage;
+    }
+
+    public static SolvedState Solved(RunFacts run)
+    {
+        JsonObject? table = run.Table;
+        SolveLists? solves = run.Lists;
+        IReadOnlyList<CardFacts> cards = run.Deck;
+        if (table == null || solves == null) return new(false, false);
+        int addedBlock = cards.Count(c => c.Rarity != "Basic" && SolveLists.CountsAsBlock(c.GainsBlock, c.Has("Exhaust")));
+        int blockCards = cards.Count(c => SolveLists.CountsAsBlock(c.GainsBlock, c.Has("Exhaust")));
+        bool blockOpen = SolveLists.NeedsPlainBlock(true, addedBlock) || SolveLists.NeedsMoreBlock(true, blockCards) ||
+            SolveLists.WeakBlock(run.Recent) || solves.BlockGapOpen(run.Act, cards.Select(c => c.Id).ToList());
+        bool block = cards.Any(c => c.Id == PickReasons.Barricade) && !blockOpen;
+        return new(block, solves.DamageSolved(cards.Select(c => c.Id).ToList(), run.Act));
+    }
+
+    private static List<CardReasons> JudgeCards(RunFacts run, IReadOnlyList<CardFacts> offered)
+    {
+        SolveLists? solves = run.Lists;
+        IReadOnlyList<CardFacts> cards = run.Deck;
+        List<string> deck = cards.Select(c => c.Id).ToList();
+        List<string> relics = run.Relics.Select(r => r.Id).ToList();
+        string character = run.Character;
+        List<SynergyItem> owned = cards.Select(c => c.Item).ToList();
+        List<SynergyItem> held = [.. owned, .. run.Relics.Where(r => !PickReasons.NoLinks.Contains(r.Id))];
+        int floor = run.Floor;
+        int act = run.Act;
+        JsonObject? table = run.Table;
+        int attacks = cards.Count(c => c.Is("Attack"));
+        int costlyAttacks = cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost >= SolveLists.CostlyAttack);
+        // Stampede counts Attacks costing 2 or more (owner, 2026-12-02), a lower bar than the big Attacks above.
+        int stampedeAttacks = cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost >= PickReasons.StampedeAttackCost);
+        // Cards that fill the Exhaust Pile, for Pact's End: non-Basic, each copy counted, by the Exhaust keyword or a
+        // synergy row that makes exhaust (draft rule at PickReasons.PactsEnd).
+        HashSet<string> exhaustKeys = PickReasons.ExhaustKeys;
+        int exhausters = cards.Count(c => c.Rarity != "Basic" &&
+            (c.Has("Exhaust") || (table != null && Synergy.Makers(table, [c.Item], exhaustKeys).Count > 0)));
+        // Of those, the ones that exhaust other cards (True Grit, Burning Pact, Havoc, Corruption...): two are enough.
+        int exhaustOthers = cards.Count(c => c.Rarity != "Basic" &&
+            table != null && Synergy.Makers(table, [c.Item], PickReasons.ExhaustOtherKeys).Count > 0);
+        int ascension = run.Ascension;
+        string? ring = run.Relics.FirstOrDefault(r => r.Id == PickReasons.RainbowRing)?.Name;
+        string? planner = cards.FirstOrDefault(c => c.Id == PickReasons.MasterPlanner)?.Name;
+        // Only cards that gain Block: Frost on the block list didn't count as defense (owner, 2026-12-01: "Not enough
+        // frost or anything to scale it"; the run data showed no gain from counting Frost either). One that Exhausts
+        // doesn't count either, as for enough Block (Boot Sequence held, Hologram+ unmarked on floor 19).
+        int addedBlock = cards.Count(c => c.Rarity != "Basic" && SolveLists.CountsAsBlock(c.GainsBlock, c.Has("Exhaust")));
+        int blockCards = cards.Count(c => SolveLists.CountsAsBlock(c.GainsBlock, c.Has("Exhaust")));
+        int curses = cards.Count(c => PickReasons.ThinCurse(c.Is("Curse"), c.Has("Ethereal")));
+        int strikes = cards.Count(c => !c.Is("Curse") && PickReasons.ThinTarget(c.Id, false));
+        int thinLevel = PickReasons.ThinLevel(strikes, curses);
+        int costly = cards.Count(c => !c.CostsX && c.Cost >= PickReasons.FreePlayCost);
+        // Game facts read from the card's own vars and target: Doom or Poison put on enemies count as early damage, a
+        // Summon var marks a Summon card, and Weak on all enemies is never a soft need.
+        static bool DoomOrPoison(CardFacts c) =>
+            SolveLists.AppliesDoomOrPoison(c.HasVar("DoomPower") || c.HasVar("PoisonPower"), !c.SelfTarget);
+        int addedAttacks = cards.Count(c => SolveLists.CountsAsEarlyDamage(c.Rarity == "Basic", c.Is("Attack"), DoomOrPoison(c)));
+        // Doom is read from the same vars: a Doom var that targets enemies, or Countdown's own power var (it puts Doom on
+        // a random enemy each turn but is itself a Self-target Power).
+        static bool AppliesDoom(CardFacts c) =>
+            SolveLists.AppliesDoom(c.HasVar("DoomPower"), !c.SelfTarget, c.HasVar("CountdownPower"));
+        int doomCards = cards.Count(c => c.Rarity != "Basic" && AppliesDoom(c));
+        // Curse cards in the deck (game card type; Status cards never sit in the deck).
+        int curseCards = cards.Count(c => c.Is("Curse"));
+        int summonCards = cards.Count(c => c.Rarity != "Basic" && c.HasVar("Summon"));
+        // Energy per turn: the character's max energy, +1 per held relic on the energy list (the game gives each an
+        // EnergyVar of 1), and the Energy var of every deck card, now or next turn (Delay), averaged over a 5-card hand.
+        double energyPerTurn = PickReasons.EnergyPerTurn(run.MaxEnergy,
+            run.Relics.Count(r => solves?.OnRelicList("energy", r.Id) ?? false),
+            // A discount card's Energy var is the amount it takes off (Expect a Fight: 1 less), not energy gained.
+            cards.Select(c => solves?.OnList(SolveLists.Discount, c.Id) == true ? 0 : c.Vars.GetValueOrDefault("Energy")),
+            cards.Count);
+        // Cards worth fetching: non-Basic payoffs that do not Exhaust and are not Powers (a played Power leaves combat,
+        // so no fetch card brings it back), each card once by name.
+        // Non-Basic Strike cards, every copy (Hellraiser's bar), and the deck's draw cards (Pyre's): see PickReasons.
+        int nonBasicStrikes = table == null ? 0 : cards.Count(c => c.Rarity != "Basic" &&
+            Synergy.Makers(table, [c.Item], new HashSet<string> { PickReasons.StrikeKey }).Count > 0);
+        int cheapAttacks = cards.Count(c => c.Rarity != "Basic" && c.Is("Attack") && (c.CostsX || c.Cost <= 1));
+        // Attacks Expect a Fight makes playable on its own turn: it costs the whole turn at base energy, so only
+        // 1-cost Attacks become free (0-cost ones gain nothing); each spare energy a turn lets one costing 1 more count.
+        int expectAttacks = cards.Count(c => c.Rarity != "Basic" && c.Is("Attack") && !c.CostsX && c.Cost >= 1 &&
+            c.Cost <= 1 + PickReasons.ExpectSpare(energyPerTurn));
+        // Scaling Attacks Thrash could exhaust: a synergy payoff (it needs what the deck gives) or on the solves damage list.
+        List<string> scalingAttacks = cards.Where(c => c.Is("Attack") &&
+                ((table != null && Synergy.IsPayoff(table, c.Item, PickReasons.Boost, PickReasons.NotALink)) ||
+                 (solves?.OnList(SolveLists.Gaps[0], c.Id) ?? false)))
+            .GroupBy(c => c.Id).Select(g => g.First().Name).ToList();
+        int drawCards = cards.Count(c => c.HasVar("Cards") || (solves?.OnList("draw", c.Id) ?? false));
+        List<string> worthFetching = table == null ? [] : cards
+            .Where(c => PickReasons.WorthFetching(c.Rarity == "Basic", c.Has("Exhaust"),
+                Synergy.IsPayoff(table, c.Item, PickReasons.Boost, PickReasons.NotALink), c.Is("Power")))
+            .GroupBy(c => c.Id).Select(g => g.First().Name).ToList();
+        // Of those, the ones the deck builds up with real scaling (owner, 2026-12-02: "Real scaling only"; Body Slam with
+        // Barricade or a Power that keeps adding Block, not with plain Block cards): see Synergy.ScalingCards. Basic never.
+        HashSet<string> powerIds = cards.Where(c => c.Is("Power")).Select(c => c.Id).ToHashSet();
+        HashSet<string> alsoScales = [PickReasons.Barricade];
+        List<SynergyItem> built = cards.Where(c => c.Rarity != "Basic").Select(c => c.Item).ToList();
+        List<string> wellBuilt = table == null ? [] : cards
+            .Where(c => PickReasons.WorthFetching(c.Rarity == "Basic", c.Has("Exhaust"),
+                Synergy.IsPayoff(table, c.Item, PickReasons.Boost, PickReasons.NotALink), c.Is("Power")) &&
+                Synergy.ScalingCards(table, c.Item, built, PickReasons.Boost, PickReasons.NotALink,
+                    o => powerIds.Contains(o.Id), alsoScales) >= 1)
+            .GroupBy(c => c.Id).Select(g => g.First().Name).ToList();
+        // A Doom deck: enough Doom cards and a card that needs Doom (a payoff for it).
+        bool doomDeck = table != null && PickReasons.DoomDeck(doomCards, Synergy.AnyNeeds(table, owned, PickReasons.DoomTag));
+        (double Took, double Winners)? actDamage = run.ActDamage;
+        RecentFights? recent = run.Recent;
+        // A relic that makes one orb as the fight starts is not a source of that orb.
+        List<SynergyItem> sources = held.Where(h => !PickReasons.StartOnly.Contains(h.Id)).ToList();
+        // Deck cards past the starters that gain Block or keep adding it (PickReasons.FewGoodBlock), every copy.
+        HashSet<string> blockScalers = table == null ? [] : Synergy.Makers(table, owned,
+            new HashSet<string> { PickReasons.BlockScalingKey }).Select(m => m.Id).ToHashSet();
+        int goodBlock = cards.Count(c => c.Rarity != "Basic" && (c.GainsBlock || blockScalers.Contains(c.Id)));
+        return offered.Select(card =>
+        {
+            string id = card.Id;
+            SynergyItem item = card.Item;
+            // Permanent Strength makers in the deck (Inflame, Rupture, Demon Form), not the one-turn kind.
+            IReadOnlyList<SynergyItem> strengthMakers = table == null ? [] :
+                Synergy.Makers(table, owned, new HashSet<string> { PickReasons.StrengthKey })
+                    .Where(m => !PickReasons.TemporaryStrength.Contains(m.Id)).ToList();
+            bool strengthSolve = strengthMakers.Count > 0 &&
+                PickReasons.MultiHit(card.Is("Attack"), card.CostsX, card.Vars.GetValueOrDefault("HitCount"),
+                    PickReasons.GrowsPerHpLoss(card.Is("Attack"), card.HasVar("CalculatedHits"), card.HasVar("Repeat")));
+            IReadOnlyList<string> needs = solves?.Solved(character, id, act, deck, relics,
+                table != null && Synergy.StarShort(table, held), addedAttacks) ?? [];
+            // Cho Ki follows Stretch alone (owner, 2026-12-02: "Stays green when you have stretch"): with a Stretch
+            // source it is green however few cards feed it, without one its own 8 Block earns no Block mark.
+            bool choKi = id == SolveLists.ChoKi;
+            bool stretched = choKi && SolveLists.GivesStretch(deck, relics);
+            if (choKi && !stretched) { }
+            else if (SolveLists.NeedsPlainBlock(card.GainsBlock, addedBlock)) needs = [.. needs, SolveLists.PlainBlock];
+            else if (SolveLists.NeedsMoreBlock(card.GainsBlock, blockCards)) needs = [.. needs, SolveLists.FewBlock];
+            else if (card.GainsBlock && SolveLists.WeakBlock(recent)) needs = [.. needs, SolveLists.HurtKey(recent!)];
+            // Damage taken over fights that ran long asks for damage, not Block.
+            if (SolveLists.WeakDamage(recent) && solves?.OnList(SolveLists.DamageList, id) == true)
+                needs = [.. needs, SolveLists.SlowKey(recent!)];
+            Synergy? links = table != null ? Synergy.Of(table, character, item, held, PickReasons.NotALink) : null;
+            // A card that pays out on the kill also pairs with what grows its own hit.
+            IReadOnlyList<string> with = PickReasons.With(links)
+                .Concat(solves?.KillHelpers(id, held, table) ?? []).Distinct().ToList();
+            bool unfed = table != null && Synergy.Unfed(table, item, held, PickReasons.Boost, PickReasons.NotALink)
+                && solves?.HitsAllAlone(id, card.Is("Attack")) != true;
+            with = PickReasons.RingFit(with, ring, card.Is("Power"), card.CostsX, card.Cost, unfed);
+            with = PickReasons.PlannerFit(with, planner, card.Is("Skill"), card.CostsX, card.Cost);
+            // An Attack that needs what the deck makes (a Wants link) and is fed by enough deck cards is a payoff the
+            // surplus rule leaves alone (owner, 2026-12-02: Ashen Strike with Stoke, Thrash, Forgotten Ritual and 2 Tremble).
+            // A card that draws or gains energy does its job with nothing feeding it, so few feeders never take its mark
+            // (owner, 2026-12-02, Drum of Battle yellow with "only 1 card in your deck feeds it").
+            int feedCards = table != null ? Synergy.FeederCards(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1;
+            // Expect a Fight with enough cheap Attacks is fed by those, whatever the pair table counts.
+            bool standsAlone = AddsEnergyOrDraw(card, solves) != null || stretched ||
+                (id == PickReasons.ExpectAFight && expectAttacks >= PickReasons.ExpectCheapAttacks);
+            int feedCardsForMark = standsAlone ? -1 : feedCards;
+            bool fedPayoff = links is { Wants.Count: > 0 } && feedCards >= PickReasons.FeedersNeeded(cards.Count);
+            HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
+            int fed = table != null ? Synergy.Feeders(table, item, held, PickReasons.Boost, PickReasons.NotALink) : -1;
+            if (stretched) fed = Math.Max(fed, PickReasons.FedSources);
+            // A payoff that wants Block scaling names the real makers first (Powers that keep adding Block: Stone Armor x4)
+            // and the cards that use the Block (Body Slam), without the plain Block cards (owner, 2026-12-02, Barricade:
+            // "Easy pick for barricade here with 4 stone armors, big block cards on top of that, and a body slam").
+            if (table != null && links is { } bl && bl.Wants.FirstOrDefault(l => l.Tag == PickReasons.BlockScalingKey) is { } scaleLink)
+            {
+                List<string> real = Synergy.Makers(table, owned, new HashSet<string> { PickReasons.BlockScalingKey })
+                    .Where(m => m.Id != id && (powerIds.Contains(m.Id) || alsoScales.Contains(m.Id)))
+                    .Select(m => owned.Count(o => o.Id == m.Id) is var n and > 1 ? $"{m.Name} x{n}" : m.Name).ToList();
+                if (real.Count > 0)
+                    with = real.Concat(Synergy.Needing(table, owned, PickReasons.BlockScalingKey).Where(u => u.Id != id).Select(u => u.Name))
+                        .Concat(with.Where(w => !scaleLink.Names.Contains(w))).Distinct().ToList();
+            }
+            // A multi-hit solve with no listed link still names the Strength makers it pairs with.
+            IReadOnlyList<string> judgeWith = strengthSolve && with.Count == 0
+                ? strengthMakers.Select(m => m.Name).Distinct().ToList() : with;
+            return PickReasons.Detailed(PickReasons.Judge(card.Name,
+                judgeWith,
+                needs,
+                solves?.Covered(id, deck, relics) ?? false,
+                // Without the lists nothing can be called too late.
+                solves?.Listed(id) ?? true,
+                card.CostsX || card.Cost >= 2,
+                // Without the synergy file every card counts as one that could link, and none as speculative.
+                table == null || Synergy.CanLink(table, item, PickReasons.NotALink),
+                table == null ? 1 : act,
+                unfed,
+                needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension,
+                    SolveLists.AppliesWeakToAll(card.AllEnemies, card.HasVar("WeakPower")))),
+                (table != null && PickReasons.Enough(Synergy.Supply(table, links, owned), links, plans)) ||
+                (solves?.PlentyMulti(id, deck, card.Rarity == "Common") ?? false) ||
+                (solves?.AttackSurplus(id, card.Is("Attack"), deck, act, fedPayoff || plans.Count > 0) ?? false),
+                standsAlone ? -1 : fed,
+                solves?.NoTarget(id, costlyAttacks, card.Cost, run.MaxEnergy, card.Vars.GetValueOrDefault("Energy"),
+                    cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost == card.Vars.GetValueOrDefault("Energy"))) ?? false,
+                solves?.CheapWithAttacks(id, act, attacks, deck.Count) ?? false,
+                card.Is("Power") && deck.Contains(id),
+                solves?.XStarved(card.CostsX, deck, relics, id) ?? false,
+                deck.Count(c => c == id) >= PickReasons.CopiesPlenty,
+                table != null && Synergy.NoPayoff(table, item, PickReasons.ShivPayoffs(held), PickReasons.Shiv),
+                PickReasons.LateCommon(card.Rarity == "Common", floor),
+                PickReasons.FreePower(card.Is("Power"), card.Has("Sly"), fed),
+                PickReasons.AllyBlock.Contains(id) ||
+                table != null && (Synergy.StarStarved(table, item, held, card.StarCost, SolveLists.StarsPerMaker) ||
+                    Synergy.FocusEarly(table, item, held, SolveLists.FocusCommitted) ||
+                    Synergy.SadnessStarved(table, item, held, SolveLists.SadnessPayoffMakers) ||
+                    (PickReasons.FocusLosers.Contains(id) &&
+                     Synergy.OrbBuild(table, item, held, SolveLists.FocusCommitted))),
+                table != null && Synergy.ForgeEarly(table, item, held, SolveLists.ForgeCommitted),
+                id == PickReasons.VoidForm && costly > 0,
+                PickReasons.Situational.Contains(id),
+                deck.Contains(id),
+                PickReasons.Gambles.Contains(id),
+                thinLevel > 0 && PickReasons.Thinners.Contains(id), thinLevel > 1,
+                PickReasons.AlwaysLine(id, costly, cards.Any(c => c.CostsX)),
+                table != null && PickReasons.Hungry.TryGetValue(id, out var hungry)
+                    ? PickReasons.HungryWords(id, Synergy.MakerCount(table, item, sources, hungry.Key)) : null,
+                PickReasons.EnoughBlockWords(card.GainsBlock, needs, blockCards),
+                PickReasons.DoomWords(AppliesDoom(card), doomCards) ??
+                PickReasons.CurseWords(solves?.OnList(SolveLists.Cleanse, id) ?? false, curseCards) ??
+                PickReasons.FetchWords(solves?.OnList(SolveLists.Fetch, id) ?? false, wellBuilt) ??
+                PickReasons.EngineWords(card.Is("Power") && !deck.Contains(id) && table != null && Synergy.MakesBesides(table, item, _ => false),
+                    feedCards, cards.Count) ??
+                SolveLists.OverWinnersWords(solves?.OnList("block", id) ?? false, actDamage?.Took, actDamage?.Winners ?? 0) ??
+                (table != null
+                    ? PickReasons.KindWords(id, Synergy.OrbKinds(table, item, sources, PickReasons.OrbKinds)) ??
+                      PickReasons.SlotWords(id, Synergy.OrbCards(table, item, held), deck.Count(c => c == id)) : null),
+                PickReasons.OrbSlots.Contains(id) ||
+                (table != null && PickReasons.DoomAgain(
+                    PickReasons.DoomWords(AppliesDoom(card), doomCards),
+                    Synergy.MakesBesides(table, item, k => PickReasons.DoomKey(k) || PickReasons.Boost(k) || PickReasons.NotALink.Contains(k)))),
+                table != null
+                    ? PickReasons.SlotPlentyWords(id, Synergy.OrbCards(table, item, held), deck.Count(c => c == id)) : null,
+                PickReasons.UproarWords(id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar)) ?? solves?.DrawWords(id, deck, relics),
+                PickReasons.FewSummons(id, summonCards),
+                PickReasons.EnergyWords(id, solves?.OnList("energy", id) ?? false, costly),
+                // A strong energy card is green for the first copy only, as other strong cards are (owner, 2026-12-02: "Yes,
+                // apply it"; winners hold two of most energy cards no more often than of other cards). A held one is yellow.
+                (solves?.IsStrong(id) ?? false) && !deck.Contains(id),
+                table != null && !(id == PickReasons.ExpectAFight && expectAttacks >= PickReasons.ExpectCheapAttacks) ? Synergy.Users(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1,
+                PickReasons.SummonEnergyWords(card.HasVar("Summon"), energyPerTurn),
+                feedCardsForMark,
+                cards.Count,
+                doomDeck && table != null &&
+                !Synergy.Touches(table, item, PickReasons.DoomKey) &&
+                (Synergy.Touches(table, item, PickReasons.DamageScaling) ||
+                 Synergy.Stacks(table, item, PickReasons.SelfStacking)),
+                card.Is("Power") && deck.Contains(id) && solves?.OnList(SolveLists.SingleStack, id) == false,
+                deck.Count(c => c == id),
+                strengthSolve, PickReasons.SituationalLines.GetValueOrDefault(id),
+                PickReasons.FetchLittleWords(solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching, wellBuilt),
+                fewCostly: PickReasons.CostlyWords(id, stampedeAttacks) ?? PickReasons.ExhaustWords(id, exhausters, exhaustOthers) ??
+                    PickReasons.StrikeWords(id, nonBasicStrikes) ?? PickReasons.RageWords(id, cheapAttacks) ?? PickReasons.ExpectWords(id, expectAttacks) ??
+                    PickReasons.ThrashWords(id, scalingAttacks),
+                littleDraw: SolveLists.DrawCovered(relics) ? null : PickReasons.DrawWords(id, drawCards),
+                copyCap: PickReasons.CopyCap(card.Name, id, deck.Count(c => c == id)) ?? PickReasons.WeakLate(card.Name, id, act) ??
+                    PickReasons.AlreadyScales(card.Name, id, deck.Contains(PickReasons.Rupture)) ??
+                    PickReasons.FewGoodBlock(card.Name, id, goodBlock),
+                firstCopyLine: deck.Contains(id) ? null : PickReasons.FirstCopyLines.GetValueOrDefault(id),
+                feedsPayoffs: table != null ? Synergy.PayoffsFed(table, item, owned, PickReasons.Boost, PickReasons.NotALink,
+                    bid => cards.Any(c => c.Id == bid && c.Rarity == "Basic")) : 0,
+                stackingLine: PickReasons.StackingLineOf(id)), strikes, curses, costly, cards.Count);
+        }).ToList();
+    }
+}

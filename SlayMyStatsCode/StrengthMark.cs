@@ -13,18 +13,27 @@ using MegaCrit.Sts2.Core.Runs;
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// The run strength mark in the top bar, after the floor and boss icons: the site's up arrow, bullseye or down
-/// arrow for the latest act fought in, with a tip giving the numbers behind it. Neutral until stats are available.
-/// Once the run is won both show the whole run, with a double up arrow for OP.
+/// The run strength mark in the top bar, after the floor and boss icons: the site's rating bars for the
+/// current act, labelled "Act N", with a tip giving each act's bars and the numbers behind them. Neutral until stats are available.
+/// Once the run is won it shows the run's four bars labelled "Run"; OP lights the fourth, glowing.
 /// </summary>
 [HarmonyPatch(typeof(NTopBar), nameof(NTopBar.Initialize))]
 public static class StrengthMarkPatch
 {
     // The site's --win, --gold, --loss and --bg-deep.
     private static readonly Color Win = new("5cba7d"), Mid = new("e0c468"), Loss = new("e05c5c"), Ink = new("0d0c1a");
+    // OP takes the site's Dread blue (--op), apart from Hype's green.
+    private static readonly Color Op = new("69b9d4");
     private static readonly Color Pending = new("a5b2ba");
 
     private const float Radius = 22;
+    // The site's rating bars (.keep-bars), scaled up to read next to the floor counter; the run's taller than an act's.
+    private const float BarWidth = 10, BarGap = 3, ActBarsHeight = 40, RunBarsHeight = 44, LabelGap = 4;
+    // The "Act N" / "Run" caption under the bars, as a share of the floor counter's font size.
+    private const float LabelScale = 0.6f;
+    // Room for the wider of the caption and the run's four bars.
+    private const float MinWidth = 80;
+    private static readonly Color Faint = new(1, 1, 1, 0.14f);
     private const float TipTextWidth = 660;
     private const float TipScreenMargin = 16;
     private const int TableColumnGap = 26;
@@ -49,7 +58,7 @@ public static class StrengthMarkPatch
         Control mark = new()
         {
             Name = "SlayMyStatsStrength",
-            CustomMinimumSize = new Vector2(Radius * 2 + 12, 80),
+            CustomMinimumSize = new Vector2(MinWidth, 80),
             MouseFilter = Control.MouseFilterEnum.Stop,
             Visible = false,
         };
@@ -76,7 +85,7 @@ public static class StrengthMarkPatch
         mark.Draw += () =>
         {
             if (strength != null)
-                Sign(mark, strength.Run?.Verdict ?? strength.Current.Verdict, strength.Run?.Op == true);
+                Bars(mark, strength);
             else
             {
                 Vector2 middle = mark.Size / 2;
@@ -128,41 +137,65 @@ public static class StrengthMarkPatch
         Callable.From(Refresh).CallDeferred();
     }
 
-    /// <summary>The site's mark: a coloured disc with an up arrow, a bullseye or a down arrow cut into it.</summary>
-    private static void Sign(Control mark, string verdict, bool op)
+    /// <summary>
+    /// The site's rating bars with a small caption under them in the top bar's own text style: the current act's
+    /// three rising bars over "Act N", or once the run is won its four bars (OP lights the fourth) over "Run". Earlier acts are
+    /// only in the tip. Lit bars take the rating's colour, the rest are faint white.
+    /// </summary>
+    private static void Bars(Control mark, Strength strength)
     {
-        Vector2 middle = mark.Size / 2;
-        if (op)
-        {
-            mark.DrawCircle(middle, Radius, Win, antialiased: true);
-            Arrow(mark, middle + new Vector2(-0.40f * Radius, 0), 0.70f, 1);
-            Arrow(mark, middle + new Vector2(0.40f * Radius, 0), 0.70f, 1);
-            return;
-        }
-        Color disc = verdict == Ruler.Ahead ? Win : verdict == Ruler.Behind ? Loss : Mid;
-        mark.DrawCircle(middle, Radius, disc, antialiased: true);
-        if (verdict == Ruler.Meeting)
-        {
-            mark.DrawCircle(middle, Radius * 0.66f, Ink, antialiased: true);
-            mark.DrawCircle(middle, Radius * 0.38f, disc, antialiased: true);
-            mark.DrawCircle(middle, Radius * 0.18f, Ink, antialiased: true);
-            return;
-        }
-        Arrow(mark, middle, 1, verdict == Ruler.Ahead ? 1 : -1);
+        // The floor number's own label supplies the font, size and outline, so the text matches the top bar.
+        Label? floor = mark.GetTree()?.Root.FindChild("FloorNumLabel", true, false) as Label;
+        Font font = floor?.GetThemeFont("font") ?? ThemeDB.FallbackFont;
+        int size = floor?.GetThemeFontSize("font_size") is { } s and > 0 ? Math.Min(s, 30) : 28;
+        int outline = floor?.GetThemeConstant("outline_size") ?? 8;
+        Color outlineColor = floor?.GetThemeColor("font_outline_color") ?? Ink;
+        Color textColor = floor?.GetThemeColor("font_color") ?? new Color(1, 1, 1);
+
+        RunReading? run = strength.Run;
+        string label = run == null ? $"Act {strength.Current.Act + 1}" : "Run";
+        float height = run == null ? ActBarsHeight : RunBarsHeight;
+        int count = run == null ? 3 : 4;
+        float barsWidth = count * BarWidth + (count - 1) * BarGap;
+        // The label is a small caption under the bars, so the bars carry the reading.
+        int labelSize = Math.Max(14, (int)Math.Round(size * LabelScale));
+        int labelOutline = Math.Max(3, (int)Math.Round(outline * LabelScale));
+        float labelWidth = font.GetStringSize(label, HorizontalAlignment.Left, -1, labelSize).X;
+        float ascent = font.GetAscent(labelSize), descent = font.GetDescent(labelSize);
+
+        float top = (mark.Size.Y - (height + LabelGap + ascent + descent)) / 2;
+        float barsBaseline = top + height;
+        Vector2 at = new((mark.Size.X - labelWidth) / 2, barsBaseline + LabelGap + ascent);
+        mark.DrawStringOutline(font, at, label, HorizontalAlignment.Left, -1, labelSize, labelOutline, outlineColor);
+        mark.DrawString(font, at, label, HorizontalAlignment.Left, -1, labelSize, textColor);
+
+        float x = (mark.Size.X - barsWidth) / 2;
+        if (run == null) BarGroup(mark, x, barsBaseline, height, count, strength.Current.Verdict, op: false);
+        else BarGroup(mark, x, barsBaseline, height, count, run.Verdict, run.Op);
     }
 
-    /// <param name="up">1 points up, -1 down.</param>
-    private static void Arrow(Control mark, Vector2 middle, float scale, float up)
+    /// <summary>Draw one group from <paramref name="x"/> and give the x after it. Bar i is (i+1)/count of the full height.</summary>
+    private static float BarGroup(Control mark, float x, float baseline, float height, int count, string verdict, bool op)
     {
-        float size = Radius * scale;
-        Vector2[] arrow =
-        [
-            middle + new Vector2(0, -0.52f * size * up),
-            middle + new Vector2(0.56f * size, 0.40f * size * up),
-            middle + new Vector2(-0.56f * size, 0.40f * size * up),
-        ];
-        mark.DrawColoredPolygon(arrow, Ink);
-        mark.DrawPolyline([.. arrow, arrow[0]], Ink, 1, antialiased: true);
+        int lit = op ? 4 : verdict == Ruler.Ahead ? 3 : verdict == Ruler.Meeting ? 2 : verdict == Ruler.Behind ? 1 : 0;
+        Color color = op ? Op : verdict == Ruler.Ahead ? Win : verdict == Ruler.Behind ? Loss : Mid;
+        float start = x;
+        if (op)
+        {
+            // The site's drop-shadow glow: a faint wider copy of the bars underneath.
+            for (int i = 0; i < count; i++)
+            {
+                float h = height * (i + 1) / count, left = start + i * (BarWidth + BarGap);
+                mark.DrawRect(new Rect2(left - 2, baseline - h - 2, BarWidth + 4, h + 4), new Color(Op, 0.18f));
+            }
+        }
+        for (int i = 0; i < count; i++)
+        {
+            float h = height * (i + 1) / count;
+            mark.DrawRect(new Rect2(x, baseline - h, BarWidth, h), i < lit ? color : Faint);
+            x += BarWidth + BarGap;
+        }
+        return x - BarGap;
     }
 
     /// <summary>Give the table room and shift the tooltip left when it would run off the right edge.</summary>
@@ -198,9 +231,14 @@ public static class StrengthMarkPatch
         {
             cells.AddRange(ComparisonRow(Name(f.Encounter), f.Taken, f.WinTaken, f.Turns, f.WinTurns));
         }
+        // The fight the run was lost in, after the ones counted; not in the act total.
+        if (strength.Lost is { } l)
+            cells.AddRange(double.IsNaN(l.WinTaken)
+                ? Row($"{Name(l.Encounter)} {LostTag}", Whole(l.Taken), Whole(l.Turns))
+                : ComparisonRow($"{Name(l.Encounter)} {LostTag}", l.Taken, l.WinTaken, l.Turns, l.WinTurns));
         cells.AddRange(TotalRow("Act total", act));
 
-        IEnumerable<string> acts = strength.Earlier.Append(act).Select(a => $"Act {a.Act + 1}: {Word(a.Verdict)}");
+        IEnumerable<string> acts = strength.Earlier.Append(act).Select(a => ActLine(a.Act, a.Verdict));
         return $"{string.Join("\n", acts)}\n{ComparisonLegend}\n[table=3]{string.Concat(cells)}[/table]";
     }
 
@@ -208,12 +246,13 @@ public static class StrengthMarkPatch
     private static string RunWords(Strength strength, RunReading run)
     {
         List<ActReading> acts = [.. strength.Earlier, strength.Current];
-        List<string> lines = [$"Run: {(run.Op ? "[green]OP[/green]" : Word(run.Verdict))}"];
+        List<string> lines = [RatingLine("Run", run.Verdict, 4, run.Op)];
         List<string> cells = Header("Act");
         foreach (ActReading act in acts)
         {
-            lines.Add($"Act {act.Act + 1}: {Word(act.Verdict)}");
-            cells.AddRange(Sums($"Act {act.Act + 1}", act));
+            lines.Add(ActLine(act.Act, act.Verdict));
+            // Each finished act's row carries its bars too.
+            cells.AddRange(Sums(ActLine(act.Act, act.Verdict), act));
         }
         cells.AddRange(TotalRow("Run total", run.Totals));
         return $"{string.Join("\n", lines)}\n{ComparisonLegend}\n[table=3]{string.Concat(cells)}[/table]";
@@ -245,6 +284,9 @@ public static class StrengthMarkPatch
         $"Rest {Blue(Whole(choices.Rested))} · Smith {Blue(Whole(choices.Smithed))} · " +
         $"Remove {Blue(Whole(choices.Removed))} · Rewards skipped {Blue(Whole(choices.SkippedRewardFloors))}";
 
+    // Owner approved, 2026-12-02.
+    private const string LostTag = "[red](lost)[/red]";
+
     private static List<string> ComparisonRow(string name, double taken, double avgTaken, double turns, double avgTurns) =>
         Row(name, Comparison(taken, avgTaken), Comparison(turns, avgTurns));
 
@@ -275,8 +317,55 @@ public static class StrengthMarkPatch
 
     private static string Blue(string value) => $"[blue]{value}[/blue]";
 
-    private static string Word(string verdict) => verdict == Ruler.Ahead ? "[green]Hype[/green]"
-        : verdict == Ruler.Behind ? "[red]Rough[/red]" : "[gold]Mid[/gold]";
+    private static string ActLine(int act, string verdict) => RatingLine($"Act {act + 1}", verdict, 3, false);
+
+    // Tip-sized bars: the same shape as the top-bar mark's, sized to sit beside the tip's text.
+    private const int TipBarWidth = 7, TipBarGap = 2, TipActBarsHeight = 22, TipRunBarsHeight = 24;
+    private static readonly Dictionary<(int Count, int Lit, int Tone, bool Op), string> TipBarPaths = new();
+    // Held so the resource cache keeps answering for them once loaded.
+    private static readonly List<ImageTexture> TipBarTextures = new();
+    private const string TipBarDir = "user://slaymystats/tipbars";
+
+    /// <summary>"Label" then the rating's bars as an inline image; falls back to the word if the image can't be made.</summary>
+    private static string RatingLine(string label, string verdict, int count, bool op)
+    {
+        int lit = op ? 4 : verdict == Ruler.Ahead ? 3 : verdict == Ruler.Meeting ? 2 : verdict == Ruler.Behind ? 1 : 0;
+        Color color = op ? Op : verdict == Ruler.Ahead ? Win : verdict == Ruler.Behind ? Loss : Mid;
+        try
+        {
+            var key = (count, lit, color.ToRgba32() is var rgba ? (int)rgba : 0, op);
+            if (!TipBarPaths.TryGetValue(key, out string? path))
+            {
+                int height = count == 4 ? TipRunBarsHeight : TipActBarsHeight;
+                int width = count * TipBarWidth + (count - 1) * TipBarGap;
+                Image image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
+                image.Fill(new Color(0, 0, 0, 0));
+                for (int i = 0; i < count; i++)
+                {
+                    int h = (int)Math.Round((double)height * (i + 1) / count);
+                    image.FillRect(new Rect2I(i * (TipBarWidth + TipBarGap), height - h, TipBarWidth, h),
+                        i < lit ? color : Faint);
+                }
+                ImageTexture texture = ImageTexture.CreateFromImage(image);
+                // RichTextLabel's [img] loads by path through ResourceLoader, and res:// is read-only in the
+                // shipped game, so each texture is saved once as a binary resource under user://.
+                DirAccess.MakeDirRecursiveAbsolute(TipBarDir);
+                path = $"{TipBarDir}/bars_{count}_{lit}_{color.ToHtml(false)}_{(op ? "op" : "n")}.res";
+                Error saved = ResourceSaver.Save(texture, path);
+                if (saved != Error.Ok) throw new InvalidOperationException($"saving {path}: {saved}");
+                TipBarTextures.Add(texture);
+                TipBarPaths[key] = path;
+            }
+            return $"{label} [img]{path}[/img]";
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Stats: couldn't draw the tip's rating bars: {e}");
+            string word = op ? "[color=#87ceeb]OP[/color]" : verdict == Ruler.Ahead ? "[green]Hype[/green]"
+                : verdict == Ruler.Behind ? "[red]Rough[/red]" : "[gold]Mid[/gold]";
+            return $"{label}: {word}";
+        }
+    }
 
     private static string Whole(double value) =>
         Math.Round(value, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);

@@ -97,8 +97,25 @@ public static class MapVisitPatch
         {
             RunCheckpoint.EnsureLoaded();
             MapLog.Visit(__instance);
+            NoteMove(__instance);
             RunCheckpoint.Save();
         }
         catch (Exception e) { MainFile.Logger.Error($"Map capture failed: {e}"); }
+    }
+
+    /// <summary>Tells the help log where the player went, and what the deck holds now, so it can work out what the
+    /// last screens of cards led to.</summary>
+    private static void NoteMove(RunState state)
+    {
+        try
+        {
+            if (state.VisitedMapCoords.Count > 0)
+            {
+                MapCoord to = state.VisitedMapCoords[^1];
+                HelpLog.Moved(state.CurrentActIndex, to.row, to.col);
+            }
+            if (CardAdvicePatch.DeckCounts() is { } deck) HelpLog.Resolve(deck, moved: true);
+        }
+        catch (Exception e) { MainFile.Logger.Error($"Help log couldn't note the move: {e}"); }
     }
 }

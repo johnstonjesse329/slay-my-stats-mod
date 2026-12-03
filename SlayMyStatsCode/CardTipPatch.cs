@@ -52,11 +52,13 @@ public static class CardTipPatch
             bool multiplayer = RunManager.Instance.DebugOnlyGetState()?.Players.Count > 1;
             // An event choice's own rates stand in for those of the relic it gives.
             if (settings.EventStats && button?.Option is { } option &&
-                EventRates.Of(pack.Data, multiplayer, button.Event.Id.ToString(), option.HistoryName.LocEntryKey)
+                EventRates.Of(pack.Data, multiplayer, button.Event.Id.ToString(), option.HistoryName.LocEntryKey,
+                    button.Event.CurrentOptions.Select(o => o.HistoryName.LocEntryKey))
                     is { } choice)
                 blocks.Add(Words(choice));
             else if (model != null && settings.CardStats &&
-                Rates.Of(pack.Data, multiplayer, model.Id.ToString(), model is RelicModel) is { } rates)
+                Rates.Of(pack.Data, multiplayer, model.Id.ToString(), model is RelicModel,
+                    RunManager.Instance.DebugOnlyGetState()?.CurrentActIndex + 1) is { } rates)
                 blocks.Add(Words(rates));
             if (model != null && settings.SynergyHints && pack.Synergy is { } table && LiveRun.Synergy(table, model) is { } synergy)
                 blocks.Add(Words(synergy));
@@ -127,6 +129,7 @@ public static class CardTipPatch
         List<string> lines = [];
         if (rates.Win is { } win) lines.Add($"Win rate: [blue]{win}%[/blue]");
         if (rates.Pick is { } pick) lines.Add($"Pick rate: [blue]{pick}%[/blue]");
+        if (rates.ActPick is { } actPick) lines.Add($"Act {rates.Act} pick rate: [blue]{actPick}%[/blue]");
         return string.Join("\n", lines);
     }
 

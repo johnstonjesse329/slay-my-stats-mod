@@ -1,0 +1,139 @@
+using System.Text.Json.Nodes;
+using SlayMyStats.SlayMyStatsCode;
+
+namespace SlayMyStats.Probe;
+
+/// <summary>Self-test of the help log (<see cref="HelpLog"/>) on made-up asks. Needs no game or Steam.</summary>
+public static class HelpTest
+{
+    private static HelpOption O(string id, int up = 0, string? mark = null) => new(id, up, mark);
+
+    private static Func<string, int> Deck(Dictionary<string, int> counts) => id => counts.GetValueOrDefault(id);
+
+    private static string Json(JsonNode? n) => n?.ToJsonString() ?? "null";
+
+    public static int SelfTest()
+    {
+        bool ok = true;
+        void Check(string what, bool passed)
+        {
+            Console.WriteLine($"{(passed ? "ok  " : "FAIL")} {what}");
+            ok &= passed;
+        }
+
+        Dictionary<string, int> deck = new() { ["CARD.A"] = 1 };
+
+        HelpLog.Reset();
+        Check("empty: nothing to send", HelpLog.Take() == null && HelpLog.Snapshot() == null);
+
+        // Shape: plain string, or an object with upgrade (only when > 0) and mark (only when marked).
+        Check("card: first ask is added",
+            HelpLog.Card("card", 12, [O("CARD.A"), O("CARD.B", 1, "green"), O("CARD.C", 0, "yellow")], true, Deck(deck)));
+        JsonArray? sent = HelpLog.Take();
+        string first = Json(sent);
+        Check("card: option shape and skip flag",
+            first == """[{"kind":"card","floor":12,"options":["CARD.A",{"id":"CARD.B","upgrade":1,"mark":"green"},{"id":"CARD.C","mark":"yellow"}],"skip":true}]""");
+        Check("card: _had is kept in the checkpoint form and stripped from the upload",
+            Json(HelpLog.Snapshot()).Contains("_had") && !first.Contains("_had"));
+
+        // Dedupe.
+        Check("card: same options on the same floor add nothing",
+            !HelpLog.Card("card", 12, [O("CARD.A"), O("CARD.B", 1, "green"), O("CARD.C", 0, "yellow")], true, Deck(deck)));
+        Check("card: same ids with another kind are a new entry",
+            HelpLog.Card("grid", 12, [O("CARD.A"), O("CARD.B"), O("CARD.C")], true, Deck(deck)));
+        Check("card: skip is kept for kind card only", Json(HelpLog.Take()?[1]).Contains("skip") == false);
+        // A reward that gained nothing is not called skipped while the player is still on the floor.
+        Check("resolve: a reward with nothing gained waits for the move",
+            !Json(HelpLog.Take()?[0]).Contains("taken") && Json(HelpLog.Snapshot()?[0]).Contains("_had"));
+
+        // A reroll (different options) is a new entry; the deck gained B in the meantime.
+        deck["CARD.B"] = 1;
+        Check("card: different options are a new entry", HelpLog.Card("card", 12, [O("CARD.D"), O("CARD.E")], false, Deck(deck)));
+        Check("resolve: the grid entry took B and its _had is gone",
+            Json(HelpLog.Take()?[1]).Contains("\"taken\":[\"CARD.B\"]") && !Json(HelpLog.Snapshot()?[1]).Contains("_had"));
+        Check("card: no skip key when skipping was not the suggestion", !Json(HelpLog.Take()?[2]).Contains("skip"));
+        Check("resolve: an entry not yet worked out is sent without taken",
+            !Json(HelpLog.Take()?[2]).Contains("taken") && !Json(HelpLog.Take()?[2]).Contains("_had"));
+
+        // Moving on: the last reward asked about on a floor is SKIP when nothing was gained; one before it
+        // (rerolled away) gets no taken. Opening the map alone settles nothing.
+        HelpLog.Reset();
+        HelpLog.Card("card", 5, [O("CARD.X"), O("CARD.Y")], false, Deck(deck));
+        HelpLog.Map(5, 0, [(1, 1)], null, null, []);
+        Check("resolve: opening the map does not settle a reward", !Json(HelpLog.Take()?[0]).Contains("taken"));
+        HelpLog.Card("card", 5, [O("CARD.Z"), O("CARD.W")], false, Deck(deck));
+        HelpLog.Resolve(Deck(deck), moved: true);
+        Check("resolve: a rerolled reward has no taken and no _had",
+            !Json(HelpLog.Take()?[0]).Contains("taken") && !Json(HelpLog.Snapshot()?[0]).Contains("_had"));
+        Check("resolve: the last reward of the floor with nothing gained is SKIP",
+            Json(HelpLog.Take()?[2]).Contains("\"taken\":[\"SKIP\"]") && !Json(HelpLog.Snapshot()?[2]).Contains("_had"));
+
+        // Shop: [] when nothing was bought, the cards gained otherwise.
+        HelpLog.Reset();
+        HelpLog.Card("shop", 20, [O("CARD.A"), O("CARD.B")], true, Deck(deck));
+        deck["CARD.A"] = 2;
+        Check("shop: asking again after a purchase is a new entry", HelpLog.Card("shop", 20, [O("CARD.B")], false, Deck(deck)));
+        Check("shop: a card bought is taken, skip is never sent",
+            Json(HelpLog.Take()?[0]) == """{"kind":"shop","floor":20,"options":["CARD.A","CARD.B"],"taken":["CARD.A"]}""");
+        HelpLog.Resolve(Deck(deck));
+        Check("shop: nothing bought is [], not SKIP", Json(HelpLog.Take()?[1]).Contains("\"taken\":[]"));
+
+        // Map: once per floor and act.
+        HelpLog.Reset();
+        Check("map: first ask is added",
+            HelpLog.Map(12, 0, [(5, 2), (5, 4)], (5, 4), (5, 2), [(7, 3, "red")]));
+        Check("map: shape",
+            Json(HelpLog.Take()) == """[{"kind":"map","floor":12,"act":0,"options":[[5,2],[5,4]],"elites":[5,4],"safe":[5,2],"warned":[[7,3,"red"]]}]""");
+        Check("map: a second ask on the same floor and act adds nothing",
+            !HelpLog.Map(12, 0, [(5, 2)], null, null, []));
+        Check("map: the same floor in another act is new", HelpLog.Map(12, 1, [(1, 1)], null, null, []));
+        HelpLog.Reset();
+        HelpLog.Map(3, 0, [(5, 2)], null, null, [], (5, 2));
+        Check("map: the first step to the shop is noted", Json(HelpLog.Take()).Contains("\"shop\":[5,2],\"warned\":[]"));
+        HelpLog.Reset();
+        HelpLog.Map(12, 0, [(5, 2)], null, null, []);
+        HelpLog.Map(12, 1, [(1, 1)], null, null, []);
+        Check("map: elites and safe are left out when there is no step",
+            !Json(HelpLog.Take()?[1]).Contains("elites") && !Json(HelpLog.Take()?[1]).Contains("safe"));
+
+        // Moved fills the latest map entry of that act only, once.
+        Check("moved: another act fills nothing", !HelpLog.Moved(0, 5, 4));
+        Check("moved: the latest map entry of this act is filled", HelpLog.Moved(1, 1, 1));
+        Check("moved: it is filled once", !HelpLog.Moved(1, 2, 2));
+        Check("moved: the older entry stays empty", !Json(HelpLog.Take()?[0]).Contains("taken") &&
+                                                      Json(HelpLog.Take()?[1]).Contains("\"taken\":[1,1]"));
+
+        // Checkpoint round trip.
+        JsonArray? saved = HelpLog.Snapshot();
+        HelpLog.Reset();
+        HelpLog.Card("card", 3, [O("CARD.A")], false, Deck(deck));
+        string withHad = Json(HelpLog.Snapshot());
+        JsonArray? cardSaved = HelpLog.Snapshot();
+        HelpLog.Reset();
+        HelpLog.Restore(cardSaved);
+        Check("restore: _had survives a save and a restore", Json(HelpLog.Snapshot()) == withHad);
+        HelpLog.Restore(saved);
+        Check("restore: entries add up", HelpLog.Take()?.Count == 3);
+        deck["CARD.A"] = 5;
+        HelpLog.Resolve(Deck(deck));
+        Check("restore: a restored entry resolves", Json(HelpLog.Take()?[0]).Contains("\"taken\":[\"CARD.A\"]"));
+        Check("upload: ForUpload strips a saved copy", !Json(HelpLog.ForUpload(cardSaved)).Contains("_had") &&
+                                                       HelpLog.ForUpload(null) == null);
+
+        // Caps.
+        HelpLog.Reset();
+        List<HelpOption> many = Enumerable.Range(0, 20).Select(i => O($"CARD.{i}")).ToList();
+        HelpLog.Card("card", 1, many, false, Deck(deck));
+        Check("cap: at most 12 options", (HelpLog.Take()?[0]?["options"] as JsonArray)?.Count == 12);
+        HelpLog.Reset();
+        for (int floor = 0; floor < 305; floor++) HelpLog.Card("card", floor, [O("CARD.A")], false, Deck(deck));
+        Check("cap: at most 300 entries", HelpLog.Take()?.Count == 300);
+        Check("cap: further asks of either kind are dropped",
+            !HelpLog.Card("shop", 999, [O("CARD.Z")], false, Deck(deck)) &&
+            !HelpLog.Map(999, 0, [(1, 1)], null, null, []));
+
+        HelpLog.Reset();
+        Console.WriteLine(ok ? "help: all ok" : "help: FAILED");
+        return ok ? 0 : 1;
+    }
+}
