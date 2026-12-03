@@ -161,8 +161,8 @@ public static class Replay
             (double, double)? actDamage = Strength.Of(sofar, demand, act - 1, 0) is { } strength && strength.Current.Act == act - 1
                 ? (strength.Current.Taken, strength.Current.WinTaken) : null;
             RecentFights? recent = Ruler.Recent(Ruler.RunFights(sofar), demand, f => f.Taken, SolveLists.HurtFights);
-            List<CardReasons> judged = Advice.Judge(lists, table, catalog, character, have,
-                offered.Select(c => (Item(c), 1)).ToList(), act, ascension, at, recent, actDamage);
+            List<CardReasons> judged = PickReasons.OneKind(Advice.Judge(lists, table, catalog, character, have,
+                offered.Select(c => (Item(c), 1)).ToList(), act, ascension, at, recent, actDamage));
             screens.Add(new Screen(name, character, ascension, act, at, judged.Select(j => j.Name).ToList(),
                 judged.Select(j => j.State).ToList(), choices.Select(c => (bool)c!["was_picked"]!).ToList(),
                 PickReasons.SkipIsGood(act, judged)));
