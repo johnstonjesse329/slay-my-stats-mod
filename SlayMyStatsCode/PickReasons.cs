@@ -59,6 +59,8 @@ public sealed class SolveLists
     // Counting only attack-list cards missed orb and all-enemy damage (owner, 2026-12-01, Gunk Up and Hyperbeam
     // marked with Sow, 2 Cold Snap, Ball Lightning and Refract held: "I have enough early damage"; the run data
     // did not back the list count either: most act-1 decks hold under 3 and still beat the boss).
+    // Every non-Basic Attack that applies Vulnerable is on the list (owner, 2026-12-02, on Wah Touch: "Yes to
+    // vulnerable and good damage in act 1 and an enabler later"); later acts it counts through Vulnerable payoffs.
     public const int EarlyAttackTarget = 3;
 
     /// <summary>True for a deck card that counts toward <see cref="EarlyAttackTarget"/>: not a Basic card, and an
@@ -332,6 +334,10 @@ public sealed class SolveLists
     /// <summary>Draft number, for the owner to approve: a Focus card that Exhausts gets no mark until this many
     /// owned cards and relics want Focus (<see cref="Synergy.FocusEarly"/>).</summary>
     public const int FocusCommitted = 4;
+
+    /// <summary>Number approved by the owner (2026-12-02, "Yes, 3 is right"): a Sadness payoff (Anguish, All Is Well)
+    /// gets no mark until this many owned cards and relics make Sadness (<see cref="Synergy.SadnessStarved"/>).</summary>
+    public const int SadnessPayoffMakers = 3;
 
     /// <summary>Draft number, for the owner to approve: a Star-cost card needs one Star maker for every this many
     /// Stars it costs, and one more (6 Stars: 4 makers).</summary>
@@ -1119,7 +1125,8 @@ public static class PickReasons
     /// (<see cref="ThinLevel"/> 2): green unless something else already makes it green.</param>
     /// <param name="heldCopy">The deck already holds a copy: green becomes yellow.</param>
     /// <param name="starStarved">A Star-cost card with too few Star makers behind it (<see cref="Synergy.StarStarved"/>), or a
-    /// one-use Focus card with too few orb makers behind it (<see cref="Synergy.FocusEarly"/>): no mark.</param>
+    /// one-use Focus card with too few orb makers behind it (<see cref="Synergy.FocusEarly"/>), or a Sadness card with
+    /// too little Sadness behind it (<see cref="Synergy.SadnessStarved"/>): no mark.</param>
     /// <param name="forgeEarly">A Forge card in a deck that does not lean on Forge yet (<see cref="Synergy.ForgeEarly"/>):
     /// speculative.</param>
     /// <param name="xStarved">An X-cost card with too little energy behind it (<see cref="SolveLists.XStarved"/>): no mark.</param>
@@ -1341,7 +1348,16 @@ public static class PickReasons
     /// adds more: from the game code (2026-12-02), the three that apply PlatingPower (Block at the end of each turn).
     /// Not Strength makers (they keep the multi-hit rules) and not the other Counter Powers, which pay per event or
     /// once (Noxious Fumes, Juggernaut, Feel No Pain, Demon Form...).</summary>
-    public static readonly HashSet<string> StackingScalers = ["CARD.STONE_ARMOR", "CARD.ETERNAL_ARMOR", "CARD.NEUTRON_AEGIS"];
+    public static readonly HashSet<string> StackingScalers =
+        ["CARD.STONE_ARMOR", "CARD.ETERNAL_ARMOR", "CARD.NEUTRON_AEGIS", HiddenRoots];
+
+    /// <summary>HiddenRootsPower is a Counter that applies its amount of Stretch every turn, so each copy adds more
+    /// (owner, 2026-12-02, second Hidden Roots offered unmarked: "Hidden roots is great block scaling").</summary>
+    public const string HiddenRoots = "CARD.HIDDEN_ROOTS";
+
+    /// <summary>The line for a card in <see cref="StackingScalers"/>; null for any other card.</summary>
+    public static string? StackingLineOf(string id) =>
+        id == HiddenRoots ? StretchStackingLine : StackingScalers.Contains(id) ? StackingLine : null;
 
     // Draft rule, line and bar of 4, for the owner to approve (owner, 2026-12-02, Barricade, Hellraiser and Pyre offered with 4
     // Stone Armor, Body Slam and 3 non-Basic Strikes held: "Hellraiser doesn't have enough non-basic strikes to make it worth
@@ -1439,6 +1455,9 @@ public static class PickReasons
 
     // Draft wording, for the owner to approve.
     public const string StackingLine = "Plating stacks, each copy adds more Block every turn";
+
+    /// <summary>Draft, for the owner to approve.</summary>
+    public const string StretchStackingLine = "Stretch stacks, each copy adds more every turn";
 
     /// <summary>The relic that pays out for an Attack, a Skill and a Power played in one turn.</summary>
     public const string RainbowRing = "RELIC.RAINBOW_RING";
