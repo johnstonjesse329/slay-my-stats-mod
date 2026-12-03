@@ -123,7 +123,7 @@ public static class PathHintsTest
         ], ["a"]);
         Check("shop: at 200 gold or more the way to the nearest shop is shown, from where you stand; at 199 it is not",
             Shop(Run(null, graph: shops, gold: 301)) == "a,q,s1" && Shop(Run("a", graph: shops, gold: 301)) == "a,q,s1" &&
-            Shop(Run("f", graph: shops, gold: 301)) == "f,o,s2" && Shop(Run(null, graph: shops, gold: 199)) == "" &&
+            Shop(Run("f", graph: shops, gold: 301)) == "f,o,s2" && Shop(Run(null, act: 2, graph: shops, gold: 199)) == "" &&
             Shop(Run(null, graph: shops, gold: 200)) == "a,q,s1" && Shop(Run(null, graph: shops, gold: 261)) == "a,q,s1" &&
             Shop(Run("s1", graph: shops, gold: 999)) == "" &&
             Run("a", graph: shops, gold: 301).Words.EndsWith("[gold]Gold[/gold] route: shop in 2 steps for 301 gold, 0 elites (rest sites: 0), safe") &&
@@ -134,7 +134,7 @@ public static class PathHintsTest
             PathHints.PlanningGold(120, ["POTION.FOUL_POTION"]) >= PathHints.ShopGold &&
             PathHints.PlanningGold(120, ["POTION.BLOCK_POTION"]) < PathHints.ShopGold &&
             Shop(Run(null, graph: shops, gold: PathHints.PlanningGold(120, ["POTION.FOUL_POTION"]))) == "a,q,s1" &&
-            Shop(Run(null, graph: shops, gold: PathHints.PlanningGold(120, []))) == "");
+            Shop(Run(null, act: 2, graph: shops, gold: PathHints.PlanningGold(120, []))) == "");
         // Below 400 gold the first of two close shops is skipped for the later one.
         HintGraph twoShops(bool detour) => new(
         [
@@ -162,6 +162,31 @@ public static class PathHintsTest
         Check("shop pair: a Foul Potion counts toward the 400 (k)",
             Shop(Run(null, graph: twoShops(true), gold: PathHints.PlanningGold(310, ["POTION.FOUL_POTION"]))) == "a,f1,A" &&
             Shop(Run(null, graph: twoShops(true), gold: PathHints.PlanningGold(310, []))) == "a,p,q,r,B");
+        // Two shops on one way, but the only such way meets two elites with no rest site between.
+        HintGraph twoShopsDanger = new(
+        [
+            N("a", HintKind.Other, "A", "s"), N("A", HintKind.Shop, "e1"), N("e1", HintKind.Elite, "e2"),
+            N("e2", HintKind.Elite, "B"), N("B", HintKind.Shop, "end"), N("s", HintKind.Shop, "end"), N("end", HintKind.Boss),
+        ], ["a"]);
+        Check("two shops: at 500 gold or more a safe way through 2 shops; at 499 the single-shop rules",
+            PathHints.TwoShopGold == 500 &&
+            Shop(Run(null, graph: twoShops(true), gold: 500)) == "a,f1,A,u,B" &&
+            Shop(Run(null, graph: twoShops(true), gold: 499)) == "a,f1,A" &&
+            Shop(Run(null, graph: oneShop, gold: 600)) == "a,f1,A,u,e1,e2,e3,e4,B" &&
+            Run(null, graph: twoShops(true), gold: 500).Words.EndsWith(
+                "[gold]Gold[/gold] route: 2 shops in 5 steps for 500 gold, 0 elites (rest sites: 0), safe"));
+        Check("two shops: no 2 shops on one way, or only a dangerous one, falls back to one shop",
+            Shop(Run(null, graph: shops, gold: 600)) == "a,q,s1" &&
+            Shop(Run(null, graph: twoShopsDanger, gold: 600)) == "a,s");
+        Check("last shop: act 3 under 200 gold, a safe way to the shop with none after it",
+            Shop(Run(null, graph: twoShops(true), gold: 150)) == "a,f1,A,u,B" &&
+            Shop(Run(null, graph: twoShops(true), gold: 0)) == "a,f1,A,u,B" &&
+            Run(null, graph: twoShops(true), gold: 150).Words.EndsWith(
+                "[gold]Gold[/gold] route: last shop in 5 steps for 150 gold, 0 elites (rest sites: 0), safe") &&
+            Run("u", graph: twoShops(true), gold: 150).Words.EndsWith("[gold]Gold[/gold] route: shop next for 150 gold"));
+        Check("last shop: not before act 3, and not when the only way is dangerous",
+            Shop(Run(null, act: 2, graph: twoShops(true), gold: 150)) == "" &&
+            Shop(Run("A", graph: twoShopsDanger, gold: 150)) == "");
         // The most-elites (red) route has two elites with no rest between, so the shop ways follow the green route.
         HintGraph OffRoute(int extra) => new(
         [
@@ -216,7 +241,7 @@ public static class PathHintsTest
         ], ["a"]);
         Check("shop: a safe shop farther on beats a dangerous near one; a shop only on the last floors is shown",
             Shop(Run("a", graph: farSafe, gold: 261)) == "a,f1,f2,f3,s2" &&
-            Shop(Run("a", graph: lateShop, gold: 261)) == "a,f1,f2,f3,f4,s" && Shop(Run("a", graph: lateShop, gold: 199)) == "");
+            Shop(Run("a", graph: lateShop, gold: 261)) == "a,f1,f2,f3,f4,s" && Shop(Run("a", act: 2, graph: lateShop, gold: 199)) == "");
         Check("route: from the start the most elites, ties go to more rest sites",
             Run(null).MostElites == 2 && R(Run(null)) == "s,r,e1,m,e2,b");
         Check("route: from a node it starts at that node and goes on to the boss",
