@@ -34,9 +34,12 @@ public sealed record EliteHint(string Id, bool RestBefore, bool WayAround, HpBan
 /// <param name="RestForks">The steps on the red route where another way on is a rest site.</param>
 /// <param name="ShopRoute">The way to the nearest shop, laid out as <paramref name="Route"/> is and ending at the
 /// shop. Empty unless gold is at least <see cref="PathHints.ShopGold"/> and a shop is still ahead.</param>
+/// <param name="ShopElites">The elites on the way to the shop.</param>
+/// <param name="ShopRests">The rest sites on the way to the shop.</param>
+/// <param name="ShopRisky">True when a step on the way to the shop is dangerous (<see cref="PathHints.Step"/>).</param>
 public sealed record HintResult(IReadOnlyList<EliteHint> Elites, string Words, int MostElites,
     IReadOnlyList<string> Route, int ModerateElites, int ModerateRests, IReadOnlyList<string> ModerateRoute,
-    int RestForks, IReadOnlyList<string> ShopRoute);
+    int RestForks, IReadOnlyList<string> ShopRoute, int ShopElites = 0, int ShopRests = 0, bool ShopRisky = false);
 
 /// <summary>
 /// Path hints for the map screen: for each elite still reachable it asks whether health is low for it, whether the
@@ -66,9 +69,14 @@ public static class PathHints
     public const string RestLine = "{0} of {1} elites ahead have a rest site before them";
     public const string UnavoidableLine = "{0} elites ahead can't be avoided";
     public const string UnavoidableOne = "1 elite ahead can't be avoided";
-    public const string MostLine = "[red]Red[/red] route: {0} elites, the most";
+    public const string MostLine = "[red]Red[/red] route: {0} elites, the most (rest sites: {1}), {2}";
     public const string ForkLine = "Forks to a rest site on the red route: {0}";
-    public const string ModerateLine = "[green]Green[/green] route: {0} elites (rest sites: {1})";
+    public const string ModerateLine = "[green]Green[/green] route: {0} elites (rest sites: {1}), {2}";
+    /// <summary>How a route line ends: risky when a step on it is dangerous (<see cref="Step"/>: two elites with no
+    /// rest site between, or low health and an elite before any rest site), else safe.</summary>
+    public const string Safe = "safe";
+    public const string Risky = "risky";
+    private static string Safety(bool risky) => risky ? Risky : Safe;
 
     /// <summary>The game's own numbers (UnknownMapPointOdds): a mystery room is a fight 1 time in 10, and each
     /// mystery room that isn't one adds as much again to the next.</summary>
@@ -91,9 +99,10 @@ public static class PathHints
     public static int PlanningGold(int gold, IEnumerable<string> potionIds) =>
         gold + FoulPotionGold * potionIds.Count(id => id == FoulPotionId);
 
-    /// <summary>Draft wording, for the owner to approve.</summary>
-    public const string ShopLine = "{0} gold to spend: shop in {1} steps";
-    public const string ShopNext = "{0} gold to spend: a shop is the next step";
+    /// <summary>Draft wording, for the owner to approve. The way to the shop is drawn gold (owner, 2026-12-02:
+    /// "what's gold for example (shop, but how safe how many elites etc)").</summary>
+    public const string ShopLine = "[gold]Gold[/gold] route: shop in {1} steps for {0} gold, {2} elites (rest sites: {3}), {4}";
+    public const string ShopNext = "[gold]Gold[/gold] route: shop next for {0} gold";
     public const string AllClear = "Nothing to warn about.";
 
     /// <summary>The band for this health, before any easing.</summary>
@@ -160,7 +169,7 @@ public static class PathHints
             HintTint tint = eased == HpBand.Low ? HintTint.Red : eased == HpBand.Risky ? HintTint.Yellow : HintTint.None;
             return new EliteHint(id, rest, WayAround(nodes, entries, id), band, eased, gap, tint);
         }).ToList();
-        (int most, _, List<string> path) = BestRoute(nodes, entries);
+        (int most, int mostRests, List<string> path) = BestRoute(nodes, entries);
         List<string> Whole(List<string> ahead) => current != null && nodes.ContainsKey(current) && ahead.Count > 0
             ? [current, .. ahead]
             : ahead;
@@ -168,14 +177,19 @@ public static class PathHints
         // The aggressive route is drawn only where it differs from the moderate one.
         List<string> route = path.SequenceEqual(moderate.Path) ? [] : Whole(path);
         int forks = RestForks(nodes, Whole(path));
-        string words = Words(elites, hp, maxHp, most, forks);
+        string words = Words(elites, hp, maxHp, most, forks, mostRests, IsDangerous(nodes, path, band));
         if (elites.Count > 0)
-            words += "\n" + string.Format(ModerateLine, moderate.Elites, moderate.Rests);
+            words += "\n" + string.Format(ModerateLine, moderate.Elites, moderate.Rests,
+                Safety(IsDangerous(nodes, moderate.Path, band)));
         List<string> shop = gold >= ShopGold ? ShopRoute(nodes, entries, band, moderate.Path, gold) : [];
+        int shopElites = shop.Count(id => nodes[id].Kind == HintKind.Elite);
+        int shopRests = shop.Count(id => nodes[id].Kind == HintKind.Rest);
+        bool shopRisky = IsDangerous(nodes, shop, band);
         if (shop.Count == 1) words += "\n" + string.Format(ShopNext, gold);
-        else if (shop.Count > 1) words += "\n" + string.Format(ShopLine, gold, shop.Count);
+        else if (shop.Count > 1)
+            words += "\n" + string.Format(ShopLine, gold, shop.Count, shopElites, shopRests, Safety(shopRisky));
         return new HintResult(elites, words, most, route, moderate.Elites, moderate.Rests, Whole(moderate.Path),
-            forks, Whole(shop));
+            forks, Whole(shop), shopElites, shopRests, shopRisky);
     }
 
     /// <summary>How many steps farther than the nearest shop a shop may be and still be picked, when the way to it
@@ -483,7 +497,8 @@ public static class PathHints
         return forks;
     }
 
-    private static string Words(List<EliteHint> elites, int hp, int maxHp, int most, int forks)
+    private static string Words(List<EliteHint> elites, int hp, int maxHp, int most, int forks, int mostRests,
+        bool mostRisky)
     {
         if (elites.Count == 0) return NoElites;
         List<string> lines = [];
@@ -499,7 +514,7 @@ public static class PathHints
         else if (stuck > 1) lines.Add(string.Format(UnavoidableLine, stuck));
         // With nothing to warn about, the route line still says how many elites the worst route holds.
         if (lines.Count == 0) lines.Add(AllClear);
-        lines.Add(string.Format(MostLine, most));
+        lines.Add(string.Format(MostLine, most, mostRests, Safety(mostRisky)));
         lines.Add(string.Format(ForkLine, forks));
         return string.Join("\n", lines);
     }

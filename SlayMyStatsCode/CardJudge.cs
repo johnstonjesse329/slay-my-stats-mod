@@ -291,6 +291,7 @@ public static class CardJudge
                 table != null && Synergy.NoPayoff(table, item, held, PickReasons.Shiv),
                 PickReasons.LateCommon(card.Rarity == "Common", floor),
                 PickReasons.FreePower(card.Is("Power"), card.Has("Sly"), fed),
+                PickReasons.AllyBlock.Contains(id) ||
                 table != null && (Synergy.StarStarved(table, item, held, card.StarCost, SolveLists.StarsPerMaker) ||
                     Synergy.FocusEarly(table, item, held, SolveLists.FocusCommitted) ||
                     Synergy.SadnessStarved(table, item, held, SolveLists.SadnessPayoffMakers) ||
