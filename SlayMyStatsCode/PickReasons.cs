@@ -402,6 +402,19 @@ public sealed class SolveLists
         }
     }
 
+    /// <summary>Cho Ki gains Block and re-applies the Stretch the player already had (ChoKi.cs): the payoff of the
+    /// Stretch cards, not a source. It fills the Block need only when the deck or relics already give Stretch
+    ///.</summary>
+    public const string ChoKi = "CARD.CHO_KI";
+
+    /// <summary>What gives the player Stretch (PowerCmd.Apply&lt;StretchPower&gt; in the game's code).</summary>
+    public static readonly HashSet<string> StretchGivers =
+        ["CARD.DEEP_STRETCH", "CARD.BOUNCE", "CARD.BLOSSOM_SHOT", "CARD.HIDDEN_ROOTS", "RELIC.EXERCISE_MAT"];
+
+    /// <summary>True when a held card or relic gives the player Stretch.</summary>
+    public static bool GivesStretch(IEnumerable<string> deck, IEnumerable<string> relics) =>
+        deck.Concat(relics).Any(StretchGivers.Contains);
+
     /// <summary>True when the card is on a need list (energy too), whether or not that need is open.</summary>
     public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount or Kill or Fetch or Cleanse or SingleStack) && list.Value.Contains(card));
 
@@ -409,7 +422,7 @@ public sealed class SolveLists
     /// <param name="character">"REGENT" or "CHARACTER.REGENT". Stars are only the Regent's.</param>
     /// <param name="act">1 to 3.</param>
     /// <param name="deck">Every card, copies included.</param>
-    /// <param name="relics">Not used: relics don't count toward a target.</param>
+    /// <param name="relics">Don't count toward a target; read only for a Stretch source (<see cref="ChoKi"/>).</param>
     /// <param name="starShort">The deck is short on Stars for its Star-cost cards (<see cref="Synergy.StarShort"/>):
     /// the Stars need stays open past its target.</param>
     /// <param name="addedAttacks">The deck's early damage cards beyond the Basic ones (<see cref="CountsAsEarlyDamage"/>);
@@ -423,6 +436,7 @@ public sealed class SolveLists
                                  _cards[gap].Contains(card) && act >= need.FirstAct && act <= need.LastAct &&
                                  (Held(gap, cards) < need.Target || (gap == "stars" && starShort)))
             .ToList();
+        if (card == ChoKi && !GivesStretch(cards, relics)) open.Remove("block");
         if (_cards[Multi].Contains(card) && Held(Multi, cards) < MultiTarget[Math.Clamp(act, 1, 3) - 1])
             open.Add(Multi);
         if (act == 1 && _cards[Attack].Contains(card) &&
@@ -761,6 +775,7 @@ public static class PickReasons
         ["CARD.ALCHEMIZE"] = "a free potion every fight",
         ["CARD.DARK_SHACKLES"] = "shuts down a big multi-hit attack",
         ["CARD.WHITE_NOISE"] = "a free Power every fight",
+        ["CARD.MYTHIC_FORM"] = "great in any deck, costly",
     };
     /// <summary>Cards that are situational in any deck, each with its own line; always yellow, a third copy gets no
     /// ones named so far. Restlessness has its own rule (<see cref="Situational"/>).</summary>
