@@ -419,6 +419,14 @@ public sealed class SolveLists
     public static bool GivesStretch(IEnumerable<string> deck, IEnumerable<string> relics) =>
         deck.Concat(relics).Any(StretchGivers.Contains);
 
+    /// <summary>Unceasing Top draws a card whenever the hand empties (AfterHandEmptied in UnceasingTop.cs), so the deck
+    /// needs no more card draw: the one relic that closes a need on its own, against the rule in <see cref="Covered"/>
+    ///.</summary>
+    public const string UnceasingTop = "RELIC.UNCEASING_TOP";
+
+    /// <summary>True when a held relic gives all the card draw the deck needs.</summary>
+    public static bool DrawCovered(IEnumerable<string> relics) => relics.Contains(UnceasingTop);
+
     /// <summary>True when the card is on a need list (energy too), whether or not that need is open.</summary>
     public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount or Kill or Fetch or Cleanse or SingleStack) && list.Value.Contains(card));
 
@@ -441,6 +449,7 @@ public sealed class SolveLists
                                  (Held(gap, cards) < need.Target || (gap == "stars" && starShort)))
             .ToList();
         if (card == ChoKi && !GivesStretch(cards, relics)) open.Remove("block");
+        if (DrawCovered(relics)) open.Remove("draw");
         if (_cards[Multi].Contains(card) && Held(Multi, cards) < MultiTarget[Math.Clamp(act, 1, 3) - 1])
             open.Add(Multi);
         if (act == 1 && _cards[Attack].Contains(card) &&
@@ -1358,6 +1367,17 @@ public static class PickReasons
     public const string AlreadyScalesLine = "you already scale with Rupture";
     public static CardReasons? AlreadyScales(string name, string id, bool ruptureHeld) =>
         id == Inflame && ruptureHeld ? new(name, [], [], PickState.AlwaysGood, AlreadyScalesLine) : null;
+    // Draft rule and lines.
+    // Draft rule: a good Block card is any deck card
+    // past the starters that gains Block or keeps adding it (Shrug It Off, Stone Armor), every copy counted. With 1 Body
+    // Slam is yellow, with none it gets no mark.
+    public const string BodySlam = "CARD.BODY_SLAM";
+    public const int GoodBlockNeeded = 2;
+    public const string OneGoodBlockLine = "only 1 good Block card in your deck", NoGoodBlockLine = "no good Block cards in your deck yet";
+    public static CardReasons? FewGoodBlock(string name, string id, int goodBlock) =>
+        id != BodySlam || goodBlock >= GoodBlockNeeded ? null
+        : goodBlock == 1 ? new(name, [], [], PickState.AlwaysGood, OneGoodBlockLine)
+        : new(name, [], [], PickState.FewCostly, NoGoodBlockLine);
     public const string BlockScalingKey = "block scaling";
     public const string Hellraiser = "CARD.HELLRAISER", StrikeKey = "Strike cards";
     public const int HellraiserStrikes = 4;
