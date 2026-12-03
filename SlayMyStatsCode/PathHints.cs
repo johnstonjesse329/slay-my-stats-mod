@@ -33,7 +33,9 @@ public sealed record EliteHint(string Id, bool RestBefore, bool WayAround, HpBan
 /// the most elites that is not dangerous (see <see cref="PathHints.Step"/>), always given when the map has a route.</param>
 /// <param name="RestForks">The steps on the red route where another way on is a rest site.</param>
 /// <param name="ShopRoute">The way to the nearest shop, laid out as <paramref name="Route"/> is and ending at the
-/// shop. Empty unless gold is at least <see cref="PathHints.ShopGold"/> and a shop is still ahead.</param>
+/// shop. From <see cref="PathHints.TwoShopGold"/> it runs through 2 shops when a safe way does, ending at the second.
+/// Below <see cref="PathHints.ShopGold"/> it is empty, except in act 3, where it is a safe way to a last shop (one with
+/// no shop after it) if there is one. Empty when no shop is still ahead.</param>
 /// <param name="ShopElites">The elites on the way to the shop.</param>
 /// <param name="ShopRests">The rest sites on the way to the shop.</param>
 /// <param name="ShopRisky">True when a step on the way to the shop is dangerous (<see cref="PathHints.Step"/>).</param>
@@ -181,15 +183,85 @@ public static class PathHints
         if (elites.Count > 0)
             words += "\n" + string.Format(ModerateLine, moderate.Elites, moderate.Rests,
                 Safety(IsDangerous(nodes, moderate.Path, band)));
-        List<string> shop = gold >= ShopGold ? ShopRoute(nodes, entries, band, moderate.Path, gold) : [];
+        List<string> shop = [];
+        string shopLine = ShopLine;
+        if (gold >= TwoShopGold && TwoShopRoute(nodes, entries, band, moderate.Path) is { } two)
+            (shop, shopLine) = (two, TwoShopLine);
+        else if (gold >= ShopGold) shop = ShopRoute(nodes, entries, band, moderate.Path, gold);
+        else if (act >= 3 && LastShopRoute(nodes, entries, band, moderate.Path) is { } last)
+            (shop, shopLine) = (last, LastShopLine);
         int shopElites = shop.Count(id => nodes[id].Kind == HintKind.Elite);
         int shopRests = shop.Count(id => nodes[id].Kind == HintKind.Rest);
         bool shopRisky = IsDangerous(nodes, shop, band);
         if (shop.Count == 1) words += "\n" + string.Format(ShopNext, gold);
-        else if (shop.Count > 1)
-            words += "\n" + string.Format(ShopLine, gold, shop.Count, shopElites, shopRests, Safety(shopRisky));
+        else if (shop.Count > 0)
+            words += "\n" + string.Format(shopLine, gold, shop.Count, shopElites, shopRests, Safety(shopRisky));
         return new HintResult(elites, words, most, route, moderate.Elites, moderate.Rests, Whole(moderate.Path),
             forks, Whole(shop), shopElites, shopRests, shopRisky);
+    }
+
+    /// <summary>At this much gold or more the hints prefer a way through 2 shops, if one is not dangerous (owner,
+    /// 2026-12-02: "If you have 500 or more gold, prefer 2 shops if safe").</summary>
+    public const int TwoShopGold = 500;
+
+    /// <summary>Draft wording, for the owner to approve.</summary>
+    public const string TwoShopLine = "[gold]Gold[/gold] route: 2 shops in {1} steps for {0} gold, {2} elites (rest sites: {3}), {4}";
+    public const string LastShopLine = "[gold]Gold[/gold] route: last shop in {1} steps for {0} gold, {2} elites (rest sites: {3}), {4}";
+
+    /// <summary>A way from an entry point through 2 shops, ending at the second; null when every such way is
+    /// dangerous (<see cref="Step"/>) or no 2 shops lie on one way.</summary>
+    private static List<string>? TwoShopRoute(Dictionary<string, HintNode> nodes, List<string> entries, HpBand band,
+        IReadOnlyList<string> eliteRoute) =>
+        SafeWay(nodes, entries, band, eliteRoute, (id, shops) => shops == 2);
+
+    /// <summary>In act 3 below <see cref="ShopGold"/>: a way to a last shop, one with no shop after it, so the gold
+    /// picked up on the way gets spent before the boss (owner, 2026-12-02: "If in act 3, and under 200 prefer the
+    /// last shop if safe"). Null when every such way is dangerous or no shop is left ahead.</summary>
+    private static List<string>? LastShopRoute(Dictionary<string, HintNode> nodes, List<string> entries, HpBand band,
+        IReadOnlyList<string> eliteRoute)
+    {
+        Dictionary<string, bool> shopAfter = [];
+        bool ShopAfter(string id)
+        {
+            if (shopAfter.TryGetValue(id, out bool known)) return known;
+            shopAfter[id] = false; // a loop in a map that should have none ends here
+            return shopAfter[id] = nodes[id].Children.Where(nodes.ContainsKey)
+                .Any(c => nodes[c].Kind == HintKind.Shop || ShopAfter(c));
+        }
+        return SafeWay(nodes, entries, band, eliteRoute,
+            (id, _) => nodes[id].Kind == HintKind.Shop && !ShopAfter(id));
+    }
+
+    /// <summary>Every way from an entry point to the first point where <paramref name="end"/> holds (given the point
+    /// and the shops so far, that point included), the dangerous ones left out; of the rest, the one that follows
+    /// <paramref name="eliteRoute"/> the longest from the start, then the fewest steps, then fewer elites, then fewer
+    /// fights. Null when none is left.</summary>
+    private static List<string>? SafeWay(Dictionary<string, HintNode> nodes, List<string> entries, HpBand band,
+        IReadOnlyList<string> eliteRoute, Func<string, int, bool> end)
+    {
+        List<List<string>> ways = [];
+        List<string> trail = [];
+        void Walk(string id, int shops)
+        {
+            if (!nodes.TryGetValue(id, out HintNode? node) || trail.Contains(id)) return;
+            trail.Add(id);
+            shops += node.Kind == HintKind.Shop ? 1 : 0;
+            if (end(id, shops)) ways.Add([.. trail]);
+            else foreach (string child in node.Children) Walk(child, shops);
+            trail.RemoveAt(trail.Count - 1);
+        }
+        foreach (string entry in entries) Walk(entry, 0);
+        int Shared(List<string> way)
+        {
+            int n = 0;
+            while (n < way.Count && n < eliteRoute.Count && way[n] == eliteRoute[n]) n++;
+            return n;
+        }
+        int Count(List<string> way, HintKind kind) => way.Count(id => nodes[id].Kind == kind);
+        return ways.Where(w => !IsDangerous(nodes, w, band))
+            .OrderByDescending(Shared).ThenBy(w => w.Count)
+            .ThenBy(w => Count(w, HintKind.Elite)).ThenBy(w => Count(w, HintKind.Fight))
+            .FirstOrDefault();
     }
 
     /// <summary>How many steps farther than the nearest shop a shop may be and still be picked, when the way to it
