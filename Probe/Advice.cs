@@ -1338,6 +1338,21 @@ public static class Advice
             !PickReasons.GrowsPerHpLoss(false, true, true) && PickReasons.MultiHit(true, false, 0, true) && !PickReasons.MultiHit(true, false, 0));
         Check("tear asunder: CalculatedHits alone (Barrage's kind) is not covered by this rule", !PickReasons.MultiHit(true, false, 0, PickReasons.GrowsPerHpLoss(true, true, false)));
 
+        CardReasons Kind(string n, PickState st) => new(n, st == PickState.PaysOff ? ["X"] : [], st == PickState.Need ? ["block"] : [], st, "d");
+        string Kinds(params PickState[] states) => string.Join(",", PickReasons.OneKind(states.Select((st, i) => Kind("C" + i, st)).ToList()).Select(c => c.State));
+        Check("one kind: with a green card on offer the yellow ones lose their mark, red and the unmarked lines stay",
+            Kinds(PickState.Need, PickState.BarelyFed, PickState.TooLate) == "Need,Plain,TooLate" &&
+            Kinds(PickState.PaysOff, PickState.AlwaysGood, PickState.EnoughBlock) == "PaysOff,Plain,EnoughBlock" &&
+            Kinds(PickState.Strong, PickState.SecondCopy, PickState.FewCostly) == "Strong,Plain,FewCostly");
+        Check("one kind: only the strongest kind of green stays (fed by the deck's count, then a need, then a link); ties stay",
+            Kinds(PickState.Strong, PickState.Need, PickState.PaysOff) == "Strong,Plain,Plain" &&
+            Kinds(PickState.PaysOff, PickState.Need, PickState.Need) == "Plain,Need,Need" &&
+            Kinds(PickState.ThinStrong, PickState.Strong, PickState.Need) == "ThinStrong,Strong,Plain" &&
+            Kinds(PickState.PaysOff, PickState.PaysOff, PickState.Plain) == "PaysOff,PaysOff,Plain");
+        Check("one kind: with nothing green, yellow marks stay as they are and a dropped card has no line",
+            Kinds(PickState.BarelyFed, PickState.AlwaysGood, PickState.TooLate) == "BarelyFed,AlwaysGood,TooLate" &&
+            PickReasons.Words(PickReasons.OneKind([Kind("A", PickState.Need), Kind("B", PickState.BarelyFed), Kind("C", PickState.PaysOff)])) ==
+            PickReasons.Words([Kind("A", PickState.Need)]));
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
         return ok ? 0 : 1;
     }
