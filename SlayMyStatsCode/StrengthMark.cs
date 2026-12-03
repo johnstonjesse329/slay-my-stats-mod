@@ -231,6 +231,11 @@ public static class StrengthMarkPatch
         {
             cells.AddRange(ComparisonRow(Name(f.Encounter), f.Taken, f.WinTaken, f.Turns, f.WinTurns));
         }
+        // The fight the run was lost in, after the ones counted; not in the act total.
+        if (strength.Lost is { } l)
+            cells.AddRange(double.IsNaN(l.WinTaken)
+                ? Row($"{Name(l.Encounter)} {LostTag}", Whole(l.Taken), Whole(l.Turns))
+                : ComparisonRow($"{Name(l.Encounter)} {LostTag}", l.Taken, l.WinTaken, l.Turns, l.WinTurns));
         cells.AddRange(TotalRow("Act total", act));
 
         IEnumerable<string> acts = strength.Earlier.Append(act).Select(a => ActLine(a.Act, a.Verdict));
@@ -278,6 +283,9 @@ public static class StrengthMarkPatch
         SectionGap + $"[gold]Run choices[/gold]\nElites {Blue(Whole(choices.Elites))} · " +
         $"Rest {Blue(Whole(choices.Rested))} · Smith {Blue(Whole(choices.Smithed))} · " +
         $"Remove {Blue(Whole(choices.Removed))} · Rewards skipped {Blue(Whole(choices.SkippedRewardFloors))}";
+
+    // Owner approved, 2026-12-02.
+    private const string LostTag = "[red](lost)[/red]";
 
     private static List<string> ComparisonRow(string name, double taken, double avgTaken, double turns, double avgTurns) =>
         Row(name, Comparison(taken, avgTaken), Comparison(turns, avgTurns));

@@ -37,6 +37,9 @@ namespace SlayMyStats.Probe;
 ///       (folder in the SMST_CARD_SOURCE environment variable, else the sibling dashboard repo's pck_recover_full).
 ///       --any replays every solo standard run, won or lost, whatever the ruler rates it.
 ///
+///   SlayMyStatsProbe strength <pack.json.gz> <file.run>
+///       The stats tip's fight rows for that run's last act, solo: counted fights, then the fight it was lost in.
+///
 ///   SlayMyStatsProbe ticket
 ///       Ask Steam for a ticket and say whether one came back. Sends nothing anywhere.
 ///
@@ -68,6 +71,7 @@ public static class Program
         if (args is ["configedit"]) return ConfigEdit();
 
         if (args is ["ruler", var fixture]) return Stats.Parity(fixture);
+        if (args is ["strength", var sPack, var sRun]) return Stats.Show(sPack, sRun);
 
         if (args is ["stats"]) return await Stats.SelfTest();
         if (args is ["pathhints"]) return PathHintsTest.SelfTest();
