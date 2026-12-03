@@ -12,6 +12,23 @@ namespace SlayMyStats.Probe;
 /// <summary>The in-game stats pieces, without the game.</summary>
 public static class Stats
 {
+    /// <summary>Prints the stats tip's fight rows for a run's last act, as the local (first) player.</summary>
+    public static int Show(string packFile, string runFile)
+    {
+        using GZipStream zip = new(File.OpenRead(packFile), CompressionMode.Decompress);
+        RulerData? demand = JsonSerializer.Deserialize<PackData>(zip)?.Ruler;
+        RunRecord? run = JsonSerializer.Deserialize<RunRecord>(File.ReadAllText(runFile));
+        if (demand == null || run == null) { Console.WriteLine("FAIL the pack's ruler or the run did not load"); return 1; }
+        if (Strength.Of(run, demand, (run.Acts?.Count ?? 1) - 1, 0) is not { } s) { Console.WriteLine("no reading"); return 0; }
+        Console.WriteLine($"act {s.Current.Act + 1}, {s.Current.Verdict}");
+        foreach (FightLine f in s.Fights)
+            Console.WriteLine($"  {f.Encounter}: taken {f.Taken} / {f.WinTaken:0}, turns {f.Turns} / {f.WinTurns:0}");
+        Console.WriteLine(s.Lost is { } l
+            ? $"  lost: {l.Encounter}: taken {l.Taken} / {l.WinTaken:0}, turns {l.Turns} / {l.WinTurns:0}"
+            : "  lost: none");
+        return 0;
+    }
+
     /// <summary>Reads every run in a file written by the site repo's tools/power_curve/ruler_fixture.py and fails
     /// unless Ruler reads what the site's Python did.</summary>
     public static int Parity(string file)
@@ -195,9 +212,9 @@ public static class Stats
             Encounters = new() { ["E"] = new() { Tiers = [new Line { Turns = 4, Taken = 10 }], Pool = [40] } },
             Cuts = new() { Acts = [], Run = new() { Guard = [0.8, 1.2], Pace = [0.8, 1.2] } },
         };
-        RunRecord Played(int fights) => new()
+        RunRecord Played(int fights, bool lost = false) => new()
         {
-            InProgress = true,
+            InProgress = !lost,
             Players = [new RunPlayer()],
             Acts = [Enumerable.Repeat(new RunPoint
             {
@@ -213,6 +230,10 @@ public static class Stats
             Strength.Of(Played(3), ruler, 0, 0) is { Current.Verdict: Ruler.Ahead, Fights.Count: 3, Earlier.Count: 0 });
         Check("strength: a new act keeps the last reading until its first fight",
             Strength.Of(Played(3), ruler, 1, 0) is { Current.Act: 0, Earlier.Count: 0 });
+        RunRecord lostRun = Played(3, lost: true);
+        Check("strength: the fight the run was lost in is listed apart, not counted",
+            Strength.Of(lostRun, ruler, 0, 0) is { Fights.Count: 2, Lost: { Encounter: "E", WinTurns: 4 } } &&
+            Strength.Of(Played(3), ruler, 0, 0) is { Lost: null });
 
         JsonObject links = JsonNode.Parse("""
             {"basic":["STRIKE","BASH"],
