@@ -23,6 +23,9 @@ namespace SlayMyStats.Probe;
 ///   SlayMyStatsProbe help
 ///       Self-test of the help log (HelpLog), what the question mark asks are recorded as. Needs no game or Steam.
 ///
+///   SlayMyStatsProbe shop
+///       Self-test of the shop's card removal advice (ShopRules). Needs no game or Steam.
+///
 ///   SlayMyStatsProbe pathhints
 ///   SlayMyStatsProbe advice [<solves.json>]
 ///       Self-test of the card suggestions words (PickReasons); with a file, checks it loads and counts its lists.
@@ -75,6 +78,7 @@ public static class Program
 
         if (args is ["stats"]) return await Stats.SelfTest();
         if (args is ["pathhints"]) return PathHintsTest.SelfTest();
+        if (args is ["shop"]) return ShopTest.SelfTest();
         if (args is ["help"]) return HelpTest.SelfTest();
         if (args is ["replay", var rSolves, var rSynergy, var rCards, var rPack, var rOut, .. var rFolders])
             return Replay.Run(rSolves, rSynergy, rCards, rPack, rOut, rFolders.Where(f => f != "--any").ToList(),
