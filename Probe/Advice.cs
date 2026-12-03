@@ -209,6 +209,24 @@ public static class Advice
             PickReasons.Judge("A", ["y"], [], false, false, false, true, 3, dicey: "d") is { State: PickState.BarelyFed, Detail: "d" } &&
             PickReasons.Judge("A", [], [], false, true, false, true, 3, dicey: "d").State == PickState.Plain &&
             !Synergy.FocusEarly(defect, RC("DEFRAG"), [], 4) && !Synergy.FocusEarly(defect, RC("ZAP"), [], 4));
+        JsonObject sad = JsonNode.Parse("""
+            {"synergy":{"cards":{"CARD.JEST":[["sadness"],[]],"CARD.MOURNING_BLOW":[["sadness"],["sadness"]],
+                                 "CARD.RUMMAGE":[["sadness"],[]],"CARD.PUNCH_OF_JOY":[[],["sadness"]],
+                                 "CARD.GROWTH":[[],["sadness"]],"CARD.OPTIMISM":[[],["sadness"]],
+                                 "CARD.ANGUISH":[[],["sadness"]]},
+                        "relics":{}}}
+            """)!.AsObject();
+        SynergyItem Sd(string id) => new("CARD." + id, id.ToLowerInvariant());
+        List<SynergyItem> twoMakersTwoRemovers = [Sd("JEST"), Sd("MOURNING_BLOW"), Sd("PUNCH_OF_JOY"), Sd("GROWTH")];
+        Check("sadness: a remover needs more makers than removers held, a payoff needs 3 makers (owner, 2026-12-02)",
+            SolveLists.SadnessPayoffMakers == 3 &&
+            Synergy.SadnessStarved(sad, Sd("OPTIMISM"), twoMakersTwoRemovers, 3) &&
+            !Synergy.SadnessStarved(sad, Sd("OPTIMISM"), [.. twoMakersTwoRemovers, Sd("RUMMAGE")], 3) &&
+            !Synergy.SadnessStarved(sad, Sd("OPTIMISM"), [Sd("JEST")], 3) &&
+            Synergy.SadnessStarved(sad, Sd("OPTIMISM"), [], 3) &&
+            Synergy.SadnessStarved(sad, Sd("ANGUISH"), twoMakersTwoRemovers, 3) &&
+            !Synergy.SadnessStarved(sad, Sd("ANGUISH"), [Sd("JEST"), Sd("JEST"), Sd("RUMMAGE")], 3) &&
+            !Synergy.SadnessStarved(sad, Sd("JEST"), [], 3) && !Synergy.SadnessStarved(sad, Sd("RUMMAGE"), [], 3));
         Check("stars: a Star-cost card is starved once Star-cost cards outnumber Star makers, relics counted",
             Synergy.StarStarved(regent, RC("SMITH"), [RC("FALL"), RC("GAMMA"), RC("VEN"), right]) &&
             !Synergy.StarStarved(regent, RC("GAMMA"), [RC("FALL"), RC("VEN"), right]) &&
@@ -310,7 +328,10 @@ public static class Advice
         Check("stacking scaler: Stone Armor is green as a first, second and third copy, over the Block surplus; a plain Block card is still EnoughBlock",
             Plating(false, false, true) is { Green: true, State: PickState.Strong } &&
             Plating(true, false, true).Green && Plating(true, true, true) is { Green: true, Detail: PickReasons.StackingLine } &&
-            PickReasons.StackingScalers.SetEquals(["CARD.STONE_ARMOR", "CARD.ETERNAL_ARMOR", "CARD.NEUTRON_AEGIS"]) &&
+            PickReasons.StackingScalers.SetEquals(["CARD.STONE_ARMOR", "CARD.ETERNAL_ARMOR", "CARD.NEUTRON_AEGIS", "CARD.HIDDEN_ROOTS"]) &&
+            PickReasons.StackingLineOf("CARD.HIDDEN_ROOTS") == PickReasons.StretchStackingLine &&
+            PickReasons.StackingLineOf("CARD.STONE_ARMOR") == PickReasons.StackingLine &&
+            PickReasons.StackingLineOf("CARD.DEFEND") == null &&
             PickReasons.Judge("Defend", [], [], false, true, false, true, 2, enoughBlock: "e").State == PickState.EnoughBlock &&
             PickReasons.Judge("Defend", [], [], false, true, false, true, 2, manyCopies: true, enoughBlock: "e").State == PickState.Plain);
         Check("orb kinds: Compile Driver is green at any floor with 3 kinds of Orb, by its count",
@@ -504,7 +525,7 @@ public static class Advice
             BladeUnfed("PARRY") && !BladeUnfed("PARRY", Card("REFINE")) && !BladeUnfed("EDGE") && !BladeUnfed("REFINE") &&
             Synergy.Feeders(blade, Card("PARRY"), [], PickReasons.Boost, PickReasons.NotALink) == 0 &&
             Synergy.Feeders(blade, Card("PARRY"), [Card("REFINE")], PickReasons.Boost, PickReasons.NotALink) == 1);
-        // Aim and impale: every Fool deck starts with both, so they feed nothing and starters name no link; Quiver
+        // Aim and impale: Song Bow's Aim alone feeds no Shot, but a new card names the starters it links with; Quiver
         // (Arrows, no dislodge) also lodges Arrows and spends Aim.
         JsonObject arrows = JsonNode.Parse("""
             {"basic":["FSHOT"],
@@ -518,13 +539,16 @@ public static class Advice
             Synergy.Of(arrows, "X", Card(id), owned, PickReasons.NotALink)?.Wants.Concat(
                 Synergy.Of(arrows, "X", Card(id), owned, PickReasons.NotALink)!.Gives).SelectMany(l => l.Names)
                 .Distinct().Order().ToList() ?? [];
-        Check("arrows: Song Bow's Aim feeds no Shot, Arrows still do; starters name no Aim or impale link",
+        Check("arrows: Song Bow's Aim feeds no Shot, Arrows still do; a new card names starters' Aim and impale",
             Synergy.Unfed(arrows, Card("QSHOT"), [bow, Card("FSHOT")], PickReasons.Boost, PickReasons.NotALink) &&
             !Synergy.Unfed(arrows, Card("QSHOT"), [Card("QUIVER")], PickReasons.Boost, PickReasons.NotALink) &&
             !Synergy.Unfed(arrows, Card("NAIL"), [], PickReasons.Boost, PickReasons.NotALink) &&
-            Named("QSHOT", bow, Card("FSHOT")).Count == 0 && string.Join(",", Named("QSHOT", Card("BRACE"))) == "brace");
+            string.Join(",", Named("QSHOT", bow, Card("FSHOT"))) == "bow" &&
+            string.Join(",", Named("NAIL", Card("FSHOT"))) == "fshot" &&
+            string.Join(",", Named("BRACE", Card("FSHOT"))) == "fshot" &&
+            Named("FSHOT", Card("FSHOT"), bow) is ["bow"]);
         Check("arrows: Quiver pairs with Aim and impale cards, a dislodge card does not lodge",
-            string.Join(",", Named("QUIVER", Card("NAIL"), Card("BRACE"), Card("FSHOT"), bow)) == "brace,fshot,nail" &&
+            string.Join(",", Named("QUIVER", Card("NAIL"), Card("BRACE"), Card("FSHOT"), bow)) == "bow,brace,fshot,nail" &&
             !Named("WREST", Card("NAIL")).Contains("nail"));
         Check("x-cost: Brace needs one energy card, other X cards three",
             !lists.XStarved(true, ["PYRE"], [], "CARD.BRACE") &&

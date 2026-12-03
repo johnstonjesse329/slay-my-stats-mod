@@ -35,14 +35,14 @@ public sealed record Synergy(
         List<(SynergyItem Item, JsonArray? Row)> others =
             owned.Where(o => o.Id != item.Id).Select(o => (o, Row(table, o))).ToList();
 
-        // Every deck starts with its starter cards, so a link between starters only says nothing.
+        // Every deck starts with its starter cards, so a link between starters only says nothing. A new card's link to
+        // a starter does count: Song Bow's Aim and Foolish Shot's impale (owner, 2026-12-02: Wah Hammer "is foolish
+        // shot too -- any arrow shots").
         List<SynergyLink> Links(JsonArray? row, int mine, int theirs) => Strings(row?[mine])
             .Where(key => leaveOut?.Contains(key) != true)
             .Order(StringComparer.Ordinal)
             .Select(key => (Key: key, Matches: others.Where(o => Strings(o.Row?[theirs]).Contains(key))
-                .Select(o => o.Item).DistinctBy(o => o.Id)
-                .Where(m => !StarterKeys.Contains(key) || !(basic.Contains(m.Id) || StarterRelics.Contains(m.Id)))
-                .ToList()))
+                .Select(o => o.Item).DistinctBy(o => o.Id).ToList()))
             .Where(l => l.Matches.Count > 0 &&
                         !(basic.Contains(item.Id) && l.Matches.All(m => basic.Contains(m.Id))))
             .Select(l => new SynergyLink(Label(l.Key), l.Matches.Select(m => m.Name).ToList(), l.Key))
@@ -341,6 +341,26 @@ public sealed record Synergy(
         return makes.Any(Focus) && makes.Contains("exhaust");
     }
 
+    /// <summary>Cards that use up a Sadness in hand (exhaust or transform it): Optimism, Punch of Joy, Growth, Ecstasy.</summary>
+    public static readonly IReadOnlySet<string> SadnessRemovers =
+        new HashSet<string> { "CARD.OPTIMISM", "CARD.PUNCH_OF_JOY", "CARD.GROWTH", "CARD.ECSTASY" };
+
+    /// <summary>Cards that pay out for each Sadness created: Anguish, All Is Well.</summary>
+    public static readonly IReadOnlySet<string> SadnessPayoffs = new HashSet<string> { "CARD.ANGUISH", "CARD.ALL_IS_WELL" };
+
+    /// <summary>True when an offered Sadness card has too little Sadness behind it (owner, 2026-12-02, Optimism and
+    /// Anguish marked with Mourning Blow+ and Jest held beside Punch of Joy and Growth: "I have more than enough
+    /// sadness removal vs generators. Not enough sadness sources for anguish"): a remover while the owned cards
+    /// and relics that make Sadness are no more than the removers already held, a payoff while fewer than
+    /// <paramref name="payoffMakers"/> make it (3, owner, 2026-12-02: "Yes, 3 is right").</summary>
+    public static bool SadnessStarved(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned, int payoffMakers)
+    {
+        bool remover = SadnessRemovers.Contains(item.Id), payoff = SadnessPayoffs.Contains(item.Id);
+        if ((!remover && !payoff) || data["synergy"] is not { } table) return false;
+        int makers = owned.Count(o => Row(table, o) is { } other && Strings(other[Makes]).Contains("sadness"));
+        return remover ? makers <= owned.Count(o => SadnessRemovers.Contains(o.Id)) : makers < payoffMakers;
+    }
+
     /// <summary>How many owned cards and relics, the item aside, want Focus: the deck's Orb cards.</summary>
     public static int OrbCards(JsonObject data, SynergyItem item, IReadOnlyList<SynergyItem> owned)
     {
@@ -365,12 +385,6 @@ public sealed record Synergy(
         ? table["relics"]?[item.Id]
         : item.Roll != null ? table["cardRolls"]?[item.Id]?[$"{item.Id}.{item.Roll}"]?[item.Upgraded ? 1 : 0]
         : table["cardVariants"]?[item.Id]?[item.Upgraded ? 1 : 0] ?? table["cards"]?[item.Id]) as JsonArray);
-
-    /// <summary>Things every deck of a character starts with: a link to a starting card or relic through one of these
-    /// says nothing (owner, 2026-12-01: Song Bow's Aim and the starting Foolish Shot's Arrow are always there).</summary>
-    private static readonly HashSet<string> StarterKeys = ["aim", "impale"];
-
-    private static readonly HashSet<string> StarterRelics = ["RELIC.SONG_BOW"];
 
     private const string ArrowsKey = "arrows", Dislodge = "dislodge", Impale = "impale", Aim = "aim";
 
