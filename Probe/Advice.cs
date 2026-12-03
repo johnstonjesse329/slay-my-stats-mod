@@ -114,6 +114,12 @@ public static class Advice
         Check("needs: a relic never counts toward the target, listed or strong",
             Solved("INFLAME", deck: Many("INFLAME", 3), relics: ["VAJRA"]) == "damage" &&
             Solved("PLATE", deck: Many("PLATE", 4), relics: ["SAI"]) == "block");
+        SolveLists stretch = SolveLists.Parse(Encoding.UTF8.GetBytes(file.Replace("\"PLATE\"]", "\"PLATE\",\"CARD.CHO_KI\"]")))!;
+        string ChoKi(string[]? deck = null, string[]? relics = null) =>
+            string.Join(",", stretch.Solved("FOOL", "CARD.CHO_KI", 1, deck ?? [], relics ?? []));
+        Check("needs: Cho Ki fills Block only when a card or relic already gives Stretch",
+            ChoKi() == "" && ChoKi(deck: ["PLATE"]) == "" && ChoKi(deck: ["CARD.DEEP_STRETCH"]) == "block" &&
+            ChoKi(relics: ["RELIC.EXERCISE_MAT"]) == "block" && ChoKi(deck: ["CARD.CHO_KI"]) == "");
         Check("needs: damage is live in act 1 only",
             Solved("INFLAME", 1) == "damage" && Solved("INFLAME", 2) == "" && Solved("INFLAME", 3) == "");
         Check("needs: block is live in every act",
@@ -261,6 +267,7 @@ public static class Advice
             PickReasons.Words([PickReasons.Detailed(PickReasons.Judge("A", [], [], false, false, false, false, 3, always: "why"), 0, 0, 0)])
                 .EndsWith("[gold]A[/gold]: why") &&
             PickReasons.AlwaysLine("CARD.WHITE_NOISE", 0, false) == "a free Power every fight" &&
+            PickReasons.AlwaysLine("CARD.MYTHIC_FORM", 0, false) == "great in any deck, costly" &&
             PickReasons.AlwaysLine(PickReasons.Supercritical, 2, false) == null &&
             PickReasons.AlwaysLine(PickReasons.Supercritical, 3, false) == "3 of your cards cost 2 or more" &&
             PickReasons.AlwaysLine(PickReasons.Supercritical, 0, true) == PickReasons.XCostLine &&

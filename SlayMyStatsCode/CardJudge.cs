@@ -218,7 +218,12 @@ public static class CardJudge
                     PickReasons.GrowsPerHpLoss(card.Is("Attack"), card.HasVar("CalculatedHits"), card.HasVar("Repeat")));
             IReadOnlyList<string> needs = solves?.Solved(character, id, act, deck, relics,
                 table != null && Synergy.StarShort(table, held), addedAttacks) ?? [];
-            if (SolveLists.NeedsPlainBlock(card.GainsBlock, addedBlock)) needs = [.. needs, SolveLists.PlainBlock];
+            // Cho Ki follows Stretch alone (owner, 2026-12-02: "Stays green when you have stretch"): with a Stretch
+            // source it is green however few cards feed it, without one its own 8 Block earns no Block mark.
+            bool choKi = id == SolveLists.ChoKi;
+            bool stretched = choKi && SolveLists.GivesStretch(deck, relics);
+            if (choKi && !stretched) { }
+            else if (SolveLists.NeedsPlainBlock(card.GainsBlock, addedBlock)) needs = [.. needs, SolveLists.PlainBlock];
             else if (SolveLists.NeedsMoreBlock(card.GainsBlock, blockCards)) needs = [.. needs, SolveLists.FewBlock];
             else if (card.GainsBlock && SolveLists.WeakBlock(recent)) needs = [.. needs, SolveLists.HurtKey(recent!)];
             // Damage taken over fights that ran long asks for damage, not Block.
@@ -238,12 +243,13 @@ public static class CardJudge
             // (owner, 2026-12-02, Drum of Battle yellow with "only 1 card in your deck feeds it").
             int feedCards = table != null ? Synergy.FeederCards(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1;
             // Expect a Fight with enough cheap Attacks is fed by those, whatever the pair table counts.
-            bool standsAlone = AddsEnergyOrDraw(card, solves) != null ||
+            bool standsAlone = AddsEnergyOrDraw(card, solves) != null || stretched ||
                 (id == PickReasons.ExpectAFight && expectAttacks >= PickReasons.ExpectCheapAttacks);
             int feedCardsForMark = standsAlone ? -1 : feedCards;
             bool fedPayoff = links is { Wants.Count: > 0 } && feedCards >= PickReasons.FeedersNeeded(cards.Count);
             HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
             int fed = table != null ? Synergy.Feeders(table, item, held, PickReasons.Boost, PickReasons.NotALink) : -1;
+            if (stretched) fed = Math.Max(fed, PickReasons.FedSources);
             // A payoff that wants Block scaling names the real makers first (Powers that keep adding Block: Stone Armor x4)
             // and the cards that use the Block (Body Slam), without the plain Block cards (owner, 2026-12-02, Barricade:
             // "Easy pick for barricade here with 4 stone armors, big block cards on top of that, and a body slam").
