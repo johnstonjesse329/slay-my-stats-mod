@@ -83,6 +83,7 @@ public static class Program
         if (args is ["replay", var rSolves, var rSynergy, var rCards, var rPack, var rOut, .. var rFolders])
             return Replay.Run(rSolves, rSynergy, rCards, rPack, rOut, rFolders.Where(f => f != "--any").ToList(),
                 any: rFolders.Contains("--any"));
+        if (args is ["picks", var pModel, var pState, var pOut]) return Replay.Picks(pModel, pState, pOut);
         if (args is ["advice"]) return Advice.SelfTest();
         if (args is ["advice", var solves]) return Advice.Lists(solves);
         if (args is ["advice", var solveFile, var synergyFile, var who, var owned, var offered])

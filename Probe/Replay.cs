@@ -16,7 +16,8 @@ namespace SlayMyStats.Probe;
 public static class Replay
 {
     private sealed record Screen(string Run, string Character, int Ascension, int Act, int Floor,
-        IReadOnlyList<string> Offered, IReadOnlyList<PickState> States, IReadOnlyList<bool> Picked, bool SkipGood, IReadOnlyList<string> Why)
+        IReadOnlyList<string> Offered, IReadOnlyList<PickState> States, IReadOnlyList<bool> Picked, bool SkipGood, IReadOnlyList<string> Why,
+        JsonObject State)
     {
         public bool Took => Picked.Any(p => p);
         public bool AnyGreen => States.Any(Green);
@@ -80,7 +81,38 @@ public static class Replay
             .Concat(screens.Select(s => string.Join('\t', s.Run, ratings[s.Run], s.Character, s.Ascension, s.Act, s.Floor,
                 s.Agree ? "yes" : "NO", s.SkipGood ? "yes" : "",
                 string.Join(", ", s.Offered.Select((c, i) => $"{(s.Picked[i] ? "*" : "")}{c}={s.States[i]}")), string.Join(" ## ", s.Why)))));
+        File.WriteAllLines(outFile + ".state.jsonl", screens.Select(s =>
+        {
+            s.State["rating"] = ratings[s.Run];
+            return s.State.ToJsonString();
+        }));
         Console.WriteLine($"Every screen: {outFile}");
+        return 0;
+    }
+
+    /// <summary>Runs the downloaded pick model (<see cref="PickModel"/>) over every screen in a replay's state file and
+    /// writes its numbers, one screen per line (screen, skip, then one per offered card), for the parity check against
+    /// the Python that trained it.</summary>
+    public static int Picks(string modelFile, string stateFile, string outFile)
+    {
+        PickModel? model = PickModel.Parse(JsonNode.Parse(File.ReadAllText(modelFile)) as JsonObject);
+        if (model == null)
+        {
+            Console.WriteLine("FAIL the pick model did not load");
+            return 1;
+        }
+        int n = 0;
+        using StreamWriter writer = new(outFile);
+        foreach (string line in File.ReadLines(stateFile))
+        {
+            JsonObject s = JsonNode.Parse(line)!.AsObject();
+            PickCall call = model.Call((string)s["character"]!, (int)s["ascension"]!, (int)s["act"]!, (int)s["floor"]!,
+                s["deck"]!.AsArray().Select(c => ((string)c![0]!, (int)c[1]!)).ToList(),
+                s["offered"]!.AsArray().Select(c => ((string)c![0]!, (int)c[1]!)).ToList());
+            writer.WriteLine(string.Join('\t', new[] { n++.ToString(), call.Skip.ToString("F9", System.Globalization.CultureInfo.InvariantCulture) }
+                .Concat(call.Take.Select(p => p.ToString("F9", System.Globalization.CultureInfo.InvariantCulture)))));
+        }
+        Console.WriteLine($"{n} screens: {outFile}");
         return 0;
     }
 
@@ -166,7 +198,17 @@ public static class Replay
             screens.Add(new Screen(name, character, ascension, act, at, judged.Select(j => j.Name).ToList(),
                 judged.Select(j => j.State).ToList(), choices.Select(c => (bool)c!["was_picked"]!).ToList(),
                 PickReasons.SkipIsGood(act, judged),
-                judged.Select(j => string.Join(';', j.With) + "|" + string.Join(';', j.Solves) + "|" + j.Detail).ToList()));
+                judged.Select(j => string.Join(';', j.With) + "|" + string.Join(';', j.Solves) + "|" + j.Detail).ToList(),
+                // The screen as the game would know it: what the pick model reads (PickModel) and trains on.
+                new JsonObject
+                {
+                    ["run"] = name, ["character"] = character, ["ascension"] = ascension, ["act"] = act, ["floor"] = at,
+                    ["deck"] = new JsonArray(deck.Select(c => (JsonNode)new JsonArray(c.Id, c.Level)).ToArray()),
+                    ["offered"] = new JsonArray(offered.Select((c, i) =>
+                        (JsonNode)new JsonArray(c.Id, c.Level, (bool)choices[i]!["was_picked"]!)).ToArray()),
+                    ["states"] = new JsonArray(judged.Select(j => (JsonNode)j.State.ToString()).ToArray()),
+                    ["needs"] = new JsonArray(judged.Select(j => (JsonNode)string.Join(';', j.Solves)).ToArray()),
+                }));
         }
 
         // What is left is the deck the run began with. The log misses a change when a card added later is still
