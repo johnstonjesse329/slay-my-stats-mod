@@ -570,7 +570,7 @@ public static class Advice
             BladeUnfed("PARRY") && !BladeUnfed("PARRY", Card("REFINE")) && !BladeUnfed("EDGE") && !BladeUnfed("REFINE") &&
             Synergy.Feeders(blade, Card("PARRY"), [], PickReasons.Boost, PickReasons.NotALink) == 0 &&
             Synergy.Feeders(blade, Card("PARRY"), [Card("REFINE")], PickReasons.Boost, PickReasons.NotALink) == 1);
-        // Aim and impale: Song Bow's Aim alone feeds no Shot, but a new card names the starters it links with; Quiver
+        // Aim, impale and Arrows: every Fool fight starts with an Arrow, so no Shot waits on a feeder, but a new card names the starters it links with; Quiver
         // (Arrows, no dislodge) also lodges Arrows and spends Aim.
         JsonObject arrows = JsonNode.Parse("""
             {"basic":["FSHOT"],
@@ -584,9 +584,13 @@ public static class Advice
             Synergy.Of(arrows, "X", Card(id), owned, PickReasons.NotALink)?.Wants.Concat(
                 Synergy.Of(arrows, "X", Card(id), owned, PickReasons.NotALink)!.Gives).SelectMany(l => l.Names)
                 .Distinct().Order().ToList() ?? [];
-        Check("arrows: Song Bow's Aim feeds no Shot, Arrows still do; a new card names starters' Aim and impale",
-            Synergy.Unfed(arrows, Card("QSHOT"), [bow, Card("FSHOT")], PickReasons.Boost, PickReasons.NotALink) &&
+        Check("arrows: a Shot is never unfed (the starting Arrow), nor barely fed by Quiver; a new card names starters' Aim and impale",
+            !Synergy.Unfed(arrows, Card("QSHOT"), [bow, Card("FSHOT")], PickReasons.Boost, PickReasons.NotALink) &&
+            !Synergy.Unfed(arrows, Card("QSHOT"), [], PickReasons.Boost, PickReasons.NotALink) &&
             !Synergy.Unfed(arrows, Card("QSHOT"), [Card("QUIVER")], PickReasons.Boost, PickReasons.NotALink) &&
+            Synergy.Feeders(arrows, Card("QSHOT"), [Card("QUIVER")], PickReasons.Boost, PickReasons.NotALink) == -1 &&
+            !Synergy.IsPayoff(arrows, Card("QSHOT"), PickReasons.Boost, PickReasons.NotALink) &&
+            Synergy.Users(arrows, Card("QUIVER"), [Card("QSHOT")], PickReasons.Boost, PickReasons.NotALink) == 1 &&
             !Synergy.Unfed(arrows, Card("NAIL"), [], PickReasons.Boost, PickReasons.NotALink) &&
             string.Join(",", Named("QSHOT", bow, Card("FSHOT"))) == "bow" &&
             string.Join(",", Named("NAIL", Card("FSHOT"))) == "fshot" &&
