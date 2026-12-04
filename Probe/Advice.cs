@@ -120,6 +120,13 @@ public static class Advice
         Check("needs: Cho Ki fills Block only when a card or relic already gives Stretch",
             ChoKi() == "" && ChoKi(deck: ["PLATE"]) == "" && ChoKi(deck: ["CARD.DEEP_STRETCH"]) == "block" &&
             ChoKi(relics: ["RELIC.EXERCISE_MAT"]) == "block" && ChoKi(deck: ["CARD.CHO_KI"]) == "");
+        SolveLists chorusLists = SolveLists.Parse(Encoding.UTF8.GetBytes(file.Replace("\"PLATE\"]", "\"PLATE\",\"CARD.CHO_CHORUS\"]")))!;
+        Check("needs: a Block-list Cho Chorus fills no Block need, any deck",
+            chorusLists.Solved("FOOL", "CARD.CHO_CHORUS", 1, [], []).Count == 0 &&
+            chorusLists.Solved("FOOL", "CARD.CHO_CHORUS", 1, [], ["RELIC.EXERCISE_MAT"]).Count == 0);
+        CardReasons Chorus(int feeders) =>
+            PickReasons.Judge("Cho Chorus", ["Wah Sweep"], [], false, false, true, true, 1, fed: feeders + 1,
+                feederCards: feeders, deckSize: 15, feedersNeeded: SolveLists.ChorusFeeders(15));
         Check("needs: damage is live in act 1 only",
             Solved("INFLAME", 1) == "damage" && Solved("INFLAME", 2) == "" && Solved("INFLAME", 3) == "");
         Check("needs: block is live in every act",
@@ -307,7 +314,7 @@ public static class Advice
             PickReasons.Judge("A", [], ["slow:15:12"], false, true, false, true, 3, lateCommon: true).State == PickState.Need &&
             PickReasons.Judge("A", [], ["x"], false, true, false, true, 3, unfed: true).State == PickState.TooLate &&
             PickReasons.Judge("A", [], ["x"], false, true, false, true, 2, unfed: true).State == PickState.Unfed &&
-            SolveLists.BlockNeed("hurt:41:22") && SolveLists.BlockNeed(SolveLists.PlainBlock) && !SolveLists.BlockNeed("damage") &&
+            SolveLists.BlockNeed("hurt:41:22") && SolveLists.BlockNeed(SolveLists.FewBlock) &&!SolveLists.BlockNeed("damage") &&
             PickReasons.SolveWords("hurt:41:22") == "41 damage taken in your last 3 fights, winners take 22" &&
             PickReasons.Judge("A", [], ["hurt:41:22"], false, false, false, true, 3, lateCommon: true).State == PickState.Need &&
             PickReasons.Words([PickReasons.Judge("A", [], ["hurt:41:22"], false, false, false, true, 2)])
@@ -411,10 +418,13 @@ public static class Advice
             PickReasons.PlannerFit(["x"], "Planner", false, false, 3).SequenceEqual(["x"]) &&
             PickReasons.PlannerFit(["x"], "Planner", true, true, 3).SequenceEqual(["x"]) &&
             PickReasons.PlannerFit(["x"], null, true, false, 3).SequenceEqual(["x"]));
-        Check("plain block: a Block card fills a need until the deck has added 3",
-            SolveLists.NeedsPlainBlock(true, 2) && !SolveLists.NeedsPlainBlock(true, 3) &&
-            !SolveLists.NeedsPlainBlock(false, 0) &&
-            PickReasons.Judge("A", [], [SolveLists.PlainBlock], false, false, false, true, 1).State == PickState.Need);
+        Check("plain block: a Block card at 0 added Block fills no need of its own (removed 2026-12-03)",
+            PickReasons.Judge("A", [], [], false, true, false, true, 1) is { Green: false });
+        Check("cho chorus: no Block need; green needs ceil((deck - 1) / 4) Wah/Ki cards, else yellow 'only N of your M cards feed it'",
+            SolveLists.ChorusFeeders(15) == 4 && SolveLists.ChorusFeeders(20) == 5 && SolveLists.ChorusFeeders(25) == 6 &&
+            Chorus(2).State == PickState.FewFeeders && Chorus(2).Detail == "only 2 of your 15 cards feed it" &&
+            Chorus(1).State == PickState.BarelyFed && Chorus(3).State == PickState.FewFeeders &&
+            Chorus(4).State == PickState.PaysOff);
         Check("few block: a Block card fills a need under 6 Block cards, late Commons included",
             SolveLists.NeedsMoreBlock(true, 5) && !SolveLists.NeedsMoreBlock(true, 6) &&
             !SolveLists.NeedsMoreBlock(false, 0) &&
