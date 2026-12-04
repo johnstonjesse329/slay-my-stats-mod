@@ -623,7 +623,7 @@ public static class PickReasons
     public static string? FetchWords(bool fetch, IReadOnlyList<string> worth) =>
         fetch && worth.Count >= FetchTargets ? string.Format(FetchLine, FetchNames(worth)) : null;
 
-    // Draft wording, for the owner to approve (owner, 2026-12-03, Quick Shot offered with Foolish Shot held: "I think it
+    // Rule and line approved by the owner, 2026-12-03 ("Wording is OK"; Quick Shot offered with Foolish Shot held: "I think it
     // should be yellow because it's conditional and speculative you'll play enough strikes to be able to play both sets of
     // arrows without multi-hit or dislodge."). The Fool has one Arrow per fight; a Shoot card lodges it in an enemy and it
     // returns after 3 hits on that enemy, its death, or a card that dislodges or adds Arrows. So a second Shoot card in a
