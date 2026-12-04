@@ -207,6 +207,14 @@ public static class CardJudge
         HashSet<string> blockScalers = table == null ? [] : Synergy.Makers(table, owned,
             new HashSet<string> { PickReasons.BlockScalingKey }).Select(m => m.Id).ToHashSet();
         int goodBlock = cards.Count(c => c.Rarity != "Basic" && (c.GainsBlock || blockScalers.Contains(c.Id)));
+        // Shoot cards in the deck (rows that make "shots"), the raw rows for Arrow help (no card or relic makes arrows or
+        // dislodge), and any multi-hit Attack held: the inputs of PickReasons.ShareArrowWords.
+        HashSet<string> shootKeys = [PickReasons.ShootKey];
+        List<string> otherShots = table == null ? [] : Synergy.Makers(table, owned, shootKeys)
+            .Select(m => cards.First(c => c.Id == m.Id).Name).Distinct().ToList();
+        bool arrowHelp = table != null && Synergy.Makers(table, [.. owned, .. run.Relics], PickReasons.ArrowHelpKeys).Count > 0;
+        bool deckMultiHit = cards.Any(c => PickReasons.MultiHit(c.Is("Attack"), c.CostsX, c.Vars.GetValueOrDefault("HitCount"),
+            PickReasons.GrowsPerHpLoss(c.Is("Attack"), c.HasVar("CalculatedHits"), c.HasVar("Repeat"))));
         return offered.Select(card =>
         {
             string id = card.Id;
@@ -363,7 +371,9 @@ public static class CardJudge
                     bid => cards.Any(c => c.Id == bid && c.Rarity == "Basic")) : 0,
                 stackingLine: PickReasons.StackingLineOf(id),
                 feedersNeeded: id == SolveLists.ChoChorus ? SolveLists.ChorusFeeders(cards.Count) : -1,
-                chorusShort: chorusShort), strikes, curses, costly, cards.Count);
+                chorusShort: chorusShort,
+                arrowShare: PickReasons.ShareArrowWords(table != null && Synergy.Makers(table, [item], shootKeys).Count > 0,
+                    otherShots, arrowHelp, deckMultiHit)), strikes, curses, costly, cards.Count);
         }).ToList();
     }
 }
