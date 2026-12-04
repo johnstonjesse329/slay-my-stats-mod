@@ -16,7 +16,7 @@ namespace SlayMyStats.Probe;
 public static class Replay
 {
     private sealed record Screen(string Run, string Character, int Ascension, int Act, int Floor,
-        IReadOnlyList<string> Offered, IReadOnlyList<PickState> States, IReadOnlyList<bool> Picked, bool SkipGood)
+        IReadOnlyList<string> Offered, IReadOnlyList<PickState> States, IReadOnlyList<bool> Picked, bool SkipGood, IReadOnlyList<string> Why)
     {
         public bool Took => Picked.Any(p => p);
         public bool AnyGreen => States.Any(Green);
@@ -49,6 +49,7 @@ public static class Replay
             Console.WriteLine("note: no decompiled card classes found (set SMST_CARD_SOURCE); GainsBlock and targets are approximated");
         int files = 0, solo = 0, wins = 0, op = 0, broken = 0;
         List<Screen> screens = [];
+        Dictionary<string, string> ratings = [];
         foreach (string file in folders.SelectMany(f => Directory.EnumerateFiles(f, "*.run")).Order())
         {
             files++;
@@ -58,12 +59,11 @@ public static class Replay
             solo++;
             if (!any && !record.Win) continue;
             if (record.Win) wins++;
-            if (!any)
-            {
-                List<Fight> fights = Ruler.RunFights(record);
-                if (Ruler.ReadRun(Ruler.ActReadings(fights, demand, f => f.Taken, min: Ruler.ActMin), demand.Cuts)
-                    is not { Op: true }) continue;
-            }
+            RunReading? reading = Ruler.ReadRun(Ruler.ActReadings(Ruler.RunFights(record), demand, f => f.Taken,
+                min: Ruler.ActMin), demand.Cuts);
+            if (!any && reading is not { Op: true }) continue;
+            ratings[Path.GetFileNameWithoutExtension(file)] = reading == null ? "" : reading.Op ? "OP"
+                : reading.Verdict == Ruler.Ahead ? "Hype" : reading.Verdict == Ruler.Behind ? "Rough" : "Mid";
             op++;
             List<Screen>? found = Screens(Path.GetFileNameWithoutExtension(file), JsonNode.Parse(text)!.AsObject(),
                 record, lists, table, catalog, demand);
@@ -76,10 +76,10 @@ public static class Replay
                           (broken > 0 ? $" ({broken} left out: the deck could not be rebuilt)" : ""));
         Report(screens);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outFile))!);
-        File.WriteAllLines(outFile, new[] { "run\tcharacter\tascension\tact\tfloor\tagree\tskip suggested\toffer (* taken)" }
-            .Concat(screens.Select(s => string.Join('\t', s.Run, s.Character, s.Ascension, s.Act, s.Floor,
+        File.WriteAllLines(outFile, new[] { "run\trating\tcharacter\tascension\tact\tfloor\tagree\tskip suggested\toffer (* taken)\twhy" }
+            .Concat(screens.Select(s => string.Join('\t', s.Run, ratings[s.Run], s.Character, s.Ascension, s.Act, s.Floor,
                 s.Agree ? "yes" : "NO", s.SkipGood ? "yes" : "",
-                string.Join(", ", s.Offered.Select((c, i) => $"{(s.Picked[i] ? "*" : "")}{c}={s.States[i]}"))))));
+                string.Join(", ", s.Offered.Select((c, i) => $"{(s.Picked[i] ? "*" : "")}{c}={s.States[i]}")), string.Join(" ## ", s.Why)))));
         Console.WriteLine($"Every screen: {outFile}");
         return 0;
     }
@@ -165,7 +165,8 @@ public static class Replay
                 offered.Select(c => (Item(c), 1)).ToList(), act, ascension, at, recent, actDamage));
             screens.Add(new Screen(name, character, ascension, act, at, judged.Select(j => j.Name).ToList(),
                 judged.Select(j => j.State).ToList(), choices.Select(c => (bool)c!["was_picked"]!).ToList(),
-                PickReasons.SkipIsGood(act, judged)));
+                PickReasons.SkipIsGood(act, judged),
+                judged.Select(j => string.Join(';', j.With) + "|" + string.Join(';', j.Solves) + "|" + j.Detail).ToList()));
         }
 
         // What is left is the deck the run began with. The log misses a change when a card added later is still
