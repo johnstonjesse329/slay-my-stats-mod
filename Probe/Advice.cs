@@ -584,6 +584,26 @@ public static class Advice
             BladeUnfed("PARRY") && !BladeUnfed("PARRY", Card("REFINE")) && !BladeUnfed("EDGE") && !BladeUnfed("REFINE") &&
             Synergy.Feeders(blade, Card("PARRY"), [], PickReasons.Boost, PickReasons.NotALink) == 0 &&
             Synergy.Feeders(blade, Card("PARRY"), [Card("REFINE")], PickReasons.Boost, PickReasons.NotALink) == 1);
+        // The downloaded pick model: one tree per forest. Card tree: fits (feature 1) > 0.5 -> +2, else -2; skip tree:
+        // pmax (feature 0) <= 0.5 -> +2, else -2. A (a shiv card) fits a shiv deck, B does not.
+        JsonObject pickFile = JsonNode.Parse("""
+            {"v":1,"features":["act","fits"],"skipFeatures":["pmax"],"chars":["SILENT"],"generic":[],"basic":1,"rare":4,
+             "cards":{"S":[1,1,1,3,[],[]],"BD":[2,2,1,3,["shiv"],[]],"ACC":[3,3,1,3,[],["shiv"]],"A":[1,2,1,3,["shiv"],[]],
+                      "B":[1,2,1,3,[],[]]},
+             "prior":{"m":8,"base":0.2,"tables":{"p_card":{},"p_card_act":{},"p_card_fit":{}}},
+             "card":{"base":0,"trees":[[[1,0.5,1,2],[-1,-2,0,0],[-1,2,0,0]]]},
+             "skip":{"base":0,"trees":[[[0,0.5,1,2],[-1,2,0,0],[-1,-2,0,0]]]},
+             "sure":{"pick":0.65,"skip":0.55},"gate":{"SILENT":{"pick":[10,0.7],"skip":[10,0.6]}}}
+            """)!.AsObject();
+        PickModel picks = PickModel.Parse(pickFile)!;
+        List<(string, int)> shivDeck = [("S", 0), ("BD", 0), ("ACC", 0)];
+        PickCall fitCall = picks.Call("SILENT", 0, 1, 5, shivDeck, [("A", 0), ("B", 0)]);
+        PickCall noCall = picks.Call("SILENT", 0, 1, 5, [("S", 0)], [("A", 0), ("B", 0)]);
+        Check("pick model: a file of another version does not load; a fitting card is a sure pick, and with nothing fitting it is a sure skip",
+            PickModel.Parse(JsonNode.Parse("{\"v\":2}")!.AsObject()) == null && PickModel.Parse(null) == null &&
+            fitCall.SurePick == 0 && !fitCall.SureSkip && Math.Abs(fitCall.Take[0] - 1 / (1 + Math.Exp(-2))) < 1e-12 &&
+            Math.Abs(fitCall.Take[1] - 1 / (1 + Math.Exp(2))) < 1e-12 &&
+            noCall.SurePick == -1 && noCall.SureSkip && picks.Gate("SILENT") == (0.7, 0.6) && picks.Gate("DEFECT") == (0, 0));
         // Aim, impale and Arrows: every Fool fight starts with an Arrow, so no Shot waits on a feeder, but a new card names the starters it links with; Quiver
         // (Arrows, no dislodge) also lodges Arrows and spends Aim.
         JsonObject arrows = JsonNode.Parse("""
