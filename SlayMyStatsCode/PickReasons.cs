@@ -717,6 +717,7 @@ public static class PickReasons
     // this many feeding deck cards (relics don't count), or one per DeckCardsPerFeeder cards if that is more.
     public const int DeckCardsPerFeeder = 10;
     public const int MinFeeders = 2;
+    public const string ChorusShortLine = "Cho Chorus needs {0} Wah/Ki cards, you'd have {1}";
     public const string FewFeedersLine = "only {0} of your {1} cards feed it";
 
     // Rule and line approved by the owner, 2026-12-02 ("I have two but it's great defense scaling on necro. Yellow at
@@ -1172,6 +1173,8 @@ public static class PickReasons
     /// <param name="copies">How many copies of it the deck holds, for the Rule D line.</param>
     /// <param name="stackingLine">The line of a card that stacks a permanent scaling Power (<see cref="StackingScalers"/>):
     /// green whatever the copy count or Block surplus says, a pairing green keeps its own line.</param>
+    /// <param name="chorusShort">The <see cref="ChorusShortLine"/> text when the card's only pairing is Cho Chorus (held) and
+    /// the deck would hold too few Wah/Ki cards for it after the pick; null otherwise.</param>
     /// <param name="feedersNeeded">Feeding cards a pairing green needs, for a card with its own bar
     /// (<see cref="ChorusFeeders"/>); -1 for <see cref="FeedersNeeded"/>.</param>
     /// <param name="copyCap">The verdict of a card capped by copies held (<see cref="CopyCap"/>); returned as it is.</param>
@@ -1191,7 +1194,7 @@ public static class PickReasons
         string? summonEnergy = null, int feederCards = -1, int deckSize = 0, bool otherScaling = false,
         bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
         string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0,
-        string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null, int feedersNeeded = -1)
+        string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null, int feedersNeeded = -1, string? chorusShort = null)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
@@ -1229,6 +1232,12 @@ public static class PickReasons
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
             forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons, energy,
             energyStrong, users, feedsPayoffs);
+        // Owner-approved 2026-12-03 (Ki Chant offered, Cho Chorus held with 2 Wah/Ki cards; owner: "It does synergize but I
+        // think leaving this damage on the table for the deck I have to take draw I can't use is bad."). Data: Fool v0.113+
+        // runs that ended holding Cho Chorus won 0% with 0-2 Wah/Ki cards (5 runs), 29% with 3-4 (7), 65% with 5+ (20).
+        // A card whose only green is Cho Chorus is yellow until the deck holds enough feeders; it outranks feedsPayoffs.
+        if (chorusShort != null && !manyCopies && marked.State == PickState.PaysOff)
+            return new(name, [], [], PickState.FewFeeders, chorusShort);
         // Rule B outranks Rule A: in a Doom deck a pairing green from another damage-scaling plan is yellow.
         if (otherScaling && !manyCopies && (marked.State == PickState.PaysOff || marked is { State: PickState.Need, With.Count: > 0 }))
             return new(name, [], [], PickState.OtherScaling, OtherScalingLine);

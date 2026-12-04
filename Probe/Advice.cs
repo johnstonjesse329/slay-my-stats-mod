@@ -425,6 +425,30 @@ public static class Advice
             Chorus(2).State == PickState.FewFeeders && Chorus(2).Detail == "only 2 of your 15 cards feed it" &&
             Chorus(1).State == PickState.BarelyFed && Chorus(3).State == PickState.FewFeeders &&
             Chorus(4).State == PickState.PaysOff);
+        // Ki Chant offered with Cho Chorus held: yellow until the deck, counting the pick, holds ChorusFeeders(deck + 1).
+        JsonObject chant = JsonNode.Parse("""
+            {"basic":[],
+             "synergy":{"cards":{"CARD.CHO_CHORUS":[["block scaling","cho cards"],["ki cards","stretch","wah cards"]],
+                          "CARD.CHO_KI":[["ki cards","stretch"],["stretch"]],"CARD.WAH_SWEEP":[["wah cards"],[]],
+                          "CARD.WAH_X":[["wah cards"],[]],"CARD.KI_CHANT":[["creation","ki cards"],["top of Draw Pile"]]},"relics":{}}}
+            """)!.AsObject();
+        CardCatalog chantCatalog = new(null);
+        string[] Fill(int n) => Enumerable.Range(0, n).Select(i => "CARD.FILL" + i).ToArray();
+        CardReasons Chant(bool chorus, int feeders)
+        {
+            List<string> ids = [.. Fill(16 - feeders - (chorus ? 1 : 0))];
+            if (chorus) ids.Add("CARD.CHO_CHORUS");
+            string[] feeds = ["CARD.CHO_KI", "CARD.WAH_SWEEP+", "CARD.WAH_X"];
+            ids.AddRange(feeds.Take(feeders));
+            List<SynergyItem> have = ids.Select(id => new SynergyItem(id.TrimEnd('+'), id[(id.IndexOf('.') + 1)..].TrimEnd('+'),
+                Relic: false, Upgraded: id.EndsWith('+'))).ToList();
+            SynergyItem chantItem = new("CARD.KI_CHANT", "KI_CHANT", Relic: false);
+            return Judge(lists, chant, chantCatalog, "FOOL", have, [(chantItem, 1)], 1, 0, 9)[0];
+        }
+        Check("ki chant: Cho Chorus held with 2 Wah/Ki cards in 16 cards is yellow 'needs 4, you'd have 3'",
+            Chant(true, 2) is { Green: false, State: PickState.FewFeeders, Detail: "Cho Chorus needs 4 Wah/Ki cards, you'd have 3" });
+        Check("ki chant: 3 held (you'd have 4) stays green; no Cho Chorus held is unchanged",
+            Chant(true, 3).State == PickState.PaysOff && Chant(false, 2).Detail != PickReasons.ChorusShortLine);
         Check("few block: a Block card fills a need under 6 Block cards, late Commons included",
             SolveLists.NeedsMoreBlock(true, 5) && !SolveLists.NeedsMoreBlock(true, 6) &&
             !SolveLists.NeedsMoreBlock(false, 0) &&
