@@ -267,6 +267,15 @@ public static class CardJudge
             // A multi-hit solve with no listed link still names the Strength makers it pairs with.
             IReadOnlyList<string> judgeWith = strengthSolve && with.Count == 0
                 ? strengthMakers.Select(m => m.Name).Distinct().ToList() : with;
+            // Cho Chorus held and the card's only pairing: yellow while the deck after the pick has too few Wah/Ki cards.
+            string? chorusShort = null;
+            if (table != null && id != SolveLists.ChoChorus && needs.Count == 0 && with.Count == 1 &&
+                cards.FirstOrDefault(c => c.Id == SolveLists.ChoChorus) is { } chorus && with[0] == chorus.Name)
+            {
+                int held1 = Synergy.FeederCards(table, chorus.Item, owned, PickReasons.Boost, PickReasons.NotALink) + 1;
+                int want = SolveLists.ChorusFeeders(cards.Count + 1);
+                if (held1 < want) chorusShort = string.Format(PickReasons.ChorusShortLine, want, held1);
+            }
             return PickReasons.Detailed(PickReasons.Judge(card.Name,
                 judgeWith,
                 needs,
@@ -353,7 +362,8 @@ public static class CardJudge
                 feedsPayoffs: table != null ? Synergy.PayoffsFed(table, item, owned, PickReasons.Boost, PickReasons.NotALink,
                     bid => cards.Any(c => c.Id == bid && c.Rarity == "Basic")) : 0,
                 stackingLine: PickReasons.StackingLineOf(id),
-                feedersNeeded: id == SolveLists.ChoChorus ? SolveLists.ChorusFeeders(cards.Count) : -1), strikes, curses, costly, cards.Count);
+                feedersNeeded: id == SolveLists.ChoChorus ? SolveLists.ChorusFeeders(cards.Count) : -1,
+                chorusShort: chorusShort), strikes, curses, costly, cards.Count);
         }).ToList();
     }
 }
