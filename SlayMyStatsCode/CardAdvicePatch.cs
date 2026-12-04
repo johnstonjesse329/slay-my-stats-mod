@@ -74,7 +74,8 @@ public static class CardAdvicePatch
     }
 
     /// <summary>What the suggestions say about some offered cards, in the order given, and the act (1 to 3).</summary>
-    internal sealed record Judged(int Act, IReadOnlyList<(CardModel Card, CardReasons Reasons)> Cards, bool Skip)
+    internal sealed record Judged(int Act, IReadOnlyList<(CardModel Card, CardReasons Reasons)> Cards, bool Skip,
+        Suggestion? Suggestion = null)
     {
         public string Words => PickReasons.Words(Cards.Select(c => c.Reasons));
     }
@@ -97,7 +98,7 @@ public static class CardAdvicePatch
         Marked marked = PickMarks.Compose(Picks?.Current, combat, run.Character, run.Ascension, run.Act, run.Floor,
             run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
             rules, oneKind);
-        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip);
+        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion);
     }
 
     /// <summary>The run as the rules read it now; null outside a run.</summary>
@@ -153,7 +154,7 @@ public static class CardAdvicePatch
             List<HelpOption> options = judged.Cards
                 .Select(c => new HelpOption(c.Card.Id.ToString(), c.Card.CurrentUpgradeLevel, Mark(c.Reasons.State)))
                 .ToList();
-            if (HelpLog.Card(kind, state.TotalFloor, options, judged.Skip, deck)) RunCheckpoint.Save();
+            if (HelpLog.Card(kind, state.TotalFloor, options, judged.Skip, deck, judged.Suggestion)) RunCheckpoint.Save();
         }
         catch (Exception e)
         {
@@ -166,7 +167,8 @@ public static class CardAdvicePatch
     private static Action<Judged?> RewardPainter(NCardRewardSelectionScreen screen)
     {
         Traverse fields = Traverse.Create(screen);
-        return Painter(
+        List<Control> bars = [];
+        Action<Judged?> outlines = Painter(
             () => fields.Field("_cardRow").GetValue<Control>().GetChildren().OfType<NGridCardHolder>()
                 .Select(holder => holder.CardNode).OfType<NCard>(),
             (judged, painted) =>
@@ -183,6 +185,57 @@ public static class CardAdvicePatch
                     buttons[i].Modulate = new Color(StsColors.green, buttons[i].Modulate.A);
                 }
             });
+        return judged =>
+        {
+            foreach (Control old in bars)
+                if (GodotObject.IsInstanceValid(old)) old.QueueFree();
+            bars.Clear();
+            outlines(judged);
+            if (judged?.Suggestion is { } suggestion) DrawSuggestion(fields, judged, suggestion, bars);
+        };
+    }
+
+    private const float SuggestBarHeight = 30, SuggestGap = 10;
+
+    /// <summary>Puts the suggestion's confidence bars (the top bar's rating bars, <see cref="StrengthMarkPatch"/>)
+    /// centred just under the suggested card, or centred above the Skip button when Skip is suggested. White lit, faint
+    /// unlit. The bars are children of that card's body or that button, so they move and scale with it; the caller
+    /// frees them on the next paint.</summary>
+    private static void DrawSuggestion(Traverse fields, Judged judged, Suggestion suggestion, List<Control> bars)
+    {
+        Control? parent = null;
+        Vector2 at = default;
+        if (suggestion.Card >= 0)
+        {
+            CardModel model = judged.Cards[suggestion.Card].Card;
+            NCard? card = fields.Field("_cardRow").GetValue<Control>().GetChildren().OfType<NGridCardHolder>()
+                .Select(h => h.CardNode).OfType<NCard>().FirstOrDefault(c => c.Model == model);
+            if (card?.Body is not { } body) return;
+            Vector2 size = body.Size.X > 0 ? body.Size : NCard.defaultSize;
+            parent = body;
+            at = new Vector2(size.X / 2, size.Y + SuggestGap + SuggestBarHeight);
+        }
+        else
+        {
+            var options = fields.Field("_extraOptions").GetValue<IReadOnlyList<CardRewardAlternative>>();
+            List<NCardRewardAlternativeButton> buttons = fields.Field("_rewardAlternativesContainer")
+                .GetValue<Control>().GetChildren().OfType<NCardRewardAlternativeButton>().ToList();
+            for (int i = 0; options != null && i < options.Count && i < buttons.Count; i++)
+            {
+                if (options[i].OptionId != "Skip") continue;
+                parent = buttons[i];
+                at = new Vector2(buttons[i].Size.X / 2, -SuggestGap);
+            }
+        }
+        if (parent == null) return;
+
+        int lit = suggestion.Bars;
+        float width = StrengthMarkPatch.RatingBarsWidth(3);
+        Control mark = new() { Name = "SlayMyStatsSuggestion", MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 5 };
+        mark.Draw += () => StrengthMarkPatch.RatingBars(mark, at.X - width / 2, at.Y, SuggestBarHeight, 3, lit, new Color(1, 1, 1, 0.9f));
+        parent.AddChild(mark);
+        bars.Add(mark);
+        mark.QueueRedraw();
     }
 
     /// <summary>Draws the outlines on the cards a screen shows; called with null it puts back what the game had.</summary>

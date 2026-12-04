@@ -91,7 +91,10 @@ public static class Replay
                 string.Join(", ", s.Offered.Select((c, i) => $"{(s.Picked[i] ? "*" : "")}{c}={s.States[i]}")), string.Join(" ## ", s.Why)) +
                 (s.Composed is not { } c ? "" : "\t" + string.Join('\t',
                     string.Join(", ", s.Offered.Select((n, i) => $"{(s.Picked[i] ? "*" : "")}{n}={c.Cards[i].State}")),
-                    c.Cards.Any(x => x.Green) ? "yes" : "", c.Skip ? "yes" : "", c.Overridden)))));
+                    c.Cards.Any(x => x.Green) ? "yes" : "", c.Skip ? "yes" : "", c.Overridden,
+                    c.Suggestion is not { } g ? "" : g.Card < 0 ? "SKIP" : s.Offered[g.Card],
+                    c.Suggestion?.Bars.ToString() ?? "",
+                    c.Suggestion?.Confidence.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) ?? "")))));
         File.WriteAllLines(outFile + ".state.jsonl", screens.Select(s =>
         {
             s.State["rating"] = ratings[s.Run];
@@ -239,6 +242,9 @@ public static class Replay
         Console.WriteLine($"With the pick model: {all.Count} screens, {all.Count(m => m.Cards.Any(c => c.State == PickState.Data))} with a data green, " +
                           $"{all.Count(m => m.Cards.Any(c => c.Green))} with any green shown, {all.Count(m => m.Skip)} with a skip suggested, " +
                           $"{all.Sum(m => m.Overridden)} where a data green replaced a yellow or red rule mark");
+        Console.WriteLine($"Suggestions: {all.Count(m => m.Suggestion != null)} screens; bars 3: {all.Count(m => m.Suggestion?.Bars == 3)}, " +
+                          $"2: {all.Count(m => m.Suggestion?.Bars == 2)}, 1: {all.Count(m => m.Suggestion?.Bars == 1)}; " +
+                          $"Skip suggested on {all.Count(m => m.Suggestion?.Card == -1)}");
     }
 
     private static Held Card(JsonNode card) => new((string)card["id"]!, (int)(card["current_upgrade_level"] ?? 0));

@@ -63,7 +63,14 @@ public sealed class PickModel
         Built = file["built"] is JsonValue built && built.TryGetValue(out long seconds) ? seconds : 0;
         Bar = file["bar"] is JsonValue bar && bar.TryGetValue(out double b) ? b : DefaultBar;
         MinScreens = file["minScreens"] is JsonValue min && min.TryGetValue(out double m) ? m : DefaultMinScreens;
+        Likely = file["tiers"]?["likely"] is JsonValue likely && likely.TryGetValue(out double l) ? l : DefaultLikely;
     }
+
+    /// <summary>The confidence cut between two bars and one when the file has no "tiers".</summary>
+    public const double DefaultLikely = 0.5;
+
+    /// <summary>The file's "tiers": {"likely": n}: a best guess at or above this confidence gets two bars, below it one.</summary>
+    public double Likely { get; }
 
     /// <summary>The bar and the screen count a gate must clear when the file doesn't say.</summary>
     public const double DefaultBar = 0.66, DefaultMinScreens = 20;

@@ -186,6 +186,30 @@ public static class PicksTest
             States(none1) == "PaysOff,Plain" && !none1.Skip && none2.Skip &&
             States(Go(null, true, 2, shivDeck, R("A", PickState.PaysOff), R("B", PickState.BarelyFed))) == "PaysOff,Plain");
 
+        // The one suggestion per combat reward screen.
+        PickModel Tiered(double share, double n, string tiers) =>
+            PickStore.Read(Zip(Model(7, share, n, share, n, extra: tiers)))!;
+        PickModel strict = Tiered(0.7, 30, "\"tiers\":{\"likely\":0.9},"), strictOff = Tiered(0.7, 10, "\"tiers\":{\"likely\":0.9},");
+        Suggestion? g1 = m1.Suggestion, g2 = s1m.Suggestion;
+        Check("suggest: a sure pick (gate on) is that card with 3 bars and the numbers behind it",
+            g1 is { Card: 0, Bars: 3, ModelBuilt: 5 } && g1.Take.Count == 2 && g1.Take[0] > g1.Take[1] && g1.Confidence == g1.Take[0]);
+        Check("suggest: a sure skip (gate on) is Skip with 3 bars", g2 is { Card: -1, Bars: 3 } && g2.Confidence == g2.Skip);
+        Marked guessCard = Go(fewScreens, true, 2, shivDeck, Plain("A"), Plain("B"));
+        Marked guessSkip = Go(fewScreens, true, 2, plainDeck, Plain("A"), Plain("B"));
+        Check("suggest: gate off, the best guess is still given (2 bars with the default cut 0.5), no green",
+            guessCard.Suggestion is { Card: 0, Bars: 2 } && guessSkip.Suggestion is { Card: -1, Bars: 2 } &&
+            States(guessCard) == "Plain,Plain" && !guessCard.Skip && !guessSkip.Skip);
+        Check("suggest: tiers.likely moves the cut (0.9: the same guesses get 1 bar)",
+            Go(strictOff, true, 2, shivDeck, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 1 } &&
+            Go(strictOff, true, 2, plainDeck, Plain("A"), Plain("B")).Suggestion is { Card: -1, Bars: 1 } &&
+            Go(strict, true, 2, shivDeck, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 3 });
+        Check("suggest: the cut is 0.5 when the file has no tiers", on.Likely == 0.5 && strict.Likely == 0.9);
+        Check("suggest: no model, or not a combat reward, gives none",
+            none1.Suggestion == null && shop.Suggestion == null);
+        Marked oneBar = Go(strictOff, true, 1, shivDeck, Plain("A"), R("B", PickState.Need, SolveLists.Multi));
+        Check("suggest: a 1-2 bar suggestion does not count as green; the kept Act 1 multi need is the only green",
+            oneBar.Suggestion is { Bars: 1 } && States(oneBar) == "Plain,Need");
+
         try { Directory.Delete(root, true); } catch (IOException) { }
         return ok;
     }
