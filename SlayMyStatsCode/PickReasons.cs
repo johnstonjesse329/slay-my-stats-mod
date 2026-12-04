@@ -600,7 +600,6 @@ public static class PickReasons
     public static string? FetchWords(bool fetch, IReadOnlyList<string> worth) =>
         fetch && worth.Count >= FetchTargets ? string.Format(FetchLine, FetchNames(worth)) : null;
 
-    // Draft wording.
     // Rule and line. The Fool has one Arrow per fight; a Shoot card lodges it in an enemy and it
     // returns after 3 hits on that enemy, its death, or a card that dislodges or adds Arrows. So a second Shoot card in a
     // deck with no Arrow help and no multi-hit Attack competes for the same Arrow: yellow, over green and no mark.
