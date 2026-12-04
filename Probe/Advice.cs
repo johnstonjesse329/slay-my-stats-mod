@@ -1505,6 +1505,7 @@ public static class Advice
             PickReasons.Words(PickReasons.OneKind([Kind("A", PickState.Need), Kind("B", PickState.BarelyFed), Kind("C", PickState.PaysOff)])) ==
             PickReasons.Words([Kind("A", PickState.Need)]));
         ok &= AdviceFileTest.Run(Check);
+        ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
         return ok ? 0 : 1;
     }

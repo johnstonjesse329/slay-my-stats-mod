@@ -33,6 +33,7 @@ public sealed class PickModel
     private readonly Forest _card, _skip;
     private readonly int _basic, _rare;
     private readonly Dictionary<string, (double Pick, double Skip)> _gate = [];
+    private readonly Dictionary<string, (double PickN, double SkipN)> _gateN = [];
 
     private PickModel(JsonObject file)
     {
@@ -54,7 +55,35 @@ public sealed class PickModel
         _surePick = (double)file["sure"]!["pick"]!;
         _sureSkip = (double)file["sure"]!["skip"]!;
         foreach (var (who, g) in file["gate"]?.AsObject() ?? [])
+        {
             _gate[who] = ((double)g!["pick"]![1]!, (double)g["skip"]![1]!);
+            _gateN[who] = ((double)g["pick"]![0]!, (double)g["skip"]![0]!);
+        }
+        // The file's build time is epoch seconds; a date string (an early test file) reads as the oldest.
+        Built = file["built"] is JsonValue built && built.TryGetValue(out long seconds) ? seconds : 0;
+        Bar = file["bar"] is JsonValue bar && bar.TryGetValue(out double b) ? b : DefaultBar;
+        MinScreens = file["minScreens"] is JsonValue min && min.TryGetValue(out double m) ? m : DefaultMinScreens;
+    }
+
+    /// <summary>The bar and the screen count a gate must clear when the file doesn't say.</summary>
+    public const double DefaultBar = 0.66, DefaultMinScreens = 20;
+
+    /// <summary>When the file was built, in epoch seconds; 0 when the file gives no number.</summary>
+    public long Built { get; }
+
+    /// <summary>How often the model's sure calls must have been right for a character before they are shown.</summary>
+    public double Bar { get; }
+
+    /// <summary>How many (weighted) held-out screens a gate needs behind it.</summary>
+    public double MinScreens { get; }
+
+    /// <summary>Whether this character's sure picks (or, with <paramref name="skip"/>, sure skips) are good enough to
+    /// show: right at least <see cref="Bar"/> of the time over at least <see cref="MinScreens"/> screens.</summary>
+    public bool GateOn(string character, bool skip)
+    {
+        if (!_gate.TryGetValue(character, out var share)) return false;
+        var (pickN, skipN) = _gateN[character];
+        return skip ? share.Skip >= Bar && skipN >= MinScreens : share.Pick >= Bar && pickN >= MinScreens;
     }
 
     private static Forest Read(JsonNode forest) => new((double)forest["base"]!, forest["trees"]!.AsArray()

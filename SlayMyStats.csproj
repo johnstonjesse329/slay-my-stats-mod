@@ -42,6 +42,8 @@
     <ItemGroup>
         <EmbeddedResource Include="workshop/bundle/pack.json.gz" LogicalName="pack.json.gz"
                           Condition="Exists('workshop/bundle/pack.json.gz')"/>
+        <EmbeddedResource Include="workshop/bundle/picks.json.gz" LogicalName="picks.json.gz"
+                          Condition="Exists('workshop/bundle/picks.json.gz')"/>
         <EmbeddedResource Include="workshop/bundle/synergy.json" LogicalName="synergy.json"
                           Condition="Exists('workshop/bundle/synergy.json')"/>
     </ItemGroup>
