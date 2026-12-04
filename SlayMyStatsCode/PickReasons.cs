@@ -209,21 +209,10 @@ public sealed class SolveLists
     /// <summary>An all-enemy attack deals its damage on its own, so it is never starved of what feeds it.</summary>
     public bool HitsAllAlone(string card, bool attack) => attack && OnList(Multi, card);
 
-    /// <summary>Every card on a list; empty when the list is missing.</summary>
-    /// <summary>The need a plain Block card fills while the deck has added few; not a list in the file.</summary>
-    public const string PlainBlock = "plainBlock";
-
-    // Draft number, for the owner to approve (owner, 2026-12-01: "I have no block cards added so dodge and roll is
-    // looking good"): a card that gains Block fills a need until the deck holds this many added Block cards.
-    // Raised from 1 (owner, 2026-12-01, floor 15 with 2 added: "I only added two defends outside of base defense
-    // cards"; Defect act-1 decks beat the boss more often up to 3 added Block cards, 69-78% at 2 vs 84-93% at 3,
-    // a direction rather than a clear gap).
-    public const int PlainBlockTarget = 3;
-
-    /// <summary>True for an offered card that gains Block while the deck holds fewer than
-    /// <see cref="PlainBlockTarget"/> Block cards beyond the starting ones.</summary>
-    /// <param name="addedBlock">Deck cards that count as Block (<see cref="CountsAsBlock"/>), the Basic ones aside.</param>
-    public static bool NeedsPlainBlock(bool gainsBlock, int addedBlock) => gainsBlock && addedBlock < PlainBlockTarget;
+    // The plain-Block need (a Block card green while the deck held few added Block cards) was removed: owner approved
+    // 2026-12-03 after run data (all characters, current card versions, Act 1 rewards offering Block and damage): run
+    // wins after taking Block vs damage were level at 0 added Block (A0-7 28% vs 27%, A8+ 11% vs 10%) and damage did
+    // as well or better from 1 on; Act 1 deaths were level before any strong damage card.
 
     /// <summary>The need a plain Block card fills while the deck holds few cards that gain Block; not a list in the file.</summary>
     public const string FewBlock = "fewBlock";
@@ -298,7 +287,7 @@ public sealed class SolveLists
 
     /// <summary>True for a need that keeps a late Common Block card from being called too late.</summary>
     public static bool BlockNeed(string need) =>
-        need is PlainBlock or FewBlock || need.StartsWith(Hurt + ":", StringComparison.Ordinal);
+        need is FewBlock || need.StartsWith(Hurt + ":", StringComparison.Ordinal);
 
     /// <summary>True for the weak-damage need, which also keeps a late Common from being called too late.</summary>
     public static bool SlowNeed(string need) => need.StartsWith(Slow + ":", StringComparison.Ordinal);
@@ -429,6 +418,16 @@ public sealed class SolveLists
     /// of a weird input vs payoff").</summary>
     public const string ChoKi = "CARD.CHO_KI";
 
+    /// <summary>Cho Chorus gains 14 Block for 3 energy and plays every "Wah" and "Ki" card in the hand. Its own Block
+    /// fills no Block need, and its pairing green needs <see cref="ChorusFeeders"/> Wah/Ki cards in the deck.</summary>
+    public const string ChoChorus = "CARD.CHO_CHORUS";
+
+    // Draft number, owner OK'd (owner, 2026-12-03, on Cho Chorus green with Cho Ki and Wah Sweep+ in a 15-card deck:
+    // "This card is inefficient when I don't have enough wah and ki cards to justify the energy value for the block I'm
+    // getting."): enough Wah/Ki cards that on average one sits in hand beside it, ceil((deckSize - 1) / 4).
+    /// <summary>Wah/Ki cards Cho Chorus needs in the deck before its pairing is green.</summary>
+    public static int ChorusFeeders(int deckSize) => Math.Max(1, (deckSize + 2) / 4);
+
     /// <summary>What gives the player Stretch (PowerCmd.Apply&lt;StretchPower&gt; in the game's code).</summary>
     public static readonly HashSet<string> StretchGivers =
         ["CARD.DEEP_STRETCH", "CARD.BOUNCE", "CARD.BLOSSOM_SHOT", "CARD.HIDDEN_ROOTS", "RELIC.EXERCISE_MAT"];
@@ -467,6 +466,8 @@ public sealed class SolveLists
                                  (Held(gap, cards) < need.Target || (gap == "stars" && starShort)))
             .ToList();
         if (card == ChoKi && !GivesStretch(cards, relics)) open.Remove("block");
+        // Cho Chorus's own Block fills no Block need (owner, 2026-12-03).
+        if (card == ChoChorus) open.Remove("block");
         if (DrawCovered(relics)) open.Remove("draw");
         if (_cards[Multi].Contains(card) && Held(Multi, cards) < MultiTarget[Math.Clamp(act, 1, 3) - 1])
             open.Add(Multi);
@@ -1062,7 +1063,6 @@ public static class PickReasons
         ["stars"] = "strong pick for Stars",
         [SolveLists.Multi] = "strong pick against multiple enemies",
         [SolveLists.Attack] = "strong pick for early damage",
-        [SolveLists.PlainBlock] = "your deck has few added Block cards",
         [SolveLists.FewBlock] = "your deck is short on Block cards",
     };
 
@@ -1172,6 +1172,8 @@ public static class PickReasons
     /// <param name="copies">How many copies of it the deck holds, for the Rule D line.</param>
     /// <param name="stackingLine">The line of a card that stacks a permanent scaling Power (<see cref="StackingScalers"/>):
     /// green whatever the copy count or Block surplus says, a pairing green keeps its own line.</param>
+    /// <param name="feedersNeeded">Feeding cards a pairing green needs, for a card with its own bar
+    /// (<see cref="ChorusFeeders"/>); -1 for <see cref="FeedersNeeded"/>.</param>
     /// <param name="copyCap">The verdict of a card capped by copies held (<see cref="CopyCap"/>); returned as it is.</param>
     /// <param name="littleDraw">The line of a card that wants draw when the deck has too little (<see cref="DrawWords"/>): yellow,
     /// over any green.</param>
@@ -1189,7 +1191,7 @@ public static class PickReasons
         string? summonEnergy = null, int feederCards = -1, int deckSize = 0, bool otherScaling = false,
         bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
         string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0,
-        string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null)
+        string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null, int feedersNeeded = -1)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
@@ -1234,7 +1236,9 @@ public static class PickReasons
         // Draft rule, for the owner to approve (owner, 2026-12-02, Inferno with Rupture+ and Tear Asunder held: "With tear
         // asunder in my deck inferno is a great scaling option. I also have a breakthrough already to make it work and a
         // rupture."): a card that feeds a payoff already in the deck keeps its pairing green however few cards feed it.
-        if (marked.State == PickState.PaysOff && feederCards >= 1 && feederCards < FeedersNeeded(deckSize) && feedsPayoffs < 1)
+        // Cho Chorus asks for ChorusFeeders (feedersNeeded) instead of the general count.
+        int needed = feedersNeeded >= 0 ? feedersNeeded : FeedersNeeded(deckSize);
+        if (marked.State == PickState.PaysOff && feederCards >= 1 && feederCards < needed && feedsPayoffs < 1)
             return feederCards == 1 ? new(name, [], [], PickState.BarelyFed, BarelyFedLine)
                 : new(name, [], [], PickState.FewFeeders, string.Format(FewFeedersLine, feederCards, deckSize));
         marked = Lift(marked);

@@ -104,9 +104,8 @@ public static class CardJudge
         SolveLists? solves = run.Lists;
         IReadOnlyList<CardFacts> cards = run.Deck;
         if (table == null || solves == null) return new(false, false);
-        int addedBlock = cards.Count(c => c.Rarity != "Basic" && SolveLists.CountsAsBlock(c.GainsBlock, c.Has("Exhaust")));
         int blockCards = cards.Count(c => SolveLists.CountsAsBlock(c.GainsBlock, c.Has("Exhaust")));
-        bool blockOpen = SolveLists.NeedsPlainBlock(true, addedBlock) || SolveLists.NeedsMoreBlock(true, blockCards) ||
+        bool blockOpen = SolveLists.NeedsMoreBlock(true, blockCards) ||
             SolveLists.WeakBlock(run.Recent) || solves.BlockGapOpen(run.Act, cards.Select(c => c.Id).ToList());
         bool block = cards.Any(c => c.Id == PickReasons.Barricade) && !blockOpen;
         return new(block, solves.DamageSolved(cards.Select(c => c.Id).ToList(), run.Act));
@@ -142,7 +141,6 @@ public static class CardJudge
         // Only cards that gain Block: Frost on the block list didn't count as defense (owner, 2026-12-01: "Not enough
         // frost or anything to scale it"; the run data showed no gain from counting Frost either). One that Exhausts
         // doesn't count either, as for enough Block (Boot Sequence held, Hologram+ unmarked on floor 19).
-        int addedBlock = cards.Count(c => c.Rarity != "Basic" && SolveLists.CountsAsBlock(c.GainsBlock, c.Has("Exhaust")));
         int blockCards = cards.Count(c => SolveLists.CountsAsBlock(c.GainsBlock, c.Has("Exhaust")));
         int curses = cards.Count(c => PickReasons.ThinCurse(c.Is("Curse"), c.Has("Ethereal")));
         int strikes = cards.Count(c => !c.Is("Curse") && PickReasons.ThinTarget(c.Id, false));
@@ -226,8 +224,8 @@ public static class CardJudge
             // source it is green however few cards feed it, without one its own 8 Block earns no Block mark.
             bool choKi = id == SolveLists.ChoKi;
             bool stretched = choKi && SolveLists.GivesStretch(deck, relics);
-            if (choKi && !stretched) { }
-            else if (SolveLists.NeedsPlainBlock(card.GainsBlock, addedBlock)) needs = [.. needs, SolveLists.PlainBlock];
+            // Cho Chorus's own Block fills no Block need either (owner, 2026-12-03).
+            if ((choKi && !stretched) || id == SolveLists.ChoChorus) { }
             else if (SolveLists.NeedsMoreBlock(card.GainsBlock, blockCards)) needs = [.. needs, SolveLists.FewBlock];
             else if (card.GainsBlock && SolveLists.WeakBlock(recent)) needs = [.. needs, SolveLists.HurtKey(recent!)];
             // Damage taken over fights that ran long asks for damage, not Block.
@@ -354,7 +352,8 @@ public static class CardJudge
                 firstCopyLine: deck.Contains(id) ? null : PickReasons.FirstCopyLines.GetValueOrDefault(id),
                 feedsPayoffs: table != null ? Synergy.PayoffsFed(table, item, owned, PickReasons.Boost, PickReasons.NotALink,
                     bid => cards.Any(c => c.Id == bid && c.Rarity == "Basic")) : 0,
-                stackingLine: PickReasons.StackingLineOf(id)), strikes, curses, costly, cards.Count);
+                stackingLine: PickReasons.StackingLineOf(id),
+                feedersNeeded: id == SolveLists.ChoChorus ? SolveLists.ChorusFeeders(cards.Count) : -1), strikes, curses, costly, cards.Count);
         }).ToList();
     }
 }
