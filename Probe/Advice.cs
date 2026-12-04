@@ -599,6 +599,42 @@ public static class Advice
         Check("arrows: Quiver pairs with Aim and impale cards, a dislodge card does not lodge",
             string.Join(",", Named("QUIVER", Card("NAIL"), Card("BRACE"), Card("FSHOT"), bow)) == "bow,brace,fshot,nail" &&
             !Named("WREST", Card("NAIL")).Contains("nail"));
+        // Draft rule, for the owner to approve (owner, 2026-12-03): a second Shoot card shares the Fool's one Arrow, so it is
+        // yellow when the deck has no Arrow help (arrows, dislodge) and no multi-hit Attack; it lifts green and no mark only.
+        JsonObject shoot = JsonNode.Parse("""
+            {"basic":["FSHOT"],
+             "synergy":{"cards":{"QSHOT":[["attacks","impale","shots"],["aim","arrows"]],"FSHOT":[["attacks","impale","shots"],["aim","arrows"]],
+                          "QUIVER":[["arrows"],[]],"WREST":[["arrows","dislodge"],["impale"]],"STRIKE":[["attacks"],[]],
+                          "WHIRL":[["attacks"],[]],"NAIL":[[],["impale"]]},
+                        "relics":{"RELIC.SONG_BOW":[["aim"],[]]}}}
+            """)!.AsObject();
+        CardFacts Arrow(string id, string type = "Attack", int hits = 0, bool x = false, string rarity = "Common") =>
+            new(new SynergyItem(id, id), id, type, rarity, x, 1, -1, false, false, false, new HashSet<string>(),
+                hits > 0 ? new Dictionary<string, int> { ["HitCount"] = hits } : []);
+        CardReasons Shoot(string offer, int act, params CardFacts[] deck) => CardJudge.Judge(
+            new RunFacts("FOOL", 3, act, 5, 0, deck, [], shoot, null, null, null), [Arrow(offer)])[0];
+        CardReasons shotHeld = Shoot("QSHOT", 1, Arrow("FSHOT", rarity: "Basic")),
+            shotCopy = Shoot("QSHOT", 1, Arrow("QSHOT")),
+            shotQuiver = Shoot("QSHOT", 1, Arrow("FSHOT", rarity: "Basic"), Arrow("QUIVER", "Skill")),
+            shotWrest = Shoot("QSHOT", 1, Arrow("FSHOT", rarity: "Basic"), Arrow("WREST")),
+            shotMulti = Shoot("QSHOT", 1, Arrow("FSHOT", rarity: "Basic"), Arrow("WHIRL", hits: 3)),
+            shotX = Shoot("QSHOT", 1, Arrow("FSHOT", rarity: "Basic"), Arrow("WHIRL", x: true)),
+            shotAlone = Shoot("QSHOT", 1, Arrow("STRIKE")),
+            shotPlain = Shoot("QSHOT", 3, Arrow("FSHOT", rarity: "Basic")),
+            nailHeld = Shoot("NAIL", 1, Arrow("FSHOT", rarity: "Basic"));
+        Check("shoot share: a Shoot card is yellow with its line when another Shoot card is held, a held copy counts",
+            shotHeld is { State: PickState.BarelyFed, Green: false, Detail: "shares your one Arrow with FSHOT" } &&
+            shotCopy is { State: PickState.BarelyFed, Detail: "shares your one Arrow with QSHOT" });
+        Check("shoot share: not yellow with Quiver or Wrest held, a multi-hit or X Attack held, no other Shoot card, or a non-Shoot card",
+            shotQuiver.State != PickState.BarelyFed && shotWrest.State != PickState.BarelyFed &&
+            shotMulti.State != PickState.BarelyFed && shotX.State != PickState.BarelyFed &&
+            shotAlone.State != PickState.BarelyFed && nailHeld.State != PickState.BarelyFed);
+        Check("shoot share: no mark is lifted to yellow, a third copy is not, the pure rule needs all four",
+            shotPlain.State == PickState.BarelyFed &&
+            Shoot("QSHOT", 3, Arrow("FSHOT", rarity: "Basic"), Arrow("QSHOT"), Arrow("QSHOT")).State == PickState.Plain &&
+            PickReasons.ShareArrowWords(true, ["A", "B", "C", "D"], false, false) == "shares your one Arrow with A, B, C +1" &&
+            PickReasons.ShareArrowWords(false, ["A"], false, false) == null && PickReasons.ShareArrowWords(true, [], false, false) == null &&
+            PickReasons.ShareArrowWords(true, ["A"], true, false) == null && PickReasons.ShareArrowWords(true, ["A"], false, true) == null);
         // Owner, 2026-12-02: Reptile Trinket's Strength is conditional (a potion, that turn), so it feeds no Strength card;
         // Dominate needs the Vulnerable it makes, so Bash and Uppercut feed it and it never waits on "users".
         JsonObject strength = JsonNode.Parse("""

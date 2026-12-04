@@ -623,6 +623,24 @@ public static class PickReasons
     public static string? FetchWords(bool fetch, IReadOnlyList<string> worth) =>
         fetch && worth.Count >= FetchTargets ? string.Format(FetchLine, FetchNames(worth)) : null;
 
+    // Draft wording, for the owner to approve (owner, 2026-12-03, Quick Shot offered with Foolish Shot held: "I think it
+    // should be yellow because it's conditional and speculative you'll play enough strikes to be able to play both sets of
+    // arrows without multi-hit or dislodge."). The Fool has one Arrow per fight; a Shoot card lodges it in an enemy and it
+    // returns after 3 hits on that enemy, its death, or a card that dislodges or adds Arrows. So a second Shoot card in a
+    // deck with no Arrow help and no multi-hit Attack competes for the same Arrow: yellow, over green and no mark.
+    public const string ShareArrowLine = "shares your one Arrow with {0}";
+    public const string ShootKey = "shots";
+    public static readonly HashSet<string> ArrowHelpKeys = ["arrows", "dislodge"];
+
+    /// <summary>The yellow line of a Shoot card offered to a deck that already holds other Shoot cards, with no card or relic
+    /// that makes Arrows or dislodges, and no multi-hit Attack; null otherwise.</summary>
+    /// <param name="shoot">The offered card makes <see cref="ShootKey"/>.</param>
+    /// <param name="otherShots">Names of the distinct deck cards that make it.</param>
+    /// <param name="arrowHelp">An owned card or relic makes Arrows or dislodges.</param>
+    /// <param name="multiHit">The deck holds a multi-hit Attack (<see cref="MultiHit"/>).</param>
+    public static string? ShareArrowWords(bool shoot, IReadOnlyList<string> otherShots, bool arrowHelp, bool multiHit) =>
+        shoot && otherShots.Count > 0 && !arrowHelp && !multiHit ? string.Format(ShareArrowLine, FetchNames(otherShots)) : null;
+
     private static string FetchNames(IReadOnlyList<string> names) =>
         string.Join(", ", names.Take(MaxNames)) + (names.Count > MaxNames ? $" +{names.Count - MaxNames}" : "");
 
@@ -1194,7 +1212,8 @@ public static class PickReasons
         string? summonEnergy = null, int feederCards = -1, int deckSize = 0, bool otherScaling = false,
         bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
         string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0,
-        string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null, int feedersNeeded = -1, string? chorusShort = null)
+        string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null, int feedersNeeded = -1, string? chorusShort = null,
+        string? arrowShare = null)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
@@ -1251,6 +1270,10 @@ public static class PickReasons
             return feederCards == 1 ? new(name, [], [], PickState.BarelyFed, BarelyFedLine)
                 : new(name, [], [], PickState.FewFeeders, string.Format(FewFeedersLine, feederCards, deckSize));
         marked = Lift(marked);
+        // A Shoot card sharing the deck's one Arrow is yellow over green and no mark (see <see cref="ShareArrowLine"/>);
+        // too late, covered and a third copy stay as they are.
+        if (arrowShare != null && !manyCopies && (marked.Green || marked.State == PickState.Plain))
+            return new(name, [], [], PickState.BarelyFed, arrowShare);
         // In act 3 a card nothing feeds is too late, not a maybe (owner, 2026-12-01, Iteration yellow on floor 39:
         // "Nothing in your deck feeds it is a signal in act 3 we probably don't want it this late").
         if (marked.State == PickState.Unfed && act >= UnfedLateAct) marked = new(name, [], [], PickState.TooLate);
