@@ -17,7 +17,7 @@ public static class Replay
 {
     private sealed record Screen(string Run, string Character, int Ascension, int Act, int Floor,
         IReadOnlyList<string> Offered, IReadOnlyList<PickState> States, IReadOnlyList<bool> Picked, bool SkipGood, IReadOnlyList<string> Why,
-        JsonObject State)
+        JsonObject State, Marked? Composed = null)
     {
         public bool Took => Picked.Any(p => p);
         public bool AnyGreen => States.Any(Green);
@@ -25,15 +25,21 @@ public static class Replay
         public bool Agree => Took ? Picked.Zip(States).Any(x => x.First && Green(x.Second)) : !AnyGreen;
     }
 
-    private static bool Green(PickState s) => s is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong;
+    private static bool Green(PickState s) => s is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data;
 
     /// <summary>Rooms whose card offer is a combat reward. Shops log their stock as an offer too; price decides
     /// there, so they are left out.</summary>
     private static readonly HashSet<string> Rewards = ["monster", "elite", "boss"];
 
     public static int Run(string solvesFile, string synergyFile, string cardDataFile, string packFile, string outFile,
-        IReadOnlyList<string> folders, bool any = false)
+        IReadOnlyList<string> folders, bool any = false, string? picksFile = null)
     {
+        PickModel? model = null;
+        if (picksFile != null && (model = PickStore.Read(File.ReadAllBytes(picksFile))) == null)
+        {
+            Console.WriteLine("FAIL the pick model did not load");
+            return 1;
+        }
         SolveLists? lists = Advice.LoadLists(solvesFile);
         JsonObject table = JsonNode.Parse(File.ReadAllText(synergyFile))!.AsObject();
         JsonObject cardData = JsonNode.Parse(File.ReadAllText(cardDataFile))!.AsObject();
@@ -67,7 +73,7 @@ public static class Replay
                 : reading.Verdict == Ruler.Ahead ? "Hype" : reading.Verdict == Ruler.Behind ? "Rough" : "Mid";
             op++;
             List<Screen>? found = Screens(Path.GetFileNameWithoutExtension(file), JsonNode.Parse(text)!.AsObject(),
-                record, lists, table, catalog, demand);
+                record, lists, table, catalog, demand, model);
             if (found == null) broken++;
             else screens.AddRange(found);
         }
@@ -76,11 +82,16 @@ public static class Replay
                           (any ? $"{op} replayed (any result)" : $"{op} rated OP") +
                           (broken > 0 ? $" ({broken} left out: the deck could not be rebuilt)" : ""));
         Report(screens);
+        if (model != null) ReportComposed(screens);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outFile))!);
-        File.WriteAllLines(outFile, new[] { "run\trating\tcharacter\tascension\tact\tfloor\tagree\tskip suggested\toffer (* taken)\twhy" }
+        string extra = model == null ? "" : "\tcomposed offer (* taken)\tcomposed green\tcomposed skip\toverridden";
+        File.WriteAllLines(outFile, new[] { "run\trating\tcharacter\tascension\tact\tfloor\tagree\tskip suggested\toffer (* taken)\twhy" + extra }
             .Concat(screens.Select(s => string.Join('\t', s.Run, ratings[s.Run], s.Character, s.Ascension, s.Act, s.Floor,
                 s.Agree ? "yes" : "NO", s.SkipGood ? "yes" : "",
-                string.Join(", ", s.Offered.Select((c, i) => $"{(s.Picked[i] ? "*" : "")}{c}={s.States[i]}")), string.Join(" ## ", s.Why)))));
+                string.Join(", ", s.Offered.Select((c, i) => $"{(s.Picked[i] ? "*" : "")}{c}={s.States[i]}")), string.Join(" ## ", s.Why)) +
+                (s.Composed is not { } c ? "" : "\t" + string.Join('\t',
+                    string.Join(", ", s.Offered.Select((n, i) => $"{(s.Picked[i] ? "*" : "")}{n}={c.Cards[i].State}")),
+                    c.Cards.Any(x => x.Green) ? "yes" : "", c.Skip ? "yes" : "", c.Overridden)))));
         File.WriteAllLines(outFile + ".state.jsonl", screens.Select(s =>
         {
             s.State["rating"] = ratings[s.Run];
@@ -121,7 +132,7 @@ public static class Replay
     /// <summary>The run's combat reward screens, judged; null when undoing the run's logged changes from the final
     /// deck does not end at a starter deck, so the decks in between can't be trusted.</summary>
     private static List<Screen>? Screens(string name, JsonObject run, RunRecord record, SolveLists lists,
-        JsonObject table, CardCatalog catalog, RulerData demand)
+        JsonObject table, CardCatalog catalog, RulerData demand, PickModel? model)
     {
         JsonObject player = run["players"]![0]!.AsObject();
         string character = ((string)player["character"]!).Split('.')[^1];
@@ -193,8 +204,12 @@ public static class Replay
             (double, double)? actDamage = Strength.Of(sofar, demand, act - 1, 0) is { } strength && strength.Current.Act == act - 1
                 ? (strength.Current.Taken, strength.Current.WinTaken) : null;
             RecentFights? recent = Ruler.Recent(Ruler.RunFights(sofar), demand, f => f.Taken, SolveLists.HurtFights);
-            List<CardReasons> judged = PickReasons.OneKind(Advice.Judge(lists, table, catalog, character, have,
-                offered.Select(c => (Item(c), 1)).ToList(), act, ascension, at, recent, actDamage));
+            List<CardReasons> raw = Advice.Judge(lists, table, catalog, character, have,
+                offered.Select(c => (Item(c), 1)).ToList(), act, ascension, at, recent, actDamage);
+            List<CardReasons> judged = PickReasons.OneKind(raw);
+            // With a model, the marks the game would show: the one function the game's card screen calls too.
+            Marked? composed = model == null ? null : PickMarks.Compose(model, true, character, ascension, act, at,
+                deck.Select(c => (c.Id, c.Level)).ToList(), offered.Select(c => (c.Id, c.Level)).ToList(), raw, oneKind: true);
             screens.Add(new Screen(name, character, ascension, act, at, judged.Select(j => j.Name).ToList(),
                 judged.Select(j => j.State).ToList(), choices.Select(c => (bool)c!["was_picked"]!).ToList(),
                 PickReasons.SkipIsGood(act, judged),
@@ -208,7 +223,7 @@ public static class Replay
                         (JsonNode)new JsonArray(c.Id, c.Level, (bool)choices[i]!["was_picked"]!)).ToArray()),
                     ["states"] = new JsonArray(judged.Select(j => (JsonNode)j.State.ToString()).ToArray()),
                     ["needs"] = new JsonArray(judged.Select(j => (JsonNode)string.Join(';', j.Solves)).ToArray()),
-                }));
+                }, composed));
         }
 
         // What is left is the deck the run began with. The log misses a change when a card added later is still
@@ -216,6 +231,14 @@ public static class Replay
         if (lost || deck.Count(c => catalog.Facts(Item(c)).Rarity != "Basic") > 2) return null;
         screens.Reverse();
         return screens;
+    }
+
+    private static void ReportComposed(List<Screen> screens)
+    {
+        List<Marked> all = screens.Select(s => s.Composed!).ToList();
+        Console.WriteLine($"With the pick model: {all.Count} screens, {all.Count(m => m.Cards.Any(c => c.State == PickState.Data))} with a data green, " +
+                          $"{all.Count(m => m.Cards.Any(c => c.Green))} with any green shown, {all.Count(m => m.Skip)} with a skip suggested, " +
+                          $"{all.Sum(m => m.Overridden)} where a data green replaced a yellow or red rule mark");
     }
 
     private static Held Card(JsonNode card) => new((string)card["id"]!, (int)(card["current_upgrade_level"] ?? 0));

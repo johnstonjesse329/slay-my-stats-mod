@@ -283,7 +283,7 @@ public sealed class PackStore
     }
 
     /// <summary>The bytes, unzipped if they are gzip, up to <see cref="MaxUnzipped"/>.</summary>
-    private static byte[] Unzip(byte[] bytes)
+    internal static byte[] Unzip(byte[] bytes)
     {
         if (bytes is not [0x1f, 0x8b, ..]) return bytes;
         using GZipStream zip = new(new MemoryStream(bytes), CompressionMode.Decompress);
@@ -303,7 +303,7 @@ public sealed class PackStore
         return into.ToArray();
     }
 
-    private static async Task<byte[]> ReadLimited(HttpContent content, CancellationToken stop)
+    internal static async Task<byte[]> ReadLimited(HttpContent content, CancellationToken stop)
     {
         await using Stream from = await content.ReadAsStreamAsync(stop);
         MemoryStream into = new();

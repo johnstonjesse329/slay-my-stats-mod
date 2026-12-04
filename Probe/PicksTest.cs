@@ -1,0 +1,192 @@
+using System.IO.Compression;
+using System.Net;
+using System.Text;
+using SlayMyStats.SlayMyStatsCode;
+
+namespace SlayMyStats.Probe;
+
+/// <summary>Self-test of the downloaded pick model: its store (<see cref="PickStore"/>) and how its marks are
+/// put together with the rules' (<see cref="PickMarks"/>). Part of "advice". Needs no game or network.</summary>
+public static class PicksTest
+{
+    /// <summary>One tree per forest: the card tree gives +2 to a card that fits the deck's plan (shiv) and -2 to one
+    /// that doesn't; the skip tree says skip when no card is likely. Gate n and share set per test.</summary>
+    private static string Model(object built, double pickShare, double pickN, double skipShare, double skipN,
+        string extra = "", int v = 1) => """
+        {"v":@V,"built":@BUILT,@EXTRA"features":["act","fits"],"skipFeatures":["pmax"],"chars":["SILENT"],"generic":[],
+         "basic":1,"rare":4,
+         "cards":{"S":[1,1,1,3,[],[]],"BD":[2,2,1,3,["shiv"],[]],"ACC":[3,3,1,3,[],["shiv"]],"A":[1,2,1,3,["shiv"],[]],
+                  "B":[1,2,1,3,[],[]]},
+         "prior":{"m":8,"base":0.2,"tables":{"p_card":{},"p_card_act":{},"p_card_fit":{}}},
+         "card":{"base":0,"trees":[[[1,0.5,1,2],[-1,-2,0,0],[-1,2,0,0]]]},
+         "skip":{"base":0,"trees":[[[0,0.5,1,2],[-1,2,0,0],[-1,-2,0,0]]]},
+         "sure":{"pick":0.65,"skip":0.55},
+         "gate":{"SILENT":{"pick":[@PN,@PS],"skip":[@SN,@SS]}}}
+        """.Replace("@V", v.ToString()).Replace("@BUILT", built.ToString()).Replace("@EXTRA", extra)
+            .Replace("@PN", pickN.ToString()).Replace("@PS", pickShare.ToString()).Replace("@SN", skipN.ToString()).Replace("@SS", skipShare.ToString());
+
+    private static byte[] Zip(string text)
+    {
+        MemoryStream into = new();
+        using (GZipStream zip = new(into, CompressionLevel.Fastest, leaveOpen: true))
+            zip.Write(Encoding.UTF8.GetBytes(text));
+        return into.ToArray();
+    }
+
+    /// <summary>A stand-in for the site: answers the picks file with what <see cref="Body"/> holds.</summary>
+    private sealed class Site : HttpMessageHandler
+    {
+        public byte[] Body = [];
+        public string Etag = "\"a\"";
+        public string? Asked;
+        public int Status = 200;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop)
+        {
+            Asked = request.Headers.IfNoneMatch.FirstOrDefault()?.ToString();
+            HttpResponseMessage answer = Asked == Etag && Status == 200 ? new(HttpStatusCode.NotModified)
+                : new((HttpStatusCode)Status) { Content = new ByteArrayContent(Body) };
+            answer.Headers.ETag = new(Etag);
+            return Task.FromResult(answer);
+        }
+    }
+
+    public static bool SelfTest(Action<string, bool> check)
+    {
+        bool ok = true;
+        void Check(string what, bool passed)
+        {
+            check(what, passed);
+            ok &= passed;
+        }
+
+        // The store.
+        string root = Directory.CreateTempSubdirectory("smst-picks").FullName;
+        List<string> log = [];
+        long Built(PickStore s) => s.Current?.Built ?? -1;
+        PickStore Store(string folder, byte[]? shipped) =>
+            new(folder, name => name == "picks.json.gz" ? shipped : null, log.Add);
+        void Cache(string folder, byte[] bytes)
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, "picks.json.gz"), bytes);
+        }
+        byte[] Good(long built) => Zip(Model(built, 0.7, 30, 0.7, 30));
+
+        PickStore none = Store(Path.Combine(root, "none"), null);
+        none.Load();
+        Check("picks store: nothing shipped or downloaded is no model", none.Current == null);
+        Check("picks store: a date string for built reads as the oldest, 0",
+            PickStore.Read(Zip(Model("\"2026-12-03\"", 0.7, 30, 0.7, 30)))?.Built == 0);
+        Check("picks store: the bar and screens default when the file leaves them out, and are read when it gives them",
+            PickStore.Read(Zip(Model(5, 0.7, 30, 0.7, 30))) is { Bar: PickModel.DefaultBar, MinScreens: PickModel.DefaultMinScreens } &&
+            PickStore.Read(Zip(Model(5, 0.7, 30, 0.7, 30, "\"bar\":0.8,\"minScreens\":50,"))) is { Bar: 0.8, MinScreens: 50 });
+
+        string older = Path.Combine(root, "older");
+        Cache(older, Good(50));
+        PickStore s1 = Store(older, Good(100));
+        s1.Load();
+        Check("picks store: a seed newer than the cached copy wins", Built(s1) == 100);
+        string newer = Path.Combine(root, "newer");
+        Cache(newer, Good(200));
+        PickStore s2 = Store(newer, Good(100));
+        s2.Load();
+        Check("picks store: a cached copy newer than the seed wins", Built(s2) == 200);
+        string bad = Path.Combine(root, "bad");
+        Cache(bad, Encoding.UTF8.GetBytes("not a model"));
+        PickStore s3 = Store(bad, Good(100));
+        s3.Load();
+        Check("picks store: a damaged cached copy is ignored, the seed is used", Built(s3) == 100);
+        string other = Path.Combine(root, "other");
+        Cache(other, Zip(Model(900, 0.7, 30, 0.7, 30, v: 2)));
+        PickStore s4 = Store(other, Good(100));
+        s4.Load();
+        Check("picks store: a cached copy of another version is ignored", Built(s4) == 100);
+
+        // Refresh, the ETag, and what a bad download may not do.
+        string folder = Path.Combine(root, "net");
+        Site site = new() { Body = Good(300) };
+        using HttpClient http = new(site);
+        Uri url = new("http://site.invalid/mod/v1/picks.json.gz");
+        PickStore store = Store(folder, Good(100));
+        store.Load();
+        store.Refresh(url, http).GetAwaiter().GetResult();
+        Check("picks refresh: a newer download is used and kept with its ETag", Built(store) == 300 &&
+            File.ReadAllText(Path.Combine(folder, "picks.etag")) == "\"a\"");
+        store.Refresh(url, http).GetAwaiter().GetResult();
+        Check("picks refresh: asked with the ETag, answered 304, the model stays", site.Asked == "\"a\"" && Built(store) == 300);
+        void Stays(string what)
+        {
+            store.Refresh(url, http).GetAwaiter().GetResult();
+            Check(what, Built(store) == 300 && PickStore.Read(File.ReadAllBytes(Path.Combine(folder, "picks.json.gz")))?.Built == 300 &&
+                File.ReadAllText(Path.Combine(folder, "picks.etag")) == "\"a\"" && !Directory.GetFiles(folder, "*.tmp").Any());
+        }
+        site.Etag = "\"b\"";
+        site.Body = Encoding.UTF8.GetBytes("<html>nope</html>");
+        Stays("picks refresh: a damaged download never replaces the good copy");
+        site.Body = Zip(Model(400, 0.7, 30, 0.7, 30, v: 2));
+        Stays("picks refresh: a download of another version never replaces the good copy");
+        site.Body = Good(400);
+        site.Status = 500;
+        Stays("picks refresh: a server error leaves the good copy");
+        site.Status = 200;
+        site.Body = new byte[PackStore.MaxDownload + 1];
+        Stays("picks refresh: a too big download is refused");
+
+        // Putting the rules' marks and the model's together. Deck of shiv cards: A fits the plan (a sure pick), B does not.
+        PickModel Parse(double share, double n, double skipShare, double skipN) =>
+            PickStore.Read(Zip(Model(5, share, n, skipShare, skipN)))!;
+        PickModel on = Parse(0.7, 30, 0.7, 30), fewScreens = Parse(0.7, 10, 0.7, 10), lowShare = Parse(0.5, 30, 0.5, 30);
+        List<(string, int)> shivDeck = [("S", 0), ("BD", 0), ("ACC", 0)], plainDeck = [("S", 0)];
+        List<(string, int)> offer = [("A", 0), ("B", 0)];
+        CardReasons Plain(string n) => new(n, [], []);
+        CardReasons R(string n, PickState st, params string[] solves) => new(n, st == PickState.PaysOff ? ["x"] : [], solves, st);
+        Marked Go(PickModel? m, bool combat, int act, List<(string, int)> deck, params CardReasons[] rules) =>
+            PickMarks.Compose(m, combat, "SILENT", 0, act, 5, deck, offer, rules, oneKind: true);
+        string States(Marked m) => string.Join(",", m.Cards.Select(c => c.State));
+
+        Marked m1 = Go(on, true, 2, shivDeck, Plain("A"), Plain("B"));
+        Check("marks: the model's sure pick is green when its gate is on, with no line of its own to say",
+            States(m1) == "Data,Plain" && m1.Cards[0].Green && m1.Cards[0].Detail == null && !m1.Skip && m1.Overridden == 0);
+        Marked m2 = Go(on, true, 2, shivDeck, Plain("A"), R("B", PickState.PaysOff));
+        Check("marks: a rule green is put away, the data green stays",
+            States(m2) == "Data,Plain" && m2.Cards[1].With.Count == 0);
+        Marked m3 = Go(on, true, 2, shivDeck, R("A", PickState.PaysOff), Plain("B"));
+        Check("marks: a data green keeps the rule's line when the rule was green",
+            m3.Cards[0].State == PickState.Data && PickReasons.Words(m3.Cards) == "[gold]A[/gold]: synergizes with x");
+        Marked m4 = Go(on, true, 2, shivDeck, R("A", PickState.Speculative), Plain("B"));
+        Marked m5 = Go(on, true, 2, shivDeck, R("A", PickState.TooLate), Plain("B"));
+        Check("marks: data green over a yellow rule keeps its line and is counted; over a red it has no line and is counted",
+            m4.Cards[0].State == PickState.Data && m4.Cards[0].Detail == PickReasons.LineText(R("A", PickState.Speculative)) &&
+            m4.Cards[0].Detail != null && m4.Overridden == 1 && m5.Cards[0].State == PickState.Data &&
+            m5.Cards[0].Detail == null && m5.Overridden == 1);
+        Marked m6 = Go(fewScreens, true, 1, shivDeck, Plain("A"), R("B", PickState.Need, SolveLists.Multi));
+        Marked m7 = Go(fewScreens, true, 2, shivDeck, Plain("A"), R("B", PickState.Need, SolveLists.Multi));
+        Check("marks: gate off (too few screens) gives no data green; the Act 1 multi need stays green, later acts' does not",
+            States(m6) == "Plain,Need" && States(m7) == "Plain,Plain");
+        Check("marks: gate off (share under the bar) gives no data green",
+            States(Go(lowShare, true, 2, shivDeck, Plain("A"), Plain("B"))) == "Plain,Plain");
+        Check("marks: other rule greens (Strong, ThinStrong, a Need that is not multi) lose green with a model",
+            States(Go(fewScreens, true, 1, shivDeck, R("A", PickState.Strong), R("B", PickState.Need, "block"))) == "Plain,Plain");
+        Check("marks: yellow and red stay as they were",
+            States(Go(fewScreens, true, 2, shivDeck, R("A", PickState.Speculative), R("B", PickState.TooLate))) == "Speculative,TooLate");
+        Marked s1m = Go(on, true, 2, plainDeck, Plain("A"), Plain("B"));
+        Check("marks: a sure skip with its gate on suggests Skip, and does it in Act 1 too",
+            s1m.Skip && Go(on, true, 1, plainDeck, Plain("A"), Plain("B")).Skip);
+        Check("marks: a sure skip with its gate off does not; a model's skip replaces SkipIsGood",
+            !Go(fewScreens, true, 2, plainDeck, Plain("A"), Plain("B")).Skip &&
+            !Go(on, true, 2, shivDeck, Plain("A"), Plain("B")).Skip && PickReasons.SkipIsGood(2, [Plain("A"), Plain("B")]));
+        Marked shop = Go(on, false, 2, shivDeck, R("A", PickState.PaysOff), R("B", PickState.Need, SolveLists.Multi));
+        Check("marks: a screen that isn't a combat reward gets no data call, and loses rule greens (Act 1 multi excepted)",
+            States(shop) == "Plain,Plain" && !shop.Skip && !Go(on, false, 2, plainDeck, Plain("A"), Plain("B")).Skip &&
+            States(Go(on, false, 1, shivDeck, R("A", PickState.PaysOff), R("B", PickState.Need, SolveLists.Multi))) == "Plain,Need");
+        Marked none1 = Go(null, true, 2, shivDeck, R("A", PickState.PaysOff), Plain("B"));
+        Marked none2 = Go(null, true, 2, shivDeck, Plain("A"), Plain("B"));
+        Check("marks: with no model the rules and SkipIsGood are exactly as before",
+            States(none1) == "PaysOff,Plain" && !none1.Skip && none2.Skip &&
+            States(Go(null, true, 2, shivDeck, R("A", PickState.PaysOff), R("B", PickState.BarelyFed))) == "PaysOff,Plain");
+
+        try { Directory.Delete(root, true); } catch (IOException) { }
+        return ok;
+    }
+}
