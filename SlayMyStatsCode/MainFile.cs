@@ -117,6 +117,7 @@ public partial class MainFile : Node
         if (CardAdvicePatch.Solves == null) log("Advice: no usable solves in the advice file; card suggestions only show synergy.");
         PickStore picks = new(Path.Combine(userDir, "cache"), Bundled, log);
         picks.Load();
+        CardAdvicePatch.Picks = picks;
         LiveRun.Watch(store, Settings);
         if (Settings().Any && ModConfig.StatsUrl(userDir, modDir) is { } url)
         {

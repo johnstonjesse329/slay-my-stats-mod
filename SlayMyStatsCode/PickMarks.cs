@@ -4,7 +4,17 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// <param name="Cards">What the suggestions say about each offered card, in the order given.</param>
 /// <param name="Skip">Whether the Skip button is the suggestion.</param>
 /// <param name="Overridden">1 when a data green replaced a yellow or red rule mark, else 0 (the probe counts these).</param>
-public sealed record Marked(IReadOnlyList<CardReasons> Cards, bool Skip, int Overridden);
+/// <param name="Suggestion">The one suggestion for a combat reward screen (a card or Skip, with 1 to 3 bars), or null.</param>
+public sealed record Marked(IReadOnlyList<CardReasons> Cards, bool Skip, int Overridden, Suggestion? Suggestion = null);
+
+/// <summary>The single suggestion on a combat card reward screen.</summary>
+/// <param name="Card">Index into the offered cards, or -1 for Skip.</param>
+/// <param name="Bars">Confidence bars, 1 to 3; 3 is the sure tier (shown green).</param>
+/// <param name="Confidence">The model's number behind it: the larger of the best card's take and the skip chance.</param>
+/// <param name="Take">The model's take chance per offered card.</param>
+/// <param name="Skip">The model's skip chance.</param>
+/// <param name="ModelBuilt">When the model file was built (epoch seconds), so the call can be traced to it.</param>
+public sealed record Suggestion(int Card, int Bars, double Confidence, IReadOnlyList<double> Take, double Skip, long ModelBuilt);
 
 /// <summary>
 /// Draft, for the owner to approve: how the rules and the pick model (<see cref="PickModel"/>) share the marks on one
@@ -37,6 +47,7 @@ public static class PickMarks
                 : c).ToList();
         bool skip = false;
         int overridden = 0;
+        Suggestion? suggestion = null;
         if (combatReward && offered.Count > 0 && offered.Count == rules.Count)
         {
             PickCall call = model.Call(character, ascension, act, floor, deck, offered);
@@ -48,8 +59,18 @@ public static class PickMarks
                 if (IsYellow(was.State) || was.State == PickState.TooLate) overridden = 1;
             }
             skip = call.SureSkip && model.GateOn(character, skip: true);
+
+            double bestTake = call.Take.Max();
+            double conf = Math.Max(bestTake, call.Skip);
+            if (call.SurePick >= 0 && model.GateOn(character, skip: false))
+                suggestion = new(call.SurePick, 3, conf, call.Take, call.Skip, model.Built);
+            else if (skip)
+                suggestion = new(-1, 3, conf, call.Take, call.Skip, model.Built);
+            else
+                suggestion = new(call.Skip >= bestTake ? -1 : call.Take.ToList().IndexOf(bestTake),
+                    conf >= model.Likely ? 2 : 1, conf, call.Take, call.Skip, model.Built);
         }
-        return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden);
+        return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion);
     }
 
     private static bool IsYellow(PickState state) =>
