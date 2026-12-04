@@ -101,7 +101,15 @@ public sealed record Synergy(
     /// when I have plenty of vuln"). Strength, Dexterity, Focus and Weak stay boosts.
     /// </summary>
     private static bool Real(JsonNode row, string key, Func<string, bool> boost, bool feeding) =>
-        !boost(key) || (key == VulnerableKey && (feeding || Strings(row[Makes]).Count() == 0));
+        !OnHand(key) && (!boost(key) || (key == VulnerableKey && (feeding || Strings(row[Makes]).Count() == 0)));
+
+    /// <summary>
+    /// Keys every deck that wants them already has, so no card depends on a deck card for them. Arrows: every Fool fight
+    /// starts with one Arrow (game: Fool.BaseArrowSlotCount = 1), and another character that takes a Shoot card gets a
+    /// slot too (CardPile), so a Shoot card can always fire (owner, 2026-12-03, Quick Shot "nothing in your deck feeds it
+    /// yet": "Not true - I have a card with aim"). Quiver and the like still link with Shoot cards.
+    /// </summary>
+    private static bool OnHand(string key) => key == ArrowsKey;
 
     private const string VulnerableKey = "power:Vulnerable";
 
@@ -153,7 +161,7 @@ public sealed record Synergy(
     public static bool IsPayoff(JsonObject data, SynergyItem item, Func<string, bool> boost,
         IReadOnlySet<string>? leaveOut = null) =>
         data["synergy"] is { } table && Row(table, item) is { } row &&
-        Depends(row).Any(key => leaveOut?.Contains(key) != true && !boost(key));
+        Depends(row).Any(key => leaveOut?.Contains(key) != true && !boost(key) && !OnHand(key));
 
     /// <summary>
     /// How many owned cards and relics make at least one resource the item depends on (what it wants that is not a
