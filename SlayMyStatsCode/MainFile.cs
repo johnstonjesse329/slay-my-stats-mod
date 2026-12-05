@@ -115,9 +115,15 @@ public partial class MainFile : Node
         store.Load();
         // store.Load picked the advice file (downloaded or built in); CardAdvicePatch.Solves reads it from there.
         if (CardAdvicePatch.Solves == null) log("Advice: no usable solves in the advice file; card suggestions only show synergy.");
+        PickStore picks = new(Path.Combine(userDir, "cache"), Bundled, log);
+        picks.Load();
+        CardAdvicePatch.Picks = picks;
         LiveRun.Watch(store, Settings);
         if (Settings().Any && ModConfig.StatsUrl(userDir, modDir) is { } url)
+        {
             _ = Task.Run(() => store.Refresh(url, new System.Net.Http.HttpClient()));
+            _ = Task.Run(() => picks.Refresh(new Uri(url, PickStore.PicksFile), new System.Net.Http.HttpClient()));
+        }
     }
 
     /// <summary>A file built into the .dll (the stats snapshot from workshop/stage.ps1, the mod's own art), or null.</summary>

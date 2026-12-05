@@ -10,6 +10,7 @@ using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
 using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace SlayMyStats.SlayMyStatsCode;
@@ -34,6 +35,10 @@ public static class CardAdvicePatch
     }
 
     private static SolveLists? _solves;
+
+    /// <summary>The downloaded pick model's store (<see cref="PickStore"/>), set at launch; null or empty leaves the
+    /// rules alone.</summary>
+    public static PickStore? Picks { get; set; }
 
     /// <summary>The player's switch for the whole thing (<see cref="DisplaySettings.CardSuggestions"/>): off, no
     /// card screen is live.</summary>
@@ -69,7 +74,8 @@ public static class CardAdvicePatch
     }
 
     /// <summary>What the suggestions say about some offered cards, in the order given, and the act (1 to 3).</summary>
-    internal sealed record Judged(int Act, IReadOnlyList<(CardModel Card, CardReasons Reasons)> Cards)
+    internal sealed record Judged(int Act, IReadOnlyList<(CardModel Card, CardReasons Reasons)> Cards, bool Skip,
+        Suggestion? Suggestion = null)
     {
         public string Words => PickReasons.Words(Cards.Select(c => c.Reasons));
     }
@@ -78,17 +84,21 @@ public static class CardAdvicePatch
     private static CardFacts Facts(CardModel c) => new(LiveRun.Item(c)!, c.Title, c.Type.ToString(), c.Rarity.ToString(),
         c.EnergyCost.CostsX, c.EnergyCost.Canonical, c.BaseStarCost, c.GainsBlock, c.TargetType == TargetType.Self,
         c.TargetType == TargetType.AllEnemies, c.Keywords.Select(k => k.ToString()).ToHashSet(),
-        c.DynamicVars.ToDictionary(v => v.Key, v => v.Value.IntValue));
+        c.DynamicVars.ToDictionary(v => v.Key, v => v.Value.IntValue), c.CurrentUpgradeLevel);
 
     /// <summary>These cards against the deck and relics as they are now; null outside a run. The rules live in
     /// <see cref="CardJudge"/>, shared with the probe's replay. <paramref name="oneKind"/> keeps one kind of mark
-    /// on the screen (<see cref="PickReasons.OneKind"/>).</summary>
-    private static Judged? Judge(List<CardModel> cards, bool oneKind)
+    /// on the screen (<see cref="PickReasons.OneKind"/>). The rules' answer and the pick model's are put together by
+    /// <see cref="PickMarks.Compose"/>, as in the probe's replay; the model only reads a card reward after a fight.</summary>
+    private static Judged? Judge(List<CardModel> cards, bool oneKind, bool reward)
     {
         if (Run() is not { } run) return null;
-        List<CardReasons> reasons = CardJudge.Judge(run, cards.Select(Facts).ToList());
-        if (oneKind) reasons = PickReasons.OneKind(reasons);
-        return new Judged(run.Act, cards.Zip(reasons).ToList());
+        List<CardReasons> rules = CardJudge.Judge(run, cards.Select(Facts).ToList());
+        bool combat = reward && RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is CombatRoom;
+        Marked marked = PickMarks.Compose(Picks?.Current, combat, run.Character, run.Ascension, run.Act, run.Floor,
+            run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
+            rules, oneKind);
+        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion);
     }
 
     /// <summary>The run as the rules read it now; null outside a run.</summary>
@@ -107,7 +117,7 @@ public static class CardAdvicePatch
 
     private static Color? Outline(PickState state) => state switch
     {
-        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong => new Color(StsColors.green, NCardHighlight.gold.A),
+        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data => new Color(StsColors.green, NCardHighlight.gold.A),
         PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.SummonEnergy or PickState.BarelyFed or PickState.FewFeeders or PickState.OtherScaling or PickState.StacksPower or
             PickState.NoTarget or PickState.BarelyUsed or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => NCardHighlight.gold,
         PickState.TooLate => NCardHighlight.red,
@@ -117,7 +127,7 @@ public static class CardAdvicePatch
     /// <summary>The outline's colour by name, as the help log keeps it; null where no outline is drawn.</summary>
     private static string? Mark(PickState state) => state switch
     {
-        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong => "green",
+        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data => "green",
         PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.SummonEnergy or PickState.BarelyFed or PickState.FewFeeders or PickState.OtherScaling or PickState.StacksPower or
             PickState.NoTarget or PickState.BarelyUsed or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => "yellow",
         PickState.TooLate => "red",
@@ -144,8 +154,7 @@ public static class CardAdvicePatch
             List<HelpOption> options = judged.Cards
                 .Select(c => new HelpOption(c.Card.Id.ToString(), c.Card.CurrentUpgradeLevel, Mark(c.Reasons.State)))
                 .ToList();
-            bool skip = PickReasons.SkipIsGood(judged.Act, judged.Cards.Select(c => c.Reasons));
-            if (HelpLog.Card(kind, state.TotalFloor, options, skip, deck)) RunCheckpoint.Save();
+            if (HelpLog.Card(kind, state.TotalFloor, options, judged.Skip, deck, judged.Suggestion)) RunCheckpoint.Save();
         }
         catch (Exception e)
         {
@@ -158,12 +167,13 @@ public static class CardAdvicePatch
     private static Action<Judged?> RewardPainter(NCardRewardSelectionScreen screen)
     {
         Traverse fields = Traverse.Create(screen);
-        return Painter(
+        List<Control> bars = [];
+        Action<Judged?> outlines = Painter(
             () => fields.Field("_cardRow").GetValue<Control>().GetChildren().OfType<NGridCardHolder>()
                 .Select(holder => holder.CardNode).OfType<NCard>(),
             (judged, painted) =>
             {
-                if (!PickReasons.SkipIsGood(judged.Act, judged.Cards.Select(c => c.Reasons))) return;
+                if (!judged.Skip) return;
                 var options = fields.Field("_extraOptions").GetValue<IReadOnlyList<CardRewardAlternative>>();
                 List<NCardRewardAlternativeButton> buttons = fields.Field("_rewardAlternativesContainer")
                     .GetValue<Control>().GetChildren().OfType<NCardRewardAlternativeButton>().ToList();
@@ -175,6 +185,57 @@ public static class CardAdvicePatch
                     buttons[i].Modulate = new Color(StsColors.green, buttons[i].Modulate.A);
                 }
             });
+        return judged =>
+        {
+            foreach (Control old in bars)
+                if (GodotObject.IsInstanceValid(old)) old.QueueFree();
+            bars.Clear();
+            outlines(judged);
+            if (judged?.Suggestion is { } suggestion) DrawSuggestion(fields, judged, suggestion, bars);
+        };
+    }
+
+    private const float SuggestBarHeight = 30, SuggestGap = 10;
+
+    /// <summary>Puts the suggestion's confidence bars (the top bar's rating bars, <see cref="StrengthMarkPatch"/>)
+    /// centred just under the suggested card, or centred above the Skip button when Skip is suggested. White lit, faint
+    /// unlit. The bars are children of that card's body or that button, so they move and scale with it; the caller
+    /// frees them on the next paint.</summary>
+    private static void DrawSuggestion(Traverse fields, Judged judged, Suggestion suggestion, List<Control> bars)
+    {
+        Control? parent = null;
+        Vector2 at = default;
+        if (suggestion.Card >= 0)
+        {
+            CardModel model = judged.Cards[suggestion.Card].Card;
+            NCard? card = fields.Field("_cardRow").GetValue<Control>().GetChildren().OfType<NGridCardHolder>()
+                .Select(h => h.CardNode).OfType<NCard>().FirstOrDefault(c => c.Model == model);
+            if (card?.Body is not { } body) return;
+            Vector2 size = body.Size.X > 0 ? body.Size : NCard.defaultSize;
+            parent = body;
+            at = new Vector2(size.X / 2, size.Y + SuggestGap + SuggestBarHeight);
+        }
+        else
+        {
+            var options = fields.Field("_extraOptions").GetValue<IReadOnlyList<CardRewardAlternative>>();
+            List<NCardRewardAlternativeButton> buttons = fields.Field("_rewardAlternativesContainer")
+                .GetValue<Control>().GetChildren().OfType<NCardRewardAlternativeButton>().ToList();
+            for (int i = 0; options != null && i < options.Count && i < buttons.Count; i++)
+            {
+                if (options[i].OptionId != "Skip") continue;
+                parent = buttons[i];
+                at = new Vector2(buttons[i].Size.X / 2, -SuggestGap);
+            }
+        }
+        if (parent == null) return;
+
+        int lit = suggestion.Bars;
+        float width = StrengthMarkPatch.RatingBarsWidth(3);
+        Control mark = new() { Name = "SlayMyStatsSuggestion", MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 5 };
+        mark.Draw += () => StrengthMarkPatch.RatingBars(mark, at.X - width / 2, at.Y, SuggestBarHeight, 3, lit, new Color(1, 1, 1, 0.9f));
+        parent.AddChild(mark);
+        bars.Add(mark);
+        mark.QueueRedraw();
     }
 
     /// <summary>Draws the outlines on the cards a screen shows; called with null it puts back what the game had.</summary>
@@ -232,7 +293,7 @@ public static class CardAdvicePatch
                 // A second click puts the words away again.
                 bool putAway = words != null;
                 List<CardModel> offered = putAway ? [] : cards();
-                Judged? judged = putAway || offered.Count == 0 ? null : Judge(offered, oneKind: kind != "shop");
+                Judged? judged = putAway || offered.Count == 0 ? null : Judge(offered, oneKind: kind != "shop", reward: kind == "card");
                 string? more = putAway ? null : extra?.Invoke();
                 string? cardWords = judged?.Words;
                 if (cardWords == PickReasons.Nothing && more != null) cardWords = null;
