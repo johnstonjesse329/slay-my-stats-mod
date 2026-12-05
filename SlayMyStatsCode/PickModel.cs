@@ -64,7 +64,15 @@ public sealed class PickModel
         Bar = file["bar"] is JsonValue bar && bar.TryGetValue(out double b) ? b : DefaultBar;
         MinScreens = file["minScreens"] is JsonValue min && min.TryGetValue(out double m) ? m : DefaultMinScreens;
         Likely = file["tiers"]?["likely"] is JsonValue likely && likely.TryGetValue(out double l) ? l : DefaultLikely;
+        SkipMargin = file["skipMargin"] is JsonValue sm && sm.TryGetValue(out double s) ? s : DefaultSkipMargin;
     }
+
+    /// <summary>How far the skip chance must beat the best card's take for a 1- or 2-bar Skip, when the file
+    /// doesn't say ("skipMargin").</summary>
+    public const double DefaultSkipMargin = 0.15;
+
+    /// <summary>The file's "skipMargin", else <see cref="DefaultSkipMargin"/>.</summary>
+    public double SkipMargin { get; }
 
     /// <summary>The confidence cut between two bars and one when the file has no "tiers".</summary>
     public const double DefaultLikely = 0.5;

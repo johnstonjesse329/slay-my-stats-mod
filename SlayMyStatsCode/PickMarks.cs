@@ -10,11 +10,14 @@ public sealed record Marked(IReadOnlyList<CardReasons> Cards, bool Skip, int Ove
 /// <summary>The single suggestion on a combat card reward screen.</summary>
 /// <param name="Card">Index into the offered cards, or -1 for Skip.</param>
 /// <param name="Bars">Confidence bars, 1 to 3; 3 is the sure tier (shown green).</param>
-/// <param name="Confidence">The model's number behind it: the larger of the best card's take and the skip chance.</param>
+/// <param name="Confidence">The model's number behind it: the suggested option's chance (the best card's take, or the
+/// skip chance when Skip is the suggestion).</param>
 /// <param name="Take">The model's take chance per offered card.</param>
 /// <param name="Skip">The model's skip chance.</param>
 /// <param name="ModelBuilt">When the model file was built (epoch seconds), so the call can be traced to it.</param>
-public sealed record Suggestion(int Card, int Bars, double Confidence, IReadOnlyList<double> Take, double Skip, long ModelBuilt);
+/// <param name="SkipMargin">How far the skip chance had to beat the best card for a 1- or 2-bar Skip (recorded).</param>
+public sealed record Suggestion(int Card, int Bars, double Confidence, IReadOnlyList<double> Take, double Skip, long ModelBuilt,
+    double SkipMargin = 0);
 
 /// <summary>
 /// Draft, for the owner to approve: how the rules and the pick model (<see cref="PickModel"/>) share the marks on one
@@ -61,14 +64,20 @@ public static class PickMarks
             skip = call.SureSkip && model.GateOn(character, skip: true);
 
             double bestTake = call.Take.Max();
-            double conf = Math.Max(bestTake, call.Skip);
+            double margin = model.SkipMargin;
             if (call.SurePick >= 0 && model.GateOn(character, skip: false))
-                suggestion = new(call.SurePick, 3, conf, call.Take, call.Skip, model.Built);
+                suggestion = new(call.SurePick, 3, bestTake, call.Take, call.Skip, model.Built, margin);
             else if (skip)
-                suggestion = new(-1, 3, conf, call.Take, call.Skip, model.Built);
+                suggestion = new(-1, 3, call.Skip, call.Take, call.Skip, model.Built, margin);
             else
-                suggestion = new(call.Skip >= bestTake ? -1 : call.Take.ToList().IndexOf(bestTake),
-                    conf >= model.Likely ? 2 : 1, conf, call.Take, call.Skip, model.Built);
+            {
+                // Below the sure tier, Skip must clearly beat the best card: winning runs skip less than the model
+                // guesses (owner chose a 0.15 margin for the offline test, 2026-12-05).
+                bool skipIt = call.Skip >= bestTake + margin;
+                double conf = skipIt ? call.Skip : bestTake;
+                suggestion = new(skipIt ? -1 : call.Take.ToList().IndexOf(bestTake),
+                    conf >= model.Likely ? 2 : 1, conf, call.Take, call.Skip, model.Built, margin);
+            }
         }
         return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion);
     }
