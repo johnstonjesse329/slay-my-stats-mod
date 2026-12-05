@@ -27,13 +27,13 @@ namespace SlayMyStats.Probe;
 ///       Self-test of the shop's card removal advice (ShopRules). Needs no game or Steam.
 ///
 ///   SlayMyStatsProbe pathhints
-///   SlayMyStatsProbe advice [<solves.json>]
+///   SlayMyStatsProbe advice [<advice.json or solves.json>]
 ///       Self-test of the card suggestions words (PickReasons); with a file, checks it loads and counts its lists.
 ///
-///   SlayMyStatsProbe advice <solves.json> <synergy.json> <CHARACTER> <deck and relic ids> <offered ids> [act] [ascension] [card_data.json]
+///   SlayMyStatsProbe advice <advice.json or solves.json> <synergy.json> <CHARACTER> <deck and relic ids> <offered ids> [act] [ascension] [card_data.json]
 ///       The tip's words for that deck and offer. Ids are comma separated; the synergy file is the site's, unzipped.
 ///
-///   SlayMyStatsProbe replay <solves.json> <synergy.json> <card_data.json> <pack.json.gz> <out.tsv> <history folder>... [--any]
+///   SlayMyStatsProbe replay <advice.json or solves.json> <synergy.json> <card_data.json> <pack.json.gz> <out.tsv> <history folder>... [--any]
 ///       Replays the card suggestions over every combat reward of the won solo runs rated OP in the history folders
 ///       and counts where they disagree with the card taken. Every screen goes to the out file. It runs the same
 ///       rule code as the game (CardJudge); card targets and GainsBlock come from the decompiled card classes

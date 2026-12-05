@@ -354,11 +354,10 @@ public sealed record Synergy(
     }
 
     /// <summary>Cards that use up a Sadness in hand (exhaust or transform it): Optimism, Punch of Joy, Growth, Ecstasy.</summary>
-    public static readonly IReadOnlySet<string> SadnessRemovers =
-        new HashSet<string> { "CARD.OPTIMISM", "CARD.PUNCH_OF_JOY", "CARD.GROWTH", "CARD.ECSTASY" };
+    public static IReadOnlySet<string> SadnessRemovers => Advice.Set("Synergy.SadnessRemovers");
 
     /// <summary>Cards that pay out for each Sadness created: Anguish, All Is Well.</summary>
-    public static readonly IReadOnlySet<string> SadnessPayoffs = new HashSet<string> { "CARD.ANGUISH", "CARD.ALL_IS_WELL" };
+    public static IReadOnlySet<string> SadnessPayoffs => Advice.Set("Synergy.SadnessPayoffs");
 
     /// <summary>True when an offered Sadness card has too little Sadness behind it (owner, 2026-12-02, Optimism and
     /// Anguish marked with Mourning Blow+ and Jest held beside Punch of Joy and Growth: "I have more than enough
@@ -402,10 +401,7 @@ public sealed record Synergy(
     /// from using a potion and lasts that turn (ReptileTrinketPower is a TemporaryStrengthPower; it is the only relic
     /// in the decompile that applies one). Owner, 2026-12-02, on Reptile Trinket "Gives Strength: Thrash, Metamorphosis,
     /// Ruined Helmet": "This is conditional so we shouldn't assume i get strength all the time from that".</summary>
-    private static readonly Dictionary<string, string[]> SometimesMakes = new()
-    {
-        ["RELIC.REPTILE_TRINKET"] = ["power:Strength"],
-    };
+    private static Dictionary<string, string[]> SometimesMakes => Advice.Map("sometimesMakes");
 
     private static JsonArray? Conditional(string id, JsonArray? row)
     {

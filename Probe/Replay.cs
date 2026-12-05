@@ -33,7 +33,7 @@ public static class Replay
     public static int Run(string solvesFile, string synergyFile, string cardDataFile, string packFile, string outFile,
         IReadOnlyList<string> folders, bool any = false)
     {
-        SolveLists? lists = SolveLists.Parse(File.ReadAllBytes(solvesFile));
+        SolveLists? lists = Advice.LoadLists(solvesFile);
         JsonObject table = JsonNode.Parse(File.ReadAllText(synergyFile))!.AsObject();
         JsonObject cardData = JsonNode.Parse(File.ReadAllText(cardDataFile))!.AsObject();
         using GZipStream zip = new(File.OpenRead(packFile), CompressionMode.Decompress);

@@ -1,16 +1,30 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using SlayMyStats.SlayMyStatsCode;
+using Rules = SlayMyStats.SlayMyStatsCode.Advice;
 
 namespace SlayMyStats.Probe;
 
 /// <summary>Card suggestions (PickReasons and SolveLists), without the game.</summary>
 public static class Advice
 {
+    /// <summary>The solves lists in a file that is either an advice file (v 1, which also becomes the advice in use
+    /// for the rest of the run, so its lines and numbers apply) or a plain solves.json (v 2); null when it is neither.</summary>
+    public static SolveLists? LoadLists(string file)
+    {
+        byte[] bytes = File.ReadAllBytes(file);
+        if (AdviceFile.Parse(bytes) is { } advice && advice.Root["solves"] != null)
+        {
+            Rules.Use(advice);
+            return Rules.Solves;
+        }
+        return SolveLists.Parse(bytes);
+    }
+
     /// <summary>Loads a solves.json as the mod does and prints how many cards and relics each list holds.</summary>
     public static int Lists(string file)
     {
-        if (SolveLists.Parse(File.ReadAllBytes(file)) is not { } lists)
+        if (LoadLists(file) is not { } lists)
         {
             Console.WriteLine($"FAIL {file} isn't a usable solves file");
             return 1;
@@ -35,7 +49,7 @@ public static class Advice
             ? new(double.Parse(took), double.Parse(winners), double.Parse(turns), double.Parse(winTurns)) : null;
         // Card types, costs, keywords and vars come from the site's card_data.json when given; without it they are unknown.
         JsonObject? cardData = cardDataFile == null ? null : JsonNode.Parse(File.ReadAllText(cardDataFile))!.AsObject();
-        SolveLists? lists = SolveLists.Parse(File.ReadAllBytes(solvesFile));
+        SolveLists? lists = LoadLists(solvesFile);
         JsonObject table = JsonNode.Parse(File.ReadAllText(synergyFile))!.AsObject();
         SynergyItem Item(string id)
         {
@@ -334,7 +348,7 @@ public static class Advice
             stackingLine: PickReasons.StackingLine);
         Check("stacking scaler: Stone Armor is green as a first, second and third copy, over the Block surplus; a plain Block card is still EnoughBlock",
             Plating(false, false, true) is { Green: true, State: PickState.Strong } &&
-            Plating(true, false, true).Green && Plating(true, true, true) is { Green: true, Detail: PickReasons.StackingLine } &&
+            Plating(true, false, true).Green && Plating(true, true, true) is { Green: true, Detail: var detail1 } && detail1 == PickReasons.StackingLine &&
             PickReasons.StackingScalers.SetEquals(["CARD.STONE_ARMOR", "CARD.ETERNAL_ARMOR", "CARD.NEUTRON_AEGIS", "CARD.HIDDEN_ROOTS"]) &&
             PickReasons.StackingLineOf("CARD.HIDDEN_ROOTS") == PickReasons.StretchStackingLine &&
             PickReasons.StackingLineOf("CARD.STONE_ARMOR") == PickReasons.StackingLine &&
@@ -652,8 +666,8 @@ public static class Advice
             Synergy.Users(strength, Card("DOMINATE"), [Card("BASH"), Card("UPPERCUT")], PickReasons.Boost, PickReasons.NotALink) == -1 &&
             Synergy.Feeders(strength, Card("DOMINATE"), [Card("BASH"), Card("UPPERCUT")], PickReasons.Boost, PickReasons.NotALink) == 2);
         Check("body slam: yellow with 1 good Block card, no mark with none, left alone from 2; other cards untouched",
-            PickReasons.FewGoodBlock("A", PickReasons.BodySlam, 1) is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.OneGoodBlockLine } &&
-            PickReasons.FewGoodBlock("A", PickReasons.BodySlam, 0) is { State: PickState.FewCostly, Green: false, Detail: PickReasons.NoGoodBlockLine } &&
+            PickReasons.FewGoodBlock("A", PickReasons.BodySlam, 1) is { State: PickState.AlwaysGood, Green: false, Detail: var detail2 } && detail2 == PickReasons.OneGoodBlockLine &&
+            PickReasons.FewGoodBlock("A", PickReasons.BodySlam, 0) is { State: PickState.FewCostly, Green: false, Detail: var detail3 } && detail3 == PickReasons.NoGoodBlockLine &&
             PickReasons.FewGoodBlock("A", PickReasons.BodySlam, 2) == null && PickReasons.FewGoodBlock("A", "CARD.PYRE", 0) == null);
         Check("draw: Unceasing Top closes the draw need and Pyre's little-draw line; other relics don't",
             SolveLists.DrawCovered([SolveLists.UnceasingTop]) && !SolveLists.DrawCovered(["RELIC.FIDDLE"]) &&
@@ -1233,14 +1247,14 @@ public static class Advice
             barrOffer is { State: PickState.PaysOff, Green: true } &&
             barrOffer.With.SequenceEqual(["STONE x3", "BODYSLAM"]) && !barrOffer.With.Contains("DEF"));
         Check("hellraiser: under 4 non-Basic Strikes it has a line and no mark; with 4 it keeps its green",
-            hell3 is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewStrikesLine } &&
+            hell3 is { State: PickState.FewCostly, Green: false, Detail: var detail4 } && detail4 == PickReasons.FewStrikesLine &&
             PickReasons.StrikeWords("CARD.HELLRAISER", 3) == PickReasons.FewStrikesLine && PickReasons.StrikeWords("CARD.HELLRAISER", 4) == null &&
             PickReasons.StrikeWords("CARD.PYRE", 0) == null && hell4.State == PickState.PaysOff);
         CardReasons rage = Offer("CARD.RAGE", "Skill", slamDeck);
         CardFacts Cheap(string id, int cost, bool x = false, string rarity = "Common") => new(new SynergyItem(id, id), id, "Attack", rarity, x, cost,
             -1, false, false, false, new HashSet<string>(), new Dictionary<string, int>());
         Check("rage: under 8 non-Basic Attacks costing 1 or less it has a line and no mark; X counts as 0, Basic and costly ones do not",
-            rage is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewCheapAttacksLine } &&
+            rage is { State: PickState.FewCostly, Green: false, Detail: var detail5 } && detail5 == PickReasons.FewCheapAttacksLine &&
             PickReasons.RageWords("CARD.RAGE", 7) == PickReasons.FewCheapAttacksLine && PickReasons.RageWords("CARD.RAGE", 8) == null &&
             Offer("CARD.RAGE", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("C", 1), Cheap("D", 0, true), Cheap("E", 1), Cheap("F", 2),
                 Cheap("G", 1, rarity: "Basic")]).Detail == PickReasons.FewCheapAttacksLine &&
@@ -1249,7 +1263,7 @@ public static class Advice
         Check("expect a fight: under 8 non-Basic 1-cost Attacks it has a line and no mark; 0-cost and X do not count, spare energy lets costlier ones in",
             PickReasons.ExpectWords("CARD.EXPECT_A_FIGHT", 7) == PickReasons.FewCheapForCostLine && PickReasons.ExpectWords("CARD.EXPECT_A_FIGHT", 8) == null &&
             PickReasons.ExpectWords("CARD.RAGE", 0) == null &&
-            Offer("CARD.EXPECT_A_FIGHT", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("F", 2)]) is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewCheapForCostLine } &&
+            Offer("CARD.EXPECT_A_FIGHT", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("F", 2)]) is { State: PickState.FewCostly, Green: false, Detail: var detail6 } && detail6 == PickReasons.FewCheapForCostLine &&
             PickReasons.ExpectSpare(3) == 0 && PickReasons.ExpectSpare(3.9) == 0 && PickReasons.ExpectSpare(4.2) == 1 &&
             Offer("CARD.EXPECT_A_FIGHT", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("C", 1), Cheap("D", 0, true), Cheap("E", 1), Cheap("F", 1), Cheap("H", 0), Cheap("I", 1)]).Detail
                 == PickReasons.FewCheapForCostLine &&
@@ -1263,18 +1277,18 @@ public static class Advice
             PickReasons.ThrashWords("CARD.RAGE", ["A"]) == null && thrashSafe.State != PickState.FewCostly);
         CardReasons ruptureHeld(int n) => Offer("CARD.RUPTURE", "Power", Enumerable.Range(0, n).Select(_ => BFact("CARD.RUPTURE", "Power")).ToArray());
         Check("rupture: with 1 held it is yellow 'you already have one for scaling', with 2 or more no mark, with none the logic is unchanged",
-            ruptureHeld(1) is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.HaveOneLine } &&
-            ruptureHeld(2) is { State: PickState.FewCostly, Green: false, Detail: PickReasons.HaveCapLine } &&
+            ruptureHeld(1) is { State: PickState.AlwaysGood, Green: false, Detail: var detail7 } && detail7 == PickReasons.HaveOneLine &&
+            ruptureHeld(2) is { State: PickState.FewCostly, Green: false, Detail: var detail8 } && detail8 == PickReasons.HaveCapLine &&
             ruptureHeld(3).Detail == PickReasons.HaveCapLine && ruptureHeld(0).Detail != PickReasons.HaveOneLine &&
             PickReasons.CopyCap("A", "CARD.PYRE", 2) == null);
         Check("pyre: under 3 draw cards it is yellow with a line, with 3 it is not capped; others are left alone",
-            pyre2 is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.LittleDrawLine } &&
+            pyre2 is { State: PickState.AlwaysGood, Green: false, Detail: var detail9 } && detail9 == PickReasons.LittleDrawLine &&
             pyre3.State != PickState.AlwaysGood && PickReasons.DrawWords("CARD.PYRE", 2) == PickReasons.LittleDrawLine &&
             PickReasons.DrawWords("CARD.PYRE", 3) == null && PickReasons.DrawWords("CARD.INVOKE", 0) == null);
         Check("iron wave: no mark with a line from act 2, left alone in act 1; inflame: yellow with Rupture held, left alone without",
-            PickReasons.WeakLate("A", PickReasons.IronWave, 2) is { State: PickState.FewCostly, Green: false, Detail: PickReasons.WeakLateLine } &&
+            PickReasons.WeakLate("A", PickReasons.IronWave, 2) is { State: PickState.FewCostly, Green: false, Detail: var detail10 } && detail10 == PickReasons.WeakLateLine &&
             PickReasons.WeakLate("A", PickReasons.IronWave, 1) == null && PickReasons.WeakLate("A", "CARD.PYRE", 3) == null &&
-            PickReasons.AlreadyScales("A", PickReasons.Inflame, true) is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.AlreadyScalesLine } &&
+            PickReasons.AlreadyScales("A", PickReasons.Inflame, true) is { State: PickState.AlwaysGood, Green: false, Detail: var detail11 } && detail11 == PickReasons.AlreadyScalesLine &&
             PickReasons.AlreadyScales("A", PickReasons.Inflame, false) == null && PickReasons.AlreadyScales("A", "CARD.PYRE", true) == null);
 
         // Pillage: draft line, for the owner to approve (owner, 2026-12-02: "Pillage is situational and conditional - always yellow"):
@@ -1320,10 +1334,10 @@ public static class Advice
             CardJudge.Solved(new RunFacts("IRONCLAD", 3, 2, 27, 1, solvedDeck.Where(c => c.Id != "CARD.BARRICADE").ToList(), [], bTable,
                 solvedLists, null, null)) is { Block: false });
         Check("solved deck: a draw card is green with the draw line, an energy card with the energy line",
-            solvedOut[0] is { State: PickState.Strong, Green: true, Detail: PickReasons.SolvedDrawLine } &&
-            solvedOut[1] is { State: PickState.Strong, Green: true, Detail: PickReasons.SolvedEnergyLine });
+            solvedOut[0] is { State: PickState.Strong, Green: true, Detail: var detail12 } && detail12 == PickReasons.SolvedDrawLine &&
+            solvedOut[1] is { State: PickState.Strong, Green: true, Detail: var detail13 } && detail13 == PickReasons.SolvedEnergyLine);
         Check("solved deck: Stone Armor style Plating cards get no mark, Pillage keeps its yellow cap",
-            solvedOut[2] is { State: PickState.FewCostly, Green: false, Detail: PickReasons.SolvedOnlyLine } &&
+            solvedOut[2] is { State: PickState.FewCostly, Green: false, Detail: var detail14 } && detail14 == PickReasons.SolvedOnlyLine &&
             solvedOut[3] is { State: PickState.AlwaysGood, Green: false } &&
             PickReasons.SkipIsGood(2, Solving(solvedDeck, BFact("STONE", "Power"))));
         List<CardReasons> unsolved = Solving(solvedDeck.Where(c => c.Id != "CARD.BARRICADE").ToList(), drawCard, BFact("STONE", "Power"));
@@ -1376,7 +1390,7 @@ public static class Advice
         CardReasons stampedeTwo = Stampede(Costed("A", "Attack", 2), Costed("B", "Attack", 3), Costed("CARD.WHIRLWIND", "Attack", 0, true), Costed("C", "Attack", 1));
         CardReasons stampedeThree = Stampede(Costed("A", "Attack", 2), Costed("B", "Attack", 3), Costed("D", "Attack", 2));
         Check("stampede: 2 costly Attacks plus an X-cost one gives no mark with the draft line, not green or yellow",
-            stampedeTwo is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewCostlyLine } &&
+            stampedeTwo is { State: PickState.FewCostly, Green: false, Detail: var detail15 } && detail15 == PickReasons.FewCostlyLine &&
             PickReasons.FewCostlyLine == "not enough costly attacks to warrant it" && PickReasons.StampedeCostlyAttacks == 3 &&
             Words(stampedeTwo) == "[gold]CARD.STAMPEDE[/gold]: not enough costly attacks to warrant it" &&
             PickReasons.Judge("CARD.STAMPEDE", [], [], false, false, true, false, 3, fewCostly: PickReasons.FewCostlyLine).State == PickState.FewCostly &&
@@ -1400,7 +1414,7 @@ public static class Advice
             pactsKeyword = Path("CARD.PACTS_END", "Attack", null, Pf("EXH1", "Skill"), Pf("EXH2", "Skill"), Pf("EXH3", "Skill"), Pf("K", "Skill", "Common", "Exhaust")),
             pactsEnough = Path("CARD.PACTS_END", "Attack", null, Pf("EXH1", "Skill"), Pf("EXH2", "Skill"), Pf("EXH3", "Skill"), Pf("EXH1", "Skill"));
         Check("pactsend: 2 non-Basic exhausters (a Basic Exhaust card and a plain one do not count) gives no mark and the draft line",
-            pactsFew is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewExhaustLine } &&
+            pactsFew is { State: PickState.FewCostly, Green: false, Detail: var detail16 } && detail16 == PickReasons.FewExhaustLine &&
             PickReasons.FewExhaustLine == "not enough exhaust in your deck to turn it on" &&
             PickReasons.ExhaustSources == 3 && PickReasons.ExhaustOthers == 2 &&
             Words(pactsFew) == "[gold]CARD.PACTS_END[/gold]: not enough exhaust in your deck to turn it on");
@@ -1418,7 +1432,7 @@ public static class Advice
             fnp2 = Fnp("CARD.FEEL_NO_PAIN", Pf("EXH1", "Skill"), Pf("GRIT", "Skill")),
             embrace2 = Fnp("CARD.DARK_EMBRACE", Pf("EXH1", "Skill"), Pf("GRIT", "Skill"));
         Check("exhaust payoffs: Feel No Pain and Dark Embrace are unmarked below 3 sources or 2 exhaust-others cards, not above",
-            fnp2 is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewExhaustLine } &&
+            fnp2 is { State: PickState.FewCostly, Green: false, Detail: var detail17 } && detail17 == PickReasons.FewExhaustLine &&
             embrace2.State == PickState.FewCostly && fnp3.State != PickState.FewCostly && fnpOthers.State != PickState.FewCostly);
         // A card that feeds payoffs in the deck stays green however few cards feed it (owner, 2026-12-02, Inferno with
         // Rupture+ and Tear Asunder held and one Breakthrough behind it): the payoffs win over "only 1 card feeds it".
@@ -1470,6 +1484,7 @@ public static class Advice
             Kinds(PickState.BarelyFed, PickState.AlwaysGood, PickState.TooLate) == "BarelyFed,AlwaysGood,TooLate" &&
             PickReasons.Words(PickReasons.OneKind([Kind("A", PickState.Need), Kind("B", PickState.BarelyFed), Kind("C", PickState.PaysOff)])) ==
             PickReasons.Words([Kind("A", PickState.Need)]));
+        ok &= AdviceFileTest.Run(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
         return ok ? 0 : 1;
     }

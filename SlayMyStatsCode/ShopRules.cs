@@ -36,25 +36,25 @@ public sealed record ShopLine(string Card, ShopTint Tint, string Text);
 public static class ShopRules
 {
     // Owner's ruling, 2026-12-02: a removable Curse (not Ethereal) goes first.
-    public const string CurseLine = "Remove {0}: a Curse that stays in your deck";
+    public static string CurseLine => Advice.Line("ShopRules.CurseLine");
     // Owner's ruling, 2026-12-02: a plain Strike is the weakest card.
-    public const string StrikeLine = "Remove a Strike: your weakest card";
+    public static string StrikeLine => Advice.Line("ShopRules.StrikeLine");
     // Owner's ruling, 2026-12-02: yellow once removals bought reach the count below.
-    public const string StrikeCostlyLine = "Remove a Strike: costly now, check the rest of the shop first";
+    public static string StrikeCostlyLine => Advice.Line("ShopRules.StrikeCostlyLine");
     // Draft: the Defend rule.
-    public const string DefendLine = "Remove a Defend: block is covered";
+    public static string DefendLine => Advice.Line("ShopRules.DefendLine");
     // Draft: the gold-short wording.
-    public const string ShortSuffix = " ({0} gold short)";
+    public static string ShortSuffix => Advice.Line("ShopRules.ShortSuffix");
 
     /// <summary>Owner's ruling, 2026-12-02: from this many removals bought, a Strike removal is yellow.</summary>
-    public const int CostlyRemovals = 2;
+    public static int CostlyRemovals => Advice.Int("ShopRules.CostlyRemovals");
 
     /// <summary>Draft: the most gold a player may be short and still be told (no tint); further off, no line.</summary>
-    public const int MaxGoldShort = 25;
+    public static int MaxGoldShort => Advice.Int("ShopRules.MaxGoldShort");
 
     /// <summary>Ids of the Strike payoffs: while one is held, Strikes are not the weakest cards.</summary>
-    public static readonly string[] StrikePayoffRelics = ["RELIC.STRIKE_DUMMY", "RELIC.FAKE_STRIKE_DUMMY"];
-    public static readonly string[] StrikePayoffCards = ["CARD.PERFECTED_STRIKE", "CARD.HELLRAISER"];
+    public static string[] StrikePayoffRelics => Advice.Array("ShopRules.StrikePayoffRelics");
+    public static string[] StrikePayoffCards => Advice.Array("ShopRules.StrikePayoffCards");
 
     public static ShopLine? Advise(ShopFacts f)
     {

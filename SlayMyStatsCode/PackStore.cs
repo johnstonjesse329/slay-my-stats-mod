@@ -14,8 +14,9 @@ public sealed record StatsPack(PackData Data, JsonObject? Synergy, string Source
 /// <summary>
 /// The in-game stats snapshot on this computer. <see cref="Load"/> takes the newer of the copy downloaded before
 /// (in the cache folder) and the one shipped inside the mod; <see cref="Refresh"/> asks the site once, at launch,
-/// for a newer one. Anything wrong with a download leaves what was already there. Nothing here throws to the
-/// caller, and no Godot or game code.
+/// for a newer one, and the synergy file and advice file (card-suggestion data, see <see cref="AdviceFile"/>) it names.
+/// Anything wrong with a download leaves what was already there. Nothing here throws to the caller, and no Godot
+/// or game code.
 /// </summary>
 public sealed class PackStore
 {
@@ -26,6 +27,7 @@ public sealed class PackStore
 
     // Only a name like this is ever turned into a file path or an address.
     private static readonly Regex SynergyName = new(@"^synergy\.([0-9a-f]{10})\.json\z");
+    private static readonly Regex AdviceName = new(@"^advice\.([0-9a-f]{10})\.json\z");
 
     private readonly string _folder;
     private readonly Func<string, byte[]?> _bundled;
@@ -55,7 +57,27 @@ public sealed class PackStore
         _log(_current == null
             ? "Stats: no snapshot on this computer."
             : $"Stats: using the {Describe(_current)}.");
+        AdviceFile advice = ChooseAdvice(pack?.Advice);
+        Advice.Use(advice);
+        _log($"Advice: using {advice.Label}.");
         return _current;
+    }
+
+    /// <summary>The advice file to use: among the usable ones (the one the pack names, older cached ones, the one
+    /// built into the mod) the highest revision, the downloaded one on a tie. Never null.</summary>
+    /// <param name="name">The advice file the pack names, or null.</param>
+    public AdviceFile ChooseAdvice(string? name)
+    {
+        List<AdviceFile> candidates = [];
+        if (name != null && AdviceName.IsMatch(name) && ParseAdvice(ReadCached(name), name) is { } named)
+            candidates.Add(named);
+        foreach (string file in CachedAdvices().OrderByDescending(f => f, StringComparer.Ordinal))
+        {
+            string cachedName = Path.GetFileName(file);
+            if (cachedName != name && ParseAdvice(ReadCached(cachedName), cachedName) is { } older)
+                candidates.Add(older);
+        }
+        return Advice.Choose(Advice.Builtin, candidates);
     }
 
     /// <summary>Download the snapshot if the site's differs from the cached one, then any synergy file it names
@@ -95,6 +117,8 @@ public sealed class PackStore
                 }
             }
 
+            // Its own failures are logged there: a bad advice file never stops the synergy one.
+            if (cached?.Advice is { } adviceName) await FetchAdvice(new Uri(url, adviceName), adviceName, http, limit);
             if (cached?.Synergy is { } name) await FetchSynergy(new Uri(url, name), name, http, limit);
         }
         catch (Exception e)
@@ -122,6 +146,32 @@ public sealed class PackStore
             File.Delete(old);
     }
 
+    /// <summary>Downloads the named advice file unless it is here already. Any trouble is one log line and leaves
+    /// the files already here, the mod's own included, in use.</summary>
+    private async Task FetchAdvice(Uri url, string name, HttpClient http, TimeSpan limit)
+    {
+        try
+        {
+            if (!AdviceName.IsMatch(name) || ParseAdvice(ReadCached(name), name) != null) return;
+            using CancellationTokenSource stop = new(limit);
+            using HttpResponseMessage response =
+                await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stop.Token);
+            if (response.StatusCode != HttpStatusCode.OK)
+                throw new HttpRequestException($"the site answered {(int)response.StatusCode}");
+            byte[] body = await ReadLimited(response.Content, stop.Token);
+            if (ParseAdvice(body, name) == null) throw new InvalidDataException("it isn't usable");
+            Write(name, body);
+            _log($"Advice: downloaded {name}.");
+            // Only the one in use is kept.
+            foreach (string old in CachedAdvices().Where(f => Path.GetFileName(f) != name))
+                File.Delete(old);
+        }
+        catch (Exception e)
+        {
+            _log($"Advice: couldn't use {name} ({(e is OperationCanceledException ? "it took too long" : e.Message)}); keeping what is here.");
+        }
+    }
+
     /// <summary>The named synergy data; failing that, whatever older copy there is, since the game data it
     /// describes changes only with game patches.</summary>
     private JsonObject? Synergy(string? name)
@@ -141,6 +191,21 @@ public sealed class PackStore
         {
             return Directory.Exists(_folder)
                 ? Directory.GetFiles(_folder, "synergy.*.json").Where(f => SynergyName.IsMatch(Path.GetFileName(f)))
+                    .ToArray()
+                : [];
+        }
+        catch (Exception)
+        {
+            return [];
+        }
+    }
+
+    private string[] CachedAdvices()
+    {
+        try
+        {
+            return Directory.Exists(_folder)
+                ? Directory.GetFiles(_folder, "advice.*.json").Where(f => AdviceName.IsMatch(Path.GetFileName(f)))
                     .ToArray()
                 : [];
         }
@@ -190,6 +255,25 @@ public sealed class PackStore
             return JsonNode.Parse(json) is JsonObject root && root["v"]?.GetValue<int>() == 1 &&
                    root["synergy"] is JsonObject
                 ? root
+                : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The advice file, if it parses (<see cref="AdviceFile.Parse"/>) and its content is what its name says:
+    /// the first 10 hex digits of the SHA-256 of the bytes after unzipping, as for the synergy file.</summary>
+    private static AdviceFile? ParseAdvice(byte[]? bytes, string name)
+    {
+        if (bytes == null) return null;
+        try
+        {
+            byte[] json = Unzip(bytes);
+            return Convert.ToHexString(SHA256.HashData(json))
+                .StartsWith(AdviceName.Match(name).Groups[1].Value, StringComparison.OrdinalIgnoreCase)
+                ? AdviceFile.Parse(json, name)
                 : null;
         }
         catch (Exception)

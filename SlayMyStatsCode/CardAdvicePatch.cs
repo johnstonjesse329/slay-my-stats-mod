@@ -25,8 +25,15 @@ namespace SlayMyStats.SlayMyStatsCode;
 [HarmonyPatch(typeof(NCardRewardSelectionScreen), nameof(NCardRewardSelectionScreen.RefreshOptions))]
 public static class CardAdvicePatch
 {
-    /// <summary>The cards that solve a deck gap, read from the .dll at launch; null leaves those reasons out.</summary>
-    public static SolveLists? Solves { get; set; }
+    /// <summary>The cards that solve a deck gap, from the advice file in use (<see cref="Advice.Solves"/>); null
+    /// leaves those reasons out. Setting it overrides that (the probe does).</summary>
+    public static SolveLists? Solves
+    {
+        get => _solves ?? Advice.Solves;
+        set => _solves = value;
+    }
+
+    private static SolveLists? _solves;
 
     /// <summary>The player's switch for the whole thing (<see cref="DisplaySettings.CardSuggestions"/>): off, no
     /// card screen is live.</summary>
