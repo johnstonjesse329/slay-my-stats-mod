@@ -138,10 +138,10 @@ public static class HelpTest
             !HelpLog.Card("card", 7, [O("CARD.A")], false, Deck(deck)) && !HelpLog.Map(7, 0, [(1, 1)], null, null, []));
         // The suggestion's call.
         HelpLog.Reset();
-        Suggestion call = new(-1, 2, 0.51234, [0.1, 0.20055], 0.51234, 1700000000);
+        Suggestion call = new(-1, 2, 0.51234, [0.1, 0.20055], 0.51234, 1700000000, 0.15);
         HelpLog.Card("card", 8, [O("CARD.A"), O("CARD.B")], false, Deck(deck), call);
         HelpLog.Card("shop", 8, [O("CARD.A")], false, Deck(deck), call);
-        string wantCall = "\"call\":{\"model\":1700000000,\"pick\":-1,\"bars\":2,\"conf\":0.512,\"take\":[0.1,0.201],\"skip\":0.512}";
+        string wantCall = "\"call\":{\"model\":1700000000,\"pick\":-1,\"bars\":2,\"conf\":0.512,\"take\":[0.1,0.201],\"skip\":0.512,\"margin\":0.15}";
         Check("call: a card entry records the suggestion; a shop entry does not; no 3-bar skip flag",
             Json(HelpLog.Take()?[0]).Contains(wantCall) && !Json(HelpLog.Take()?[1]).Contains("call") &&
             !Json(HelpLog.Take()?[0]).Contains("\"skip\":true"));

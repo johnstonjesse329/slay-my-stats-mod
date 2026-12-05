@@ -15,7 +15,7 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 /// when a 3-bar Skip was the suggestion. "call" is there on a reward when a suggestion showed (one card or Skip,
 /// with 1 to 3 confidence bars): { model: when the pick model file was built (epoch seconds), pick: index into
 /// options (-1 = Skip), bars: 1 to 3, conf: the confidence behind the bars, take: the model's take chance per option,
-/// skip: its skip chance }, numbers to 3 decimals, kept so the confidence tiers can be tuned later. "taken" is the card taken (["SKIP"] on a reward when none was), or every
+/// skip: its skip chance, margin: how far skip had to beat the best card for a 1-2 bar Skip }, numbers to 3 decimals, kept so the confidence tiers can be tuned later. "taken" is the card taken (["SKIP"] on a reward when none was), or every
 /// offered card the deck gained on a shop or grid screen (maybe none). The game says nothing about what was taken,
 /// so it is worked out from the deck: each entry keeps how many of every offered card the deck held when it was
 /// made ("_had"), and the next screen of cards asked about, or the next map node entered, compares that with the
@@ -122,6 +122,7 @@ public static class HelpLog
                 ["take"] = new JsonArray(call.Take.Take(shown.Count).Select(t => (JsonNode)R(t)).ToArray()),
                 ["skip"] = R(call.Skip),
             };
+            if (call.SkipMargin > 0) entry["call"]!["margin"] = R(call.SkipMargin);
         }
         entry[Had] = had;
         Entries.Add(entry);

@@ -204,6 +204,12 @@ public static class PicksTest
             Go(strictOff, true, 2, plainDeck, Plain("A"), Plain("B")).Suggestion is { Card: -1, Bars: 1 } &&
             Go(strict, true, 2, shivDeck, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 3 });
         Check("suggest: the cut is 0.5 when the file has no tiers", on.Likely == 0.5 && strict.Likely == 0.9);
+        // Below the sure tier, Skip must beat the best card by the margin (default 0.15; here skip 0.88 vs card 0.12).
+        PickModel wide = Tiered(0.7, 10, "\"skipMargin\":0.9,");
+        Marked wideSkip = Go(wide, true, 2, plainDeck, Plain("A"), Plain("B"));
+        Check("suggest: Skip needs the margin: 0.15 by default (kept on the call), a wider file margin turns the same screen into the best card",
+            on.SkipMargin == 0.15 && guessSkip.Suggestion is { Card: -1, SkipMargin: 0.15 } &&
+            wideSkip.Suggestion is { Card: 0 } && wideSkip.Suggestion.Confidence == wideSkip.Suggestion.Take[0]);
         Check("suggest: no model, or not a combat reward, gives none",
             none1.Suggestion == null && shop.Suggestion == null);
         Marked oneBar = Go(strictOff, true, 1, shivDeck, Plain("A"), R("B", PickState.Need, SolveLists.Multi));
