@@ -335,6 +335,7 @@ public static class Advice
                 .EndsWith("[gold]A[/gold]: 41 damage taken in your last 3 fights, winners take 22") &&
             PickReasons.EnoughBlockWords(true, [], 9) == "9 Block cards in your deck already" &&
             PickReasons.EnoughBlockWords(true, ["hurt:41:22"], 9) == null && PickReasons.EnoughBlockWords(false, [], 9) == null &&
+            PickReasons.EnoughBlockWords(true, [], 4) == null &&
             PickReasons.Judge("A", [], [], false, true, false, true, 2, enoughBlock: "e") is { Green: false, State: PickState.EnoughBlock } &&
             PickReasons.Judge("A", ["y"], [], false, true, false, true, 2, enoughBlock: "e").Green &&
             PickReasons.Judge("A", [], [], false, true, false, true, 2, enoughBlock: "e", manyCopies: true).State == PickState.Plain &&
