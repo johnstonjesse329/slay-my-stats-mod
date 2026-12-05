@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using SlayMyStats.SlayMyStatsCode;
+using Rules = SlayMyStats.SlayMyStatsCode.Advice;
 
 namespace SlayMyStats.Probe;
 
@@ -21,6 +22,11 @@ public static class HelpTest
             ok &= passed;
         }
 
+        // Every entry says which advice file the suggestions came from.
+        Rules.Use(null);
+        string rules = Rules.Rules;
+        Check("rules: the built-in file reads built-in:<rev>", rules == $"built-in:{Rules.Builtin.Rev}" && rules.StartsWith("built-in:"));
+
         Dictionary<string, int> deck = new() { ["CARD.A"] = 1 };
 
         HelpLog.Reset();
@@ -32,7 +38,7 @@ public static class HelpTest
         JsonArray? sent = HelpLog.Take();
         string first = Json(sent);
         Check("card: option shape and skip flag",
-            first == """[{"kind":"card","floor":12,"options":["CARD.A",{"id":"CARD.B","upgrade":1,"mark":"green"},{"id":"CARD.C","mark":"yellow"}],"skip":true}]""");
+            first == """[{"kind":"card","floor":12,"options":["CARD.A",{"id":"CARD.B","upgrade":1,"mark":"green"},{"id":"CARD.C","mark":"yellow"}],"rules":"RULES","skip":true}]""".Replace("RULES", rules));
         Check("card: _had is kept in the checkpoint form and stripped from the upload",
             Json(HelpLog.Snapshot()).Contains("_had") && !first.Contains("_had"));
 
@@ -74,7 +80,7 @@ public static class HelpTest
         deck["CARD.A"] = 2;
         Check("shop: asking again after a purchase is a new entry", HelpLog.Card("shop", 20, [O("CARD.B")], false, Deck(deck)));
         Check("shop: a card bought is taken, skip is never sent",
-            Json(HelpLog.Take()?[0]) == """{"kind":"shop","floor":20,"options":["CARD.A","CARD.B"],"taken":["CARD.A"]}""");
+            Json(HelpLog.Take()?[0]) == """{"kind":"shop","floor":20,"options":["CARD.A","CARD.B"],"rules":"RULES","taken":["CARD.A"]}""".Replace("RULES", rules));
         HelpLog.Resolve(Deck(deck));
         Check("shop: nothing bought is [], not SKIP", Json(HelpLog.Take()?[1]).Contains("\"taken\":[]"));
 
@@ -83,7 +89,7 @@ public static class HelpTest
         Check("map: first ask is added",
             HelpLog.Map(12, 0, [(5, 2), (5, 4)], (5, 4), (5, 2), [(7, 3, "red")]));
         Check("map: shape",
-            Json(HelpLog.Take()) == """[{"kind":"map","floor":12,"act":0,"options":[[5,2],[5,4]],"elites":[5,4],"safe":[5,2],"warned":[[7,3,"red"]]}]""");
+            Json(HelpLog.Take()) == """[{"kind":"map","floor":12,"act":0,"options":[[5,2],[5,4]],"rules":"RULES","elites":[5,4],"safe":[5,2],"warned":[[7,3,"red"]]}]""".Replace("RULES", rules));
         Check("map: a second ask on the same floor and act adds nothing",
             !HelpLog.Map(12, 0, [(5, 2)], null, null, []));
         Check("map: the same floor in another act is new", HelpLog.Map(12, 1, [(1, 1)], null, null, []));
@@ -119,6 +125,17 @@ public static class HelpTest
         Check("restore: a restored entry resolves", Json(HelpLog.Take()?[0]).Contains("\"taken\":[\"CARD.A\"]"));
         Check("upload: ForUpload strips a saved copy", !Json(HelpLog.ForUpload(cardSaved)).Contains("_had") &&
                                                        HelpLog.ForUpload(null) == null);
+
+        // Rules: the file in use is named on the entry, and is no part of what makes two entries the same.
+        HelpLog.Reset();
+        Rules.Use(AdviceFile.Parse("""{"v":1,"rev":9}"""u8.ToArray(), "advice.0123456789.json"));
+        HelpLog.Card("card", 7, [O("CARD.A")], false, Deck(deck));
+        HelpLog.Map(7, 0, [(1, 1)], null, null, []);
+        Rules.Use(null);
+        Check("rules: a downloaded file is named by its file name",
+            Json(HelpLog.Take()).Split("\"rules\":\"advice.0123456789.json\"").Length == 3);
+        Check("rules: asking the same cards under other rules adds no duplicate",
+            !HelpLog.Card("card", 7, [O("CARD.A")], false, Deck(deck)) && !HelpLog.Map(7, 0, [(1, 1)], null, null, []));
 
         // Caps.
         HelpLog.Reset();
