@@ -189,6 +189,14 @@ public static class StrengthMarkPatch
                 mark.DrawRect(new Rect2(left - 2, baseline - h - 2, BarWidth + 4, h + 4), new Color(Op, 0.18f));
             }
         }
+        return RatingBars(mark, x, baseline, height, count, lit, color);
+    }
+
+    /// <summary>The site's rising bars: <paramref name="count"/> of them from <paramref name="x"/>, the first
+    /// <paramref name="lit"/> in <paramref name="color"/>, the rest faint white. Gives the x after the group. Shared
+    /// by the top bar's rating and the card screen's suggestion bars.</summary>
+    internal static float RatingBars(CanvasItem mark, float x, float baseline, float height, int count, int lit, Color color)
+    {
         for (int i = 0; i < count; i++)
         {
             float h = height * (i + 1) / count;
@@ -197,6 +205,9 @@ public static class StrengthMarkPatch
         }
         return x - BarGap;
     }
+
+    /// <summary>Width of <paramref name="count"/> bars drawn by <see cref="RatingBars"/>.</summary>
+    internal static float RatingBarsWidth(int count) => count * BarWidth + (count - 1) * BarGap;
 
     /// <summary>Give the table room and shift the tooltip left when it would run off the right edge.</summary>
     private static void SizeAndPlace(NHoverTipSet tips, Control mark, float preferredWidth)

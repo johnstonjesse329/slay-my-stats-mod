@@ -32,6 +32,9 @@
         <Compile Include="..\SlayMyStatsCode\PathHints.cs" Link="PathHints.cs"/>
         <Compile Include="..\SlayMyStatsCode\ShopRules.cs" Link="ShopRules.cs"/>
         <Compile Include="..\SlayMyStatsCode\CardJudge.cs" Link="CardJudge.cs"/>
+        <Compile Include="..\SlayMyStatsCode\PickModel.cs" Link="PickModel.cs"/>
+        <Compile Include="..\SlayMyStatsCode\PickStore.cs" Link="PickStore.cs"/>
+        <Compile Include="..\SlayMyStatsCode\PickMarks.cs" Link="PickMarks.cs"/>
         <Compile Include="..\SlayMyStatsCode\HelpLog.cs" Link="HelpLog.cs"/>
         <Compile Include="..\SlayMyStatsCode\Advice.cs" Link="Advice.cs"/>
         <!-- The same built-in advice file the mod carries. -->

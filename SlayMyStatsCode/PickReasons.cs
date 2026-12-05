@@ -548,6 +548,9 @@ public enum PickState
     Strong,
     /// <summary>A thinning card for a deck with plenty to thin away: a strong recommendation (green).</summary>
     ThinStrong,
+    /// <summary>The pick model's sure pick, for a character whose sure picks have proved right (<see cref="PickMarks"/>;
+    /// green). Its line, if any, is the rule's, kept in <see cref="CardReasons.Detail"/>.</summary>
+    Data,
 }
 
 /// <summary>Why an offered card might be picked: the deck's cards and relics it links with, and the needs it fills.</summary>
@@ -556,7 +559,7 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
 {
     public int Count => With.Count + Solves.Count;
 
-    public bool Green => State is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong;
+    public bool Green => State is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data;
 }
 
 /// <summary>The card suggestions: each offered card's state, and the words of the tip. The rules are code; the
@@ -1575,7 +1578,7 @@ public static class PickReasons
 
     private static int GreenRank(PickState state) => state switch
     {
-        PickState.Strong or PickState.ThinStrong => 0,
+        PickState.Strong or PickState.ThinStrong or PickState.Data => 0,
         PickState.Need => 1,
         _ => 2,
     };
@@ -1595,6 +1598,7 @@ public static class PickReasons
     {
         List<CardReasons> cards = offered.ToList();
         List<string> lines = cards.Where(c => c.State == PickState.Strong).Select(c => Line(c.Name, c.Detail ?? ""))
+            .Concat(cards.Where(c => c.State == PickState.Data && c.Detail != null).Select(c => Line(c.Name, c.Detail!)))
             .Concat(cards.Where(c => c.Green && c.Count > 0).OrderByDescending(c => c.Count).Select(Line))
             .Concat(cards.Where(c => c.State == PickState.ThinStrong).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Speculative).Select(c => Line(c.Name, SpeculativeLine)))
@@ -1622,6 +1626,14 @@ public static class PickReasons
         List<string> block = cards.Where(c => c.State == PickState.EnoughBlock).Select(c => Line(c.Name, c.Detail ?? "")).ToList();
         if (block.Count > 0) return string.Join("\n", [.. lines.Count == 0 ? [Nothing] : lines, .. block]);
         return lines.Count == 0 ? Nothing : string.Join("\n", lines);
+    }
+
+    /// <summary>The words after the card's name in its tip line; null when it has no line.</summary>
+    public static string? LineText(CardReasons card)
+    {
+        string prefix = Line(card.Name, "");
+        string words = Words([card]);
+        return words.StartsWith(prefix, StringComparison.Ordinal) && !words.Contains('\n') ? words[prefix.Length..] : null;
     }
 
     private static string Line(CardReasons card)

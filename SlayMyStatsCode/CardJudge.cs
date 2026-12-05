@@ -15,9 +15,10 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// <param name="AllEnemies">TargetType is AllEnemies.</param>
 /// <param name="Keywords">The game's CardKeyword names the card has now (Exhaust, Ethereal, Sly, ...).</param>
 /// <param name="Vars">The card's DynamicVars by name, as the integer the game's IntValue gives.</param>
+/// <param name="Level">The card's upgrade level (CurrentUpgradeLevel); the pick model reads it. The probe leaves it 0.</param>
 public sealed record CardFacts(SynergyItem Item, string Name, string Type, string Rarity, bool CostsX, int Cost,
     int StarCost, bool GainsBlock, bool SelfTarget, bool AllEnemies, IReadOnlySet<string> Keywords,
-    IReadOnlyDictionary<string, int> Vars)
+    IReadOnlyDictionary<string, int> Vars, int Level = 0)
 {
     public string Id => Item.Id;
     public bool Is(string type) => Type == type;
