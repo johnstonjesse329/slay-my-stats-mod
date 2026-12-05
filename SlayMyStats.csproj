@@ -46,9 +46,10 @@
                           Condition="Exists('workshop/bundle/synergy.json')"/>
     </ItemGroup>
 
-    <!-- The cards that solve a deck gap, for card suggestions. -->
+    <!-- The card-suggestion data (card lists, lines, numbers): the copy the mod falls back to, and the default for
+         every name a downloaded advice file lacks. -->
     <ItemGroup>
-        <EmbeddedResource Include="data/solves.json" LogicalName="solves.json"/>
+        <EmbeddedResource Include="data/advice.json" LogicalName="advice.json"/>
     </ItemGroup>
 
     <!-- The mod's own art. -->
