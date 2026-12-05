@@ -16,6 +16,10 @@ public sealed class PackData
     /// <summary>The synergy file this pack goes with, or null.</summary>
     [JsonPropertyName("synergy")] public string? Synergy { get; init; }
 
+    /// <summary>The advice file this pack goes with (<c>advice.&lt;10 hex&gt;.json</c>, served beside the pack), or
+    /// null. A name of any other shape is ignored, not a reason to refuse the pack.</summary>
+    [JsonPropertyName("advice")] public string? Advice { get; init; }
+
     [JsonPropertyName("ruler")] public RulerData? Ruler { get; init; }
 
     /// <summary>"solo" and "multi".</summary>

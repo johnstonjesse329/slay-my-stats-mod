@@ -48,15 +48,25 @@ public sealed record RunFacts(string Character, int MaxEnergy, int Act, int Floo
 public static class CardJudge
 {
     /// <summary>What the suggestions say about each offered card, in the order given. In a solved deck (<see cref="Solved"/>)
-    /// only energy and draw cards are green and the rest get no mark (draft rule at <see cref="PickReasons.SolvedOnlyLine"/>).</summary>
+    /// only energy and draw cards are green and the rest get no mark (draft rule at <see cref="PickReasons.SolvedOnlyLine"/>).
+    /// A card in <see cref="PickReasons.NeverSuggested"/> gets no mark at all.</summary>
     public static List<CardReasons> Judge(RunFacts run, IReadOnlyList<CardFacts> offered)
+    {
+        List<CardReasons> judged = Marked(run, offered);
+        // Never suggested, whatever the rules above found (PickReasons.NeverSuggested): no mark and no line.
+        for (int i = 0; i < judged.Count; i++)
+            if (PickReasons.NeverSuggested.Contains(offered[i].Id)) judged[i] = new(offered[i].Name, [], []);
+        return judged;
+    }
+
+    private static List<CardReasons> Marked(RunFacts run, IReadOnlyList<CardFacts> offered)
     {
         List<CardReasons> judged = JudgeCards(run, offered);
         if (!SolvedRuleOn || !Solved(run).Both) return judged;
         for (int i = 0; i < judged.Count; i++)
         {
             CardFacts card = offered[i];
-            // The Gambit and Pillage keep their yellow cap, over the energy and draw green.
+            // Pillage keeps its yellow cap, over the energy and draw green.
             if (PickReasons.SituationalLines.ContainsKey(card.Id)) continue;
             // A card-specific warning (Thrash eating scaling Attacks, Rupture copies, Rage short of cheap Attacks) says more
             // than the solved line, so it stays (owner, 2026-12-02).
@@ -72,16 +82,16 @@ public static class CardJudge
     }
 
     static bool KeepsOwnWarning(string? detail) => detail != null &&
-        (detail.StartsWith("can eat ", StringComparison.Ordinal) || detail is PickReasons.HaveOneLine or PickReasons.HaveCapLine or PickReasons.WeakLateLine
-            or PickReasons.AlreadyScalesLine
-            or PickReasons.FewCheapAttacksLine or PickReasons.FewCheapForCostLine);
+        (detail.StartsWith("can eat ", StringComparison.Ordinal) || detail == PickReasons.HaveOneLine || detail == PickReasons.HaveCapLine || detail == PickReasons.WeakLateLine
+            || detail == PickReasons.AlreadyScalesLine
+            || detail == PickReasons.FewCheapAttacksLine || detail == PickReasons.FewCheapForCostLine);
 
     /// <summary>Off only for the probe's side-by-side replay (SMST_NO_SOLVED); always on in the game.</summary>
     public static bool SolvedRuleOn { get; set; } = true;
 
     /// <summary>"energy", "draw" or "both" when the card gains energy or draws cards; else null. From the game's card vars: Energy
     /// (the EnergyVar its energy gain reads; a discount card's is the amount it takes off, so it is left out) and Cards (the CardsVar
-    /// its CardPileCmd.Draw reads), or the solves file's energy and draw lists. A card that does both says both (owner, 2026-12-02,
+    /// its CardPileCmd.Draw reads), or the advice file's solves energy and draw lists. A card that does both says both (owner, 2026-12-02,
     /// Drum of Battle: "Drum of battle is draw OR energy. It should fit both cases."). Draft, for the owner to approve.</summary>
     public static string? AddsEnergyOrDraw(CardFacts c, SolveLists? solves)
     {
