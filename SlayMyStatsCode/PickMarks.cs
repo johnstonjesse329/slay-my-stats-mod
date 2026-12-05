@@ -9,7 +9,7 @@ public sealed record Marked(IReadOnlyList<CardReasons> Cards, bool Skip, int Ove
 
 /// <summary>The single suggestion on a combat card reward screen.</summary>
 /// <param name="Card">Index into the offered cards, or -1 for Skip.</param>
-/// <param name="Bars">Confidence bars, 1 to 3; 3 is the sure tier (shown green).</param>
+/// <param name="Bars">Confidence bars, 1 to 3; 3 is the sure tier (shown green). Skip stops at <see cref="PickMarks.MaxSkipBars"/>.</param>
 /// <param name="Confidence">The model's number behind it: the suggested option's chance (the best card's take, or the
 /// skip chance when Skip is the suggestion).</param>
 /// <param name="Take">The model's take chance per offered card.</param>
@@ -68,7 +68,9 @@ public static class PickMarks
             if (call.SurePick >= 0 && model.GateOn(character, skip: false))
                 suggestion = new(call.SurePick, 3, bestTake, call.Take, call.Skip, model.Built, margin);
             else if (skip)
-                suggestion = new(-1, 3, call.Skip, call.Take, call.Skip, model.Built, margin);
+                // A Skip suggestion never shows as sure: on players the model had not seen, strong winning runs
+                // skipped on 52 of 98 sure-skip screens, under the 2-in-3 bar (owner capped it, 2026-12-05).
+                suggestion = new(-1, MaxSkipBars, call.Skip, call.Take, call.Skip, model.Built, margin);
             else
             {
                 // Below the sure tier, Skip must clearly beat the best card: winning runs skip less than the model
@@ -81,6 +83,9 @@ public static class PickMarks
         }
         return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion);
     }
+
+    /// <summary>The most bars a Skip suggestion gets: best guess, never sure.</summary>
+    public const int MaxSkipBars = 2;
 
     private static bool IsYellow(PickState state) =>
         state is not (PickState.Plain or PickState.EnoughBlock or PickState.FewCostly or PickState.TooLate) &&
