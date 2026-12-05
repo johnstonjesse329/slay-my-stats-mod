@@ -14,7 +14,9 @@ namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
 /// Card suggestions in the shop, offered to the top bar's button (see <see cref="AdviceButton"/>) while the shop's
-/// inventory is open. Its lines and outlines are for the cards still for sale when the button is clicked. When the
+/// inventory is open. Its lines and outlines are for the cards still for sale when the button is clicked that the
+/// player has the gold for (the game's own <see cref="MerchantEntry.EnoughGold"/>): a card that can't be bought gets
+/// no outline and no line (owner, 2026-12-05). When the
 /// card removal service is still there it adds a line naming the card to remove (<see cref="ShopRules"/>) and tints
 /// the removal's cost green or yellow; the game resets that label's colour, so it is held every frame while shown.
 /// </summary>
@@ -28,7 +30,7 @@ public static class ShopAdvicePatch
         {
             if (CardAdvicePatch.Solves == null && LiveRun.Pack?.Synergy == null) return;
             List<CardModel> OnSale() => inventory.CharacterCardEntries.Concat(inventory.ColorlessCardEntries)
-                .Where(e => e.CreationResult != null).Select(e => e.CreationResult!.Card).ToList();
+                .Where(e => e.CreationResult != null && e.EnoughGold).Select(e => e.CreationResult!.Card).ToList();
             if (!inventory.CharacterCardEntries.Concat(inventory.ColorlessCardEntries).Any() &&
                 inventory.CardRemovalEntry == null) return;
             RemovalMark mark = new(__instance, inventory);
