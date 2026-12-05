@@ -814,11 +814,14 @@ public static class PickReasons
     public static readonly Dictionary<string, string> SituationalLines = new()
     {
         ["CARD.NOT_YET"] = "heals 10 damage if you have the space to play it",
-        // Draft lines:
-        // yellow over any green, no pairing names.
-        ["CARD.THE_GAMBIT"] = "can get you killed if any attack damage gets through",
+        // Draft line: yellow over any green, no pairing names.
         ["CARD.PILLAGE"] = "situational, stops drawing at the first non-Attack",
     };
+    /// <summary>Cards the suggestions never mark, whatever need or pairing they match: their own condition is a
+    /// dealbreaker. The Gambit
+    /// kills you when attack damage gets through (TheGambitPower); Panic Button stops all Block from cards for 2 turns
+    /// (NoBlockPower; it is the only card that applies it). Applied last, in <see cref="CardJudge.Judge"/>.</summary>
+    public static readonly HashSet<string> NeverSuggested = ["CARD.THE_GAMBIT", "CARD.PANIC_BUTTON"];
     /// <summary>The game's cards that give Strength for one turn only (a TemporaryStrengthPower subclass applies it, see
     /// ITemporaryPower in the decompile: SetupStrikePower, FeedingFrenzyPower, MonologuePower). Their card var is
     /// just "Strength" like Inflame's, so CardFacts cannot tell them apart; they are not permanent Strength makers.</summary>
@@ -1342,7 +1345,7 @@ public static class PickReasons
     // Draft rule, line and bar of 4: Hellraiser plays the Strike cards it finds, so it wants this many non-Basic ones; fewer gives a line and no
     // mark, even over a pairing green (the FewCostly state).
     // Draft rule and lines: when Block and damage are both solved (CardJudge.Solved), an offer
-    // that adds energy or draw is green, anything else gets no mark. The Gambit and Pillage keep their yellow cap.
+    // that adds energy or draw is green, anything else gets no mark. Pillage keeps its yellow cap.
     // Block is solved with Barricade held and no Block need open (the brief also allowed 2 or more real-scaling Block Powers, but
     // that made the same deck solved before Barricade was picked, hiding the easy Barricade pick). Damage is
     // solved as SolveLists.DamageSolved reads it (unchanged: it already holds for that deck).
