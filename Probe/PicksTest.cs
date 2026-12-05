@@ -193,7 +193,8 @@ public static class PicksTest
         Suggestion? g1 = m1.Suggestion, g2 = s1m.Suggestion;
         Check("suggest: a sure pick (gate on) is that card with 3 bars and the numbers behind it",
             g1 is { Card: 0, Bars: 3, ModelBuilt: 5 } && g1.Take.Count == 2 && g1.Take[0] > g1.Take[1] && g1.Confidence == g1.Take[0]);
-        Check("suggest: a sure skip (gate on) is Skip with 3 bars", g2 is { Card: -1, Bars: 3 } && g2.Confidence == g2.Skip);
+        Check("suggest: a sure skip (gate on) is Skip, capped at 2 bars: Skip never shows as sure",
+            g2 is { Card: -1, Bars: PickMarks.MaxSkipBars } && PickMarks.MaxSkipBars == 2 && g2.Confidence == g2.Skip);
         Marked guessCard = Go(fewScreens, true, 2, shivDeck, Plain("A"), Plain("B"));
         Marked guessSkip = Go(fewScreens, true, 2, plainDeck, Plain("A"), Plain("B"));
         Check("suggest: gate off, the best guess is still given (2 bars with the default cut 0.5), no green",
