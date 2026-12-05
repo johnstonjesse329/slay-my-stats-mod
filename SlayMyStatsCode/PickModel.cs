@@ -136,6 +136,24 @@ public sealed class PickModel
 
     private CardRow Row(string id) => _cards.GetValueOrDefault(id, Unknown);
 
+    /// <summary>The deck cards an offered card links to, as the model's card table sees it: the offered card MAKES a
+    /// non-generic key that the deck card USES, or USES one the deck card MAKES. Basic cards never link. Each deck
+    /// card id comes once, in deck order, with the keys they share (sorted); an id the table doesn't know has none.</summary>
+    public IReadOnlyList<(string Id, IReadOnlyList<string> Keys)> Links(string offered, IEnumerable<string> deck)
+    {
+        CardRow card = Row(offered);
+        List<(string, IReadOnlyList<string>)> found = [];
+        foreach (string id in deck.Distinct())
+        {
+            CardRow other = Row(id);
+            if (other.Rarity == _basic) continue;
+            List<string> keys = card.Makes.Intersect(other.Uses).Union(card.Uses.Intersect(other.Makes))
+                .Where(k => !_generic.Contains(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
+            if (keys.Count > 0) found.Add((id, keys));
+        }
+        return found;
+    }
+
     /// <summary>The call for one reward screen. <paramref name="deck"/> and <paramref name="offered"/> hold card ids
     /// with their upgrade level. Mirrors screen_rows() in train.py line for line; the probe's "picks" command checks
     /// the two give the same numbers.</summary>
