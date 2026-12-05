@@ -868,11 +868,16 @@ public static class PickReasons
     public static readonly Dictionary<string, string> SituationalLines = new()
     {
         ["CARD.NOT_YET"] = "heals 10 damage if you have the space to play it",
-        // Draft lines, for the owner to approve (owner, 2026-12-02: "Gambit is ALWAYS yellow because of the condition... It can
-        // get you killed. Pillage is situational and conditional - always yellow"): yellow over any green, no pairing names.
-        ["CARD.THE_GAMBIT"] = "can get you killed if any attack damage gets through",
+        // Draft line, for the owner to approve (owner, 2026-12-02: "Pillage is situational and conditional - always
+        // yellow"): yellow over any green, no pairing names.
         ["CARD.PILLAGE"] = "situational, stops drawing at the first non-Attack",
     };
+    /// <summary>Cards the suggestions never mark, whatever need or pairing they match: their own condition is a
+    /// dealbreaker (owner, 2026-12-04: "The gamit should never be recommended nor should this one", on Panic Button
+    /// marked green for a deck short on Block: "The condition is a dealbreaker in almost every situation"). The Gambit
+    /// kills you when attack damage gets through (TheGambitPower); Panic Button stops all Block from cards for 2 turns
+    /// (NoBlockPower; it is the only card that applies it). Applied last, in <see cref="CardJudge.Judge"/>.</summary>
+    public static readonly HashSet<string> NeverSuggested = ["CARD.THE_GAMBIT", "CARD.PANIC_BUTTON"];
     /// <summary>The game's cards that give Strength for one turn only (a TemporaryStrengthPower subclass applies it, see
     /// ITemporaryPower in the decompile: SetupStrikePower, FeedingFrenzyPower, MonologuePower). Their card var is
     /// just "Strength" like Inflame's, so CardFacts cannot tell them apart; they are not permanent Strength makers.</summary>
@@ -1443,7 +1448,7 @@ public static class PickReasons
     // good block cards. I have damage solved through rupture and tear asunder with supporting ways to self damage to scale them.
     // Right now if it's not energy or draw, I'm not interested. All card picks need to be framed in this way - we need to solve
     // for incoming damage mitigation and damage going out."): when Block and damage are both solved (CardJudge.Solved), an offer
-    // that adds energy or draw is green, anything else gets no mark. The Gambit and Pillage keep their yellow cap.
+    // that adds energy or draw is green, anything else gets no mark. Pillage keeps its yellow cap.
     // Block is solved with Barricade held and no Block need open (the brief also allowed 2 or more real-scaling Block Powers, but
     // that made the same deck solved before Barricade was picked, hiding the Barricade pick the owner called easy). Damage is
     // solved as SolveLists.DamageSolved reads it (unchanged: it already holds for that deck).

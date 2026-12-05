@@ -1206,7 +1206,7 @@ public static class Advice
             [Fact("CARD.NOT_YET", "Skill")])[0];
         Check("situational: Not Yet is yellow with the owner's line, a third copy unmarked, others unaffected",
             notYetCard is { State: PickState.AlwaysGood, Green: false, Detail: "heals 10 damage if you have the space to play it" } &&
-            !notYet.Green && PickReasons.SituationalLines.Count == 3 && notYet3.State == PickState.Plain &&
+            !notYet.Green && PickReasons.SituationalLines.Count == 2 && notYet3.State == PickState.Plain &&
             PickReasons.AlwaysGood.ContainsKey("CARD.ALCHEMIZE"));
 
         // Draft rules, for the owner to approve (owner, 2026-12-02, Barricade, Hellraiser and Pyre with 4 Stone Armor, Body Slam and
@@ -1277,20 +1277,29 @@ public static class Advice
             PickReasons.AlreadyScales("A", PickReasons.Inflame, true) is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.AlreadyScalesLine } &&
             PickReasons.AlreadyScales("A", PickReasons.Inflame, false) == null && PickReasons.AlreadyScales("A", "CARD.PYRE", true) == null);
 
-        // Draft lines, for the owner to approve (owner, 2026-12-02: "Gambit is ALWAYS yellow because of the condition... It can get
-        // you killed. Pillage is situational and conditional - always yellow"): capped at yellow over any green, pairing names dropped.
+        // Pillage: draft line, for the owner to approve (owner, 2026-12-02: "Pillage is situational and conditional - always yellow"):
+        // capped at yellow over any green, pairing names dropped. The Gambit and Panic Button are never suggested (owner, 2026-12-04):
+        // no mark and no line, here with a pairing in the deck and with a deck short on Block cards.
         CardReasons gambit = Offer("CARD.THE_GAMBIT", "Skill", BFact("STONE", "Power"), BFact("BODYSLAM", "Attack")),
             pillage = CardJudge.Judge(new RunFacts("IRONCLAD", 3, 2, 25, 1, [BFact("POMMEL", "Attack", draw: true)], [], bTable, null, null, null),
                 [BFact("CARD.PILLAGE", "Attack", "Rare")])[0];
-        Check("situational: The Gambit and Pillage are yellow with the owner's lines, never green, with no pairing names",
-            gambit is { State: PickState.AlwaysGood, Green: false, Detail: "can get you killed if any attack damage gets through" } &&
+        CardFacts panicFact = new(new SynergyItem("CARD.PANIC_BUTTON", "CARD.PANIC_BUTTON"), "CARD.PANIC_BUTTON", "Skill", "Uncommon", false, 0, -1,
+            true, true, false, new HashSet<string> { "Exhaust" }, new Dictionary<string, int> { ["Block"] = 30, ["Turns"] = 2 }),
+            plainBlock = panicFact with { Item = new SynergyItem("SHRUG", "SHRUG"), Name = "SHRUG", Keywords = new HashSet<string>() };
+        List<CardReasons> shortOnBlock = CardJudge.Judge(new RunFacts("IRONCLAD", 3, 1, 3, 8, [BFact("POMMEL", "Attack")], [], bTable, null, null, null),
+            [panicFact, plainBlock]);
+        Check("situational: Pillage is yellow with the owner's line, never green, with no pairing names",
             pillage is { State: PickState.AlwaysGood, Green: false, Detail: "situational, stops drawing at the first non-Attack" } &&
-            gambit.With.Count == 0 && pillage.With.Count == 0);
+            pillage.With.Count == 0);
+        Check("never suggested: The Gambit and Panic Button get no mark and no line, while another Block card is still green",
+            gambit is { State: PickState.Plain, Green: false, Detail: null, With.Count: 0, Solves.Count: 0 } &&
+            shortOnBlock[0] is { State: PickState.Plain, Green: false, Detail: null } && shortOnBlock[1].Green &&
+            PickReasons.NeverSuggested.SetEquals(["CARD.THE_GAMBIT", "CARD.PANIC_BUTTON"]));
 
         // Solved deck, draft rule for the owner to approve (owner, 2026-12-02: "This is one deck where I can say any more pickups are
         // highly situational. I have block solved through barricade, and good block cards. I have damage solved through rupture and
         // tear asunder ... Right now if it's not energy or draw, I'm not interested."): Block and damage solved, only energy and
-        // draw cards are green, the rest get no mark; Gambit and Pillage stay yellow; an unsolved deck is judged as before.
+        // draw cards are green, the rest get no mark; Pillage stays yellow; an unsolved deck is judged as before.
         SolveLists solvedLists = SolveLists.Parse(Encoding.UTF8.GetBytes("""
             {"v":2,"damage":["RUP"],"block":["B1","B2","B3","B4","B5","B6"],"energy":[],"draw":["DRAWPOWER"],"stars":[],"multi":["M1","M2"],
              "attack":["A1","A2","A3"],"singleStack":[],"relics":{"damage":[],"block":[],"energy":[],"draw":[]},"strong":[],"costly":[]}

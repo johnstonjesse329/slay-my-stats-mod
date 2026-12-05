@@ -48,15 +48,25 @@ public sealed record RunFacts(string Character, int MaxEnergy, int Act, int Floo
 public static class CardJudge
 {
     /// <summary>What the suggestions say about each offered card, in the order given. In a solved deck (<see cref="Solved"/>)
-    /// only energy and draw cards are green and the rest get no mark (draft rule at <see cref="PickReasons.SolvedOnlyLine"/>).</summary>
+    /// only energy and draw cards are green and the rest get no mark (draft rule at <see cref="PickReasons.SolvedOnlyLine"/>).
+    /// A card in <see cref="PickReasons.NeverSuggested"/> gets no mark at all.</summary>
     public static List<CardReasons> Judge(RunFacts run, IReadOnlyList<CardFacts> offered)
+    {
+        List<CardReasons> judged = Marked(run, offered);
+        // Never suggested, whatever the rules above found (PickReasons.NeverSuggested): no mark and no line.
+        for (int i = 0; i < judged.Count; i++)
+            if (PickReasons.NeverSuggested.Contains(offered[i].Id)) judged[i] = new(offered[i].Name, [], []);
+        return judged;
+    }
+
+    private static List<CardReasons> Marked(RunFacts run, IReadOnlyList<CardFacts> offered)
     {
         List<CardReasons> judged = JudgeCards(run, offered);
         if (!SolvedRuleOn || !Solved(run).Both) return judged;
         for (int i = 0; i < judged.Count; i++)
         {
             CardFacts card = offered[i];
-            // The Gambit and Pillage keep their yellow cap, over the energy and draw green.
+            // Pillage keeps its yellow cap, over the energy and draw green.
             if (PickReasons.SituationalLines.ContainsKey(card.Id)) continue;
             // A card-specific warning (Thrash eating scaling Attacks, Rupture copies, Rage short of cheap Attacks) says more
             // than the solved line, so it stays (owner, 2026-12-02).
