@@ -43,28 +43,17 @@ public static class ShopRules
     public static string StrikeCostlyLine => Advice.Line("ShopRules.StrikeCostlyLine");
     // Draft: the Defend rule.
     public static string DefendLine => Advice.Line("ShopRules.DefendLine");
-    // Draft: the gold-short wording.
-    public static string ShortSuffix => Advice.Line("ShopRules.ShortSuffix");
 
     /// <summary>Owner's ruling, 2026-12-02: from this many removals bought, a Strike removal is yellow.</summary>
     public static int CostlyRemovals => Advice.Int("ShopRules.CostlyRemovals");
-
-    /// <summary>Draft: the most gold a player may be short and still be told (no tint); further off, no line.</summary>
-    public static int MaxGoldShort => Advice.Int("ShopRules.MaxGoldShort");
 
     /// <summary>Ids of the Strike payoffs: while one is held, Strikes are not the weakest cards.</summary>
     public static string[] StrikePayoffRelics => Advice.Array("ShopRules.StrikePayoffRelics");
     public static string[] StrikePayoffCards => Advice.Array("ShopRules.StrikePayoffCards");
 
-    public static ShopLine? Advise(ShopFacts f)
-    {
-        ShopLine? line = Pick(f);
-        if (line == null) return null;
-        int shortBy = f.Cost - f.Gold;
-        if (shortBy <= 0) return line;
-        if (shortBy > MaxGoldShort) return null;
-        return line with { Tint = ShopTint.None, Text = line.Text + string.Format(ShortSuffix, shortBy) };
-    }
+    /// <summary>The removal to suggest, or null: nothing is said or tinted unless the player can pay for the removal
+    /// now (owner, 2026-12-05: don't highlight what can't be bought; "Yes, hide it" for a removal a little short).</summary>
+    public static ShopLine? Advise(ShopFacts f) => f.Gold >= f.Cost ? Pick(f) : null;
 
     private static ShopLine? Pick(ShopFacts f)
     {
