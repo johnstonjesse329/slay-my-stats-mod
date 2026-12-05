@@ -166,7 +166,7 @@ public static class CardAdvicePatch
             if (DeckCounts() is not { } deck || RunManager.Instance.DebugOnlyGetState() is not { } state) return;
             RunCheckpoint.EnsureLoaded();
             List<HelpOption> options = judged.Cards
-                .Select(c => new HelpOption(c.Card.Id.ToString(), c.Card.CurrentUpgradeLevel, Mark(c.Reasons.State)))
+                .Select((c, i) => new HelpOption(c.Card.Id.ToString(), c.Card.CurrentUpgradeLevel, Shown(judged, i).Name))
                 .ToList();
             if (HelpLog.Card(kind, state.TotalFloor, options, judged.Skip, deck, judged.Suggestion)) RunCheckpoint.Save();
         }
@@ -181,13 +181,12 @@ public static class CardAdvicePatch
     private static Action<Judged?> RewardPainter(NCardRewardSelectionScreen screen)
     {
         Traverse fields = Traverse.Create(screen);
-        List<Control> bars = [];
-        Action<Judged?> outlines = Painter(
+        return Painter(
             () => fields.Field("_cardRow").GetValue<Control>().GetChildren().OfType<NGridCardHolder>()
                 .Select(holder => holder.CardNode).OfType<NCard>(),
             (judged, painted) =>
             {
-                if (!judged.Skip) return;
+                if (SkipColour(judged) is not { } colour) return;
                 var options = fields.Field("_extraOptions").GetValue<IReadOnlyList<CardRewardAlternative>>();
                 List<NCardRewardAlternativeButton> buttons = fields.Field("_rewardAlternativesContainer")
                     .GetValue<Control>().GetChildren().OfType<NCardRewardAlternativeButton>().ToList();
@@ -196,63 +195,29 @@ public static class CardAdvicePatch
                 {
                     if (options[i].OptionId != "Skip") continue;
                     painted.Add((buttons[i], buttons[i].Modulate));
-                    buttons[i].Modulate = new Color(StsColors.green, buttons[i].Modulate.A);
+                    buttons[i].Modulate = new Color(colour, buttons[i].Modulate.A);
                 }
             });
-        return judged =>
-        {
-            foreach (Control old in bars)
-                if (GodotObject.IsInstanceValid(old)) old.QueueFree();
-            bars.Clear();
-            outlines(judged);
-            if (judged?.Suggestion is { } suggestion) DrawSuggestion(fields, judged, suggestion, bars);
-        };
     }
 
-    private const float SuggestBarHeight = 44, SuggestGap = 10;
+    /// <summary>The Skip button's colour: with a suggestion, green for a sure Skip and gold for a best-guess Skip, none
+    /// when a card is suggested; without one, green when the rules call Skip good.</summary>
+    private static Color? SkipColour(Judged judged) =>
+        judged.Suggestion is { } s ? s.Card >= 0 ? null : s.Bars >= 3 ? StsColors.green : StsColors.gold
+        : judged.Skip ? StsColors.green : null;
 
-    /// <summary>Puts the suggestion's confidence bars (the top bar's rating bars, <see cref="StrengthMarkPatch"/>)
-    /// centred just above the suggested card's top edge, or centred above the Skip button when Skip is suggested, so
-    /// they can't be taken for the Skip button's. Lit bars are red (1), yellow (2) or green (3) like the ratings
-    /// (<see cref="StrengthMarkPatch.ConfidenceColor"/>), unlit faint. The bars are children of that card's body or that
-    /// button, so they move and scale with it; the caller frees them on the next paint. A card's body has its origin
-    /// at the card's centre (taken from where the bars landed in the game, not from the game's code), the button's at its
-    /// top left.</summary>
-    private static void DrawSuggestion(Traverse fields, Judged judged, Suggestion suggestion, List<Control> bars)
+    /// <summary>The outline one offered card gets, and its name for the help log. With a suggestion on the screen
+    /// (owner, 2026-12-05: the suggestion is shown by highlighting, never by marks beside the card) only the suggested
+    /// card glows, green when the model is sure (3 bars) and gold for a best guess (1 or 2); the rules' red "too late"
+    /// stays on other cards and their other outlines are put away, so one card stands out. Without a suggestion the
+    /// rules' outlines show as before.</summary>
+    internal static (Color? Colour, string? Name) Shown(Judged judged, int index)
     {
-        Control? parent = null;
-        Vector2 at = default;
-        if (suggestion.Card >= 0)
-        {
-            CardModel model = judged.Cards[suggestion.Card].Card;
-            NCard? card = fields.Field("_cardRow").GetValue<Control>().GetChildren().OfType<NGridCardHolder>()
-                .Select(h => h.CardNode).OfType<NCard>().FirstOrDefault(c => c.Model == model);
-            if (card?.Body is not { } body) return;
-            Vector2 size = body.Size.X > 0 ? body.Size : NCard.defaultSize;
-            parent = body;
-            at = new Vector2(0, -size.Y / 2 - SuggestGap);
-        }
-        else
-        {
-            var options = fields.Field("_extraOptions").GetValue<IReadOnlyList<CardRewardAlternative>>();
-            List<NCardRewardAlternativeButton> buttons = fields.Field("_rewardAlternativesContainer")
-                .GetValue<Control>().GetChildren().OfType<NCardRewardAlternativeButton>().ToList();
-            for (int i = 0; options != null && i < options.Count && i < buttons.Count; i++)
-            {
-                if (options[i].OptionId != "Skip") continue;
-                parent = buttons[i];
-                at = new Vector2(buttons[i].Size.X / 2, -SuggestGap);
-            }
-        }
-        if (parent == null) return;
-
-        int lit = suggestion.Bars;
-        float width = StrengthMarkPatch.RatingBarsWidth(3);
-        Control mark = new() { Name = "SlayMyStatsSuggestion", MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 5 };
-        mark.Draw += () => StrengthMarkPatch.RatingBars(mark, at.X - width / 2, at.Y, SuggestBarHeight, 3, lit, StrengthMarkPatch.ConfidenceColor(lit));
-        parent.AddChild(mark);
-        bars.Add(mark);
-        mark.QueueRedraw();
+        PickState state = judged.Cards[index].Reasons.State;
+        if (judged.Suggestion is not { } s) return (Outline(state), Mark(state));
+        if (index == s.Card)
+            return s.Bars >= 3 ? (new Color(StsColors.green, NCardHighlight.gold.A), "green") : (NCardHighlight.gold, "yellow");
+        return state == PickState.TooLate ? (NCardHighlight.red, "red") : (null, null);
     }
 
     /// <summary>Draws the outlines on the cards a screen shows; called with null it puts back what the game had.</summary>
@@ -276,9 +241,9 @@ public static class CardAdvicePatch
 
             foreach (NCard card in shown())
             {
-                foreach (var (model, reasons) in judged.Cards)
+                for (int i = 0; i < judged.Cards.Count; i++)
                 {
-                    if (model != card.Model || Outline(reasons.State) is not { } colour) continue;
+                    if (judged.Cards[i].Card != card.Model || Shown(judged, i).Colour is not { } colour) continue;
                     painted.Add((card.CardHighlight, card.CardHighlight.Modulate));
                     card.CardHighlight.Modulate = colour;
                     card.CardHighlight.AnimShow();
