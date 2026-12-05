@@ -200,15 +200,19 @@ public static class CardAdvicePatch
             });
     }
 
-    /// <summary>The Skip button's colour: with a suggestion, green for a sure Skip and gold for a best-guess Skip, none
+    /// <summary>The best-guess suggestion's colour: white, because the game's gold highlight disappears on the Fool's
+    /// gold card frames (owner, 2026-12-05).</summary>
+    internal static readonly Color Guess = new(1f, 1f, 1f, NCardHighlight.gold.A);
+
+    /// <summary>The Skip button's colour: with a suggestion, green for a sure Skip and white for a best-guess Skip, none
     /// when a card is suggested; without one, green when the rules call Skip good.</summary>
     private static Color? SkipColour(Judged judged) =>
-        judged.Suggestion is { } s ? s.Card >= 0 ? null : s.Bars >= 3 ? StsColors.green : StsColors.gold
+        judged.Suggestion is { } s ? s.Card >= 0 ? null : s.Bars >= 3 ? StsColors.green : Guess
         : judged.Skip ? StsColors.green : null;
 
     /// <summary>The outline one offered card gets, and its name for the help log. With a suggestion on the screen
     /// (owner, 2026-12-05: the suggestion is shown by highlighting, never by marks beside the card) only the suggested
-    /// card glows, green when the model is sure (3 bars) and gold for a best guess (1 or 2); the rules' red "too late"
+    /// card glows, green when the model is sure (3 bars) and white for a best guess (1 or 2; the help log still calls it "yellow"); the rules' red "too late"
     /// stays on other cards and their other outlines are put away, so one card stands out. Without a suggestion the
     /// rules' outlines show as before.</summary>
     internal static (Color? Colour, string? Name) Shown(Judged judged, int index)
@@ -216,7 +220,7 @@ public static class CardAdvicePatch
         PickState state = judged.Cards[index].Reasons.State;
         if (judged.Suggestion is not { } s) return (Outline(state), Mark(state));
         if (index == s.Card)
-            return s.Bars >= 3 ? (new Color(StsColors.green, NCardHighlight.gold.A), "green") : (NCardHighlight.gold, "yellow");
+            return s.Bars >= 3 ? (new Color(StsColors.green, NCardHighlight.gold.A), "green") : (Guess, "yellow");
         return state == PickState.TooLate ? (NCardHighlight.red, "red") : (null, null);
     }
 
