@@ -1038,10 +1038,14 @@ public static class PickReasons
     public static string HurtLine => Advice.Line("HurtLine");
     public static string SlowLine => Advice.Line("SlowLine");
 
-    /// <summary>The line of an unmarked Block card when the deck needs no more Block; null for any other card.</summary>
+    /// <summary>The line of an unmarked Block card when the deck needs no more Block; null for any other card, and
+    /// null while the deck holds fewer Block cards than <see cref="SolveLists.BlockCardsTarget"/>: a card whose own
+    /// Block fills no need (Cho Chorus, Cho Ki without Stretch) is unmarked for that reason, not because 4 Defends
+    /// are enough (owner, 2026-12-05).</summary>
     /// <param name="blockCards">Deck cards that gain Block (<see cref="SolveLists.CountsAsBlock"/>).</param>
     public static string? EnoughBlockWords(bool gainsBlock, IReadOnlyList<string> needs, int blockCards) =>
-        gainsBlock && !needs.Any(SolveLists.BlockNeed) ? string.Format(EnoughBlockLine, blockCards) : null;
+        gainsBlock && !needs.Any(SolveLists.BlockNeed) && blockCards >= SolveLists.BlockCardsTarget
+            ? string.Format(EnoughBlockLine, blockCards) : null;
 
     /// <summary>The words of a need: its fixed line, or the damage line with its numbers; null for one with no line.</summary>
     public static string? SolveWords(string need) =>
