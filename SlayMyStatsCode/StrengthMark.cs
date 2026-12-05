@@ -337,8 +337,9 @@ public static class StrengthMarkPatch
     private static readonly List<ImageTexture> TipBarTextures = new();
     private const string TipBarDir = "user://slaymystats/tipbars";
 
-    /// <summary>The bars' colour for a suggestion's confidence: 1 bar red, 2 yellow, 3 green (the rating colours).</summary>
-    internal static Color ConfidenceColor(int bars) => bars >= 3 ? Win : bars == 2 ? Mid : Loss;
+    /// <summary>The bars' colour for a suggestion's confidence in the tip: 3 bars green, 1 or 2 yellow, matching the
+    /// suggested card's glow. Never red: red means the rules' "too late", not a weak suggestion.</summary>
+    internal static Color ConfidenceColor(int bars) => bars >= 3 ? Win : Mid;
 
     /// <summary>Three rising bars, <paramref name="lit"/> of them in the confidence colour, as an inline tip image
     /// ("[img]...[/img]"); null if the image can't be made.</summary>
