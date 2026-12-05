@@ -216,6 +216,55 @@ public static class PicksTest
         Check("suggest: a 1-2 bar suggestion does not count as green; the kept Act 1 multi need is the only green",
             oneBar.Suggestion is { Bars: 1 } && States(oneBar) == "Plain,Need");
 
+        // The model's card table links an offered card to the deck: A makes shiv, ACC uses it, BD makes it, S is basic.
+        string Linked(string offeredId, params string[] deck) =>
+            string.Join("|", on.Links(offeredId, deck).Select(l => $"{l.Id}:{string.Join("+", l.Keys)}"));
+        Check("links: a card that makes a key links to the deck card that uses it, with the shared key",
+            Linked("A", "S", "ACC", "BD") == "ACC:shiv");
+        Check("links: a card that uses a key links to the deck cards that make it, each once, in deck order",
+            Linked("ACC", "BD", "S", "A", "BD") == "BD:shiv|A:shiv");
+        Check("links: none for a plain card, an unknown card or a deck of basics only",
+            Linked("B", "ACC", "BD") == "" && Linked("ZZ", "ACC") == "" && Linked("A", "S") == "");
+
+        // The tip led by the suggestion (SuggestionWords).
+        const string bars = "[img]x[/img]";
+        Suggestion Sug(int card, double conf, int n = 2) => new(card, 3, conf, Enumerable.Repeat(conf, n).ToList(), 0.1, 5);
+        IReadOnlyList<(string, IReadOnlyList<string>)> noLinks = [];
+        string[] Words(Suggestion s, IReadOnlyList<CardReasons> cards, IReadOnlyList<(string, IReadOnlyList<string>)>? links = null) =>
+            SuggestionWords.Lines(s, bars, cards, links ?? noLinks).Split('\n');
+        CardReasons Card(string n, string? words = null) => words == null ? Plain(n) : new(n, [words], [], PickState.PaysOff);
+
+        string[] noLink = Words(Sug(0, 0.464), [Plain("Arrow"), Plain("Brick")]);
+        Check("tip: a card with no rule words and no link: bars and title, how often, the no-link line, and no 'nothing' line",
+            noLink.SequenceEqual([$"{bars} Arrow", "Strong runs take it about 5 in 10 times here.",
+                "Often taken by strong runs; no link to your deck yet."]));
+        string[] linked = Words(Sug(1, 0.7), [Plain("Arrow"), Plain("Brick")],
+            [("Recall", ["arrows", "impale"]), ("Volley", ["arrows", "zeal"]), ("Dart", ["a"]), ("Fourth", ["b"])]);
+        Check("tip: a card with deck links names up to 3 deck cards and up to 3 shared keys",
+            linked.SequenceEqual([$"{bars} Brick", "Strong runs take it about 7 in 10 times here.",
+                "Works with your Recall, Volley, Dart: arrows, impale, zeal."]));
+        Check("tip: one link reads as the plain example",
+            Words(Sug(0, 0.7), [Plain("Arrow"), Plain("Brick")], [("Recall", ["arrows", "impale"])])[2] ==
+            "Works with your Recall: arrows, impale.");
+        string[] ruled = Words(Sug(0, 0.9), [Card("Arrow", "x"), R("Brick", PickState.Speculative)], [("Recall", ["arrows"])]);
+        Check("tip: the rules' words for the card are its why line (links ignored) and are not repeated for the others",
+            ruled.Length == 4 && ruled[2] == "synergizes with x" && ruled[3].StartsWith("[gold]Brick[/gold]: ") &&
+            !ruled.Skip(3).Any(l => l.Contains("Arrow")));
+        string[] skip = Words(Sug(-1, 0.55), [Plain("Arrow"), R("Brick", PickState.Speculative)]);
+        Check("tip: Skip: bars and the word Skip, how often strong runs skip, no why line, then the other cards' rule words",
+            skip.Length == 3 && skip[0] == $"{bars} Skip" && skip[1] == "Strong runs skip about 6 in 10 times here." &&
+            skip[2].StartsWith("[gold]Brick[/gold]: "));
+        Check("tip: tens are the confidence rounded and kept within 1 to 9",
+            Words(Sug(-1, 0.04), [Plain("A")])[1] == "Strong runs skip about 1 in 10 times here." &&
+            Words(Sug(-1, 0.97), [Plain("A")])[1] == "Strong runs skip about 9 in 10 times here." &&
+            Words(Sug(0, 0.464), [Plain("A")])[1] == "Strong runs take it about 5 in 10 times here." &&
+            Words(Sug(0, 0.35), [Plain("A")])[1] == "Strong runs take it about 4 in 10 times here.");
+        Check("tip: without the bars image the title stands alone",
+            SuggestionWords.Lines(Sug(0, 0.5), null, [Plain("Arrow")], noLinks).StartsWith("Arrow\n"));
+        Check("tip: the 'nothing' line never shows with a suggestion, even beside a block line",
+            !SuggestionWords.Lines(Sug(0, 0.5), bars, [Plain("Arrow"), R("Brick", PickState.EnoughBlock)], noLinks)
+                .Contains(PickReasons.Nothing));
+
         try { Directory.Delete(root, true); } catch (IOException) { }
         return ok;
     }

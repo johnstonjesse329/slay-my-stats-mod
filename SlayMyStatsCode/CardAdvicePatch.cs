@@ -74,10 +74,16 @@ public static class CardAdvicePatch
     }
 
     /// <summary>What the suggestions say about some offered cards, in the order given, and the act (1 to 3).</summary>
+    /// <param name="Links">The deck cards the suggested card links to, titled, with the keys they share
+    /// (<see cref="PickModel.Links"/>); empty for Skip or when there is no suggestion.</param>
     internal sealed record Judged(int Act, IReadOnlyList<(CardModel Card, CardReasons Reasons)> Cards, bool Skip,
-        Suggestion? Suggestion = null)
+        Suggestion? Suggestion = null, IReadOnlyList<(string Title, IReadOnlyList<string> Keys)>? Links = null)
     {
-        public string Words => PickReasons.Words(Cards.Select(c => c.Reasons));
+        /// <summary>The tip's words: led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>),
+        /// else the rules' words for each card.</summary>
+        public string Words => Suggestion is { } s
+            ? SuggestionWords.Lines(s, StrengthMarkPatch.ConfidenceTipBars(s.Bars), Cards.Select(c => c.Reasons).ToList(), Links ?? [])
+            : PickReasons.Words(Cards.Select(c => c.Reasons));
     }
 
     /// <summary>What the rules read off a card, from the game's own card (the probe's replay fills the same from data).</summary>
@@ -98,7 +104,15 @@ public static class CardAdvicePatch
         Marked marked = PickMarks.Compose(Picks?.Current, combat, run.Character, run.Ascension, run.Act, run.Floor,
             run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
             rules, oneKind);
-        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion);
+        List<(string Title, IReadOnlyList<string> Keys)> links = [];
+        if (marked.Suggestion is { Card: >= 0 } pick && Picks?.Current is { } model)
+        {
+            string offeredId = cards[pick.Card].Id.ToString();
+            Dictionary<string, string> titles = run.Deck.GroupBy(c => c.Item.Id).ToDictionary(g => g.Key, g => g.First().Name);
+            links = model.Links(offeredId, run.Deck.Select(c => c.Item.Id))
+                .Select(l => (titles.GetValueOrDefault(l.Id, l.Id), l.Keys)).ToList();
+        }
+        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links);
     }
 
     /// <summary>The run as the rules read it now; null outside a run.</summary>
@@ -195,12 +209,15 @@ public static class CardAdvicePatch
         };
     }
 
-    private const float SuggestBarHeight = 30, SuggestGap = 10;
+    private const float SuggestBarHeight = 44, SuggestGap = 10;
 
     /// <summary>Puts the suggestion's confidence bars (the top bar's rating bars, <see cref="StrengthMarkPatch"/>)
-    /// centred just under the suggested card, or centred above the Skip button when Skip is suggested. White lit, faint
-    /// unlit. The bars are children of that card's body or that button, so they move and scale with it; the caller
-    /// frees them on the next paint.</summary>
+    /// centred just above the suggested card's top edge, or centred above the Skip button when Skip is suggested, so
+    /// they can't be taken for the Skip button's. Lit bars are red (1), yellow (2) or green (3) like the ratings
+    /// (<see cref="StrengthMarkPatch.ConfidenceColor"/>), unlit faint. The bars are children of that card's body or that
+    /// button, so they move and scale with it; the caller frees them on the next paint. A card's body has its origin
+    /// at the card's centre (taken from where the bars landed in the game, not from the game's code), the button's at its
+    /// top left.</summary>
     private static void DrawSuggestion(Traverse fields, Judged judged, Suggestion suggestion, List<Control> bars)
     {
         Control? parent = null;
@@ -213,7 +230,7 @@ public static class CardAdvicePatch
             if (card?.Body is not { } body) return;
             Vector2 size = body.Size.X > 0 ? body.Size : NCard.defaultSize;
             parent = body;
-            at = new Vector2(size.X / 2, size.Y + SuggestGap + SuggestBarHeight);
+            at = new Vector2(0, -size.Y / 2 - SuggestGap);
         }
         else
         {
@@ -232,7 +249,7 @@ public static class CardAdvicePatch
         int lit = suggestion.Bars;
         float width = StrengthMarkPatch.RatingBarsWidth(3);
         Control mark = new() { Name = "SlayMyStatsSuggestion", MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 5 };
-        mark.Draw += () => StrengthMarkPatch.RatingBars(mark, at.X - width / 2, at.Y, SuggestBarHeight, 3, lit, new Color(1, 1, 1, 0.9f));
+        mark.Draw += () => StrengthMarkPatch.RatingBars(mark, at.X - width / 2, at.Y, SuggestBarHeight, 3, lit, StrengthMarkPatch.ConfidenceColor(lit));
         parent.AddChild(mark);
         bars.Add(mark);
         mark.QueueRedraw();
