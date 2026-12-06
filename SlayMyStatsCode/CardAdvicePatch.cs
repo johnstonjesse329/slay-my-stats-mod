@@ -77,12 +77,13 @@ public static class CardAdvicePatch
     /// <param name="Links">The deck cards the suggested card links to, titled, with the keys they share
     /// (<see cref="PickModel.Links"/>); empty for Skip or when there is no suggestion.</param>
     internal sealed record Judged(int Act, IReadOnlyList<(CardModel Card, CardReasons Reasons)> Cards, bool Skip,
-        Suggestion? Suggestion = null, IReadOnlyList<(string Title, IReadOnlyList<string> Keys)>? Links = null)
+        Suggestion? Suggestion = null, IReadOnlyList<(string Title, IReadOnlyList<string> Keys)>? Links = null,
+        IReadOnlySet<int>? Barred = null)
     {
         /// <summary>The tip's words: led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>),
         /// else the rules' words for each card.</summary>
         public string Words => Suggestion is { } s
-            ? SuggestionWords.Lines(s, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList(), Links ?? [])
+            ? SuggestionWords.Lines(s, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList(), Links ?? [], Barred)
             : PickReasons.Words(Cards.Select(c => c.Reasons));
     }
 
@@ -99,11 +100,13 @@ public static class CardAdvicePatch
     private static Judged? Judge(List<CardModel> cards, bool oneKind, bool reward)
     {
         if (Run() is not { } run) return null;
-        List<CardReasons> rules = CardJudge.Judge(run, cards.Select(Facts).ToList());
+        List<CardFacts> facts = cards.Select(Facts).ToList();
+        List<CardReasons> rules = CardJudge.Judge(run, facts);
+        IReadOnlySet<int> barred = CardJudge.Barred(facts, run.Deck.Select(c => c.Id));
         bool combat = reward && RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is CombatRoom;
         Marked marked = PickMarks.Compose(Picks?.Current, combat, run.Character, run.Ascension, run.Act, run.Floor,
             run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
-            rules, oneKind);
+            rules, oneKind, barred);
         List<(string Title, IReadOnlyList<string> Keys)> links = [];
         if (marked.Suggestion is { Card: >= 0 } pick && Picks?.Current is { } model)
         {
@@ -112,7 +115,7 @@ public static class CardAdvicePatch
             links = model.Links(offeredId, run.Deck.Select(c => c.Item.Id))
                 .Select(l => (titles.GetValueOrDefault(l.Id, l.Id), l.Keys)).ToList();
         }
-        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links);
+        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred);
     }
 
     /// <summary>The run as the rules read it now; null outside a run.</summary>

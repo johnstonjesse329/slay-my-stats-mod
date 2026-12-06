@@ -865,6 +865,7 @@
     "PathHints.LastShopLine": "[gold]Gold[/gold] route: last shop in {1} steps for {0} gold, {2} elites (rest sites: {3}), {4}"
   },
   "numbers": {
+    "OwnedPowerNoSuggestCost": 3,
     "ExhaustSources": 3,
     "ExhaustOthers": 2,
     "EarlyAttackTarget": 3,

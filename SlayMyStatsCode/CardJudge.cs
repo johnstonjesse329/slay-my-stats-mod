@@ -48,6 +48,28 @@ public sealed record RunFacts(string Character, int MaxEnergy, int Act, int Floo
 /// </summary>
 public static class CardJudge
 {
+    /// <summary>The cost from which a Power already in the deck is never the suggestion again. Owner, 2026-12-05:
+    /// "Double of the same power that costs 3 is probably never a recommended pick... Leave that to the advanced users
+    /// that know when it might make sense."</summary>
+    public static int OwnedPowerNoSuggestCost => Advice.Int("OwnedPowerNoSuggestCost");
+
+    /// <summary>The indexes of the offered cards that can never be the suggestion: a Power costing
+    /// <see cref="OwnedPowerNoSuggestCost"/> or more (not X) when the deck already holds the same card at any upgrade
+    /// level, and any card in <see cref="PickReasons.NeverSuggested"/>. Both the game and the probe's replay call this.</summary>
+    public static IReadOnlySet<int> Barred(IReadOnlyList<CardFacts> offered, IEnumerable<string> deckIds)
+    {
+        HashSet<string> held = deckIds.ToHashSet();
+        HashSet<string> never = PickReasons.NeverSuggested;
+        int cost = OwnedPowerNoSuggestCost;
+        HashSet<int> barred = [];
+        for (int i = 0; i < offered.Count; i++)
+        {
+            CardFacts c = offered[i];
+            if (never.Contains(c.Id) || (c.Is("Power") && !c.CostsX && c.Cost >= cost && held.Contains(c.Id))) barred.Add(i);
+        }
+        return barred;
+    }
+
     /// <summary>What the suggestions say about each offered card, in the order given. In a solved deck (<see cref="Solved"/>)
     /// only energy and draw cards are green and the rest get no mark (draft rule at <see cref="PickReasons.SolvedOnlyLine"/>).
     /// A card in <see cref="PickReasons.NeverSuggested"/> gets no mark at all.</summary>
