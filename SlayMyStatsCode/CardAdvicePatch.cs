@@ -102,7 +102,7 @@ public static class CardAdvicePatch
         if (Run() is not { } run) return null;
         List<CardFacts> facts = cards.Select(Facts).ToList();
         List<CardReasons> rules = CardJudge.Judge(run, facts);
-        IReadOnlySet<int> barred = CardJudge.Barred(facts, run.Deck.Select(c => c.Id));
+        IReadOnlySet<int> barred = CardJudge.Barred(facts, run.Deck.Select(c => c.Id), run.Deck);
         bool combat = reward && RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is CombatRoom;
         Marked marked = PickMarks.Compose(Picks?.Current, combat, run.Character, run.Ascension, run.Act, run.Floor,
             run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
