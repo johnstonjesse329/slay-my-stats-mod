@@ -854,6 +854,8 @@
     "PathHints.MostLine": "[red]Red[/red] route: {0} elites, the most (rest sites: {1}), {2}",
     "PathHints.ForkLine": "Forks to a rest site on the red route: {0}",
     "PathHints.ModerateLine": "[green]Green[/green] route: {0} elites (rest sites: {1}), {2}",
+    "PathHints.OneRouteLine": "[green]Green[/green] route: {0} elites, the most (rest sites: {1}), {2}",
+    "PathHints.OneRouteForkLine": "Forks to a rest site on the green route: {0}",
     "PathHints.NoElites": "No elites ahead.",
     "PathHints.ShopLine": "[gold]Gold[/gold] route: shop in {1} steps for {0} gold, {2} elites (rest sites: {3}), {4}",
     "PathHints.ShopNext": "[gold]Gold[/gold] route: shop next for {0} gold",
