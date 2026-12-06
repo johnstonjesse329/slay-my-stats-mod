@@ -1027,6 +1027,26 @@ public static class PickReasons
     public static string? CostlyWords(string id, int costlyAttacks) =>
         CostlyNeeds.TryGetValue(id, out int needed) && costlyAttacks < needed ? FewCostlyLine : null;
 
+    // Draft number and lines, approved by the owner together with the rule (2026-12-05, Danse Macabre offered as a first
+    // pick: "I also have 0 cards which cost 2+ energy so it's a dead card right now"; then, on the cut-off of 3: "Yes, use 3").
+    // Danse Macabre ("whenever you play a card that costs 2 or more, gain 4 Block") wants this many cards of any type costing
+    // 2 or more (X-cost ones do not count, and neither does the offered card). Under it the card gets no mark and a line; with
+    // none at all it is never the suggestion either (CardJudge.Barred).
+    public const string DanseMacabre = "CARD.DANSE_MACABRE";
+    public static int CostlyCardCost => Advice.Int("CostlyCardCost");
+    public static string NoCostlyCardsLine => Advice.Line("NoCostlyCardsLine");
+    public static string FewCostlyCardsLine => Advice.Line("FewCostlyCardsLine");
+    public static string OneCostlyCardLine => Advice.Line("OneCostlyCardLine");
+
+    /// <summary>Cards that want costly cards of any type behind them, and how many.</summary>
+    public static Dictionary<string, int> CostlyCardNeeds => Advice.Counts("costlyCardNeeds");
+
+    /// <summary>The line of a card that wants costly cards when the deck holds too few; null when it does not apply.</summary>
+    /// <param name="costlyCards">Deck cards of any type costing <see cref="CostlyCardCost"/> or more, X-cost ones left out.</param>
+    public static string? CostlyCardWords(string id, int costlyCards) =>
+        !CostlyCardNeeds.TryGetValue(id, out int needed) || costlyCards >= needed ? null :
+        costlyCards == 0 ? NoCostlyCardsLine : costlyCards == 1 ? OneCostlyCardLine : string.Format(FewCostlyCardsLine, costlyCards);
+
     /// <summary>Relics that make something once, as a fight starts, and so are not a source of it (owner,
     /// 2026-12-01, on Cracked Core and Voltaic: "it's 1 lightning at the start and that's it. It's not a source of
     /// lightning").</summary>
@@ -1044,9 +1064,15 @@ public static class PickReasons
     /// Block fills no need (Cho Chorus, Cho Ki without Stretch) is unmarked for that reason, not because 4 Defends
     /// are enough (owner, 2026-12-05).</summary>
     /// <param name="blockCards">Deck cards that gain Block (<see cref="SolveLists.CountsAsBlock"/>).</param>
-    public static string? EnoughBlockWords(bool gainsBlock, IReadOnlyList<string> needs, int blockCards) =>
-        gainsBlock && !needs.Any(SolveLists.BlockNeed) && blockCards >= SolveLists.BlockCardsTarget
+    /// <param name="act">The act the card is offered in: nothing is said before <see cref="EnoughBlockFromAct"/>.</param>
+    public static string? EnoughBlockWords(bool gainsBlock, IReadOnlyList<string> needs, int blockCards, int act) =>
+        act >= EnoughBlockFromAct && gainsBlock && !needs.Any(SolveLists.BlockNeed) && blockCards >= SolveLists.BlockCardsTarget
             ? string.Format(EnoughBlockLine, blockCards) : null;
+
+    /// <summary>The first act the "enough Block" line is said in (owner, 2026-12-05: "Yes, drop it" for Act 1). Strong
+    /// winning runs of the past two months took a Block card the rules called enough as often as one they said
+    /// nothing about in Act 1 (33 in 100 both, 55 and 30 offers), and half as often in Act 3 (15 against 30).</summary>
+    public static int EnoughBlockFromAct => Advice.Int("EnoughBlockFromAct");
 
     /// <summary>The words of a need: its fixed line, or the damage line with its numbers; null for one with no line.</summary>
     public static string? SolveWords(string need) =>
@@ -1181,6 +1207,8 @@ public static class PickReasons
     /// <param name="copyCap">The verdict of a card capped by copies held (<see cref="CopyCap"/>); returned as it is.</param>
     /// <param name="littleDraw">The line of a card that wants draw when the deck has too little (<see cref="DrawWords"/>): yellow,
     /// over any green.</param>
+    /// <param name="fewCostlyCards">The line of a card that wants costly cards of any type when the deck holds too few
+    /// (<see cref="CostlyCardWords"/>): no mark, over any green.</param>
     /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
     /// reason is a pairing then gets no mark. A need it fills keeps its mark.</param>
     public static CardReasons Judge(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
@@ -1196,10 +1224,12 @@ public static class PickReasons
         bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
         string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0,
         string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null, int feedersNeeded = -1, string? chorusShort = null,
-        string? arrowShare = null)
+        string? arrowShare = null, string? fewCostlyCards = null)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
+        // Too few costly cards of any type for Danse Macabre (<see cref="CostlyCardWords"/>): a line and no mark, over any green.
+        if (fewCostlyCards != null && !manyCopies) return new(name, [], [], PickState.FewCostly, fewCostlyCards);
         // Too little exhaust for Pact's End: a line and no mark, over any green (the same state as too few costly Attacks).
         if (fewCostly != null && !manyCopies && (fewCostly == FewExhaustLine || fewCostly == FewStrikesLine || fewCostly == FewCheapAttacksLine || fewCostly == FewCheapForCostLine ||
             fewCostly.StartsWith("can eat ", StringComparison.Ordinal))) return new(name, [], [], PickState.FewCostly, fewCostly);
@@ -1484,6 +1514,10 @@ public static class PickReasons
     // "Hand of greed should say it's too late at act 3 for sure, not so much before.").
     public const string HandOfGreed = "CARD.HAND_OF_GREED";
     public static int GreedLateAct => Advice.Int("GreedLateAct");
+    /// <summary>A card that gains Block, gains energy or draws is never called speculative ("nothing in your deck uses it yet"):
+    /// it needs no partner (owner, 2026-12-05, on Delay: "wtf do we mean here for delay. It's block and energy").</summary>
+    public static CardReasons OwnJob(bool ownJob, CardReasons found) =>
+        ownJob && found.State == PickState.Speculative ? new(found.Name, [], []) : found;
     public static CardReasons NotLateYet(string id, int act, CardReasons found) =>
         id == HandOfGreed && act < GreedLateAct && found.State == PickState.TooLate ? new(found.Name, [], []) : found;
     // Draft rule and line, for the owner to approve (owner, 2026-12-02, act 3 with Body Slam, Barricade and Unmovable held: "Iron

@@ -10,7 +10,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// (the pack's "advice" field names it, <c>advice.&lt;10 hex&gt;.json</c>); the mod also carries one built into the
 /// .dll (data/advice.json), the only default. Shape: { "v": 1, "rev": n, "solves": {...the old solves.json...},
 /// "sets": { name: [ids] }, "cardLines": { name: { id: line } }, "lines": { name: text }, "numbers": { name: number },
-/// plus a few top-level shapes of their own: "hungry", "costlyNeeds", "needs", "multiTarget", "sometimesMakes" }.
+/// plus a few top-level shapes of their own: "hungry", "costlyNeeds", "costlyCardNeeds", "needs", "multiTarget", "sometimesMakes" }.
 /// Unknown names are ignored. No Godot or game code.
 /// </summary>
 public sealed class AdviceFile

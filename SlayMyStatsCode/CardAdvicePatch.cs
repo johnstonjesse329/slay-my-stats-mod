@@ -102,7 +102,7 @@ public static class CardAdvicePatch
         if (Run() is not { } run) return null;
         List<CardFacts> facts = cards.Select(Facts).ToList();
         List<CardReasons> rules = CardJudge.Judge(run, facts);
-        IReadOnlySet<int> barred = CardJudge.Barred(facts, run.Deck.Select(c => c.Id));
+        IReadOnlySet<int> barred = CardJudge.Barred(facts, run.Deck.Select(c => c.Id), run.Deck, rules);
         bool combat = reward && RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is CombatRoom;
         Marked marked = PickMarks.Compose(Picks?.Current, combat, run.Character, run.Ascension, run.Act, run.Floor,
             run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
@@ -216,12 +216,13 @@ public static class CardAdvicePatch
     /// <summary>The Skip button's colour: with a suggestion, green for a sure Skip and white for a best-guess Skip, none
     /// when a card is suggested; without one, green when the rules call Skip good.</summary>
     private static Color? SkipColour(Judged judged) =>
-        judged.Suggestion is { } s ? s.Card >= 0 ? null : s.Bars >= 3 ? StsColors.green : Guess
+        judged.Suggestion is { } s ? s.Card >= 0 || s.Bars < 2 ? null : s.Bars >= 3 ? StsColors.green : Guess
         : judged.Skip ? StsColors.green : null;
 
     /// <summary>The outline one offered card gets, and its name for the help log. With a suggestion on the screen
     /// (owner, 2026-12-05: the suggestion is shown by highlighting, never by marks beside the card) only the suggested
-    /// card glows, green when the model is sure (3 bars) and white for a best guess (1 or 2; the help log still calls it "yellow"); the rules' red "too late"
+    /// card glows, green when the model is sure (3 bars) and white for a likely pick (2; the help log still calls it "yellow"). A 1-bar guess
+    /// glows nothing, card or Skip: the tip says "No clear pick here." (owner, 2026-12-05, on Danse Macabre lit as a first pick: "why tf is this highlighted?"). The rules' red "too late"
     /// stays on other cards and their other outlines are put away, so one card stands out. Without a suggestion the
     /// rules' outlines show as before.</summary>
     internal static (Color? Colour, string? Name) Shown(Judged judged, int index)
@@ -229,7 +230,8 @@ public static class CardAdvicePatch
         PickState state = judged.Cards[index].Reasons.State;
         if (judged.Suggestion is not { } s) return (Outline(state), Mark(state));
         if (index == s.Card)
-            return s.Bars >= 3 ? (new Color(StsColors.green, NCardHighlight.gold.A), "green") : (Guess, "yellow");
+            return s.Bars >= 3 ? (new Color(StsColors.green, NCardHighlight.gold.A), "green")
+                : s.Bars == 2 ? (Guess, "yellow") : (null, null);
         return state == PickState.TooLate ? (NCardHighlight.red, "red") : (null, null);
     }
 

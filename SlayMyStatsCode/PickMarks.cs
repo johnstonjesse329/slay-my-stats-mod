@@ -48,14 +48,18 @@ public static class PickMarks
             return new(same, PickReasons.SkipIsGood(act, same), 0);
         }
 
+        // The model only speaks on a card reward after a fight. Anywhere else (the shop, other card picks) it has no
+        // suggestion to put in a green's place, so the rules' greens stay (owner, 2026-12-05, on Sleight of Flesh and
+        // Poke unmarked in shops while yellow cards were outlined: "Why tf is poke not highlighted here?").
+        bool speaks = combatReward && offered.Count > 0 && offered.Count == rules.Count;
         List<CardReasons> cards = rules.Select(c =>
-            c.Green && !(act == 1 && c.State == PickState.Need && c.Solves.Contains(SolveLists.Multi))
+            speaks && c.Green && !(act == 1 && c.State == PickState.Need && c.Solves.Contains(SolveLists.Multi))
                 ? new CardReasons(c.Name, [], [])
                 : c).ToList();
         bool skip = false;
         int overridden = 0;
         Suggestion? suggestion = null;
-        if (combatReward && offered.Count > 0 && offered.Count == rules.Count)
+        if (speaks)
         {
             PickCall call = model.Call(character, ascension, act, floor, deck, offered);
             int sure = call.SurePick >= 0 && barred?.Contains(call.SurePick) != true ? call.SurePick : -1;
@@ -88,6 +92,18 @@ public static class PickMarks
                 suggestion = new(skipIt ? -1 : best,
                     best < 0 ? 1 : TierBars(conf, model.Likely), conf, call.Take, call.Skip, model.Built, margin, model.Likely);
             }
+        }
+        // No clear pick from the model (1 bar): a card the rules mark green is shown as the rules show it, with their
+        // line, instead of "No clear pick here." (owner, 2026-12-05, on Banshee's Cry unmarked with Sentry Mode held: "I have
+        // a power that feeds this card a free ethereal card every turn already on its own. Why wouldn't I take this?").
+        // A barred card's green does not count.
+        // The same when the model's suggestion is Skip, which is never sure (owner, 2026-12-05, on Skip lit over Invoke+
+        // with 8 costly cards in the deck: "Why no invoke here?").
+        if (suggestion is { Bars: <= 1 } or { Card: < 0 })
+        {
+            List<CardReasons> plain = rules.Select((c, i) => c.Green && barred?.Contains(i) == true ? new CardReasons(c.Name, [], []) : c).ToList();
+            IReadOnlyList<CardReasons> same = oneKind ? PickReasons.OneKind(plain) : plain;
+            if (same.Any(c => c.Green)) return new(same, PickReasons.SkipIsGood(act, same), 0);
         }
         return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion);
     }
