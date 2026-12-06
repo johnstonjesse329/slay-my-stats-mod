@@ -227,43 +227,75 @@ public static class PicksTest
         Check("links: none for a plain card, an unknown card or a deck of basics only",
             Linked("B", "ACC", "BD") == "" && Linked("ZZ", "ACC") == "" && Linked("A", "S") == "");
 
-        // The tip led by the suggestion (SuggestionWords).
-        const string bars = "[img]x[/img]";
-        Suggestion Sug(int card, double conf, int n = 2) => new(card, 3, conf, Enumerable.Repeat(conf, n).ToList(), 0.1, 5);
+        // The tip led by the suggestion (SuggestionWords): a top sentence, then a row per option.
+        Func<int, string?> bars = n => $"[b{n}]";
+        Suggestion Sg(int card, int nBars, double conf, double[] take, double skipChance) =>
+            new(card, nBars, conf, take, skipChance, 5);
         IReadOnlyList<(string, IReadOnlyList<string>)> noLinks = [];
         string[] Words(Suggestion s, IReadOnlyList<CardReasons> cards, IReadOnlyList<(string, IReadOnlyList<string>)>? links = null) =>
             SuggestionWords.Lines(s, bars, cards, links ?? noLinks).Split('\n');
         CardReasons Card(string n, string? words = null) => words == null ? Plain(n) : new(n, [words], [], PickState.PaysOff);
+        CardReasons[] two = [Plain("Arrow"), Plain("Brick")];
 
-        string[] noLink = Words(Sug(0, 0.464), [Plain("Arrow"), Plain("Brick")]);
-        Check("tip: a card with no rule words and no link: bars and title, how often, the no-link line, and no 'nothing' line",
-            noLink.SequenceEqual([$"{bars} Arrow", "Strong runs take it about 5 in 10 times here.",
-                "Often taken by strong runs; no link to your deck yet."]));
-        string[] linked = Words(Sug(1, 0.7), [Plain("Arrow"), Plain("Brick")],
-            [("Recall", ["arrows", "impale"]), ("Volley", ["arrows", "zeal"]), ("Dart", ["a"]), ("Fourth", ["b"])]);
-        Check("tip: a card with deck links names up to 3 deck cards and up to 3 shared keys",
-            linked.SequenceEqual([$"{bars} Brick", "Strong runs take it about 7 in 10 times here.",
-                "Works with your Recall, Volley, Dart: arrows, impale, zeal."]));
+        Check("tip: 1-bar card guess: 'No clear pick here.', the guess first with 1 bar, no why when it has no link, Skip last",
+            Words(Sg(0, 1, 0.3, [0.3, 0.2], 0.1), two).SequenceEqual(["No clear pick here.",
+                "[b1] [gold]Arrow[/gold]", "[b1] [gold]Brick[/gold]", "[b1] Skip"]));
+        Check("tip: 1-bar Skip guess says the same top line and leads with Skip",
+            Words(Sg(-1, 1, 0.4, [0.1, 0.2], 0.4), two).SequenceEqual(["No clear pick here.",
+                "[b1] Skip", "[b1] [gold]Arrow[/gold]", "[b1] [gold]Brick[/gold]"]));
+        Check("tip: 2-bar card: the top line names it and the tens; it leads, the other card in offered order, then Skip",
+            Words(Sg(1, 2, 0.6, [0.4, 0.6], 0.3), two).SequenceEqual([
+                "Winning runs took Brick about 6 in 10 with a deck like yours.",
+                "[b2] [gold]Brick[/gold]", "[b1] [gold]Arrow[/gold]", "[b1] Skip"]));
+        Check("tip: 3-bar card with deck links: its why names up to 3 deck cards and 3 keys; others get their own tier bars",
+            Words(Sg(0, 3, 0.9, [0.9, 0.7], 0.05), two,
+                [("Recall", ["arrows", "impale"]), ("Volley", ["arrows", "zeal"]), ("Dart", ["a"]), ("Fourth", ["b"])])
+                .SequenceEqual(["Winning runs took Arrow about 9 in 10 with a deck like yours.",
+                    "[b3] [gold]Arrow[/gold]: Works with your Recall, Volley, Dart: arrows, impale, zeal.",
+                    "[b2] [gold]Brick[/gold]", "[b1] Skip"]));
         Check("tip: one link reads as the plain example",
-            Words(Sug(0, 0.7), [Plain("Arrow"), Plain("Brick")], [("Recall", ["arrows", "impale"])])[2] ==
-            "Works with your Recall: arrows, impale.");
-        string[] ruled = Words(Sug(0, 0.9), [Card("Arrow", "x"), R("Brick", PickState.Speculative)], [("Recall", ["arrows"])]);
-        Check("tip: the rules' words for the card are its why line (links ignored) and are not repeated for the others",
-            ruled.Length == 4 && ruled[2] == "synergizes with x" && ruled[3].StartsWith("[gold]Brick[/gold]: ") &&
-            !ruled.Skip(3).Any(l => l.Contains("Arrow")));
-        string[] skip = Words(Sug(-1, 0.55), [Plain("Arrow"), R("Brick", PickState.Speculative)]);
-        Check("tip: Skip: bars and the word Skip, how often strong runs skip, no why line, then the other cards' rule words",
-            skip.Length == 3 && skip[0] == $"{bars} Skip" && skip[1] == "Strong runs skip about 6 in 10 times here." &&
-            skip[2].StartsWith("[gold]Brick[/gold]: "));
+            Words(Sg(0, 3, 0.9, [0.9, 0.7], 0.05), two, [("Recall", ["arrows", "impale"])])[1] ==
+            "[b3] [gold]Arrow[/gold]: Works with your Recall: arrows, impale.");
+        Check("tip: Skip suggested with 2 bars: top line about skipping, Skip first, then the cards in offered order",
+            Words(Sg(-1, 2, 0.62, [0.2, 0.1], 0.62), [Plain("Arrow"), Plain("Brick"), Plain("Crate")]).SequenceEqual([
+                "Winning runs skipped about 6 in 10 with a deck like yours.",
+                "[b2] Skip", "[b1] [gold]Arrow[/gold]", "[b1] [gold]Brick[/gold]", "[b1] [gold]Crate[/gold]"]));
+        string[] ruled = Words(Sg(0, 3, 0.9, [0.9, 0.6], 0.1), [Card("Arrow", "x"), R("Brick", PickState.Speculative)],
+            [("Recall", ["arrows"])]);
+        Check("tip: the rules' words are the why (links ignored) for the suggested card and its row for the others",
+            ruled.SequenceEqual(["Winning runs took Arrow about 9 in 10 with a deck like yours.",
+                "[b3] [gold]Arrow[/gold]: synergizes with x",
+                "[b2] [gold]Brick[/gold]: " + PickReasons.SpeculativeLine, "[b1] Skip"]));
+        string[] late = Words(Sg(0, 2, 0.55, [0.55, 0.3], 0.1), [Plain("Arrow"), R("Brick", PickState.TooLate)]);
+        Check("tip: a too-late card row has no bars and says 'Late in run for this'",
+            late[2] == "[gold]Brick[/gold]: Late in run for this" && PickReasons.TooLateLine == "Late in run for this" &&
+            late.SequenceEqual(["Winning runs took Arrow about 6 in 10 with a deck like yours.", "[b2] [gold]Arrow[/gold]",
+                "[gold]Brick[/gold]: Late in run for this", "[b1] Skip"]));
+        Check("tip: a suggested card the rules call too late also gets no bars",
+            Words(Sg(1, 2, 0.55, [0.3, 0.55], 0.1), [Plain("Arrow"), R("Brick", PickState.TooLate)])[1] ==
+            "[gold]Brick[/gold]: Late in run for this");
+        string[] capped = Words(Sg(0, 2, 0.55, [0.55, 0.95], 0.95), two);
+        Check("tip: another option never shows more bars than the suggested row",
+            capped.SequenceEqual(["Winning runs took Arrow about 6 in 10 with a deck like yours.",
+                "[b2] [gold]Arrow[/gold]", "[b2] [gold]Brick[/gold]", "[b2] Skip"]) &&
+            Words(Sg(0, 1, 0.3, [0.3, 0.95], 0.95), two).Skip(1).All(l => l.StartsWith("[b1] ")));
+        Check("tip: a Skip row is capped at 2 bars even beside a 3-bar card",
+            Words(Sg(0, 3, 0.9, [0.9, 0.1], 0.99), two).SequenceEqual(["Winning runs took Arrow about 9 in 10 with a deck like yours.",
+                "[b3] [gold]Arrow[/gold]", "[b1] [gold]Brick[/gold]", "[b2] Skip"]) &&
+            Words(Sg(-1, PickMarks.MaxSkipBars, 0.99, [0.1, 0.1], 0.99), two)[1] == "[b2] Skip");
+        Check("tip: the other rows use the model's own cut (Suggestion.Likely) and PickMarks.TierBars is the one rule",
+            Words(new(0, 3, 0.95, [0.95, 0.6], 0.1, 5, 0, 0.9), two)[2] == "[b1] [gold]Brick[/gold]" &&
+            PickMarks.TierBars(0.5, 0.5) == 2 && PickMarks.TierBars(0.49, 0.5) == 1);
         Check("tip: tens are the confidence rounded and kept within 1 to 9",
-            Words(Sug(-1, 0.04), [Plain("A")])[1] == "Strong runs skip about 1 in 10 times here." &&
-            Words(Sug(-1, 0.97), [Plain("A")])[1] == "Strong runs skip about 9 in 10 times here." &&
-            Words(Sug(0, 0.464), [Plain("A")])[1] == "Strong runs take it about 5 in 10 times here." &&
-            Words(Sug(0, 0.35), [Plain("A")])[1] == "Strong runs take it about 4 in 10 times here.");
-        Check("tip: without the bars image the title stands alone",
-            SuggestionWords.Lines(Sug(0, 0.5), null, [Plain("Arrow")], noLinks).StartsWith("Arrow\n"));
+            Words(Sg(-1, 2, 0.04, [0.1], 0.04), [Plain("A")])[0] == "Winning runs skipped about 1 in 10 with a deck like yours." &&
+            Words(Sg(-1, 2, 0.97, [0.1], 0.97), [Plain("A")])[0] == "Winning runs skipped about 9 in 10 with a deck like yours." &&
+            Words(Sg(0, 2, 0.464, [0.464], 0.1), [Plain("A")])[0] == "Winning runs took A about 5 in 10 with a deck like yours." &&
+            Words(Sg(0, 2, 0.35, [0.35], 0.1), [Plain("A")])[0] == "Winning runs took A about 4 in 10 with a deck like yours.");
+        Check("tip: without the bars image each row is just the name (and why)",
+            SuggestionWords.Lines(Sg(0, 2, 0.5, [0.5], 0.1), _ => null, [Plain("Arrow")], noLinks)
+                .Split('\n').SequenceEqual(["Winning runs took Arrow about 5 in 10 with a deck like yours.", "[gold]Arrow[/gold]", "Skip"]));
         Check("tip: the 'nothing' line never shows with a suggestion, even beside a block line",
-            !SuggestionWords.Lines(Sug(0, 0.5), bars, [Plain("Arrow"), R("Brick", PickState.EnoughBlock)], noLinks)
+            !SuggestionWords.Lines(Sg(0, 2, 0.5, [0.5, 0.2], 0.1), bars, [Plain("Arrow"), R("Brick", PickState.EnoughBlock)], noLinks)
                 .Contains(PickReasons.Nothing));
 
         try { Directory.Delete(root, true); } catch (IOException) { }
