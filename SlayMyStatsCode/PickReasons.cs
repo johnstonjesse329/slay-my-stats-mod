@@ -1406,6 +1406,19 @@ public static class PickReasons
     /// it needs no partner.</summary>
     public static CardReasons OwnJob(bool ownJob, CardReasons found) =>
         ownJob && found.State == PickState.Speculative ? new(found.Name, [], []) : found;
+    /// <summary>The last act the "situational, you already have one" warning shows in, and the last act a pairing alone marks
+    /// an Attack green. From act 2 a card already
+    /// held is taken more often than a new one (25 to 38 in 100 against 11 to 21), and an Attack is taken 12 in 100 in act 2
+    /// and 5 in act 3 whatever it pairs with ("All sound good").</summary>
+    public static int SecondCopyWarnUntilAct => Advice.Int("SecondCopyWarnUntilAct");
+    public static int PairingDamageUntilAct => Advice.Int("PairingDamageUntilAct");
+    /// <summary>After those acts: a second-copy warning becomes no mark, and so does a pairing green on an Attack that
+    /// neither gains Block, gains energy nor draws. A multi-hit Attack with a Strength maker held keeps its green (owner's
+    /// earlier ruling: multi-hit is a Strength payoff).</summary>
+    public static CardReasons LateActs(int act, bool attackOnly, CardReasons found) =>
+        (found.State == PickState.SecondCopy && act > SecondCopyWarnUntilAct) ||
+        (found.State == PickState.PaysOff && attackOnly && act > PairingDamageUntilAct)
+            ? new(found.Name, [], []) : found;
     public static CardReasons NotLateYet(string id, int act, CardReasons found) =>
         id == HandOfGreed && act < GreedLateAct && found.State == PickState.TooLate ? new(found.Name, [], []) : found;
     // Draft rule and line: from act 2 Iron Wave gets no mark and says so, over any pairing green.
