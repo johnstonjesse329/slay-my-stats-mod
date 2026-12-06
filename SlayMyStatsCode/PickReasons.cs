@@ -1514,6 +1514,10 @@ public static class PickReasons
     // "Hand of greed should say it's too late at act 3 for sure, not so much before.").
     public const string HandOfGreed = "CARD.HAND_OF_GREED";
     public static int GreedLateAct => Advice.Int("GreedLateAct");
+    /// <summary>A card that gains Block, gains energy or draws is never called speculative ("nothing in your deck uses it yet"):
+    /// it needs no partner (owner, 2026-12-05, on Delay: "wtf do we mean here for delay. It's block and energy").</summary>
+    public static CardReasons OwnJob(bool ownJob, CardReasons found) =>
+        ownJob && found.State == PickState.Speculative ? new(found.Name, [], []) : found;
     public static CardReasons NotLateYet(string id, int act, CardReasons found) =>
         id == HandOfGreed && act < GreedLateAct && found.State == PickState.TooLate ? new(found.Name, [], []) : found;
     // Draft rule and line, for the owner to approve (owner, 2026-12-02, act 3 with Body Slam, Barricade and Unmovable held: "Iron
