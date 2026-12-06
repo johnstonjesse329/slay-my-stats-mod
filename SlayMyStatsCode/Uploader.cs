@@ -34,6 +34,11 @@ public sealed class Uploader
     private const int MaxRunsPerUpload = 500;
     private static readonly TimeSpan[] RetryDelays = [TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5)];
 
+    // The site's upload page asks every 2 s for up to 6 min (the processing function's own limit plus a minute). A
+    // game in the background asks less often and gives up sooner: the result is only a log line.
+    private static readonly TimeSpan ResultPoll = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ResultGiveUp = TimeSpan.FromMinutes(2);
+
     private enum Outcome { Sent, Retry, Stop, Hold }
 
     // The steam folder again when the last backfill found more missing runs than the queue had room for.
@@ -46,6 +51,8 @@ public sealed class Uploader
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
 
+    // The site's own address (not the ingest function's), where each upload's result file is read from; null reads none.
+    private readonly Uri? _site;
     private readonly Uri _endpoint;
     private readonly string _queueDir;
     private readonly string? _checkpointRoot;
@@ -62,8 +69,9 @@ public sealed class Uploader
 
     public Uploader(Uri endpoint, string queueDir, Func<Task<Ticket>> getTicket, Action<string> log, string modVersion,
         Func<UploadSettings>? settings = null, string? checkpointRoot = null,
-        Action<string, string, long>? checkpointQueued = null)
+        Action<string, string, long>? checkpointQueued = null, Uri? site = null)
     {
+        _site = site;
         _settings = settings ?? (() => new UploadSettings(true, null, true, null));
         _endpoint = endpoint;
         _queueDir = queueDir;
@@ -446,13 +454,62 @@ public sealed class Uploader
 
             File.AppendAllLines(Path.Combine(_queueDir, SentFile), batch.Select(p => Path.GetFileNameWithoutExtension(p)));
             foreach (string path in batch) File.Delete(path);
-            _log($"Uploaded {batch.Count} run(s), {body.Length} bytes, as upload {auth["uploadId"]}.");
+            string uploadId = auth["uploadId"]!.GetValue<string>();
+            _log($"Uploaded {batch.Count} run(s), {body.Length} bytes, as upload {uploadId}.");
+            // In the background: the next upload never waits for the site to finish with this one.
+            _ = Task.Run(() => ReportResultAsync(uploadId));
             return Outcome.Sent;
         }
         finally
         {
             ticket.Release();
         }
+    }
+
+    /// <summary>
+    /// Waits for the site's result file for an upload (the one its own upload page polls) and logs what it says: how
+    /// many runs were added, and which were rejected and why. Only reads and logs: nothing here changes whether the
+    /// upload counts as sent, and a site with no address to read from, or no answer in time, only gets a log line.
+    /// </summary>
+    private async Task ReportResultAsync(string uploadId)
+    {
+        if (_site == null) return;
+        try
+        {
+            Uri url = new(_site, $"/users/_uploads/{Uri.EscapeDataString(uploadId)}.json.gz");
+            DateTime giveUp = DateTime.UtcNow + ResultGiveUp;
+            while (DateTime.UtcNow < giveUp && !_stopped)
+            {
+                await Task.Delay(ResultPoll);
+                try
+                {
+                    using HttpRequestMessage ask = new(HttpMethod.Get, url);
+                    ask.Headers.CacheControl = new() { NoCache = true, NoStore = true };
+                    using HttpResponseMessage answer = await Http.SendAsync(ask);
+                    if (!answer.IsSuccessStatusCode) continue;  // 403/404 until the site has written it
+                    _log(UploadResult.Describe(Decode(await answer.Content.ReadAsByteArrayAsync()), uploadId));
+                    return;
+                }
+                catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or InvalidDataException)
+                {
+                    // not there yet, or a blip: keep waiting
+                }
+            }
+            _log(UploadResult.NoResult(uploadId));
+        }
+        catch (Exception e)
+        {
+            _log($"Couldn't read the site's result for upload {uploadId} ({e.GetType().Name}).");
+        }
+    }
+
+    /// <summary>The result file's text: gzip'd, unless the web layer already unpacked it on the way.</summary>
+    private static string Decode(byte[] bytes)
+    {
+        if (bytes.Length < 2 || bytes[0] != 0x1f || bytes[1] != 0x8b) return Encoding.UTF8.GetString(bytes);
+        using GZipStream gzip = new(new MemoryStream(bytes), CompressionMode.Decompress);
+        using StreamReader reader = new(gzip, Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 
     /// <summary>

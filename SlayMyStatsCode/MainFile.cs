@@ -72,7 +72,8 @@ public partial class MainFile : Node
                     {
                         if (Uploaders.Where(u => u.Wants(profile)).All(u => u.HasQueuedOrSent(start)))
                             CheckpointFile.Delete(path);
-                    }));
+                    },
+                    SiteFor(name, config!, ModConfig.StatsUrl(userDir, modDir))));
                 sites.Add(name);
             }
 
@@ -100,6 +101,16 @@ public partial class MainFile : Node
         }
 
         Logger.Info($"Slay My Stats loaded. Uploads are {(Uploaders.Count == 0 ? "off" : $"on, to {string.Join(" and ", sites)}")}.");
+    }
+
+    /// <summary>Where a site's upload results are read from: its "sites" entry, else for "prod" the address of
+    /// "statsUrl"; null for a site with neither.</summary>
+    private static Uri? SiteFor(string name, ModConfig config, Uri? statsUrl)
+    {
+        if (config.Sites.TryGetValue(name, out string? text) && Uri.TryCreate(text, UriKind.Absolute, out Uri? site) &&
+            site.Scheme is "https" or "http")
+            return site;
+        return name == "prod" && statsUrl != null ? new Uri(statsUrl.GetLeftPart(UriPartial.Authority)) : null;
     }
 
     /// <summary>Load the snapshot on this computer and, if any stats are switched on, ask the site for a newer
