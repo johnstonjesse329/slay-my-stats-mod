@@ -132,22 +132,19 @@ public static class CardAdvicePatch
     /// <summary>Whether the deck's block is covered, the block half of <see cref="CardJudge.Solved"/>.</summary>
     internal static bool BlockCovered() => Run() is { } run && CardJudge.Solved(run).Block;
 
+    /// <summary>With no suggestion on the screen (the shop, other card picks, no model) the rules still use the one scale
+    /// (owner, 2026-12-06): a card they favour gets the "some confidence" white, never the sure green, and their softer
+    /// verdicts and "late in run" get no outline, only their line in the tip.</summary>
     private static Color? Outline(PickState state) => state switch
     {
-        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data => new Color(StsColors.green, NCardHighlight.gold.A),
-        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.SummonEnergy or PickState.BarelyFed or PickState.FewFeeders or PickState.OtherScaling or PickState.StacksPower or
-            PickState.NoTarget or PickState.BarelyUsed or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => NCardHighlight.gold,
-        PickState.TooLate => NCardHighlight.red,
+        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data => Guess,
         _ => null,
     };
 
     /// <summary>The outline's colour by name, as the help log keeps it; null where no outline is drawn.</summary>
     private static string? Mark(PickState state) => state switch
     {
-        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data => "green",
-        PickState.Speculative or PickState.Unfed or PickState.SoftNeed or PickState.FewSummons or PickState.SummonEnergy or PickState.BarelyFed or PickState.FewFeeders or PickState.OtherScaling or PickState.StacksPower or
-            PickState.NoTarget or PickState.BarelyUsed or PickState.AttackCheap or PickState.FreePlays or PickState.Situational or PickState.SecondCopy or PickState.Gamble or PickState.Thin or PickState.AlwaysGood => "yellow",
-        PickState.TooLate => "red",
+        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data => "yellow",
         _ => null,
     };
 
@@ -217,7 +214,7 @@ public static class CardAdvicePatch
     /// when a card is suggested; without one, green when the rules call Skip good.</summary>
     private static Color? SkipColour(Judged judged) =>
         judged.Suggestion is { } s ? s.Card >= 0 || s.Bars < 2 ? null : s.Bars >= 3 ? StsColors.green : Guess
-        : judged.Skip ? StsColors.green : null;
+        : judged.Skip ? Guess : null;
 
     /// <summary>The outline one offered card gets, and its name for the help log. With a suggestion on the screen
     /// (owner, 2026-12-05: the suggestion is shown by highlighting, never by marks beside the card) only the suggested
@@ -227,12 +224,16 @@ public static class CardAdvicePatch
     /// rules' outlines show as before.</summary>
     internal static (Color? Colour, string? Name) Shown(Judged judged, int index)
     {
+        // Red is kept for the cards never worth suggesting (owner, 2026-12-06: "Red reserved for straight up dumb shit unless
+        // the power user knows the use case. Gamble, panic button, etc").
+        if (PickReasons.NeverSuggested.Contains(judged.Cards[index].Card.Id.ToString()) ||
+            PickReasons.LateAllEnemy(judged.Cards[index].Reasons)) return (NCardHighlight.red, "red");
         PickState state = judged.Cards[index].Reasons.State;
         if (judged.Suggestion is not { } s) return (Outline(state), Mark(state));
         if (index == s.Card)
             return s.Bars >= 3 ? (new Color(StsColors.green, NCardHighlight.gold.A), "green")
                 : s.Bars == 2 ? (Guess, "yellow") : (null, null);
-        return state == PickState.TooLate ? (NCardHighlight.red, "red") : (null, null);
+        return (null, null);
     }
 
     /// <summary>Draws the outlines on the cards a screen shows; called with null it puts back what the game had.</summary>
