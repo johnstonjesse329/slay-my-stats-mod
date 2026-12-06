@@ -336,7 +336,7 @@ public static class CardJudge
             }
             // A card that gains Block, gains energy or draws does its job with nothing pairing with it.
             bool ownJob = card.GainsBlock || AddsEnergyOrDraw(card, solves) != null;
-            return PickReasons.Detailed(PickReasons.OwnJob(ownJob, PickReasons.NotLateYet(id, act, PickReasons.Judge(card.Name,
+            return PickReasons.Detailed(PickReasons.LateActs(act, card.Is("Attack") && !ownJob && !strengthSolve, PickReasons.OwnJob(ownJob, PickReasons.NotLateYet(id, act, PickReasons.Judge(card.Name,
                 judgeWith,
                 needs,
                 solves?.Covered(id, deck, relics) ?? false,
@@ -426,7 +426,7 @@ public static class CardJudge
                 chorusShort: chorusShort,
                 fewCostlyCards: PickReasons.CostlyCardWords(id, costlyCards),
                 arrowShare: PickReasons.ShareArrowWords(table != null && Synergy.Makers(table, [item], shootKeys).Count > 0,
-                    otherShots, arrowHelp, deckMultiHit)))), strikes, curses, costly, cards.Count);
+                    otherShots, arrowHelp, deckMultiHit))))), strikes, curses, costly, cards.Count);
         }).ToList();
     }
 }

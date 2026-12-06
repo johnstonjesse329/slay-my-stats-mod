@@ -117,6 +117,14 @@ public static class Advice
         string[] Many(string id, int n) => Enumerable.Repeat(id, n).ToArray();
         string Solved(string card, int act = 1, string who = "IRONCLAD", string[]? deck = null, string[]? relics = null) =>
             string.Join(",", lists.Solved(who, card, act, deck ?? [], relics ?? []));
+        Check("late acts: from act 2 a second-copy warning and a pairing green on a plain Attack become no mark; act 1, other cards and other verdicts stay",
+            PickReasons.LateActs(2, false, new("A", [], [], PickState.SecondCopy)).State == PickState.Plain &&
+            PickReasons.LateActs(1, false, new("A", [], [], PickState.SecondCopy)).State == PickState.SecondCopy &&
+            PickReasons.LateActs(2, true, new("A", ["x"], [], PickState.PaysOff)).State == PickState.Plain &&
+            PickReasons.LateActs(1, true, new("A", ["x"], [], PickState.PaysOff)).State == PickState.PaysOff &&
+            PickReasons.LateActs(3, false, new("A", ["x"], [], PickState.PaysOff)).State == PickState.PaysOff &&
+            PickReasons.LateActs(3, true, new("A", [], ["block"], PickState.Need)).State == PickState.Need &&
+            PickReasons.EnoughBlockFromAct == 3);
         Check("own job: a speculative verdict on a card that gains Block, energy or draw becomes no mark; other verdicts and other cards stay",
             PickReasons.OwnJob(true, new("A", [], [], PickState.Speculative)).State == PickState.Plain &&
             PickReasons.OwnJob(false, new("A", [], [], PickState.Speculative)).State == PickState.Speculative &&
@@ -337,10 +345,10 @@ public static class Advice
             PickReasons.Judge("A", [], ["hurt:41:22"], false, false, false, true, 3, lateCommon: true).State == PickState.Need &&
             PickReasons.Words([PickReasons.Judge("A", [], ["hurt:41:22"], false, false, false, true, 2)])
                 .EndsWith("[gold]A[/gold]: 41 damage taken in your last 3 fights, winners take 22") &&
-            PickReasons.EnoughBlockWords(true, [], 9, 2) == "9 Block cards in your deck already" &&
-            PickReasons.EnoughBlockWords(true, [], 9, 1) == null && PickReasons.EnoughBlockWords(true, [], 9, 3) != null && PickReasons.EnoughBlockFromAct == 2 &&
-            PickReasons.EnoughBlockWords(true, ["hurt:41:22"], 9, 2) == null && PickReasons.EnoughBlockWords(false, [], 9, 2) == null &&
-            PickReasons.EnoughBlockWords(true, [], 4, 2) == null &&
+            PickReasons.EnoughBlockWords(true, [], 9, 3) == "9 Block cards in your deck already" &&
+            PickReasons.EnoughBlockWords(true, [], 9, 1) == null && PickReasons.EnoughBlockWords(true, [], 9, 2) == null && PickReasons.EnoughBlockFromAct == 3 &&
+            PickReasons.EnoughBlockWords(true, ["hurt:41:22"], 9, 3) == null && PickReasons.EnoughBlockWords(false, [], 9, 3) == null &&
+            PickReasons.EnoughBlockWords(true, [], 4, 3) == null &&
             PickReasons.Judge("A", [], [], false, true, false, true, 2, enoughBlock: "e") is { Green: false, State: PickState.EnoughBlock } &&
             PickReasons.Judge("A", ["y"], [], false, true, false, true, 2, enoughBlock: "e").Green &&
             PickReasons.Judge("A", [], [], false, true, false, true, 2, enoughBlock: "e", manyCopies: true).State == PickState.Plain &&
@@ -1521,8 +1529,8 @@ public static class Advice
             tear2 = Path("CARD.TEAR_ASUNDER", "Attack", tearVars, Pf("RUPTURE", "Power"), Pf("CARD.TEAR_ASUNDER", "Attack", "Rare", null, tearVars)),
             tearNone = Path("CARD.TEAR_ASUNDER", "Attack", tearVars, Pf("PLAIN", "Skill")),
             otherCalc = Path("CARD.TEAR_ASUNDER", "Attack", new Dictionary<string, int> { ["CalculatedHits"] = 1 }, Pf("RUPTURE", "Power"));
-        Check("tear asunder: its CalculatedHits plus Repeat vars make it multi-hit: green with Rupture, yellow for a second copy, nothing without a Strength maker",
-            tear1 is { State: PickState.PaysOff, Green: true } && tear2.State == PickState.SecondCopy && !tearNone.Green &&
+        Check("tear asunder: its CalculatedHits plus Repeat vars make it multi-hit: green with Rupture (act 2: a Strength payoff keeps its pairing green), no mark for a second copy from act 2, nothing without a Strength maker",
+            tear1 is { State: PickState.PaysOff, Green: true } && tear2.State == PickState.Plain && !tearNone.Green &&
             PickReasons.GrowsPerHpLoss(true, true, true) && !PickReasons.GrowsPerHpLoss(true, true, false) &&
             !PickReasons.GrowsPerHpLoss(false, true, true) && PickReasons.MultiHit(true, false, 0, true) && !PickReasons.MultiHit(true, false, 0));
         Check("tear asunder: CalculatedHits alone (Barrage's kind) is not covered by this rule", !PickReasons.MultiHit(true, false, 0, PickReasons.GrowsPerHpLoss(true, true, false)));
