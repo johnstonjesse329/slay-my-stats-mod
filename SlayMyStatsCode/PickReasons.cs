@@ -764,6 +764,7 @@ public static class PickReasons
     /// <summary>True for a deck holding <see cref="DoomDeckCards"/> Doom cards and a card that needs Doom.</summary>
     public static bool DoomDeck(int doomCards, bool doomPayoff) => doomCards >= DoomDeckCards && doomPayoff;
     public static string TooLateLine => Advice.Line("TooLateLine");
+    public static string UnfedLateLine => Advice.Line("UnfedLateLine");
     public static string BarelyFedLine => Advice.Line("BarelyFedLine");
     // Line and rule given by the owner, 2026-12-02 (Calcify with Unleash the only Osty attack held).
     public static string BarelyUsedLine => Advice.Line("BarelyUsedLine");
@@ -1258,7 +1259,9 @@ public static class PickReasons
             return new(name, [], [], PickState.BarelyFed, arrowShare);
         // In act 3 a card nothing feeds is too late, not a maybe (owner, 2026-12-01, Iteration yellow on floor 39:
         // "Nothing in your deck feeds it is a signal in act 3 we probably don't want it this late").
-        if (marked.State == PickState.Unfed && act >= UnfedLateAct) marked = new(name, [], [], PickState.TooLate);
+        // It still says why (owner, 2026-12-05, Shroud with no Doom in the deck: "1000% not too late for shrowd. I'm not
+        // playing doom."; wording approved the same day).
+        if (marked.State == PickState.Unfed && act >= UnfedLateAct) marked = new(name, [], [], PickState.TooLate, UnfedLateLine);
         // A card that wants costly Attacks says the deck has too few instead of too late or no mark; no mark either way.
         if (fewCostly != null && !manyCopies && marked.State is PickState.Plain or PickState.TooLate && !marked.Green)
             return new(name, [], [], PickState.FewCostly, fewCostly);
@@ -1477,6 +1480,12 @@ public static class PickReasons
         id != Rupture || copies < 1 ? null :
         copies >= RuptureCap ? new(name, [], [], PickState.FewCostly, HaveCapLine) :
         new(name, [], [], PickState.AlwaysGood, HaveOneLine);
+    // Hand of Greed is too late from act 3, not before: an act 2 too-late verdict becomes no mark (owner, 2026-12-05:
+    // "Hand of greed should say it's too late at act 3 for sure, not so much before.").
+    public const string HandOfGreed = "CARD.HAND_OF_GREED";
+    public static int GreedLateAct => Advice.Int("GreedLateAct");
+    public static CardReasons NotLateYet(string id, int act, CardReasons found) =>
+        id == HandOfGreed && act < GreedLateAct && found.State == PickState.TooLate ? new(found.Name, [], []) : found;
     // Draft rule and line, for the owner to approve (owner, 2026-12-02, act 3 with Body Slam, Barricade and Unmovable held: "Iron
     // wave too weak for past act 1 I think."): from act 2 Iron Wave gets no mark and says so, over any pairing green.
     public const string IronWave = "CARD.IRON_WAVE";
@@ -1623,7 +1632,7 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.Gamble).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.AlwaysGood).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Thin).Select(c => Line(c.Name, c.Detail ?? "")))
-            .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, TooLateLine)))
+            .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, c.Detail ?? TooLateLine)))
             .Concat(cards.Where(c => c.State == PickState.FewCostly).Select(c => Line(c.Name, c.Detail ?? FewCostlyLine)))
             .ToList();
         // Block the deck has enough of is said under whatever else there is to say, "nothing" included.

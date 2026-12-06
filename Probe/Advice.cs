@@ -807,6 +807,15 @@ public static class Advice
         Check("state: too late is act 2 or 3, can't link, on no list",
             State([], [], 1) == PickState.Plain && State([], [], 2) == PickState.TooLate &&
             State([], [], 3, two: true) == PickState.TooLate && State([], [], 2, listed: true) == PickState.Plain);
+        CardReasons lateA = PickReasons.Judge("A", [], [], false, false, false, false, 2);
+        Check("state: Hand of Greed is too late from act 3, no mark in act 2; other cards keep act 2",
+            PickReasons.NotLateYet(PickReasons.HandOfGreed, 2, lateA).State == PickState.Plain &&
+            PickReasons.NotLateYet(PickReasons.HandOfGreed, 3, lateA).State == PickState.TooLate &&
+            PickReasons.NotLateYet("CARD.OTHER", 2, lateA).State == PickState.TooLate);
+        CardReasons unfedLate = PickReasons.Judge("A", [], ["x"], false, true, false, true, 3, unfed: true);
+        Check("words: in act 3 a card nothing feeds is too late and says why",
+            unfedLate.State == PickState.TooLate && PickReasons.Words([unfedLate]).EndsWith(PickReasons.UnfedLateLine) &&
+            PickReasons.Words([lateA]).EndsWith(PickReasons.TooLateLine));
 
         // "Enough already": a pairing alone stops being a reason when the deck has the card or enough givers.
         JsonObject vuln = JsonNode.Parse("""

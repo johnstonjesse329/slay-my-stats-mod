@@ -295,7 +295,7 @@ public static class CardJudge
                 int want = SolveLists.ChorusFeeders(cards.Count + 1);
                 if (held1 < want) chorusShort = string.Format(PickReasons.ChorusShortLine, want, held1);
             }
-            return PickReasons.Detailed(PickReasons.Judge(card.Name,
+            return PickReasons.Detailed(PickReasons.NotLateYet(id, act, PickReasons.Judge(card.Name,
                 judgeWith,
                 needs,
                 solves?.Covered(id, deck, relics) ?? false,
@@ -384,7 +384,7 @@ public static class CardJudge
                 feedersNeeded: id == SolveLists.ChoChorus ? SolveLists.ChorusFeeders(cards.Count) : -1,
                 chorusShort: chorusShort,
                 arrowShare: PickReasons.ShareArrowWords(table != null && Synergy.Makers(table, [item], shootKeys).Count > 0,
-                    otherShots, arrowHelp, deckMultiHit)), strikes, curses, costly, cards.Count);
+                    otherShots, arrowHelp, deckMultiHit))), strikes, curses, costly, cards.Count);
         }).ToList();
     }
 }
