@@ -82,7 +82,7 @@ public static class CardAdvicePatch
         /// <summary>The tip's words: led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>),
         /// else the rules' words for each card.</summary>
         public string Words => Suggestion is { } s
-            ? SuggestionWords.Lines(s, StrengthMarkPatch.ConfidenceTipBars(s.Bars), Cards.Select(c => c.Reasons).ToList(), Links ?? [])
+            ? SuggestionWords.Lines(s, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList(), Links ?? [])
             : PickReasons.Words(Cards.Select(c => c.Reasons));
     }
 
