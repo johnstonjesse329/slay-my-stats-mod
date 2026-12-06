@@ -1044,9 +1044,15 @@ public static class PickReasons
     /// Block fills no need (Cho Chorus, Cho Ki without Stretch) is unmarked for that reason, not because 4 Defends
     /// are enough (owner, 2026-12-05).</summary>
     /// <param name="blockCards">Deck cards that gain Block (<see cref="SolveLists.CountsAsBlock"/>).</param>
-    public static string? EnoughBlockWords(bool gainsBlock, IReadOnlyList<string> needs, int blockCards) =>
-        gainsBlock && !needs.Any(SolveLists.BlockNeed) && blockCards >= SolveLists.BlockCardsTarget
+    /// <param name="act">The act the card is offered in: nothing is said before <see cref="EnoughBlockFromAct"/>.</param>
+    public static string? EnoughBlockWords(bool gainsBlock, IReadOnlyList<string> needs, int blockCards, int act) =>
+        act >= EnoughBlockFromAct && gainsBlock && !needs.Any(SolveLists.BlockNeed) && blockCards >= SolveLists.BlockCardsTarget
             ? string.Format(EnoughBlockLine, blockCards) : null;
+
+    /// <summary>The first act the "enough Block" line is said in (owner, 2026-12-05: "Yes, drop it" for Act 1). Strong
+    /// winning runs of the past two months took a Block card the rules called enough as often as one they said
+    /// nothing about in Act 1 (33 in 100 both, 55 and 30 offers), and half as often in Act 3 (15 against 30).</summary>
+    public static int EnoughBlockFromAct => Advice.Int("EnoughBlockFromAct");
 
     /// <summary>The words of a need: its fixed line, or the damage line with its numbers; null for one with no line.</summary>
     public static string? SolveWords(string need) =>

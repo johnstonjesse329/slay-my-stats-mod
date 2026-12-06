@@ -358,7 +358,7 @@ public static class CardJudge
                 PickReasons.AlwaysLine(id, costly, cards.Any(c => c.CostsX)),
                 table != null && PickReasons.Hungry.TryGetValue(id, out var hungry)
                     ? PickReasons.HungryWords(id, Synergy.MakerCount(table, item, sources, hungry.Key)) : null,
-                PickReasons.EnoughBlockWords(card.GainsBlock, needs, blockCards),
+                PickReasons.EnoughBlockWords(card.GainsBlock, needs, blockCards, act),
                 PickReasons.DoomWords(AppliesDoom(card), doomCards) ??
                 PickReasons.CurseWords(solves?.OnList(SolveLists.Cleanse, id) ?? false, curseCards) ??
                 PickReasons.FetchWords(solves?.OnList(SolveLists.Fetch, id) ?? false, wellBuilt) ??
