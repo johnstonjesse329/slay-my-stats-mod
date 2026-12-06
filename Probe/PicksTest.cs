@@ -250,6 +250,10 @@ public static class PicksTest
             CardJudge.Barred([Fc("CARD.P2", "Power", 2)], ["CARD.P2"]).Count == 0 &&
             CardJudge.Barred([Fc("CARD.S3", "Skill", 3)], ["CARD.S3"]).Count == 0 &&
             CardJudge.Barred([Fc("CARD.P4", "Power", 4)], ["CARD.P4"]).SequenceEqual([0]));
+        Check("barred: a card the rules call unfed (nothing in the deck feeds it) is never the suggestion; a barely fed one still can be",
+            CardJudge.Barred([Fc("CARD.A", "Power", 1), Fc("CARD.B", "Skill", 1)], [], null,
+                [R("A", PickState.Unfed), R("B", PickState.BarelyFed)]).SequenceEqual([0]) &&
+            CardJudge.Barred([Fc("CARD.A", "Power", 1)], [], null, [Plain("A")]).Count == 0);
         Check("barred: an X-cost Power is not barred; a never-suggested card is, owned or not",
             CardJudge.Barred([Fc("CARD.PX", "Power", 0, costsX: true)], ["CARD.PX"]).Count == 0 &&
             CardJudge.Barred([Fc("CARD.A", "Skill", 1), Fc("CARD.THE_GAMBIT", "Skill", 1), Fc("CARD.PANIC_BUTTON", "Skill", 0)], [])
