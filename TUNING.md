@@ -1,0 +1,139 @@
+# Tuning log
+
+What changed in each version of the mod, one block per version, newest first. It is for telling builds apart when
+comparing runs: every uploaded run records the mod version, and every logged suggestion records the advice revision
+(`rules`, from `data/advice.json` `rev`) and the scoring table (`model`) it was made with.
+
+Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advice.json`):
+
+- raise `rev` in `data/advice.json` by one, so suggestions are stamped with the rule set that made them;
+- add the version's block here when it is pushed (`python tools/version.py push <branch>`).
+
+Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
+
+## v0.0.11 (2026-12-06)
+
+Advice rev 2. Scoring table: built 1796256000 (374 winning runs), bundled.
+
+- Advice revision raised to 2, so the built-in rules win over the site's older rev 1 file.
+- Same suggestions as v0.0.10-test.25.
+
+## v0.0.10 (2026-12-06)
+
+- Workshop change note for v0.0.10 (owner-approved)
+
+## v0.0.10-test.25 (2026-12-06)
+
+- The all-enemy need stands in every act until the deck holds one, and leads over a best guess; Rain Shot is an all-enemy card
+
+## v0.0.10-test.24 (2026-12-06)
+
+- With Pael's Wing, a Skip suggestion lights and names Sacrifice
+
+## v0.0.10-test.23 (2026-12-06)
+
+- A barely fed Power is never the suggestion; a listed Block scaler that waits on the deck fills no Block need
+
+## v0.0.10-test.22 (2026-12-06)
+
+- Probe replay: record the rules' raw states, barred cards and the rules-alone display per screen
+- From what strong winning runs took: later 'enough Block', no second-copy warning or Attack pairing green from act 2
+- One confidence scale: the rules feed the bars, green is only for sure, red only for never-suggest cards
+- All-enemy Attacks that are not multi-hit: no mark from the need alone in act 2, too late and red in act 3
+
+## v0.0.10-test.21 (2026-12-05)
+
+- No 'enough Block' line in Act 1; a 1-bar guess no longer glows
+- Danse Macabre: no mark and a line when the deck has fewer than 3 cards costing 2 or more
+- Keep the rules' greens where the pick model has no suggestion
+- A card the rules call unfed is never the suggestion
+- A card the rules call too late is never the suggestion
+- No clear pick from the model: a card the rules mark green shows as the rules show it
+- A card that gains Block, energy or draw is never called speculative
+- A Skip suggestion gives way to a card the rules mark green
+
+## v0.0.10-test.20 (2026-12-05)
+
+- Never suggest an owned 3-cost Power or a never-suggested card; show power: keys without the prefix
+
+## v0.0.10-test.19 (2026-12-05)
+
+- Show one row per option in the card suggestion tip
+
+## v0.0.10-test.18 (2026-12-05)
+
+- Log the site's result for each upload; stop sending a colon in the advice label
+
+## v0.0.10-test.17 (2026-12-05)
+
+- Act 3: a card nothing feeds says so; Hand of Greed is too late only from act 3
+
+## v0.0.10-test.16 (2026-12-05)
+
+- Path hints: name no red route when only the green one is drawn
+
+## v0.0.10-test.15 (2026-12-05)
+
+- Best-guess Skip lights the Skip button up: a white tint showed nothing
+
+## v0.0.10-test.14 (2026-12-05)
+
+- Best-guess suggestion glows white, not gold
+
+## v0.0.10-test.13 (2026-12-05)
+
+- Cap Skip suggestions at 2 bars: Skip never shows as sure
+
+## v0.0.10-test.12 (2026-12-05)
+
+- Shop: no card removal suggestion unless the player can pay for it now
+
+## v0.0.10-test.11 (2026-12-05)
+
+- Shop: no suggestion on a card the player can't afford
+
+## v0.0.10-test.10 (2026-12-05)
+
+- Show the pick suggestion by highlighting the card, not by bars beside it
+
+## v0.0.10-test.9 (2026-12-05)
+
+- Don't say the deck has enough Block cards while it is under the Block target
+
+## v0.0.10-test.8 (2026-12-05)
+
+- Show the pick suggestion where it can be seen, and lead the tip with it
+
+## v0.0.10-test.7 (2026-12-05)
+
+- Replay: per-run rating and per-card reasons columns
+- Draft: pick model read from a downloaded file, with a parity command
+- Draft: pick model download, data-green marks composed with the rules, replay --picks
+- Draft: one suggestion per combat reward screen with 1-3 confidence bars, recorded in the help log as call
+- Skip below the sure tier needs a 0.15 margin over the best card
+
+## v0.0.10-test.6 (2026-12-05)
+
+- Never suggest The Gambit or Panic Button
+- Read card-suggestion data from an advice file, built in and downloadable
+
+## v0.0.10-test.5 (2026-12-03)
+
+- Rhythm Strike is early damage, not damage scaling
+
+## v0.0.10-test.4 (2026-12-03)
+
+- Shoot cards' shared-Arrow line approved by the owner
+
+## v0.0.10-test.3 (2026-12-03)
+
+- Yellow for a second Shoot card that shares the Fool's one Arrow
+
+## v0.0.10-test.2 (2026-12-03)
+
+- Shoot cards are never unfed: every Fool fight starts with an Arrow
+
+## v0.0.10-test.1 (2026-12-03)
+
+- Drop plain-Block need; Cho Chorus needs enough Wah/Ki cards
+- Ki Chant with Cho Chorus held is yellow until enough Wah/Ki cards
