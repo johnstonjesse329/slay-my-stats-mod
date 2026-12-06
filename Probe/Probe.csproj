@@ -16,6 +16,7 @@
         <Compile Include="..\SlayMyStatsCode\SteamTicket.cs" Link="SteamTicket.cs"/>
         <Compile Include="..\SlayMyStatsCode\UploadSettings.cs" Link="UploadSettings.cs"/>
         <Compile Include="..\SlayMyStatsCode\ModConfig.cs" Link="ModConfig.cs"/>
+        <Compile Include="..\SlayMyStatsCode\UploadResult.cs" Link="UploadResult.cs"/>
         <Compile Include="..\SlayMyStatsCode\CheckpointFile.cs" Link="CheckpointFile.cs"/>
         <Compile Include="..\SlayMyStatsCode\EventLog.cs" Link="EventLog.cs"/>
         <Compile Include="..\SlayMyStatsCode\RunHealth.cs" Link="RunHealth.cs"/>

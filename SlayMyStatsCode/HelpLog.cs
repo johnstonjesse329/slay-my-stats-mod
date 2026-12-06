@@ -32,7 +32,7 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 /// One entry per kind, floor and exact list of offered cards (asking again on the same cards adds nothing, a
 /// reroll or a shop purchase changes the list and so adds one); one map entry per floor and act. At most
 /// <see cref="MaxEntries"/> in a run. Every entry carries "rules": the advice file the suggestions were read from
-/// (<see cref="Advice.Rules"/>: <c>advice.&lt;hash&gt;.json</c> for a downloaded one, <c>built-in:&lt;rev&gt;</c>); it
+/// (<see cref="Advice.Rules"/>: <c>advice.&lt;hash&gt;.json</c> for a downloaded one, <c>built-in.&lt;rev&gt;</c>); it
 /// is no part of what makes an entry the same as another. No Godot or game code, so the probe can link it.
 /// </summary>
 public static class HelpLog

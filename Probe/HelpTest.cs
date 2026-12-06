@@ -25,7 +25,7 @@ public static class HelpTest
         // Every entry says which advice file the suggestions came from.
         Rules.Use(null);
         string rules = Rules.Rules;
-        Check("rules: the built-in file reads built-in:<rev>", rules == $"built-in:{Rules.Builtin.Rev}" && rules.StartsWith("built-in:"));
+        Check("rules: the built-in file reads built-in.<rev>", rules == $"built-in.{Rules.Builtin.Rev}" && rules.StartsWith("built-in."));
 
         Dictionary<string, int> deck = new() { ["CARD.A"] = 1 };
 
