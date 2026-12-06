@@ -56,7 +56,8 @@ public static class CardJudge
     /// <summary>The indexes of the offered cards that can never be the suggestion: a Power costing
     /// <see cref="OwnedPowerNoSuggestCost"/> or more (not X) when the deck already holds the same card at any upgrade
     /// level, any card in <see cref="PickReasons.NeverSuggested"/>, and a card that wants costly cards when the deck holds none
-    /// (<see cref="PickReasons.CostlyCardWords"/>; read from <paramref name="deck"/>, skipped when null). Both the game and the
+    /// (<see cref="PickReasons.CostlyCardWords"/>; read from <paramref name="deck"/>, skipped when null), and a card the rules call
+    /// unfed, too late, or (a Power) barely fed. Both the game and the
     /// probe's replay call this.</summary>
     public static IReadOnlySet<int> Barred(IReadOnlyList<CardFacts> offered, IEnumerable<string> deckIds,
         IReadOnlyList<CardFacts>? deck = null, IReadOnlyList<CardReasons>? rules = null)
@@ -76,6 +77,10 @@ public static class CardJudge
             // suggested with no Ethereal card held: "Highly speculative. Why?"). <paramref name="rules"/> null skips this.
             // Likewise the rules' red verdict, "Late in run for this": the box cannot lead with a card its own row rejects.
             else if (rules != null && i < rules.Count && rules[i].State is PickState.Unfed or PickState.TooLate) barred.Add(i);
+            // A barely fed Power: all it does waits on the deck, and the deck barely makes it (owner, 2026-12-06, on Lullaby
+            // suggested at 2 bars with 1 Melody card held: "I don't get 12 block for free, I need the other cards to meet the
+            // condition and I don't have but 1"). Barely fed Attacks and Skills still do their own thing and can lead.
+            else if (rules != null && i < rules.Count && rules[i].State == PickState.BarelyFed && c.Is("Power")) barred.Add(i);
         }
         return barred;
     }
@@ -310,6 +315,12 @@ public static class CardJudge
             HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
             int fed = table != null ? Synergy.Feeders(table, item, held, PickReasons.Boost, PickReasons.NotALink) : -1;
             if (stretched) fed = Math.Max(fed, PickReasons.FedSources);
+            // A listed Block scaler whose Block waits on something the deck does not make, or barely makes, fills no Block
+            // need (owner, 2026-12-06, Lullaby marked "strong pick for Block scaling" with 1 Melody card held: "I don't get
+            // 12 block for free, I need the other cards to meet the condition and I don't have but 1"). A card with Block of
+            // its own keeps the need.
+            bool waitsOnDeck = !card.GainsBlock && !standsAlone && (unfed || (fed >= 0 && fed < PickReasons.FedSources));
+            if (waitsOnDeck) needs = needs.Where(n => n != "block").ToList();
             // A payoff that wants Block scaling names the real makers first (Powers that keep adding Block: Stone Armor x4)
             // and the cards that use the Block (Body Slam), without the plain Block cards (owner, 2026-12-02, Barricade:
             // "Easy pick for barricade here with 4 stone armors, big block cards on top of that, and a body slam").
@@ -385,7 +396,8 @@ public static class CardJudge
                 PickReasons.FetchWords(solves?.OnList(SolveLists.Fetch, id) ?? false, wellBuilt) ??
                 PickReasons.EngineWords(card.Is("Power") && !deck.Contains(id) && table != null && Synergy.MakesBesides(table, item, _ => false),
                     feedCards, cards.Count) ??
-                SolveLists.OverWinnersWords(solves?.OnList("block", id) ?? false, actDamage?.Took, actDamage?.Winners ?? 0) ??
+                SolveLists.OverWinnersWords((solves?.OnList("block", id) ?? false) && !waitsOnDeck,
+                    actDamage?.Took, actDamage?.Winners ?? 0) ??
                 (table != null
                     ? PickReasons.KindWords(id, Synergy.OrbKinds(table, item, sources, PickReasons.OrbKinds)) ??
                       PickReasons.SlotWords(id, Synergy.OrbCards(table, item, held), deck.Count(c => c == id)) : null),
