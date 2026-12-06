@@ -189,6 +189,14 @@ public static class StrengthMarkPatch
                 mark.DrawRect(new Rect2(left - 2, baseline - h - 2, BarWidth + 4, h + 4), new Color(Op, 0.18f));
             }
         }
+        return RatingBars(mark, x, baseline, height, count, lit, color);
+    }
+
+    /// <summary>The site's rising bars: <paramref name="count"/> of them from <paramref name="x"/>, the first
+    /// <paramref name="lit"/> in <paramref name="color"/>, the rest faint white. Gives the x after the group. Shared
+    /// by the top bar's rating and the card screen's suggestion bars.</summary>
+    internal static float RatingBars(CanvasItem mark, float x, float baseline, float height, int count, int lit, Color color)
+    {
         for (int i = 0; i < count; i++)
         {
             float h = height * (i + 1) / count;
@@ -197,6 +205,9 @@ public static class StrengthMarkPatch
         }
         return x - BarGap;
     }
+
+    /// <summary>Width of <paramref name="count"/> bars drawn by <see cref="RatingBars"/>.</summary>
+    internal static float RatingBarsWidth(int count) => count * BarWidth + (count - 1) * BarGap;
 
     /// <summary>Give the table room and shift the tooltip left when it would run off the right edge.</summary>
     private static void SizeAndPlace(NHoverTipSet tips, Control mark, float preferredWidth)
@@ -326,6 +337,52 @@ public static class StrengthMarkPatch
     private static readonly List<ImageTexture> TipBarTextures = new();
     private const string TipBarDir = "user://slaymystats/tipbars";
 
+    /// <summary>The bars' colour for a suggestion's confidence in the tip: 3 bars green, 1 or 2 yellow, matching the
+    /// suggested card's glow. Never red: red means the rules' "too late", not a weak suggestion.</summary>
+    internal static Color ConfidenceColor(int bars) => bars >= 3 ? Win : Mid;
+
+    /// <summary>Three rising bars, <paramref name="lit"/> of them in the confidence colour, as an inline tip image
+    /// ("[img]...[/img]"); null if the image can't be made.</summary>
+    internal static string? ConfidenceTipBars(int lit)
+    {
+        try
+        {
+            return $"[img]{TipBarPath(3, lit, ConfidenceColor(lit), false)}[/img]";
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Advice: couldn't draw the tip's confidence bars: {e}");
+            return null;
+        }
+    }
+
+    /// <summary>The saved image of a tip bar group (made once per shape and colour); throws if it can't be saved.</summary>
+    private static string TipBarPath(int count, int lit, Color color, bool op)
+    {
+        var key = (count, lit, color.ToRgba32() is var rgba ? (int)rgba : 0, op);
+        if (TipBarPaths.TryGetValue(key, out string? path)) return path;
+        int height = count == 4 ? TipRunBarsHeight : TipActBarsHeight;
+        int width = count * TipBarWidth + (count - 1) * TipBarGap;
+        Image image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
+        image.Fill(new Color(0, 0, 0, 0));
+        for (int i = 0; i < count; i++)
+        {
+            int h = (int)Math.Round((double)height * (i + 1) / count);
+            image.FillRect(new Rect2I(i * (TipBarWidth + TipBarGap), height - h, TipBarWidth, h),
+                i < lit ? color : Faint);
+        }
+        ImageTexture texture = ImageTexture.CreateFromImage(image);
+        // RichTextLabel's [img] loads by path through ResourceLoader, and res:// is read-only in the
+        // shipped game, so each texture is saved once as a binary resource under user://.
+        DirAccess.MakeDirRecursiveAbsolute(TipBarDir);
+        path = $"{TipBarDir}/bars_{count}_{lit}_{color.ToHtml(false)}_{(op ? "op" : "n")}.res";
+        Error saved = ResourceSaver.Save(texture, path);
+        if (saved != Error.Ok) throw new InvalidOperationException($"saving {path}: {saved}");
+        TipBarTextures.Add(texture);
+        TipBarPaths[key] = path;
+        return path;
+    }
+
     /// <summary>"Label" then the rating's bars as an inline image; falls back to the word if the image can't be made.</summary>
     private static string RatingLine(string label, string verdict, int count, bool op)
     {
@@ -333,30 +390,7 @@ public static class StrengthMarkPatch
         Color color = op ? Op : verdict == Ruler.Ahead ? Win : verdict == Ruler.Behind ? Loss : Mid;
         try
         {
-            var key = (count, lit, color.ToRgba32() is var rgba ? (int)rgba : 0, op);
-            if (!TipBarPaths.TryGetValue(key, out string? path))
-            {
-                int height = count == 4 ? TipRunBarsHeight : TipActBarsHeight;
-                int width = count * TipBarWidth + (count - 1) * TipBarGap;
-                Image image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
-                image.Fill(new Color(0, 0, 0, 0));
-                for (int i = 0; i < count; i++)
-                {
-                    int h = (int)Math.Round((double)height * (i + 1) / count);
-                    image.FillRect(new Rect2I(i * (TipBarWidth + TipBarGap), height - h, TipBarWidth, h),
-                        i < lit ? color : Faint);
-                }
-                ImageTexture texture = ImageTexture.CreateFromImage(image);
-                // RichTextLabel's [img] loads by path through ResourceLoader, and res:// is read-only in the
-                // shipped game, so each texture is saved once as a binary resource under user://.
-                DirAccess.MakeDirRecursiveAbsolute(TipBarDir);
-                path = $"{TipBarDir}/bars_{count}_{lit}_{color.ToHtml(false)}_{(op ? "op" : "n")}.res";
-                Error saved = ResourceSaver.Save(texture, path);
-                if (saved != Error.Ok) throw new InvalidOperationException($"saving {path}: {saved}");
-                TipBarTextures.Add(texture);
-                TipBarPaths[key] = path;
-            }
-            return $"{label} [img]{path}[/img]";
+            return $"{label} [img]{TipBarPath(count, lit, color, op)}[/img]";
         }
         catch (Exception e)
         {

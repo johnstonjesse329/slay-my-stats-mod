@@ -51,10 +51,9 @@ public static class ShopTest
         r = Run([Defend()], block: true);
         Check("Defend when block covered", r is { Tint: ShopTint.Green } && r.Text == ShopRules.DefendLine);
         Check("Strike wins over Defend", Run([Defend(), Strike()], block: true)?.Text == ShopRules.StrikeLine);
-        r = Run([Strike()], cost: 100, gold: 90);
-        Check("10 gold short -> no tint + note", r is { Tint: ShopTint.None } && r.Text.EndsWith("(10 gold short)"));
-        Check("25 gold short still told", Run([Strike()], cost: 100, gold: 75) is { Tint: ShopTint.None });
-        Check("60 gold short -> null", Run([Strike()], cost: 100, gold: 40) == null);
+        Check("1 gold short -> nothing", Run([Strike()], cost: 100, gold: 99) == null);
+        Check("10 gold short -> nothing", Run([Strike()], cost: 100, gold: 90) == null);
+        Check("60 gold short -> nothing", Run([Strike()], cost: 100, gold: 40) == null);
         Check("exact gold keeps tint", Run([Strike()], cost: 100, gold: 100)?.Tint == ShopTint.Green);
 
         Console.WriteLine(ok ? "Shop rules self-test passed." : "FAIL");

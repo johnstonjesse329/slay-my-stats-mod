@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// The cards that count toward a deck need (data/solves.json, built into the .dll): lasting damage, lasting Block,
+/// The cards that count toward a deck need (the "solves" part of the advice file, see <see cref="Advice"/>; the copy built into the .dll is data/advice.json): lasting damage, lasting Block,
 /// card draw, and Stars for the Regent. A need is a count: an offered card fills it while the deck's cards from
 /// that list (every copy) are under the need's target, in the acts the need is live. Relics count toward nothing,
 /// the file's relic lists included: a relic supports strong cards, it doesn't replace them (owner, 2026-12-01),
@@ -19,7 +19,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// <see cref="Gaps"/>, and a card on it only is not <see cref="Listed"/>. The optional "discount" list is the cards that
 /// make a later Attack cheaper or free (see <see cref="NoTarget"/>), and the optional "attackCount" list the cards that
 /// cost less for each Attack played (see <see cref="CheapWithAttacks"/>); neither is a need and neither makes a card
-/// <see cref="Listed"/>. No Godot or game code.
+/// <see cref="Listed"/>. The numbers, lines and per-card lists beside it in this file (the properties that read
+/// <see cref="Advice"/>) live in the advice file too, not in the code. No Godot or game code.
 /// </summary>
 public sealed class SolveLists
 {
@@ -31,22 +32,16 @@ public sealed class SolveLists
 
     // Draft numbers, for the owner to approve: how many the deck holds before the need is met, and the acts
     // (1 to 3) it is live in. Energy has no row: it is never a need for a card.
-    private static readonly Dictionary<string, (int Target, int FirstAct, int LastAct)> Needs = new()
-    {
-        ["damage"] = (4, 1, 1),
-        ["block"] = (5, 1, 3),
-        // Draw was 6 until the owner's run of 2026-12-01: with Backflip and two Acrobatics held, "I already have
-        // multiple cards with card draw".
-        ["draw"] = (3, 2, 3),
-        ["stars"] = (1, 1, 3),
-    };
+    // Draw was 6 until the owner's run of 2026-12-01: with Backflip and two Acrobatics held, "I already have
+    // multiple cards with card draw".
+    private static Dictionary<string, (int Target, int FirstAct, int LastAct)> Needs => Advice.Needs("needs");
 
     /// <summary>The list of attacks that hit every enemy; a file may leave it out.</summary>
     public const string Multi = "multi";
 
     // Draft numbers from the four hard multi-enemy elites (owner, 2026-11-30): how many the deck holds before the
     // need is met in acts 1, 2 and 3.
-    private static readonly int[] MultiTarget = [1, 2, 2];
+    private static int[] MultiTarget => Advice.Ints("multiTarget");
 
     /// <summary>The list of good early attacks; a file may leave it out.</summary>
     public const string Attack = "attack";
@@ -61,7 +56,7 @@ public sealed class SolveLists
     // did not back the list count either: most act-1 decks hold under 3 and still beat the boss).
     // Every non-Basic Attack that applies Vulnerable is on the list (owner, 2026-12-02, on Wah Touch: "Yes to
     // vulnerable and good damage in act 1 and an enabler later"); later acts it counts through Vulnerable payoffs.
-    public const int EarlyAttackTarget = 3;
+    public static int EarlyAttackTarget => Advice.Int("EarlyAttackTarget");
 
     /// <summary>True for a deck card that counts toward <see cref="EarlyAttackTarget"/>: not a Basic card, and an
     /// Attack or a card that puts Doom or Poison on enemies (<see cref="AppliesDoomOrPoison"/>).</summary>
@@ -93,19 +88,19 @@ public sealed class SolveLists
     public const string Kill = "kill";
 
     /// <summary>The "fetch" list: cards whose game code moves a card the player picks from the discard pile to the hand
-    /// or onto the top of the draw pile (data/solves.json). Not a need list.</summary>
+    /// or onto the top of the draw pile (the advice file's "solves" part). Not a need list.</summary>
     public const string Fetch = "fetch";
 
-    /// <summary>The "cleanse" list: cards whose game code exhausts a card the player picks (data/solves.json). Not a need list.</summary>
+    /// <summary>The "cleanse" list: cards whose game code exhausts a card the player picks (the advice file's "solves" part). Not a need list.</summary>
     public const string Cleanse = "cleanse";
 
     /// <summary>The "singleStack" list: Power cards whose own power is single-instance in the game code
-    /// (PowerStackType.Single), so a second copy adds nothing to it (data/solves.json). Not a need list.</summary>
+    /// (PowerStackType.Single), so a second copy adds nothing to it (the advice file's "solves" part). Not a need list.</summary>
     public const string SingleStack = "singleStack";
 
     /// <summary>What grows an Attack's own hit, as the synergy file writes it. Poison and draw are left out: a
     /// Poison kill doesn't pay a Fatal card (owner, 2026-12-01, Hand of Greed paired with Haze and Snakebite).</summary>
-    public static readonly IReadOnlySet<string> HitGrowers = new HashSet<string> { "power:Strength", "power:Vigor" };
+    public static IReadOnlySet<string> HitGrowers => Advice.Set("HitGrowers");
 
     /// <summary>Doubles Attack damage on Weak enemies: it grows the hit, but the synergy file lists nothing it makes.</summary>
     public const string Tracking = "CARD.TRACKING";
@@ -146,11 +141,11 @@ public sealed class SolveLists
         isAttack && !fedPayoff && !OnList(Kill, card) && DamageSolved(deck, act);
 
     // Draft number, for the owner to approve: an Attack of at least this base energy cost is worth a discount.
-    public const int CostlyAttack = 3;
+    public static int CostlyAttack => Advice.Int("CostlyAttack");
 
     // Draft number, for the owner to approve: the share of the deck's cards that must be Attacks for a card that
     // gets cheaper with Attacks to be worth a look.
-    public const double AttackHeavy = 0.5;
+    public static double AttackHeavy => Advice.Number("AttackHeavy");
 
     /// <summary>A discount card is offered and the deck holds no Attack costing <see cref="CostlyAttack"/> or more.</summary>
     /// <param name="costlyAttacks">How many of the deck's cards are Attacks of that cost.</param>
@@ -175,7 +170,7 @@ public sealed class SolveLists
         act == 1 && OnList(AttackCount, card) && deckSize > 0 && attacks >= AttackHeavy * deckSize;
 
     /// <summary>From this Ascension the act 1 elites punish a deck with no attack that hits every enemy.</summary>
-    public const int HardAscension = 8;
+    public static int HardAscension => Advice.Int("HardAscension");
 
     /// <summary>A need worth a look, not a strong pick: the multi-enemy one in act 1 below Ascension 8, unless the
     /// card applies Weak to all enemies (<see cref="AppliesWeakToAll"/>), which is always a full need.</summary>
@@ -209,21 +204,10 @@ public sealed class SolveLists
     /// <summary>An all-enemy attack deals its damage on its own, so it is never starved of what feeds it.</summary>
     public bool HitsAllAlone(string card, bool attack) => attack && OnList(Multi, card);
 
-    /// <summary>Every card on a list; empty when the list is missing.</summary>
-    /// <summary>The need a plain Block card fills while the deck has added few; not a list in the file.</summary>
-    public const string PlainBlock = "plainBlock";
-
-    // Draft number, for the owner to approve (owner, 2026-12-01: "I have no block cards added so dodge and roll is
-    // looking good"): a card that gains Block fills a need until the deck holds this many added Block cards.
-    // Raised from 1 (owner, 2026-12-01, floor 15 with 2 added: "I only added two defends outside of base defense
-    // cards"; Defect act-1 decks beat the boss more often up to 3 added Block cards, 69-78% at 2 vs 84-93% at 3,
-    // a direction rather than a clear gap).
-    public const int PlainBlockTarget = 3;
-
-    /// <summary>True for an offered card that gains Block while the deck holds fewer than
-    /// <see cref="PlainBlockTarget"/> Block cards beyond the starting ones.</summary>
-    /// <param name="addedBlock">Deck cards that count as Block (<see cref="CountsAsBlock"/>), the Basic ones aside.</param>
-    public static bool NeedsPlainBlock(bool gainsBlock, int addedBlock) => gainsBlock && addedBlock < PlainBlockTarget;
+    // The plain-Block need (a Block card green while the deck held few added Block cards) was removed: owner approved
+    // 2026-12-03 after run data (all characters, current card versions, Act 1 rewards offering Block and damage): run
+    // wins after taking Block vs damage were level at 0 added Block (A0-7 28% vs 27%, A8+ 11% vs 10%) and damage did
+    // as well or better from 1 on; Act 1 deaths were level before any strong damage card.
 
     /// <summary>The need a plain Block card fills while the deck holds few cards that gain Block; not a list in the file.</summary>
     public const string FewBlock = "fewBlock";
@@ -241,7 +225,7 @@ public sealed class SolveLists
     // to help figure out which"). Damage taken over fights that ran this much longer than winners' reads as weak
     // damage, and over shorter ones as weak Block. About 1 in 5 of the stretches that cost 1.25x ran 1.25x as long;
     // how often those runs won does not differ by length (31-35%), so the number only sorts them.
-    public const double SlowRatio = 1.25;
+    public static double SlowRatio => Advice.Number("SlowRatio");
 
     /// <summary>True when the last fights took at least <see cref="SlowRatio"/> times the turns winners took.</summary>
     public static bool TakingLong(RecentFights? recent) =>
@@ -264,8 +248,8 @@ public sealed class SolveLists
     // against what winners took on those same fights, not the player's own average. Over 3 fights, runs win less
     // often the more they took against winners, steadily and with no clear step (act 2: 52% of runs won at
     // 0.75-1x, 44% at 1-1.25x, 38% at 1.25-1.5x, 29% at 1.5-2x); 1.25x and up is 4 in 10 of those stretches.
-    public const int HurtFights = 3;
-    public const double HurtRatio = 1.25;
+    public static int HurtFights => Advice.Int("HurtFights");
+    public static double HurtRatio => Advice.Number("HurtRatio");
 
     /// <summary>True when the player took at least <see cref="HurtRatio"/> times what winners took over the last
     /// <see cref="HurtFights"/> fights; false with no fights to read.</summary>
@@ -280,8 +264,8 @@ public sealed class SolveLists
     // here"); +10 is the drafted cut-off. While the act's total damage taken (the "Act total" of the top-bar stats panel,
     // <see cref="Strength"/>) is this far above the winners' for the same fights, a block-list card is green even when
     // the deck holds enough Block cards. No ruler data for the act: the rule does not apply.
-    public const int DamageOverWinners = 10;
-    public const string OverWinnersLine = "you've taken {0} more damage than winners this act";
+    public static int DamageOverWinners => Advice.Int("DamageOverWinners");
+    public static string OverWinnersLine => Advice.Line("OverWinnersLine");
 
     /// <summary>The line of a block-list card while the act's damage taken is <see cref="DamageOverWinners"/> or more
     /// above the winners'; null when it is not, the card is not on the block list, or there is no reading.</summary>
@@ -298,7 +282,7 @@ public sealed class SolveLists
 
     /// <summary>True for a need that keeps a late Common Block card from being called too late.</summary>
     public static bool BlockNeed(string need) =>
-        need is PlainBlock or FewBlock || need.StartsWith(Hurt + ":", StringComparison.Ordinal);
+        need is FewBlock || need.StartsWith(Hurt + ":", StringComparison.Ordinal);
 
     /// <summary>True for the weak-damage need, which also keeps a late Common from being called too late.</summary>
     public static bool SlowNeed(string need) => need.StartsWith(Slow + ":", StringComparison.Ordinal);
@@ -307,7 +291,7 @@ public sealed class SolveLists
     // "I had to transform all my strikes and defends so now I'm lacking block cards"): a card that gains Block fills
     // a need while the deck holds fewer than this many cards that gain Block, Basic ones included. A Silent starts
     // with 6.
-    public const int BlockCardsTarget = 6;
+    public static int BlockCardsTarget => Advice.Int("BlockCardsTarget");
 
     /// <summary>True for an offered card that gains Block while the deck holds fewer than
     /// <see cref="BlockCardsTarget"/> cards that gain Block.</summary>
@@ -325,23 +309,23 @@ public sealed class SolveLists
 
     // Draft number, for the owner to approve (owner, 2026-12-01: X-cost cards "should only be candidates when you
     // have a lot of ways to generate X or have the chemical X relic"): "a lot" is this many energy cards and relics.
-    public const int XEnergySources = 3;
+    public static int XEnergySources => Advice.Int("XEnergySources");
 
     /// <summary>Draft number, for the owner to approve: a Forge card stops being speculative once this many other
     /// owned cards and relics Forge or depend on the Sovereign Blade.</summary>
-    public const int ForgeCommitted = 2;
+    public static int ForgeCommitted => Advice.Int("ForgeCommitted");
 
     /// <summary>Draft number, for the owner to approve: a Focus card that Exhausts gets no mark until this many
     /// owned cards and relics want Focus (<see cref="Synergy.FocusEarly"/>).</summary>
-    public const int FocusCommitted = 4;
+    public static int FocusCommitted => Advice.Int("FocusCommitted");
 
     /// <summary>Number approved by the owner (2026-12-02, "Yes, 3 is right"): a Sadness payoff (Anguish, All Is Well)
     /// gets no mark until this many owned cards and relics make Sadness (<see cref="Synergy.SadnessStarved"/>).</summary>
-    public const int SadnessPayoffMakers = 3;
+    public static int SadnessPayoffMakers => Advice.Int("SadnessPayoffMakers");
 
     /// <summary>Draft number, for the owner to approve: a Star-cost card needs one Star maker for every this many
     /// Stars it costs, and one more (6 Stars: 4 makers).</summary>
-    public const int StarsPerMaker = 2;
+    public static int StarsPerMaker => Advice.Int("StarsPerMaker");
 
     /// <summary>An X-cost card offered to a deck without Chemical X and with fewer than
     /// <see cref="XEnergySources"/> cards and relics from the energy lists (one, for <see cref="XScaling"/>): it gets
@@ -359,13 +343,13 @@ public sealed class SolveLists
     /// <summary>X-cost cards whose gain stays for the fight, so one energy card or relic is enough behind them
     /// (owner, 2026-12-01, Brace unmarked with Ki Whip in the deck: "Brace is a scaling option and I have some energy
     /// to flex it too" and "Ki whip already gives me energy so no matter what brace was wrong").</summary>
-    public static readonly IReadOnlySet<string> XScaling = new HashSet<string> { "CARD.BRACE" };
+    public static IReadOnlySet<string> XScaling => Advice.Set("XScaling");
 
     // Rule and line approved by the owner (2026-12-01, "Yes, OK"; from a won run with two Compile Drivers and no
     // energy cards or relics: "My two compile drivers sat in my hand a lot. Lack of energy to leverage the card
     // draw"): a further card-draw card is yellow at most while the deck holds one already and nothing from the
     // energy lists.
-    public const string DrawStarvedLine = "no extra energy to play more card draw";
+    public static string DrawStarvedLine => Advice.Line("DrawStarvedLine");
 
     /// <summary>The line that keeps a card-draw card from green in a deck that already draws and makes no extra
     /// energy; null when it does not apply.</summary>
@@ -378,7 +362,7 @@ public sealed class SolveLists
     }
 
     // Draft number, for the owner to approve (owner, 2026-12-01: a fourth multi-enemy Common "doesn't make sense").
-    public const int MultiPlenty = 3;
+    public static int MultiPlenty => Advice.Int("MultiPlenty");
 
     /// <summary>A Common multi-enemy card offered to a deck that already holds <see cref="MultiPlenty"/> multi-enemy
     /// cards: a pairing alone no longer marks it. Uncommon and Rare cards are left to the other rules.</summary>
@@ -394,7 +378,8 @@ public sealed class SolveLists
 
     public int CostlyCount => _costly.Count;
 
-    /// <summary>Null when the bytes aren't a version 2 file with every list.</summary>
+    /// <summary>The lists in a "solves" object (the part of the advice file that was data/solves.json); null when the
+    /// bytes aren't a version 2 file with every list.</summary>
     public static SolveLists? Parse(byte[]? json)
     {
         if (json == null) return null;
@@ -429,9 +414,18 @@ public sealed class SolveLists
     /// of a weird input vs payoff").</summary>
     public const string ChoKi = "CARD.CHO_KI";
 
+    /// <summary>Cho Chorus gains 14 Block for 3 energy and plays every "Wah" and "Ki" card in the hand. Its own Block
+    /// fills no Block need, and its pairing green needs <see cref="ChorusFeeders"/> Wah/Ki cards in the deck.</summary>
+    public const string ChoChorus = "CARD.CHO_CHORUS";
+
+    // Draft number, owner OK'd (owner, 2026-12-03, on Cho Chorus green with Cho Ki and Wah Sweep+ in a 15-card deck:
+    // "This card is inefficient when I don't have enough wah and ki cards to justify the energy value for the block I'm
+    // getting."): enough Wah/Ki cards that on average one sits in hand beside it, ceil((deckSize - 1) / 4).
+    /// <summary>Wah/Ki cards Cho Chorus needs in the deck before its pairing is green.</summary>
+    public static int ChorusFeeders(int deckSize) => Math.Max(1, (deckSize + 2) / 4);
+
     /// <summary>What gives the player Stretch (PowerCmd.Apply&lt;StretchPower&gt; in the game's code).</summary>
-    public static readonly HashSet<string> StretchGivers =
-        ["CARD.DEEP_STRETCH", "CARD.BOUNCE", "CARD.BLOSSOM_SHOT", "CARD.HIDDEN_ROOTS", "RELIC.EXERCISE_MAT"];
+    public static HashSet<string> StretchGivers => Advice.Set("StretchGivers");
 
     /// <summary>True when a held card or relic gives the player Stretch.</summary>
     public static bool GivesStretch(IEnumerable<string> deck, IEnumerable<string> relics) =>
@@ -467,6 +461,8 @@ public sealed class SolveLists
                                  (Held(gap, cards) < need.Target || (gap == "stars" && starShort)))
             .ToList();
         if (card == ChoKi && !GivesStretch(cards, relics)) open.Remove("block");
+        // Cho Chorus's own Block fills no Block need (owner, 2026-12-03).
+        if (card == ChoChorus) open.Remove("block");
         if (DrawCovered(relics)) open.Remove("draw");
         if (_cards[Multi].Contains(card) && Held(Multi, cards) < MultiTarget[Math.Clamp(act, 1, 3) - 1])
             open.Add(Multi);
@@ -491,6 +487,9 @@ public sealed class SolveLists
     }
 
     private int Held(string gap, List<string> deck) => deck.Count(_cards[gap].Contains);
+
+    /// <summary>True when the deck holds a card on the all-enemy list.</summary>
+    public bool HoldsMulti(IEnumerable<string> deck) => deck.Any(_cards[Multi].Contains);
 }
 
 /// <summary>What the suggestions say about an offered card; the outline drawn on it follows from this.</summary>
@@ -552,6 +551,9 @@ public enum PickState
     Strong,
     /// <summary>A thinning card for a deck with plenty to thin away: a strong recommendation (green).</summary>
     ThinStrong,
+    /// <summary>The pick model's sure pick, for a character whose sure picks have proved right (<see cref="PickMarks"/>;
+    /// green). Its line, if any, is the rule's, kept in <see cref="CardReasons.Detail"/>.</summary>
+    Data,
 }
 
 /// <summary>Why an offered card might be picked: the deck's cards and relics it links with, and the needs it fills.</summary>
@@ -560,15 +562,17 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
 {
     public int Count => With.Count + Solves.Count;
 
-    public bool Green => State is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong;
+    public bool Green => State is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data;
 }
 
-/// <summary>The card suggestions: each offered card's state, and the words of the tip.</summary>
+/// <summary>The card suggestions: each offered card's state, and the words of the tip. The rules are code; the
+/// per-card lists, lines and numbers they use are read from the advice file (<see cref="Advice"/>), so a card-level
+/// correction needs no new mod version. A few card ids and synergy keys stay in the rules where the rule is about that
+/// one card.</summary>
 public static class PickReasons
 {
     /// <summary>Things nearly every deck has, so sharing one is no reason to pick a card.</summary>
-    public static readonly IReadOnlySet<string> NotALink =
-        new HashSet<string> { "attacks", "power:Vigor", "zero-cost", "zero-cost attacks", "stretch" };
+    public static IReadOnlySet<string> NotALink => Advice.Set("NotALink");
 
     /// <summary>
     /// Things a card is better with but works without (Strength, Focus, orb slots), so lacking them never makes a
@@ -588,22 +592,22 @@ public static class PickReasons
     private const int MaxNames = 3;
 
     // Draft wording, for the owner to approve.
-    public const string TipTitle = "Card suggestions";
-    public const string Nothing = "Nothing identified your deck strongly needs.";
-    public const string SpeculativeLine = "nothing in your deck uses it yet";
-    public const string UnfedLine = "nothing in your deck feeds it yet";
+    public static string TipTitle => Advice.Line("TipTitle");
+    public static string Nothing => Advice.Line("Nothing");
+    public static string SpeculativeLine => Advice.Line("SpeculativeLine");
+    public static string UnfedLine => Advice.Line("UnfedLine");
     /// <summary>From this act an unfed card is too late.</summary>
-    public const int UnfedLateAct = 3;
-    public const string SoftLine = "would help against multiple enemies";
+    public static int UnfedLateAct => Advice.Int("UnfedLateAct");
+    public static string SoftLine => Advice.Line("SoftLine");
     // Line given by the owner, 2026-12-02. The number is a draft, for the owner to approve: Reanimate is yellow while
     // the deck holds fewer than this many non-Basic cards that Summon (a SummonVar).
-    public const string FewSummonsLine = "good Osty block, but few Summon cards in your deck yet";
+    public static string FewSummonsLine => Advice.Line("FewSummonsLine");
     // Draft rule and line, for the owner to approve (owner, 2026-12-02, Necrobinder act 2 holding Deathbringer, End of
     // Days, No Escape, Scourge and Delay, Countdown and Scourge offered): with this many non-Basic Doom cards held, an
     // offered card that applies Doom is green. It outranks the yellows and too-late of the other rules, because a
     // Doom card is what a Doom deck wants.
-    public const int DoomDeckCards = 3;
-    public const string DoomLine = "adds to your Doom: {0} Doom cards in your deck";
+    public static int DoomDeckCards => Advice.Int("DoomDeckCards");
+    public static string DoomLine => Advice.Line("DoomLine");
 
     // Draft rule and line, for the owner to approve (owner, 2026-12-02): a fetch card (SolveLists.Fetch) is green once
     // the deck holds a card worth fetching that it builds up with real scaling (see FetchLittleLine below): non-Basic
@@ -611,8 +615,8 @@ public static class PickReasons
     // and too-late of the other rules.
     // Judgement call: one built-up target is enough (owner: "body slam when you have barricade or large block per turn
     // would make more sense"), since real scaling is rare; it was 2 targets when any feeder counted.
-    public const int FetchTargets = 1;
-    public const string FetchLine = "brings back {0}";
+    public static int FetchTargets => Advice.Int("FetchTargets");
+    public static string FetchLine => Advice.Line("FetchLine");
 
     /// <summary>The green line of a fetch card offered to a deck holding <see cref="FetchTargets"/> or more cards worth
     /// fetching that it builds up (built up); null otherwise. Names up to <see cref="MaxNames"/> of them,
@@ -621,6 +625,24 @@ public static class PickReasons
     /// <param name="worth">Names of the distinct deck cards worth fetching and built up .</param>
     public static string? FetchWords(bool fetch, IReadOnlyList<string> worth) =>
         fetch && worth.Count >= FetchTargets ? string.Format(FetchLine, FetchNames(worth)) : null;
+
+    // Rule and line approved by the owner, 2026-12-03 ("Wording is OK"; Quick Shot offered with Foolish Shot held: "I think it
+    // should be yellow because it's conditional and speculative you'll play enough strikes to be able to play both sets of
+    // arrows without multi-hit or dislodge."). The Fool has one Arrow per fight; a Shoot card lodges it in an enemy and it
+    // returns after 3 hits on that enemy, its death, or a card that dislodges or adds Arrows. So a second Shoot card in a
+    // deck with no Arrow help and no multi-hit Attack competes for the same Arrow: yellow, over green and no mark.
+    public static string ShareArrowLine => Advice.Line("ShareArrowLine");
+    public const string ShootKey = "shots";
+    public static HashSet<string> ArrowHelpKeys => Advice.Set("ArrowHelpKeys");
+
+    /// <summary>The yellow line of a Shoot card offered to a deck that already holds other Shoot cards, with no card or relic
+    /// that makes Arrows or dislodges, and no multi-hit Attack; null otherwise.</summary>
+    /// <param name="shoot">The offered card makes <see cref="ShootKey"/>.</param>
+    /// <param name="otherShots">Names of the distinct deck cards that make it.</param>
+    /// <param name="arrowHelp">An owned card or relic makes Arrows or dislodges.</param>
+    /// <param name="multiHit">The deck holds a multi-hit Attack (<see cref="MultiHit"/>).</param>
+    public static string? ShareArrowWords(bool shoot, IReadOnlyList<string> otherShots, bool arrowHelp, bool multiHit) =>
+        shoot && otherShots.Count > 0 && !arrowHelp && !multiHit ? string.Format(ShareArrowLine, FetchNames(otherShots)) : null;
 
     private static string FetchNames(IReadOnlyList<string> names) =>
         string.Join(", ", names.Take(MaxNames)) + (names.Count > MaxNames ? $" +{names.Count - MaxNames}" : "");
@@ -633,7 +655,7 @@ public static class PickReasons
     // Mantle, Feel No Pain, Stone Armor for Body Slam's block scaling), or Barricade. Plain Block cards, and Strikes for
     // Perfected Strike, are no buildup. This replaces the earlier count of non-Basic feeders (FetchExtraFeeders).
     public const string Barricade = "CARD.BARRICADE";
-    public const string FetchLittleLine = "brings back {0}, but your deck has little buildup for them";
+    public static string FetchLittleLine => Advice.Line("FetchLittleLine");
 
     /// <summary>The yellow line of a fetch card offered to a deck that holds payoffs to bring back, but fewer than
     /// <see cref="FetchTargets"/> of them with real scaling; null otherwise (then <see cref="FetchWords"/> or nothing).</summary>
@@ -650,7 +672,7 @@ public static class PickReasons
     // Draft line, for the owner to approve (owner, 2026-12-02, Vicious at floor 45: "a power that can give you 2 draw per
     // vulnerable card you play when upgraded. I consider it very strong in a vulnerable deck"): an engine Power, one that
     // gives something and depends on something the deck makes, is a strong pick once FeedersNeeded deck cards make it.
-    public const string EngineLine = "{0} of your cards trigger it";
+    public static string EngineLine => Advice.Line("EngineLine");
 
     /// <summary>The green line of an engine Power (a Power that makes something and depends on something real, boosts
     /// aside except Vulnerable) offered to a deck with <see cref="FeedersNeeded"/> or more cards making what it depends
@@ -663,8 +685,8 @@ public static class PickReasons
     // Draft rule and line, for the owner to approve (owner, 2026-12-02, Necrobinder with 3 Curses offered Cleanse, no
     // mark): a cleanse card (SolveLists.Cleanse) is green once the deck holds this many Curse cards (CardType.Curse;
     // Status cards are combat-only and never sit in the deck, so they are not counted). Same strong slot as Doom and Fetch.
-    public const int CurseCards = 2; // owner's draft
-    public const string CurseLine = "exhausts your Curses: {0} in your deck";
+    public static int CurseCards => Advice.Int("CurseCards"); // owner's draft
+    public static string CurseLine => Advice.Line("CurseLine");
 
     /// <summary>The green line of a cleanse card offered to a deck holding <see cref="CurseCards"/> or more Curses; null otherwise.</summary>
     public static string? CurseWords(bool cleanse, int curseCards) =>
@@ -685,16 +707,16 @@ public static class PickReasons
     public static string? DoomWords(bool appliesDoom, int doomCards) =>
         appliesDoom && doomCards >= DoomDeckCards ? string.Format(DoomLine, doomCards) : null;
     public const string Reanimate = "CARD.REANIMATE";
-    public const int SummonCardsTarget = 3;
+    public static int SummonCardsTarget => Advice.Int("SummonCardsTarget");
 
     /// <summary>True for Reanimate offered to a deck with fewer than <see cref="SummonCardsTarget"/> Summon cards.</summary>
     /// <param name="summonCards">Deck cards with a Summon var, the Basic ones aside.</param>
     public static bool FewSummons(string id, int summonCards) => id == Reanimate && summonCards < SummonCardsTarget;
     // Rule given by the owner (2026-12-02): energy per turn decides whether another Summon card is worth a slot.
-    public const int EnergyPerTurnForSummon = 4; // owner's draft cut-off
-    public const string SummonEnergyLine = "you have the energy for another Summon"; // owner-pending draft
+    public static int EnergyPerTurnForSummon => Advice.Int("EnergyPerTurnForSummon"); // owner's draft cut-off
+    public static string SummonEnergyLine => Advice.Line("SummonEnergyLine"); // owner-pending draft
     /// <summary>The hand an energy card is averaged over: each deck card is in a 5-card hand 5 times in deck size.</summary>
-    public const int EnergyHand = 5;
+    public static int EnergyHand => Advice.Int("EnergyHand");
 
     /// <summary>Energy per turn: the character's base energy, plus 1 for each per-turn energy relic (the "energy" relic
     /// list; the game gives each of them an EnergyVar of 1 added to max energy, some only on certain turns, and this
@@ -714,15 +736,16 @@ public static class PickReasons
     // Rule and line approved by the owner, 2026-12-02 (Calcify+ fed only by Unleash and High Five in a 31-card deck):
     // "We're steering towards osty stuff with too few cards for it and in act 3 already." A synergy payoff needs
     // this many feeding deck cards (relics don't count), or one per DeckCardsPerFeeder cards if that is more.
-    public const int DeckCardsPerFeeder = 10;
-    public const int MinFeeders = 2;
-    public const string FewFeedersLine = "only {0} of your {1} cards feed it";
+    public static int DeckCardsPerFeeder => Advice.Int("DeckCardsPerFeeder");
+    public static int MinFeeders => Advice.Int("MinFeeders");
+    public static string ChorusShortLine => Advice.Line("ChorusShortLine");
+    public static string FewFeedersLine => Advice.Line("FewFeedersLine");
 
     // Rule and line approved by the owner, 2026-12-02 ("I have two but it's great defense scaling on necro. Yellow at
     // least"; Shroud offered with two held: a second or further copy of an owned Power whose game power stacks its
-    // amount (PowerStackType.Counter; the single-instance ones are on the solves.json "singleStack" list) is yellow when
+    // amount (PowerStackType.Counter; the single-instance ones are on the advice file's solves "singleStack" list) is yellow when
     // the deck has FeedersNeeded cards feeding it, as for the pairing rule above; otherwise it stays blank.
-    public const string StacksLine = "stacks with your {0} {1}";
+    public static string StacksLine => Advice.Line("StacksLine");
 
     /// <summary>The feeding cards a synergy payoff needs in a deck of this size: <see cref="MinFeeders"/> or one per
     /// <see cref="DeckCardsPerFeeder"/> cards, whichever is more.</summary>
@@ -730,7 +753,7 @@ public static class PickReasons
 
     // Rule and line approved by the owner, 2026-12-02 (Hang offered to a Doom deck holding No Escape): "The point is
     // we're scaling doom so we don't need hang." A Doom deck holds DoomDeckCards Doom cards and a card that needs Doom.
-    public const string OtherScalingLine = "you already scale with Doom";
+    public static string OtherScalingLine => Advice.Line("OtherScalingLine");
     /// <summary>The Doom tag a Doom payoff card needs in the synergy file.</summary>
     public const string DoomTag = "power:Doom";
 
@@ -743,41 +766,42 @@ public static class PickReasons
 
     /// <summary>True for a deck holding <see cref="DoomDeckCards"/> Doom cards and a card that needs Doom.</summary>
     public static bool DoomDeck(int doomCards, bool doomPayoff) => doomCards >= DoomDeckCards && doomPayoff;
-    public const string TooLateLine = "too late for this card";
-    public const string BarelyFedLine = "only 1 card in your deck feeds it";
+    public static string TooLateLine => Advice.Line("TooLateLine");
+    public static string UnfedLateLine => Advice.Line("UnfedLateLine");
+    public static string BarelyFedLine => Advice.Line("BarelyFedLine");
     // Line and rule given by the owner, 2026-12-02 (Calcify with Unleash the only Osty attack held).
-    public const string BarelyUsedLine = "only 1 card in your deck uses it";
-    public const string NoTargetLine = "no costly attack for it yet";
-    public const string AttackCheapLine = "cheap with your attacks";
+    public static string BarelyUsedLine => Advice.Line("BarelyUsedLine");
+    public static string NoTargetLine => Advice.Line("NoTargetLine");
+    public static string AttackCheapLine => Advice.Line("AttackCheapLine");
     // Draft wording, for the owner to approve (owner, 2026-12-01: "The benefit of void form is having 2 completely
     // free cards. The challenge is like all character powers - 3 energy (all a standard turn) to get it into play").
     // The line says why this deck wants it, not what the card does (owner, 2026-12-01: "Why are we describing exatly
     // what the cards do instead of why you might want them?").
     // Wording approved by the owner, 2026-12-01 ("6 of your cards cost 2 or more").
-    public const string FreePlaysLine = "{0} of your cards cost {1} or more";
-    public const string FreePlaysOne = "1 of your cards costs {1} or more";
+    public static string FreePlaysLine => Advice.Line("FreePlaysLine");
+    public static string FreePlaysOne => Advice.Line("FreePlaysOne");
     /// <summary>Draft number, for the owner to approve: a card costing this much or more is one Void Form's free
     /// plays are worth spending on. X-cost cards are not counted.</summary>
-    public const int FreePlayCost = 2;
+    public static int FreePlayCost => Advice.Int("FreePlayCost");
     public static string FreePlaysWords(int costly) =>
         string.Format(costly == 1 ? FreePlaysOne : FreePlaysLine, costly, FreePlayCost);
     public const string VoidForm = "CARD.VOID_FORM";
     // Draft wording, for the owner to approve (owner, 2026-12-01: "Restlessness is very situational - it has a play
     // condition"; "you might be able to take more than one but I doubt you'd want to").
     // Approved by the owner, 2026-12-01. It is Restlessness's own reason: a second card in Situational needs its own line.
-    public const string SituationalLine = "only pays off when your hand is empty";
+    public static string SituationalLine => Advice.Line("SituationalLine");
     // Approved by the owner, 2026-12-01.
-    public const string SecondCopyLine = "situational, you already have one";
+    public static string SecondCopyLine => Advice.Line("SecondCopyLine");
     // Draft wording, for the owner to approve (owner, 2026-12-01, Hidden Gem: "That's a speculative (risk) any time
     // card. Better with smaller decks under 30 cards for sure. Probably 25 even").
     // The mark stays at every deck size; the line says how often the Replay card comes back (owner, 2026-12-01:
     // "it's always good, the point is you want to draw the thing you modified more often to make it worth it").
     // Both lines approved by the owner, 2026-12-01.
-    public const string GambleLine = "{0} cards, you'll draw the Replay card often";
-    public const string GambleLineBig = "{0} cards, you'll draw the Replay card less often";
+    public static string GambleLine => Advice.Line("GambleLine");
+    public static string GambleLineBig => Advice.Line("GambleLineBig");
     /// <summary>From this many cards the deck is no longer small (owner: "Probably 25 even"; decks under 25 with
     /// Hidden Gem beat the boss more often, bigger ones did not).</summary>
-    public const int GambleSmallDeck = 25;
+    public static int GambleSmallDeck => Advice.Int("GambleSmallDeck");
     public static string GambleWords(int deckSize) =>
         string.Format(deckSize < GambleSmallDeck ? GambleLine : GambleLineBig, deckSize);
     // Draft wording, for the owner to approve; it replaces "swaps a Strike or curse for a better card", which only
@@ -787,16 +811,16 @@ public static class PickReasons
     // Wording settled by the owner, 2026-12-01: he added "- this helps remove them during combat", then cut it
     // ("we rely on the player to know what we mean with less text").
     // Approved 2026-12-01: the owner picked "4 Strikes, 1 curse to remove in combat" ("We just want it super tight").
-    public const string ThinLine = "{0} to remove in combat";
+    public static string ThinLine => Advice.Line("ThinLine");
     // Owner, 2026-12-01: "2 curses and/or 4 or more strikes = strong recommendation and otherwise yellow unless
     // there's 1 or no strikes and we probably don't recommend it at that point".
     /// <summary>True for a curse worth a card to get rid of. An Ethereal one leaves on its own (owner, 2026-12-01:
     /// "Ascenders bane shouldn't count. Anything that removes itself (ethereal) isn't a curse we necessarily need to
     /// remove via yet another card").</summary>
     public static bool ThinCurse(bool curse, bool ethereal) => curse && !ethereal;
-    public const int ThinStrongStrikes = 4;
-    public const int ThinStrongCurses = 2;
-    public const int ThinSoftStrikes = 2;
+    public static int ThinStrongStrikes => Advice.Int("ThinStrongStrikes");
+    public static int ThinStrongCurses => Advice.Int("ThinStrongCurses");
+    public static int ThinSoftStrikes => Advice.Int("ThinSoftStrikes");
     /// <summary>How much a deck wants a thinning card: 2 strong (green), 1 soft (yellow), 0 not at all.</summary>
     public static int ThinLevel(int strikes, int curses) =>
         strikes >= ThinStrongStrikes || curses >= ThinStrongCurses ? 2 : strikes >= ThinSoftStrikes ? 1 : 0;
@@ -818,45 +842,39 @@ public static class PickReasons
         _ => found,
     };
     /// <summary>Cards that thin the deck in a fight. Only the ones the owner named so far.</summary>
-    public static readonly HashSet<string> Thinners = ["CARD.BEGONE"];
+    public static HashSet<string> Thinners => Advice.Set("Thinners");
     /// <summary>True for a card worth thinning away: a starting Strike or a curse. Cards an enemy adds in a fight
     /// cannot be known at a reward.</summary>
     public static bool ThinTarget(string id, bool curse) => curse || id.StartsWith("CARD.STRIKE_");
     /// <summary>Cards the owner called a gamble worth a look at any time. Only the ones named so far.</summary>
-    public static readonly HashSet<string> Gambles = ["CARD.HIDDEN_GEM"];
+    public static HashSet<string> Gambles => Advice.Set("Gambles");
     /// <summary>Cards the owner called at least a yellow pick in any deck, each with its own line. Both lines
     /// approved by the owner, 2026-12-01 (owner, 2026-12-01: "Alchemize is always at least a yellow pick. Free potion is crazy
     /// good"; "dark shackles is an amazing "block card" where you can fully nullify huge multi-hit damage attacks.
     /// Yellow too at least"). Only the ones named so far.
     /// White Noise: line approved by the owner, 2026-12-01 ("OK with white noise note"; offered with nothing
     /// marked and Skip suggested: "Declining free powers and free energy is crazy here").</summary>
-    public static readonly Dictionary<string, string> AlwaysGood = new()
-    {
-        ["CARD.ALCHEMIZE"] = "a free potion every fight",
-        ["CARD.DARK_SHACKLES"] = "shuts down a big multi-hit attack",
-        ["CARD.WHITE_NOISE"] = "a free Power every fight",
         // Draft line, for the owner to approve (owner, 2026-12-02, Mythic Form unmarked on floor 17: "Good in any deck -
         // it's the character power. They can be hard to get into play but they are greatt").
-        ["CARD.MYTHIC_FORM"] = "great in any deck, costly",
         // Owner, 2026-12-02, Nightmare as "nothing in your deck uses it": "Nightmare is the thing". Line approved by the
         // owner, 2026-12-02 ("Yes, all OK").
-        ["CARD.NIGHTMARE"] = "3 copies of your best card next turn",
-    };
+    public static Dictionary<string, string> AlwaysGood => Advice.CardLines("AlwaysGood");
     /// <summary>Cards that are situational in any deck, each with its own line; always yellow, a third copy gets no
     /// mark (owner, 2026-12-02: "NOT_YET - heals 10 damage if you have the space to play it - situational."). Only the
     /// ones named so far. Restlessness has its own rule (<see cref="Situational"/>). Not Yet's line is the owner's words.</summary>
-    public static readonly Dictionary<string, string> SituationalLines = new()
-    {
-        ["CARD.NOT_YET"] = "heals 10 damage if you have the space to play it",
-        // Draft lines, for the owner to approve (owner, 2026-12-02: "Gambit is ALWAYS yellow because of the condition... It can
-        // get you killed. Pillage is situational and conditional - always yellow"): yellow over any green, no pairing names.
-        ["CARD.THE_GAMBIT"] = "can get you killed if any attack damage gets through",
-        ["CARD.PILLAGE"] = "situational, stops drawing at the first non-Attack",
-    };
+        // Draft line, for the owner to approve (owner, 2026-12-02: "Pillage is situational and conditional - always
+        // yellow"): yellow over any green, no pairing names.
+    public static Dictionary<string, string> SituationalLines => Advice.CardLines("SituationalLines");
+    /// <summary>Cards the suggestions never mark, whatever need or pairing they match: their own condition is a
+    /// dealbreaker (owner, 2026-12-04: "The gamit should never be recommended nor should this one", on Panic Button
+    /// marked green for a deck short on Block: "The condition is a dealbreaker in almost every situation"). The Gambit
+    /// kills you when attack damage gets through (TheGambitPower); Panic Button stops all Block from cards for 2 turns
+    /// (NoBlockPower; it is the only card that applies it). Applied last, in <see cref="CardJudge.Judge"/>.</summary>
+    public static HashSet<string> NeverSuggested => Advice.Set("NeverSuggested");
     /// <summary>The game's cards that give Strength for one turn only (a TemporaryStrengthPower subclass applies it, see
     /// ITemporaryPower in the decompile: SetupStrikePower, FeedingFrenzyPower, MonologuePower). Their card var is
     /// just "Strength" like Inflame's, so CardFacts cannot tell them apart; they are not permanent Strength makers.</summary>
-    public static readonly HashSet<string> TemporaryStrength = ["CARD.SETUP_STRIKE", "CARD.FEEDING_FRENZY", "CARD.MONOLOGUE"];
+    public static HashSet<string> TemporaryStrength => Advice.Set("TemporaryStrength");
     public const string StrengthKey = "power:Strength";
     /// <summary>A multi-hit Attack: its HitCount var is 2 or more, or it is an X-cost Attack (every one in the game
     /// hits X times: Whirlwind, Skewer, Volley, Eradicate, Heavenly Drill, Repeat Shot).</summary>
@@ -881,16 +899,16 @@ public static class PickReasons
     // Grit, Burning Pact, Second Wind, Fiend Fire, Havoc, Corruption...; they match the game's CardCmd.Exhaust calls on
     // other cards). Fewer gives a line and no mark, even over a pairing green.
     public const string PactsEnd = "CARD.PACTS_END";
-    public const int ExhaustSources = 3, ExhaustOthers = 2;
-    public const string FewExhaustLine = "not enough exhaust in your deck to turn it on";
+    public static int ExhaustSources => Advice.Int("ExhaustSources");
+    public static int ExhaustOthers => Advice.Int("ExhaustOthers");
+    public static string FewExhaustLine => Advice.Line("FewExhaustLine");
     /// <summary>The offered cards that pay off exhaust, and so need enough of it: Pact's End, Feel No Pain, Dark Embrace.
     /// (Not Ashen Strike, Howl from Beyond, Evil Eye, Drum of Battle, Midnight or Forgotten Ritual: they work without it.)</summary>
-    public static readonly IReadOnlySet<string> ExhaustPayoffs =
-        new HashSet<string> { PactsEnd, "CARD.FEEL_NO_PAIN", "CARD.DARK_EMBRACE" };
+    public static IReadOnlySet<string> ExhaustPayoffs => Advice.Set("ExhaustPayoffs");
     /// <summary>Synergy keys that mean a card puts other cards in the Exhaust Pile.</summary>
-    public static readonly HashSet<string> ExhaustKeys = ["exhaust", "Skill Exhaust", "exhaust attacks", "exhaust skills"];
+    public static HashSet<string> ExhaustKeys => Advice.Set("ExhaustKeys");
     /// <summary>Synergy keys that mean a card exhausts cards other than itself.</summary>
-    public static readonly HashSet<string> ExhaustOtherKeys = ["exhaust attacks", "exhaust skills"];
+    public static HashSet<string> ExhaustOtherKeys => Advice.Set("ExhaustOtherKeys");
     /// <summary>The line of an exhaust payoff when the deck has too little exhaust; null when it does not apply.</summary>
     /// <param name="exhausters">Non-Basic deck cards with the Exhaust keyword or a synergy row that makes exhaust.</param>
     /// <param name="others">Non-Basic deck cards that exhaust other cards (<see cref="ExhaustOtherKeys"/>).</param>
@@ -899,10 +917,7 @@ public static class PickReasons
     // Draft line, for the owner to approve (owner, 2026-12-02, Stoke: "Stoke is always a speculative pick at least for the
     // first one - gets rid of junk cards for new ones which can be good/bad even without other synergies."): the first
     // copy is at least yellow with this line; a green it earns otherwise stays, a second copy is judged as before.
-    public static readonly Dictionary<string, string> FirstCopyLines = new()
-    {
-        ["CARD.STOKE"] = "swaps junk for random cards, good or bad",
-    };
+    public static Dictionary<string, string> FirstCopyLines => Advice.CardLines("FirstCopyLines");
     // Owner, 2026-12-02: "forever scaling strength buffs multi-hit attacks dramatically and is a real damage solve. You
     // don't want too many in the deck but you definitely want at least one generally speaking. For example, 1 sword
     // boomerang, yellow for 2. 1 conflagration, yellow for 2." Per card name: none held is green, one held is yellow.
@@ -912,9 +927,9 @@ public static class PickReasons
     /// none").</summary>
     public const string Supercritical = "CARD.SUPERCRITICAL";
     /// <summary>Approved by the owner, 2026-12-01 ("Yes, all OK"): "a few" cards costing <see cref="FreePlayCost"/> or more.</summary>
-    public const int EnergyUses = 3;
+    public static int EnergyUses => Advice.Int("EnergyUses");
     // Approved by the owner, 2026-12-01 ("Yes, all OK"). With costly cards the line is FreePlaysLine, already approved.
-    public const string XCostLine = "energy for your X-cost card";
+    public static string XCostLine => Advice.Line("XCostLine");
     /// <summary>The line of an energy-list card (not Supercritical, which has its own rule) when the deck holds
     /// <see cref="EnergyUses"/> or more cards costing <see cref="FreePlayCost"/> or more; null otherwise. The card is
     /// green when it is also a strong one, else yellow (owner, 2026-12-02: "2 three cost cards and 2 2 cost cards
@@ -932,33 +947,29 @@ public static class PickReasons
     /// cards and relics must make it. With fewer the card is yellow, never green (owner, 2026-12-01: "Voltaic wants
     /// a lot of lightning to make it worth it and I barely have any", holding Zap, Ball Lightning and Cracked Core).
     /// Number approved by the owner, 2026-12-01 ("Yes, all OK"). Only the ones named so far.</summary>
-    public static readonly Dictionary<string, (string Key, int Enough, string One, string Many)> Hungry = new()
-    {
-        ["CARD.VOLTAIC"] = ("lightning", 4, HungryOne, HungryLine),
-        // Owner, 2026-12-02, Hand Trick green for Survivor, Blur and Diamond Diadem: "I don't have enough discard to
-        // make hand trick worth". Its Sly only pays when the deck discards; the number is the Sly bar (SlyFedSources).
-        // Number and lines approved by the owner, 2026-12-02 ("Yes, all OK").
-        ["CARD.HAND_TRICK"] = ("discard", SlyFedSources, DiscardOne, DiscardLine),
-    };
+    // Owner, 2026-12-02, Hand Trick green for Survivor, Blur and Diamond Diadem: "I don't have enough discard to
+    // make hand trick worth". Its Sly only pays when the deck discards; the number is the Sly bar (SlyFedSources).
+    // Number and lines approved by the owner, 2026-12-02 ("Yes, all OK").
+    public static Dictionary<string, (string Key, int Enough, string One, string Many)> Hungry => Advice.Hungry("hungry");
     // Approved by the owner, 2026-12-01 ("Yes, all OK").
-    public const string HungryLine = "only {0} Lightning sources in your deck";
-    public const string HungryOne = "only 1 Lightning source in your deck";
-    public const string DiscardLine = "only {0} cards in your deck discard";
-    public const string DiscardOne = "only 1 card in your deck discards";
+    public static string HungryLine => Advice.Line("HungryLine");
+    public static string HungryOne => Advice.Line("HungryOne");
+    public static string DiscardLine => Advice.Line("DiscardLine");
+    public static string DiscardOne => Advice.Line("DiscardOne");
 
     /// <summary>Relics that count for no synergy link: their tags overstate them (owner, 2026-12-02: "the diadem doesn't
     /// scale block it just gives a bit at the turn start"). Only the ones named so far.</summary>
-    public static readonly HashSet<string> NoLinks = ["RELIC.DIAMOND_DIADEM"];
+    public static HashSet<string> NoLinks => Advice.Set("NoLinks");
     /// <summary>The line of a hungry card with too little behind it; null when it has enough, or nothing at all
     /// (then it is <see cref="PickState.Unfed"/>).</summary>
     // Draft number and line, for the owner to approve (owner, 2026-12-01, Compile Driver red as "too late for this
     // card" on floor 35 with Lightning, Frost, Dark and Glass in the deck: "Bad call here. Great card draw option -
     // it's not about damage"). A card that pays per kind of Orb is a strong pick, early or late, once the deck's
     // cards make this many kinds.
-    public const int OrbKindsEnough = 3;
-    public static readonly string[] OrbKinds = ["lightning", "frost", "dark", "glass", "plasma"];
-    public static readonly HashSet<string> PerOrbKind = ["CARD.COMPILE_DRIVER"];
-    public const string OrbKindsLine = "your deck makes {0} kinds of Orb";
+    public static int OrbKindsEnough => Advice.Int("OrbKindsEnough");
+    public static string[] OrbKinds => Advice.Array("OrbKinds");
+    public static HashSet<string> PerOrbKind => Advice.Set("PerOrbKind");
+    public static string OrbKindsLine => Advice.Line("OrbKindsLine");
 
     /// <summary>The line of a card that pays per kind of Orb when the deck makes enough kinds; null otherwise.</summary>
     public static string? KindWords(string id, int kinds) =>
@@ -968,11 +979,11 @@ public static class PickReasons
     // "Capacitor helps orbs more - more orbs"): a card that adds Orb slots is a green pick in an orb deck, counted
     // as FocusCommitted Orb cards. The first two copies are green and later ones yellow (owner, 2026-12-01:
     // "Capactitor is green up to 2 and yellow after that probably - condiitonal").
-    public static readonly HashSet<string> OrbSlots = ["CARD.CAPACITOR"];
-    public const string OrbSlotsLine = "{0} Orb cards in your deck";
-    public const int OrbSlotsCopies = 2;
+    public static HashSet<string> OrbSlots => Advice.Set("OrbSlots");
+    public static string OrbSlotsLine => Advice.Line("OrbSlotsLine");
+    public static int OrbSlotsCopies => Advice.Int("OrbSlotsCopies");
     // Draft line, after the approved "situational, you already have one".
-    public const string OrbSlotsPlentyLine = "situational, you already have {0}";
+    public static string OrbSlotsPlentyLine => Advice.Line("OrbSlotsPlentyLine");
 
     /// <summary>The line of a card that adds Orb slots when the deck holds enough Orb cards and fewer than
     /// <see cref="OrbSlotsCopies"/> copies of it; null otherwise.</summary>
@@ -991,12 +1002,12 @@ public static class PickReasons
     // the deck holds this many Attacks costing 2 or more, this many Claws, or another Uproar.
     public const string Uproar = "CARD.UPROAR";
     public const string Claw = "CARD.CLAW";
-    public const int UproarAct = 2;
-    public const int UproarAttacks = 3;
-    public const int UproarClaws = 2;
-    public const string UproarLine = "only {0} big Attacks in your deck";
-    public const string UproarOne = "only 1 big Attack in your deck";
-    public const string UproarNone = "no big Attacks in your deck";
+    public static int UproarAct => Advice.Int("UproarAct");
+    public static int UproarAttacks => Advice.Int("UproarAttacks");
+    public static int UproarClaws => Advice.Int("UproarClaws");
+    public static string UproarLine => Advice.Line("UproarLine");
+    public static string UproarOne => Advice.Line("UproarOne");
+    public static string UproarNone => Advice.Line("UproarNone");
 
     /// <summary>The line that keeps Uproar from green late in the run; null when it does not apply.</summary>
     public static string? UproarWords(string id, int act, int bigAttacks, int claws, int uproars = 0) =>
@@ -1007,34 +1018,64 @@ public static class PickReasons
     // there's not enough high cost attack cards to warrant it instead." and "X cost cards can play on 0 energy and do
     // 0 damage."): Stampede wants this many Attacks costing 2 or more (X-cost ones do not count), else no mark.
     public const string Stampede = "CARD.STAMPEDE";
-    public const int StampedeCostlyAttacks = 3;
-    public const int StampedeAttackCost = 2;
-    public const string FewCostlyLine = "not enough costly attacks to warrant it";
+    public static int StampedeCostlyAttacks => Advice.Int("StampedeCostlyAttacks");
+    public static int StampedeAttackCost => Advice.Int("StampedeAttackCost");
+    public static string FewCostlyLine => Advice.Line("FewCostlyLine");
 
     /// <summary>Cards that want costly Attacks behind them, and how many.</summary>
-    public static readonly Dictionary<string, int> CostlyNeeds = new() { [Stampede] = StampedeCostlyAttacks };
+    public static Dictionary<string, int> CostlyNeeds => Advice.Counts("costlyNeeds");
 
     /// <summary>The line of a card that wants costly Attacks when the deck holds too few; null when it does not apply.</summary>
     /// <param name="costlyAttacks">Deck Attacks costing 2 or more, X-cost ones left out.</param>
     public static string? CostlyWords(string id, int costlyAttacks) =>
         CostlyNeeds.TryGetValue(id, out int needed) && costlyAttacks < needed ? FewCostlyLine : null;
 
+    // Draft number and lines, approved by the owner together with the rule (2026-12-05, Danse Macabre offered as a first
+    // pick: "I also have 0 cards which cost 2+ energy so it's a dead card right now"; then, on the cut-off of 3: "Yes, use 3").
+    // Danse Macabre ("whenever you play a card that costs 2 or more, gain 4 Block") wants this many cards of any type costing
+    // 2 or more (X-cost ones do not count, and neither does the offered card). Under it the card gets no mark and a line; with
+    // none at all it is never the suggestion either (CardJudge.Barred).
+    public const string DanseMacabre = "CARD.DANSE_MACABRE";
+    public static int CostlyCardCost => Advice.Int("CostlyCardCost");
+    public static string NoCostlyCardsLine => Advice.Line("NoCostlyCardsLine");
+    public static string FewCostlyCardsLine => Advice.Line("FewCostlyCardsLine");
+    public static string OneCostlyCardLine => Advice.Line("OneCostlyCardLine");
+
+    /// <summary>Cards that want costly cards of any type behind them, and how many.</summary>
+    public static Dictionary<string, int> CostlyCardNeeds => Advice.Counts("costlyCardNeeds");
+
+    /// <summary>The line of a card that wants costly cards when the deck holds too few; null when it does not apply.</summary>
+    /// <param name="costlyCards">Deck cards of any type costing <see cref="CostlyCardCost"/> or more, X-cost ones left out.</param>
+    public static string? CostlyCardWords(string id, int costlyCards) =>
+        !CostlyCardNeeds.TryGetValue(id, out int needed) || costlyCards >= needed ? null :
+        costlyCards == 0 ? NoCostlyCardsLine : costlyCards == 1 ? OneCostlyCardLine : string.Format(FewCostlyCardsLine, costlyCards);
+
     /// <summary>Relics that make something once, as a fight starts, and so are not a source of it (owner,
     /// 2026-12-01, on Cracked Core and Voltaic: "it's 1 lightning at the start and that's it. It's not a source of
     /// lightning").</summary>
-    public static readonly HashSet<string> StartOnly = ["RELIC.CRACKED_CORE"];
+    public static HashSet<string> StartOnly => Advice.Set("StartOnly");
 
     // Approved (owner, 2026-12-01: "OK with the block text"), after Charge Battery went unmarked on floor 30 under
     // "Nothing identified your deck strongly needs." ("Incomplete - sufficient block too").
     // SlowLine is a draft, for the owner to approve.
-    public const string EnoughBlockLine = "{0} Block cards in your deck already";
-    public const string HurtLine = "{0} damage taken in your last 3 fights, winners take {1}";
-    public const string SlowLine = "{0} turns in your last 3 fights, winners take {1}";
+    public static string EnoughBlockLine => Advice.Line("EnoughBlockLine");
+    public static string HurtLine => Advice.Line("HurtLine");
+    public static string SlowLine => Advice.Line("SlowLine");
 
-    /// <summary>The line of an unmarked Block card when the deck needs no more Block; null for any other card.</summary>
+    /// <summary>The line of an unmarked Block card when the deck needs no more Block; null for any other card, and
+    /// null while the deck holds fewer Block cards than <see cref="SolveLists.BlockCardsTarget"/>: a card whose own
+    /// Block fills no need (Cho Chorus, Cho Ki without Stretch) is unmarked for that reason, not because 4 Defends
+    /// are enough (owner, 2026-12-05).</summary>
     /// <param name="blockCards">Deck cards that gain Block (<see cref="SolveLists.CountsAsBlock"/>).</param>
-    public static string? EnoughBlockWords(bool gainsBlock, IReadOnlyList<string> needs, int blockCards) =>
-        gainsBlock && !needs.Any(SolveLists.BlockNeed) ? string.Format(EnoughBlockLine, blockCards) : null;
+    /// <param name="act">The act the card is offered in: nothing is said before <see cref="EnoughBlockFromAct"/>.</param>
+    public static string? EnoughBlockWords(bool gainsBlock, IReadOnlyList<string> needs, int blockCards, int act) =>
+        act >= EnoughBlockFromAct && gainsBlock && !needs.Any(SolveLists.BlockNeed) && blockCards >= SolveLists.BlockCardsTarget
+            ? string.Format(EnoughBlockLine, blockCards) : null;
+
+    /// <summary>The first act the "enough Block" line is said in (owner, 2026-12-05: "Yes, drop it" for Act 1). Strong
+    /// winning runs of the past two months took a Block card the rules called enough as often as one they said
+    /// nothing about in Act 1 (33 in 100 both, 55 and 30 offers), and half as often in Act 3 (15 against 30).</summary>
+    public static int EnoughBlockFromAct => Advice.Int("EnoughBlockFromAct");
 
     /// <summary>The words of a need: its fixed line, or the damage line with its numbers; null for one with no line.</summary>
     public static string? SolveWords(string need) =>
@@ -1047,24 +1088,14 @@ public static class PickReasons
         makers == 1 ? h.One : string.Format(h.Many, makers);
     /// <summary>Cards that cost the player Focus: no mark in an orb deck (<see cref="Synergy.OrbBuild"/>; owner,
     /// 2026-12-01: "Hyperbeam counters my orb build because it makes me lose focus"). Only the ones named so far.</summary>
-    public static readonly HashSet<string> FocusLosers = ["CARD.HYPERBEAM"];
+    public static HashSet<string> FocusLosers => Advice.Set("FocusLosers");
     /// <summary>Cards the game marks GainsBlock whose Block goes to another player, not to you (their OnPlay gains
     /// Block on cardPlay.Target, TargetType.AnyAlly): no mark, since they add nothing to your deck's Block or links
     /// (owner, 2026-12-02, on Demonic Shield marked for Defend and few added Block: "Entirely wrong").</summary>
-    public static readonly HashSet<string> AllyBlock = ["CARD.DEMONIC_SHIELD", "CARD.LIFT", "CARD.CONSTELLATION"];
+    public static HashSet<string> AllyBlock => Advice.Set("AllyBlock");
     /// <summary>Cards the owner called situational for their play condition. Only the ones named so far.</summary>
-    public static readonly HashSet<string> Situational = ["CARD.RESTLESSNESS"];
-    private static readonly Dictionary<string, string> Solve = new()
-    {
-        ["damage"] = "strong pick for damage scaling",
-        ["block"] = "strong pick for Block scaling",
-        ["draw"] = "strong pick for card draw",
-        ["stars"] = "strong pick for Stars",
-        [SolveLists.Multi] = "strong pick against multiple enemies",
-        [SolveLists.Attack] = "strong pick for early damage",
-        [SolveLists.PlainBlock] = "your deck has few added Block cards",
-        [SolveLists.FewBlock] = "your deck is short on Block cards",
-    };
+    public static HashSet<string> Situational => Advice.Set("Situational");
+    private static Dictionary<string, string> Solve => Advice.CardLines("Solve");
 
     /// <summary>The deck's cards and relics an item links with: what feeds it first, then what it feeds.</summary>
     public static IReadOnlyList<string> With(Synergy? links) => links == null
@@ -1073,25 +1104,25 @@ public static class PickReasons
 
     // Draft number, for the owner to approve: a card whose only reason is a pairing loses its mark once the deck
     // already holds this many cards that give what the pairing rests on.
-    public const int EnoughSources = 2;
+    public static int EnoughSources => Advice.Int("EnoughSources");
 
     // Draft number, for the owner to approve: a card that depends on a resource is only barely fed while fewer than
     // this many deck cards or relics make it (and at least one does).
-    public const int FedSources = 2;
+    public static int FedSources => Advice.Int("FedSources");
 
     // Owner, 2026-12-02: a card that needs nothing itself, but whose makes are used by fewer than this many cards
     // the player owns, is speculative (Calcify, whose only Osty attack to pay off is Unleash). Only the exact case of 1
     // user is marked; 0 users keeps the existing path.
-    public const int UsersEnough = 2;
+    public static int UsersEnough => Advice.Int("UsersEnough");
 
     // Draft number, for the owner to approve: Vulnerable, with a card that pays it off held, is only enough from this
     // many supplying deck cards (owner: Bash and one Tremble with Colossus held is not yet enough).
-    public const int VulnerableEnoughWithPayoff = 3;
+    public static int VulnerableEnoughWithPayoff => Advice.Int("VulnerableEnoughWithPayoff");
     public const string VulnerableTag = "power:Vulnerable";
 
     // Draft number, for the owner to approve: a resource that this many deck cards need is a plan the deck is built
     // around, so more of it is never "enough" and an Attack that feeds it is exempt from the damage-solved rule.
-    public const int PlanPayoffs = 2;
+    public static int PlanPayoffs => Advice.Int("PlanPayoffs");
 
     /// <summary>
     /// True when a pairing is no reason any more: every link behind its pairings is already given by
@@ -1172,9 +1203,15 @@ public static class PickReasons
     /// <param name="copies">How many copies of it the deck holds, for the Rule D line.</param>
     /// <param name="stackingLine">The line of a card that stacks a permanent scaling Power (<see cref="StackingScalers"/>):
     /// green whatever the copy count or Block surplus says, a pairing green keeps its own line.</param>
+    /// <param name="chorusShort">The <see cref="ChorusShortLine"/> text when the card's only pairing is Cho Chorus (held) and
+    /// the deck would hold too few Wah/Ki cards for it after the pick; null otherwise.</param>
+    /// <param name="feedersNeeded">Feeding cards a pairing green needs, for a card with its own bar
+    /// (<see cref="ChorusFeeders"/>); -1 for <see cref="FeedersNeeded"/>.</param>
     /// <param name="copyCap">The verdict of a card capped by copies held (<see cref="CopyCap"/>); returned as it is.</param>
     /// <param name="littleDraw">The line of a card that wants draw when the deck has too little (<see cref="DrawWords"/>): yellow,
     /// over any green.</param>
+    /// <param name="fewCostlyCards">The line of a card that wants costly cards of any type when the deck holds too few
+    /// (<see cref="CostlyCardWords"/>): no mark, over any green.</param>
     /// <param name="enough">The deck has enough of what its pairings rest on (<see cref="Enough"/>): a card whose only
     /// reason is a pairing then gets no mark. A need it fills keeps its mark.</param>
     public static CardReasons Judge(string name, IReadOnlyList<string> with, IReadOnlyList<string> needs,
@@ -1189,12 +1226,15 @@ public static class PickReasons
         string? summonEnergy = null, int feederCards = -1, int deckSize = 0, bool otherScaling = false,
         bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
         string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0,
-        string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null)
+        string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null, int feedersNeeded = -1, string? chorusShort = null,
+        string? arrowShare = null, string? fewCostlyCards = null)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
+        // Too few costly cards of any type for Danse Macabre (<see cref="CostlyCardWords"/>): a line and no mark, over any green.
+        if (fewCostlyCards != null && !manyCopies) return new(name, [], [], PickState.FewCostly, fewCostlyCards);
         // Too little exhaust for Pact's End: a line and no mark, over any green (the same state as too few costly Attacks).
-        if (fewCostly != null && !manyCopies && (fewCostly is FewExhaustLine or FewStrikesLine or FewCheapAttacksLine or FewCheapForCostLine ||
+        if (fewCostly != null && !manyCopies && (fewCostly == FewExhaustLine || fewCostly == FewStrikesLine || fewCostly == FewCheapAttacksLine || fewCostly == FewCheapForCostLine ||
             fewCostly.StartsWith("can eat ", StringComparison.Ordinal))) return new(name, [], [], PickState.FewCostly, fewCostly);
         // Rupture held: a line over any mark, and none from the second copy on (draft rule at <see cref="RuptureCap"/>).
         if (copyCap != null) return copyCap;
@@ -1227,6 +1267,12 @@ public static class PickReasons
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
             forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons, energy,
             energyStrong, users, feedsPayoffs);
+        // Owner-approved 2026-12-03 (Ki Chant offered, Cho Chorus held with 2 Wah/Ki cards; owner: "It does synergize but I
+        // think leaving this damage on the table for the deck I have to take draw I can't use is bad."). Data: Fool v0.113+
+        // runs that ended holding Cho Chorus won 0% with 0-2 Wah/Ki cards (5 runs), 29% with 3-4 (7), 65% with 5+ (20).
+        // A card whose only green is Cho Chorus is yellow until the deck holds enough feeders; it outranks feedsPayoffs.
+        if (chorusShort != null && !manyCopies && marked.State == PickState.PaysOff)
+            return new(name, [], [], PickState.FewFeeders, chorusShort);
         // Rule B outranks Rule A: in a Doom deck a pairing green from another damage-scaling plan is yellow.
         if (otherScaling && !manyCopies && (marked.State == PickState.PaysOff || marked is { State: PickState.Need, With.Count: > 0 }))
             return new(name, [], [], PickState.OtherScaling, OtherScalingLine);
@@ -1234,13 +1280,21 @@ public static class PickReasons
         // Draft rule, for the owner to approve (owner, 2026-12-02, Inferno with Rupture+ and Tear Asunder held: "With tear
         // asunder in my deck inferno is a great scaling option. I also have a breakthrough already to make it work and a
         // rupture."): a card that feeds a payoff already in the deck keeps its pairing green however few cards feed it.
-        if (marked.State == PickState.PaysOff && feederCards >= 1 && feederCards < FeedersNeeded(deckSize) && feedsPayoffs < 1)
+        // Cho Chorus asks for ChorusFeeders (feedersNeeded) instead of the general count.
+        int needed = feedersNeeded >= 0 ? feedersNeeded : FeedersNeeded(deckSize);
+        if (marked.State == PickState.PaysOff && feederCards >= 1 && feederCards < needed && feedsPayoffs < 1)
             return feederCards == 1 ? new(name, [], [], PickState.BarelyFed, BarelyFedLine)
                 : new(name, [], [], PickState.FewFeeders, string.Format(FewFeedersLine, feederCards, deckSize));
         marked = Lift(marked);
+        // A Shoot card sharing the deck's one Arrow is yellow over green and no mark (see <see cref="ShareArrowLine"/>);
+        // too late, covered and a third copy stay as they are.
+        if (arrowShare != null && !manyCopies && (marked.Green || marked.State == PickState.Plain))
+            return new(name, [], [], PickState.BarelyFed, arrowShare);
         // In act 3 a card nothing feeds is too late, not a maybe (owner, 2026-12-01, Iteration yellow on floor 39:
         // "Nothing in your deck feeds it is a signal in act 3 we probably don't want it this late").
-        if (marked.State == PickState.Unfed && act >= UnfedLateAct) marked = new(name, [], [], PickState.TooLate);
+        // It still says why (owner, 2026-12-05, Shroud with no Doom in the deck: "1000% not too late for shrowd. I'm not
+        // playing doom."; wording approved the same day).
+        if (marked.State == PickState.Unfed && act >= UnfedLateAct) marked = new(name, [], [], PickState.TooLate, UnfedLateLine);
         // A card that wants costly Attacks says the deck has too few instead of too late or no mark; no mark either way.
         if (fewCostly != null && !manyCopies && marked.State is PickState.Plain or PickState.TooLate && !marked.Green)
             return new(name, [], [], PickState.FewCostly, fewCostly);
@@ -1357,7 +1411,7 @@ public static class PickReasons
 
     // Draft number, for the owner to approve (owner, 2026-12-01: "another abrasive is good since I have lots of draw
     // and discard for sly (effectively free power)"): "lots" is this many deck cards that discard.
-    public const int SlyFedSources = 3;
+    public static int SlyFedSources => Advice.Int("SlyFedSources");
 
     /// <summary>A Sly Power the deck can discard freely: a second copy is still a candidate.</summary>
     /// <param name="fed">How many owned cards and relics make what it depends on (<see cref="Synergy.Feeders"/>).</param>
@@ -1375,20 +1429,19 @@ public static class PickReasons
 
     // Draft number, for the owner to approve: from this floor of the run (counted across acts) a Common is late.
     // The owner called Predator late on floor 29 and took Backflip as a fair pick on floor 19.
-    public const int LateFloor = 25;
+    public static int LateFloor => Advice.Int("LateFloor");
 
     /// <summary>A Common offered on or after <see cref="LateFloor"/>.</summary>
     public static bool LateCommon(bool common, int floor) => common && floor >= LateFloor;
 
     // Draft number, for the owner to approve: with this many copies in the deck, another copy gets no mark.
-    public const int CopiesPlenty = 2;
+    public static int CopiesPlenty => Advice.Int("CopiesPlenty");
 
     /// <summary>Cards whose Power stacks its amount (PowerStackType.Counter) and keeps paying out every turn, so each copy
     /// adds more: from the game code (2026-12-02), the three that apply PlatingPower (Block at the end of each turn).
     /// Not Strength makers (they keep the multi-hit rules) and not the other Counter Powers, which pay per event or
     /// once (Noxious Fumes, Juggernaut, Feel No Pain, Demon Form...).</summary>
-    public static readonly HashSet<string> StackingScalers =
-        ["CARD.STONE_ARMOR", "CARD.ETERNAL_ARMOR", "CARD.NEUTRON_AEGIS", HiddenRoots];
+    public static HashSet<string> StackingScalers => Advice.Set("StackingScalers");
 
     /// <summary>HiddenRootsPower is a Counter that applies its amount of Stretch every turn, so each copy adds more
     /// (owner, 2026-12-02, second Hidden Roots offered unmarked: "Hidden roots is great block scaling").</summary>
@@ -1407,20 +1460,20 @@ public static class PickReasons
     // good block cards. I have damage solved through rupture and tear asunder with supporting ways to self damage to scale them.
     // Right now if it's not energy or draw, I'm not interested. All card picks need to be framed in this way - we need to solve
     // for incoming damage mitigation and damage going out."): when Block and damage are both solved (CardJudge.Solved), an offer
-    // that adds energy or draw is green, anything else gets no mark. The Gambit and Pillage keep their yellow cap.
+    // that adds energy or draw is green, anything else gets no mark. Pillage keeps its yellow cap.
     // Block is solved with Barricade held and no Block need open (the brief also allowed 2 or more real-scaling Block Powers, but
     // that made the same deck solved before Barricade was picked, hiding the Barricade pick the owner called easy). Damage is
     // solved as SolveLists.DamageSolved reads it (unchanged: it already holds for that deck).
-    public const string SolvedEnergyLine = "block and damage are covered, this adds energy";
-    public const string SolvedDrawLine = "block and damage are covered, this adds draw";
-    public const string SolvedBothLine = "block and damage are covered, this adds energy and draw";
-    public const string SolvedOnlyLine = "block and damage are covered; only energy or draw helps now";
+    public static string SolvedEnergyLine => Advice.Line("SolvedEnergyLine");
+    public static string SolvedDrawLine => Advice.Line("SolvedDrawLine");
+    public static string SolvedBothLine => Advice.Line("SolvedBothLine");
+    public static string SolvedOnlyLine => Advice.Line("SolvedOnlyLine");
     // Bar of 8 set by the owner (2026-12-02: "8 or so 1 energy or less cards I'd say"); line is a draft for the owner to approve (owner, 2026-12-02, Rage offered with Body Slam and Barricade+ held: "I can't
     // play enough attacks to make rage worth it here."): Rage pays out for each Attack played in a turn, so it wants this many
     // non-Basic Attacks costing 1 or less (X-cost counts as 0); fewer gives a line and no mark, even over a pairing green.
     public const string Rage = "CARD.RAGE";
-    public const int RageCheapAttacks = 8;
-    public const string FewCheapAttacksLine = "not enough cheap attacks to play several a turn";
+    public static int RageCheapAttacks => Advice.Int("RageCheapAttacks");
+    public static string FewCheapAttacksLine => Advice.Line("FewCheapAttacksLine");
     /// <summary>The line of Rage when the deck holds too few cheap non-Basic Attacks; null when it does not apply.</summary>
     public static string? RageWords(string id, int cheapAttacks) =>
         id == Rage && cheapAttacks < RageCheapAttacks ? FewCheapAttacksLine : null;
@@ -1430,11 +1483,11 @@ public static class PickReasons
     // guess I mean 1 energy attacks assuming yo don't have extra energy to play something more costly with it." The bar
     // (Rage's 8) and the line are drafts for the owner to approve.
     public const string ExpectAFight = "CARD.EXPECT_A_FIGHT";
-    public const int ExpectCheapAttacks = RageCheapAttacks;
-    public const int ExpectCost = 3;
+    public static int ExpectCheapAttacks => RageCheapAttacks;
+    public static int ExpectCost => Advice.Int("ExpectCost");
     /// <summary>Energy left on the turn Expect a Fight is played: each point lets an Attack costing 1 more count.</summary>
     public static int ExpectSpare(double energyPerTurn) => Math.Max(0, (int)Math.Floor(energyPerTurn) - ExpectCost);
-    public const string FewCheapForCostLine = "not enough 1-energy attacks to make it worth 3 energy";
+    public static string FewCheapForCostLine => Advice.Line("FewCheapForCostLine");
     /// <summary>The line of Expect a Fight when the deck holds too few non-Basic Attacks it makes playable; null when it does not apply.</summary>
     public static string? ExpectWords(string id, int cheapAttacks) =>
         id == ExpectAFight && cheapAttacks < ExpectCheapAttacks ? FewCheapForCostLine : null;
@@ -1442,9 +1495,9 @@ public static class PickReasons
     // doesn't 'use' anything but it can consume my body slam and tear asunder which would actually harm my deck. Thrash wants to eat
     // non-scaling attacks to buff itself but it can eat your good cards in the wrong deck like this."): Thrash exhausts a random Attack
     // from the hand after it hits (CombatCardSelection.NextItem over the hand's Attacks, Thrash.cs), so with any scaling Attack in
-    // the deck (a synergy payoff, or on the solves.json damage list) it gets a line naming them and no mark, over a pairing green.
+    // the deck (a synergy payoff, or on the advice file's solves damage list) it gets a line naming them and no mark, over a pairing green.
     public const string Thrash = "CARD.THRASH";
-    public const string CanEatLine = "can eat {0}";
+    public static string CanEatLine => Advice.Line("CanEatLine");
     /// <summary>The line of Thrash when the deck holds scaling Attacks it could exhaust; null when it does not apply.</summary>
     public static string? ThrashWords(string id, IReadOnlyList<string> scalingAttacks) =>
         id == Thrash && scalingAttacks.Count > 0 ? string.Format(CanEatLine, string.Join(", ", scalingAttacks)) : null;
@@ -1452,25 +1505,61 @@ public static class PickReasons
     // read good or bad and it's yellow. I'd say no more than 2 of these in your deck. It should flag that we already have one for
     // scaling."): with 1 Rupture held it is yellow and says so; with 2 or more it gets no mark.
     public const string Rupture = "CARD.RUPTURE";
-    public const int RuptureCap = 2;
-    public const string HaveOneLine = "you already have one for scaling";
-    public const string HaveCapLine = "you already have 2, more won't add much";
+    public static int RuptureCap => Advice.Int("RuptureCap");
+    public static string HaveOneLine => Advice.Line("HaveOneLine");
+    public static string HaveCapLine => Advice.Line("HaveCapLine");
     /// <summary>Rupture's held-copy verdict, over any green or other yellow; null when it does not apply.</summary>
     public static CardReasons? CopyCap(string name, string id, int copies) =>
         id != Rupture || copies < 1 ? null :
         copies >= RuptureCap ? new(name, [], [], PickState.FewCostly, HaveCapLine) :
         new(name, [], [], PickState.AlwaysGood, HaveOneLine);
+    // Hand of Greed is too late from act 3, not before: an act 2 too-late verdict becomes no mark (owner, 2026-12-05:
+    // "Hand of greed should say it's too late at act 3 for sure, not so much before.").
+    public const string HandOfGreed = "CARD.HAND_OF_GREED";
+    public static int GreedLateAct => Advice.Int("GreedLateAct");
+    /// <summary>A card that gains Block, gains energy or draws is never called speculative ("nothing in your deck uses it yet"):
+    /// it needs no partner (owner, 2026-12-05, on Delay: "wtf do we mean here for delay. It's block and energy").</summary>
+    public static CardReasons OwnJob(bool ownJob, CardReasons found) =>
+        ownJob && found.State == PickState.Speculative ? new(found.Name, [], []) : found;
+    /// <summary>The last act the "situational, you already have one" warning shows in, and the last act a pairing alone marks
+    /// an Attack green. Owner, 2026-12-06, on what strong winning runs took on 984 reward screens: from act 2 a card already
+    /// held is taken more often than a new one (25 to 38 in 100 against 11 to 21), and an Attack is taken 12 in 100 in act 2
+    /// and 5 in act 3 whatever it pairs with ("All sound good").</summary>
+    public static int SecondCopyWarnUntilAct => Advice.Int("SecondCopyWarnUntilAct");
+    public static int PairingDamageUntilAct => Advice.Int("PairingDamageUntilAct");
+    /// <summary>After those acts: a second-copy warning becomes no mark, and so does a pairing green on an Attack that
+    /// neither gains Block, gains energy nor draws. A multi-hit Attack with a Strength maker held keeps its green (owner's
+    /// earlier ruling: multi-hit is a Strength payoff).</summary>
+    /// <param name="allEnemyOnly">An Attack that hits all enemies, is not multi-hit, and neither gains Block, gains energy nor
+    /// draws. From <see cref="AllEnemyLateAct"/> it is too late whatever else the rules found, and is outlined red
+    /// (<see cref="LateAllEnemy"/>); from <see cref="AllEnemyIffyAct"/> the all-enemy need alone no longer marks it.</param>
+    public static CardReasons LateActs(int act, bool attackOnly, bool allEnemyOnly, CardReasons found) =>
+        allEnemyOnly && act >= AllEnemyLateAct ? new(found.Name, [], [SolveLists.Multi], PickState.TooLate)
+        : (found.State == PickState.SecondCopy && act > SecondCopyWarnUntilAct) ||
+          (found.State == PickState.PaysOff && attackOnly && act > PairingDamageUntilAct) ||
+          (allEnemyOnly && act >= AllEnemyIffyAct && found.State == PickState.Need && found.With.Count == 0 &&
+           found.Solves.All(s => s == SolveLists.Multi))
+            ? new(found.Name, [], []) : found;
+    /// <summary>Owner, 2026-12-06: "Red can also be for multi attacks (that aren't multi hits) in act 3 with iffy in act 2 for
+    /// example as I think the data backs that too." Winning runs took a card marked for the all-enemy need 8 of 107 times in
+    /// act 2 and 2 of 58 in act 3; an unmarked all-enemy card 18 and 6 in 100.</summary>
+    public static int AllEnemyIffyAct => Advice.Int("AllEnemyIffyAct");
+    public static int AllEnemyLateAct => Advice.Int("AllEnemyLateAct");
+    /// <summary>The too-late verdict <see cref="LateActs"/> gives an all-enemy Attack: one of the two things outlined red.</summary>
+    public static bool LateAllEnemy(CardReasons found) => found.State == PickState.TooLate && found.Solves.Contains(SolveLists.Multi);
+    public static CardReasons NotLateYet(string id, int act, CardReasons found) =>
+        id == HandOfGreed && act < GreedLateAct && found.State == PickState.TooLate ? new(found.Name, [], []) : found;
     // Draft rule and line, for the owner to approve (owner, 2026-12-02, act 3 with Body Slam, Barricade and Unmovable held: "Iron
     // wave too weak for past act 1 I think."): from act 2 Iron Wave gets no mark and says so, over any pairing green.
     public const string IronWave = "CARD.IRON_WAVE";
-    public const int WeakLateAct = 2;
-    public const string WeakLateLine = "too weak after act 1";
+    public static int WeakLateAct => Advice.Int("WeakLateAct");
+    public static string WeakLateLine => Advice.Line("WeakLateLine");
     public static CardReasons? WeakLate(string name, string id, int act) =>
         id == IronWave && act >= WeakLateAct ? new(name, [], [], PickState.FewCostly, WeakLateLine) : null;
     // Draft rule and line, for the owner to approve (owner, 2026-12-02, Inflame+ offered with Rupture held: "Inflame not needed
     // since I have a forever scaling option via rupture - yellow here I think."): Inflame is yellow with Rupture in the deck.
     public const string Inflame = "CARD.INFLAME";
-    public const string AlreadyScalesLine = "you already scale with Rupture";
+    public static string AlreadyScalesLine => Advice.Line("AlreadyScalesLine");
     public static CardReasons? AlreadyScales(string name, string id, bool ruptureHeld) =>
         id == Inflame && ruptureHeld ? new(name, [], [], PickState.AlwaysGood, AlreadyScalesLine) : null;
     // Draft rule, for the owner to approve; lines owner approved 2026-12-03 (owner, 2026-12-02: "the body slam popped when I only had 1 block card
@@ -1478,16 +1567,17 @@ public static class PickReasons
     // past the starters that gains Block or keeps adding it (Shrug It Off, Stone Armor), every copy counted. With 1 Body
     // Slam is yellow, with none it gets no mark.
     public const string BodySlam = "CARD.BODY_SLAM";
-    public const int GoodBlockNeeded = 2;
-    public const string OneGoodBlockLine = "only 1 good Block card in your deck", NoGoodBlockLine = "no good Block cards in your deck yet";
+    public static int GoodBlockNeeded => Advice.Int("GoodBlockNeeded");
+    public static string OneGoodBlockLine => Advice.Line("OneGoodBlockLine");
+    public static string NoGoodBlockLine => Advice.Line("NoGoodBlockLine");
     public static CardReasons? FewGoodBlock(string name, string id, int goodBlock) =>
         id != BodySlam || goodBlock >= GoodBlockNeeded ? null
         : goodBlock == 1 ? new(name, [], [], PickState.AlwaysGood, OneGoodBlockLine)
         : new(name, [], [], PickState.FewCostly, NoGoodBlockLine);
     public const string BlockScalingKey = "block scaling";
     public const string Hellraiser = "CARD.HELLRAISER", StrikeKey = "Strike cards";
-    public const int HellraiserStrikes = 4;
-    public const string FewStrikesLine = "not enough non-Basic Strikes to make it worth it";
+    public static int HellraiserStrikes => Advice.Int("HellraiserStrikes");
+    public static string FewStrikesLine => Advice.Line("FewStrikesLine");
     /// <summary>The line of Hellraiser when the deck holds too few non-Basic Strike cards; null when it does not apply.</summary>
     public static string? StrikeWords(string id, int nonBasicStrikes) =>
         id == Hellraiser && nonBasicStrikes < HellraiserStrikes ? FewStrikesLine : null;
@@ -1495,26 +1585,26 @@ public static class PickReasons
     // Draft rule, line and bar of 3, for the owner to approve (owner, 2026-12-02: "Pyre is alright here but not better than
     // barricade for the current deck setup. Pyre also wants draw which I don't really have right now."): Pyre's energy needs
     // cards to spend it on, so with fewer than this many draw cards it is yellow, over any green. A draw card is one with the
-    // game's Cards var (the CardsVar its CardPileCmd.Draw reads) or on the solves.json draw list (Powers that draw).
+    // game's Cards var (the CardsVar its CardPileCmd.Draw reads) or on the advice file's solves draw list (Powers that draw).
     public const string Pyre = "CARD.PYRE";
-    public const int DrawCardsNeeded = 3;
-    public const string LittleDrawLine = "wants draw, and your deck has little";
+    public static int DrawCardsNeeded => Advice.Int("DrawCardsNeeded");
+    public static string LittleDrawLine => Advice.Line("LittleDrawLine");
     /// <summary>The line of a card that wants draw when the deck has too little; null when it does not apply.</summary>
     public static string? DrawWords(string id, int drawCards) =>
         id == Pyre && drawCards < DrawCardsNeeded ? LittleDrawLine : null;
 
     // Draft wording, for the owner to approve.
-    public const string StackingLine = "Plating stacks, each copy adds more Block every turn";
+    public static string StackingLine => Advice.Line("StackingLine");
 
     /// <summary>Draft, for the owner to approve.</summary>
-    public const string StretchStackingLine = "Stretch stacks, each copy adds more every turn";
+    public static string StretchStackingLine => Advice.Line("StretchStackingLine");
 
     /// <summary>The relic that pays out for an Attack, a Skill and a Power played in one turn.</summary>
     public const string RainbowRing = "RELIC.RAINBOW_RING";
 
     // Draft number, for the owner to approve (owner, 2026-12-01: the ring wants "low energy powers to go with your
     // low energy attacks and skills"): a Power pairs with the ring when it costs this much or less.
-    public const int RingPowerCost = 1;
+    public static int RingPowerCost => Advice.Int("RingPowerCost");
 
     /// <summary>The pairings with Rainbow Ring put right: the Strength it gives pairs with nothing, and the ring
     /// pairs only with a Power cheap enough to play beside an Attack and a Skill.</summary>
@@ -1535,7 +1625,7 @@ public static class PickReasons
 
     // Draft number, for the owner to approve (owner, 2026-12-01, Outbreak at 3 energy: "synergizes very well with
     // poison and master planner"): a Skill pairs with Master Planner when it costs this much or more.
-    public const int PlannerSkillCost = 2;
+    public static int PlannerSkillCost => Advice.Int("PlannerSkillCost");
 
     /// <summary>The pairings with Master Planner added: a costly Skill pairs with it, named first.</summary>
     /// <param name="planner">Master Planner's name as the pairings show it; null when the deck doesn't hold it.</param>
@@ -1564,7 +1654,7 @@ public static class PickReasons
 
     private static int GreenRank(PickState state) => state switch
     {
-        PickState.Strong or PickState.ThinStrong => 0,
+        PickState.Strong or PickState.ThinStrong or PickState.Data => 0,
         PickState.Need => 1,
         _ => 2,
     };
@@ -1584,6 +1674,7 @@ public static class PickReasons
     {
         List<CardReasons> cards = offered.ToList();
         List<string> lines = cards.Where(c => c.State == PickState.Strong).Select(c => Line(c.Name, c.Detail ?? ""))
+            .Concat(cards.Where(c => c.State == PickState.Data && c.Detail != null).Select(c => Line(c.Name, c.Detail!)))
             .Concat(cards.Where(c => c.Green && c.Count > 0).OrderByDescending(c => c.Count).Select(Line))
             .Concat(cards.Where(c => c.State == PickState.ThinStrong).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Speculative).Select(c => Line(c.Name, SpeculativeLine)))
@@ -1604,13 +1695,21 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.Gamble).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.AlwaysGood).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.Thin).Select(c => Line(c.Name, c.Detail ?? "")))
-            .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, TooLateLine)))
+            .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, c.Detail ?? TooLateLine)))
             .Concat(cards.Where(c => c.State == PickState.FewCostly).Select(c => Line(c.Name, c.Detail ?? FewCostlyLine)))
             .ToList();
         // Block the deck has enough of is said under whatever else there is to say, "nothing" included.
         List<string> block = cards.Where(c => c.State == PickState.EnoughBlock).Select(c => Line(c.Name, c.Detail ?? "")).ToList();
         if (block.Count > 0) return string.Join("\n", [.. lines.Count == 0 ? [Nothing] : lines, .. block]);
         return lines.Count == 0 ? Nothing : string.Join("\n", lines);
+    }
+
+    /// <summary>The words after the card's name in its tip line; null when it has no line.</summary>
+    public static string? LineText(CardReasons card)
+    {
+        string prefix = Line(card.Name, "");
+        string words = Words([card]);
+        return words.StartsWith(prefix, StringComparison.Ordinal) && !words.Contains('\n') ? words[prefix.Length..] : null;
     }
 
     private static string Line(CardReasons card)

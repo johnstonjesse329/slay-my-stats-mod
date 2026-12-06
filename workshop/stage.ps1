@@ -3,7 +3,7 @@
 #   .\workshop\stage.ps1 -Uploads On     subscribers upload to prod as soon as the mod loads
 #   .\workshop\stage.ps1 -Uploads Off    subscribers turn uploads on themselves (see the Workshop description)
 #
-# The .dll carries the day's stats snapshot (bundle\, downloaded from prod).
+# The .dll carries the day's stats snapshot and pick model (bundle\, downloaded from prod).
 # content\ gets the release .dll, the manifest and a SlayMyStats.config.json pointing at prod only (gamma stays
 # yours, through install.ps1). A player's own %APPDATA%\SlayTheSpire2\SlayMyStats\config.json overrides it, and
 # survives updates; this one doesn't, since Steam replaces the mod's folder each time.
@@ -60,6 +60,12 @@ if ($json.synergy) {
     $synergy = $http.GetByteArrayAsync([Uri]::new([Uri]$statsUrl, [string]$json.synergy)).GetAwaiter().GetResult()
     [IO.File]::WriteAllBytes((Join-Path $bundle "synergy.json"), $synergy)
 }
+# The pick model beside it (picks.json.gz); a release is staged only with one this mod reads.
+$picks = $http.GetByteArrayAsync([Uri]::new([Uri]$statsUrl, "picks.json.gz")).GetAwaiter().GetResult()
+$picksJson = [IO.StreamReader]::new([IO.Compression.GZipStream]::new([IO.MemoryStream]::new($picks),
+    [IO.Compression.CompressionMode]::Decompress)).ReadToEnd() | ConvertFrom-Json
+if ($picksJson.v -ne 1) { throw "The pick model isn't one this mod reads." }
+[IO.File]::WriteAllBytes((Join-Path $bundle "picks.json.gz"), $picks)
 
 dotnet build "$repo\SlayMyStats.csproj" -c ExportRelease
 if ($LASTEXITCODE -ne 0) { throw "Build failed; nothing was staged." }

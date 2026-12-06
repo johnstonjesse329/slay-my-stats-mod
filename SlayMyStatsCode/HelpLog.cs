@@ -12,7 +12,10 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 ///
 /// A card entry (kind "card" for a card reward, "shop", "grid" for a choose-cards screen) is
 /// { kind, floor, options: [id or { id, upgrade, mark }], skip, taken: [id] }. "skip" is there only on a reward
-/// when skipping was the suggestion. "taken" is the card taken (["SKIP"] on a reward when none was), or every
+/// when a 3-bar Skip was the suggestion. "call" is there on a reward when a suggestion showed (one card or Skip,
+/// with 1 to 3 confidence bars): { model: when the pick model file was built (epoch seconds), pick: index into
+/// options (-1 = Skip), bars: 1 to 3, conf: the confidence behind the bars, take: the model's take chance per option,
+/// skip: its skip chance, margin: how far skip had to beat the best card for a 1-2 bar Skip }, numbers to 3 decimals, kept so the confidence tiers can be tuned later. "taken" is the card taken (["SKIP"] on a reward when none was), or every
 /// offered card the deck gained on a shop or grid screen (maybe none). The game says nothing about what was taken,
 /// so it is worked out from the deck: each entry keeps how many of every offered card the deck held when it was
 /// made ("_had"), and the next screen of cards asked about, or the next map node entered, compares that with the
@@ -28,7 +31,9 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 ///
 /// One entry per kind, floor and exact list of offered cards (asking again on the same cards adds nothing, a
 /// reroll or a shop purchase changes the list and so adds one); one map entry per floor and act. At most
-/// <see cref="MaxEntries"/> in a run. No Godot or game code, so the probe can link it.
+/// <see cref="MaxEntries"/> in a run. Every entry carries "rules": the advice file the suggestions were read from
+/// (<see cref="Advice.Rules"/>: <c>advice.&lt;hash&gt;.json</c> for a downloaded one, <c>built-in.&lt;rev&gt;</c>); it
+/// is no part of what makes an entry the same as another. No Godot or game code, so the probe can link it.
 /// </summary>
 public static class HelpLog
 {
@@ -79,8 +84,9 @@ public static class HelpLog
     /// <param name="kind">"card", "shop" or "grid".</param>
     /// <param name="skip">Skipping was the suggestion; kept for "card" only.</param>
     /// <param name="deckCount">How many of a card the deck holds now.</param>
+    /// <param name="call">The suggestion that showed, recorded as "call"; kept for "card" only.</param>
     public static bool Card(string kind, int floor, IReadOnlyList<HelpOption> options, bool skip,
-        Func<string, int> deckCount)
+        Func<string, int> deckCount, Suggestion? call = null)
     {
         if (Entries.Count >= MaxEntries) return false;
         List<HelpOption> shown = options.Take(MaxOptions).ToList();
@@ -105,8 +111,19 @@ public static class HelpLog
             }
             had[o.Id] = deckCount(o.Id);
         }
-        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list };
+        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules };
         if (skip && kind == "card") entry["skip"] = true;
+        if (call != null && kind == "card")
+        {
+            static double R(double v) => Math.Round(v, 3);
+            entry["call"] = new JsonObject
+            {
+                ["model"] = call.ModelBuilt, ["pick"] = call.Card, ["bars"] = call.Bars, ["conf"] = R(call.Confidence),
+                ["take"] = new JsonArray(call.Take.Take(shown.Count).Select(t => (JsonNode)R(t)).ToArray()),
+                ["skip"] = R(call.Skip),
+            };
+            if (call.SkipMargin > 0) entry["call"]!["margin"] = R(call.SkipMargin);
+        }
         entry[Had] = had;
         Entries.Add(entry);
         return true;
@@ -131,7 +148,7 @@ public static class HelpLog
         foreach (var (row, col) in options) next.Add(new JsonArray(row, col));
         JsonArray warnings = [];
         foreach (var (row, col, tint) in warned) warnings.Add(new JsonArray(row, col, tint));
-        JsonObject entry = new() { ["kind"] = "map", ["floor"] = floor, ["act"] = act, ["options"] = next };
+        JsonObject entry = new() { ["kind"] = "map", ["floor"] = floor, ["act"] = act, ["options"] = next, ["rules"] = Advice.Rules };
         if (elites is { } e) entry["elites"] = new JsonArray(e.Row, e.Col);
         if (safe is { } s) entry["safe"] = new JsonArray(s.Row, s.Col);
         if (shop is { } p) entry["shop"] = new JsonArray(p.Row, p.Col);

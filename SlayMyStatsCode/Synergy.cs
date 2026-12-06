@@ -101,7 +101,15 @@ public sealed record Synergy(
     /// when I have plenty of vuln"). Strength, Dexterity, Focus and Weak stay boosts.
     /// </summary>
     private static bool Real(JsonNode row, string key, Func<string, bool> boost, bool feeding) =>
-        !boost(key) || (key == VulnerableKey && (feeding || Strings(row[Makes]).Count() == 0));
+        !OnHand(key) && (!boost(key) || (key == VulnerableKey && (feeding || Strings(row[Makes]).Count() == 0)));
+
+    /// <summary>
+    /// Keys every deck that wants them already has, so no card depends on a deck card for them. Arrows: every Fool fight
+    /// starts with one Arrow (game: Fool.BaseArrowSlotCount = 1), and another character that takes a Shoot card gets a
+    /// slot too (CardPile), so a Shoot card can always fire (owner, 2026-12-03, Quick Shot "nothing in your deck feeds it
+    /// yet": "Not true - I have a card with aim"). Quiver and the like still link with Shoot cards.
+    /// </summary>
+    private static bool OnHand(string key) => key == ArrowsKey;
 
     private const string VulnerableKey = "power:Vulnerable";
 
@@ -153,7 +161,7 @@ public sealed record Synergy(
     public static bool IsPayoff(JsonObject data, SynergyItem item, Func<string, bool> boost,
         IReadOnlySet<string>? leaveOut = null) =>
         data["synergy"] is { } table && Row(table, item) is { } row &&
-        Depends(row).Any(key => leaveOut?.Contains(key) != true && !boost(key));
+        Depends(row).Any(key => leaveOut?.Contains(key) != true && !boost(key) && !OnHand(key));
 
     /// <summary>
     /// How many owned cards and relics make at least one resource the item depends on (what it wants that is not a
@@ -346,11 +354,10 @@ public sealed record Synergy(
     }
 
     /// <summary>Cards that use up a Sadness in hand (exhaust or transform it): Optimism, Punch of Joy, Growth, Ecstasy.</summary>
-    public static readonly IReadOnlySet<string> SadnessRemovers =
-        new HashSet<string> { "CARD.OPTIMISM", "CARD.PUNCH_OF_JOY", "CARD.GROWTH", "CARD.ECSTASY" };
+    public static IReadOnlySet<string> SadnessRemovers => Advice.Set("Synergy.SadnessRemovers");
 
     /// <summary>Cards that pay out for each Sadness created: Anguish, All Is Well.</summary>
-    public static readonly IReadOnlySet<string> SadnessPayoffs = new HashSet<string> { "CARD.ANGUISH", "CARD.ALL_IS_WELL" };
+    public static IReadOnlySet<string> SadnessPayoffs => Advice.Set("Synergy.SadnessPayoffs");
 
     /// <summary>True when an offered Sadness card has too little Sadness behind it (owner, 2026-12-02, Optimism and
     /// Anguish marked with Mourning Blow+ and Jest held beside Punch of Joy and Growth: "I have more than enough
@@ -394,10 +401,7 @@ public sealed record Synergy(
     /// from using a potion and lasts that turn (ReptileTrinketPower is a TemporaryStrengthPower; it is the only relic
     /// in the decompile that applies one). Owner, 2026-12-02, on Reptile Trinket "Gives Strength: Thrash, Metamorphosis,
     /// Ruined Helmet": "This is conditional so we shouldn't assume i get strength all the time from that".</summary>
-    private static readonly Dictionary<string, string[]> SometimesMakes = new()
-    {
-        ["RELIC.REPTILE_TRINKET"] = ["power:Strength"],
-    };
+    private static Dictionary<string, string[]> SometimesMakes => Advice.Map("sometimesMakes");
 
     private static JsonArray? Conditional(string id, JsonArray? row)
     {

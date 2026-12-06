@@ -1,16 +1,30 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using SlayMyStats.SlayMyStatsCode;
+using Rules = SlayMyStats.SlayMyStatsCode.Advice;
 
 namespace SlayMyStats.Probe;
 
 /// <summary>Card suggestions (PickReasons and SolveLists), without the game.</summary>
 public static class Advice
 {
+    /// <summary>The solves lists in a file that is either an advice file (v 1, which also becomes the advice in use
+    /// for the rest of the run, so its lines and numbers apply) or a plain solves.json (v 2); null when it is neither.</summary>
+    public static SolveLists? LoadLists(string file)
+    {
+        byte[] bytes = File.ReadAllBytes(file);
+        if (AdviceFile.Parse(bytes) is { } advice && advice.Root["solves"] != null)
+        {
+            Rules.Use(advice);
+            return Rules.Solves;
+        }
+        return SolveLists.Parse(bytes);
+    }
+
     /// <summary>Loads a solves.json as the mod does and prints how many cards and relics each list holds.</summary>
     public static int Lists(string file)
     {
-        if (SolveLists.Parse(File.ReadAllBytes(file)) is not { } lists)
+        if (LoadLists(file) is not { } lists)
         {
             Console.WriteLine($"FAIL {file} isn't a usable solves file");
             return 1;
@@ -35,7 +49,7 @@ public static class Advice
             ? new(double.Parse(took), double.Parse(winners), double.Parse(turns), double.Parse(winTurns)) : null;
         // Card types, costs, keywords and vars come from the site's card_data.json when given; without it they are unknown.
         JsonObject? cardData = cardDataFile == null ? null : JsonNode.Parse(File.ReadAllText(cardDataFile))!.AsObject();
-        SolveLists? lists = SolveLists.Parse(File.ReadAllBytes(solvesFile));
+        SolveLists? lists = LoadLists(solvesFile);
         JsonObject table = JsonNode.Parse(File.ReadAllText(synergyFile))!.AsObject();
         SynergyItem Item(string id)
         {
@@ -103,6 +117,27 @@ public static class Advice
         string[] Many(string id, int n) => Enumerable.Repeat(id, n).ToArray();
         string Solved(string card, int act = 1, string who = "IRONCLAD", string[]? deck = null, string[]? relics = null) =>
             string.Join(",", lists.Solved(who, card, act, deck ?? [], relics ?? []));
+        Check("all-enemy Attack that is not multi-hit: act 1 as the rules say; act 2 the all-enemy need alone gives no mark, other greens stay; act 3 too late and red whatever the rules found",
+            PickReasons.LateActs(1, true, true, new("A", [], ["multi"], PickState.Need)).State == PickState.Need &&
+            PickReasons.LateActs(2, true, true, new("A", [], ["multi"], PickState.Need)).State == PickState.Plain &&
+            PickReasons.LateActs(2, true, true, new("A", [], ["multi", "damage"], PickState.Need)).State == PickState.Need &&
+            PickReasons.LateActs(2, true, true, new("A", [], [], PickState.Strong)).State == PickState.Strong &&
+            PickReasons.LateActs(3, true, true, new("A", [], [], PickState.Strong)) is { State: PickState.TooLate } late3 && PickReasons.LateAllEnemy(late3) &&
+            PickReasons.LateActs(3, true, false, new("A", [], ["multi"], PickState.Need)).State == PickState.Need &&
+            !PickReasons.LateAllEnemy(new("A", [], [], PickState.TooLate)) &&
+            PickReasons.Words([late3]).EndsWith("[gold]A[/gold]: " + PickReasons.TooLateLine));
+        Check("late acts: from act 2 a second-copy warning and a pairing green on a plain Attack become no mark; act 1, other cards and other verdicts stay",
+            PickReasons.LateActs(2, false, false, new("A", [], [], PickState.SecondCopy)).State == PickState.Plain &&
+            PickReasons.LateActs(1, false, false, new("A", [], [], PickState.SecondCopy)).State == PickState.SecondCopy &&
+            PickReasons.LateActs(2, true, false, new("A", ["x"], [], PickState.PaysOff)).State == PickState.Plain &&
+            PickReasons.LateActs(1, true, false, new("A", ["x"], [], PickState.PaysOff)).State == PickState.PaysOff &&
+            PickReasons.LateActs(3, false, false, new("A", ["x"], [], PickState.PaysOff)).State == PickState.PaysOff &&
+            PickReasons.LateActs(3, true, false, new("A", [], ["block"], PickState.Need)).State == PickState.Need &&
+            PickReasons.EnoughBlockFromAct == 3);
+        Check("own job: a speculative verdict on a card that gains Block, energy or draw becomes no mark; other verdicts and other cards stay",
+            PickReasons.OwnJob(true, new("A", [], [], PickState.Speculative)).State == PickState.Plain &&
+            PickReasons.OwnJob(false, new("A", [], [], PickState.Speculative)).State == PickState.Speculative &&
+            PickReasons.OwnJob(true, new("A", [], [], PickState.TooLate)).State == PickState.TooLate);
         Check("needs: a listed card fills the need an empty deck has", Solved("INFLAME") == "damage");
         Check("needs: one card can fill two needs", Solved("PROWESS") == "damage,block");
         Check("needs: a card on no list fills nothing", Solved("STRIKE") == "" && !lists.Listed("STRIKE"));
@@ -120,6 +155,13 @@ public static class Advice
         Check("needs: Cho Ki fills Block only when a card or relic already gives Stretch",
             ChoKi() == "" && ChoKi(deck: ["PLATE"]) == "" && ChoKi(deck: ["CARD.DEEP_STRETCH"]) == "block" &&
             ChoKi(relics: ["RELIC.EXERCISE_MAT"]) == "block" && ChoKi(deck: ["CARD.CHO_KI"]) == "");
+        SolveLists chorusLists = SolveLists.Parse(Encoding.UTF8.GetBytes(file.Replace("\"PLATE\"]", "\"PLATE\",\"CARD.CHO_CHORUS\"]")))!;
+        Check("needs: a Block-list Cho Chorus fills no Block need, any deck",
+            chorusLists.Solved("FOOL", "CARD.CHO_CHORUS", 1, [], []).Count == 0 &&
+            chorusLists.Solved("FOOL", "CARD.CHO_CHORUS", 1, [], ["RELIC.EXERCISE_MAT"]).Count == 0);
+        CardReasons Chorus(int feeders) =>
+            PickReasons.Judge("Cho Chorus", ["Wah Sweep"], [], false, false, true, true, 1, fed: feeders + 1,
+                feederCards: feeders, deckSize: 15, feedersNeeded: SolveLists.ChorusFeeders(15));
         Check("needs: damage is live in act 1 only",
             Solved("INFLAME", 1) == "damage" && Solved("INFLAME", 2) == "" && Solved("INFLAME", 3) == "");
         Check("needs: block is live in every act",
@@ -307,13 +349,15 @@ public static class Advice
             PickReasons.Judge("A", [], ["slow:15:12"], false, true, false, true, 3, lateCommon: true).State == PickState.Need &&
             PickReasons.Judge("A", [], ["x"], false, true, false, true, 3, unfed: true).State == PickState.TooLate &&
             PickReasons.Judge("A", [], ["x"], false, true, false, true, 2, unfed: true).State == PickState.Unfed &&
-            SolveLists.BlockNeed("hurt:41:22") && SolveLists.BlockNeed(SolveLists.PlainBlock) && !SolveLists.BlockNeed("damage") &&
+            SolveLists.BlockNeed("hurt:41:22") && SolveLists.BlockNeed(SolveLists.FewBlock) &&!SolveLists.BlockNeed("damage") &&
             PickReasons.SolveWords("hurt:41:22") == "41 damage taken in your last 3 fights, winners take 22" &&
             PickReasons.Judge("A", [], ["hurt:41:22"], false, false, false, true, 3, lateCommon: true).State == PickState.Need &&
             PickReasons.Words([PickReasons.Judge("A", [], ["hurt:41:22"], false, false, false, true, 2)])
                 .EndsWith("[gold]A[/gold]: 41 damage taken in your last 3 fights, winners take 22") &&
-            PickReasons.EnoughBlockWords(true, [], 9) == "9 Block cards in your deck already" &&
-            PickReasons.EnoughBlockWords(true, ["hurt:41:22"], 9) == null && PickReasons.EnoughBlockWords(false, [], 9) == null &&
+            PickReasons.EnoughBlockWords(true, [], 9, 3) == "9 Block cards in your deck already" &&
+            PickReasons.EnoughBlockWords(true, [], 9, 1) == null && PickReasons.EnoughBlockWords(true, [], 9, 2) == null && PickReasons.EnoughBlockFromAct == 3 &&
+            PickReasons.EnoughBlockWords(true, ["hurt:41:22"], 9, 3) == null && PickReasons.EnoughBlockWords(false, [], 9, 3) == null &&
+            PickReasons.EnoughBlockWords(true, [], 4, 3) == null &&
             PickReasons.Judge("A", [], [], false, true, false, true, 2, enoughBlock: "e") is { Green: false, State: PickState.EnoughBlock } &&
             PickReasons.Judge("A", ["y"], [], false, true, false, true, 2, enoughBlock: "e").Green &&
             PickReasons.Judge("A", [], [], false, true, false, true, 2, enoughBlock: "e", manyCopies: true).State == PickState.Plain &&
@@ -327,7 +371,7 @@ public static class Advice
             stackingLine: PickReasons.StackingLine);
         Check("stacking scaler: Stone Armor is green as a first, second and third copy, over the Block surplus; a plain Block card is still EnoughBlock",
             Plating(false, false, true) is { Green: true, State: PickState.Strong } &&
-            Plating(true, false, true).Green && Plating(true, true, true) is { Green: true, Detail: PickReasons.StackingLine } &&
+            Plating(true, false, true).Green && Plating(true, true, true) is { Green: true, Detail: var detail1 } && detail1 == PickReasons.StackingLine &&
             PickReasons.StackingScalers.SetEquals(["CARD.STONE_ARMOR", "CARD.ETERNAL_ARMOR", "CARD.NEUTRON_AEGIS", "CARD.HIDDEN_ROOTS"]) &&
             PickReasons.StackingLineOf("CARD.HIDDEN_ROOTS") == PickReasons.StretchStackingLine &&
             PickReasons.StackingLineOf("CARD.STONE_ARMOR") == PickReasons.StackingLine &&
@@ -411,10 +455,37 @@ public static class Advice
             PickReasons.PlannerFit(["x"], "Planner", false, false, 3).SequenceEqual(["x"]) &&
             PickReasons.PlannerFit(["x"], "Planner", true, true, 3).SequenceEqual(["x"]) &&
             PickReasons.PlannerFit(["x"], null, true, false, 3).SequenceEqual(["x"]));
-        Check("plain block: a Block card fills a need until the deck has added 3",
-            SolveLists.NeedsPlainBlock(true, 2) && !SolveLists.NeedsPlainBlock(true, 3) &&
-            !SolveLists.NeedsPlainBlock(false, 0) &&
-            PickReasons.Judge("A", [], [SolveLists.PlainBlock], false, false, false, true, 1).State == PickState.Need);
+        Check("plain block: a Block card at 0 added Block fills no need of its own (removed 2026-12-03)",
+            PickReasons.Judge("A", [], [], false, true, false, true, 1) is { Green: false });
+        Check("cho chorus: no Block need; green needs ceil((deck - 1) / 4) Wah/Ki cards, else yellow 'only N of your M cards feed it'",
+            SolveLists.ChorusFeeders(15) == 4 && SolveLists.ChorusFeeders(20) == 5 && SolveLists.ChorusFeeders(25) == 6 &&
+            Chorus(2).State == PickState.FewFeeders && Chorus(2).Detail == "only 2 of your 15 cards feed it" &&
+            Chorus(1).State == PickState.BarelyFed && Chorus(3).State == PickState.FewFeeders &&
+            Chorus(4).State == PickState.PaysOff);
+        // Ki Chant offered with Cho Chorus held: yellow until the deck, counting the pick, holds ChorusFeeders(deck + 1).
+        JsonObject chant = JsonNode.Parse("""
+            {"basic":[],
+             "synergy":{"cards":{"CARD.CHO_CHORUS":[["block scaling","cho cards"],["ki cards","stretch","wah cards"]],
+                          "CARD.CHO_KI":[["ki cards","stretch"],["stretch"]],"CARD.WAH_SWEEP":[["wah cards"],[]],
+                          "CARD.WAH_X":[["wah cards"],[]],"CARD.KI_CHANT":[["creation","ki cards"],["top of Draw Pile"]]},"relics":{}}}
+            """)!.AsObject();
+        CardCatalog chantCatalog = new(null);
+        string[] Fill(int n) => Enumerable.Range(0, n).Select(i => "CARD.FILL" + i).ToArray();
+        CardReasons Chant(bool chorus, int feeders)
+        {
+            List<string> ids = [.. Fill(16 - feeders - (chorus ? 1 : 0))];
+            if (chorus) ids.Add("CARD.CHO_CHORUS");
+            string[] feeds = ["CARD.CHO_KI", "CARD.WAH_SWEEP+", "CARD.WAH_X"];
+            ids.AddRange(feeds.Take(feeders));
+            List<SynergyItem> have = ids.Select(id => new SynergyItem(id.TrimEnd('+'), id[(id.IndexOf('.') + 1)..].TrimEnd('+'),
+                Relic: false, Upgraded: id.EndsWith('+'))).ToList();
+            SynergyItem chantItem = new("CARD.KI_CHANT", "KI_CHANT", Relic: false);
+            return Judge(lists, chant, chantCatalog, "FOOL", have, [(chantItem, 1)], 1, 0, 9)[0];
+        }
+        Check("ki chant: Cho Chorus held with 2 Wah/Ki cards in 16 cards is yellow 'needs 4, you'd have 3'",
+            Chant(true, 2) is { Green: false, State: PickState.FewFeeders, Detail: "Cho Chorus needs 4 Wah/Ki cards, you'd have 3" });
+        Check("ki chant: 3 held (you'd have 4) stays green; no Cho Chorus held is unchanged",
+            Chant(true, 3).State == PickState.PaysOff && Chant(false, 2).Detail != PickReasons.ChorusShortLine);
         Check("few block: a Block card fills a need under 6 Block cards, late Commons included",
             SolveLists.NeedsMoreBlock(true, 5) && !SolveLists.NeedsMoreBlock(true, 6) &&
             !SolveLists.NeedsMoreBlock(false, 0) &&
@@ -536,7 +607,27 @@ public static class Advice
             BladeUnfed("PARRY") && !BladeUnfed("PARRY", Card("REFINE")) && !BladeUnfed("EDGE") && !BladeUnfed("REFINE") &&
             Synergy.Feeders(blade, Card("PARRY"), [], PickReasons.Boost, PickReasons.NotALink) == 0 &&
             Synergy.Feeders(blade, Card("PARRY"), [Card("REFINE")], PickReasons.Boost, PickReasons.NotALink) == 1);
-        // Aim and impale: Song Bow's Aim alone feeds no Shot, but a new card names the starters it links with; Quiver
+        // The downloaded pick model: one tree per forest. Card tree: fits (feature 1) > 0.5 -> +2, else -2; skip tree:
+        // pmax (feature 0) <= 0.5 -> +2, else -2. A (a shiv card) fits a shiv deck, B does not.
+        JsonObject pickFile = JsonNode.Parse("""
+            {"v":1,"features":["act","fits"],"skipFeatures":["pmax"],"chars":["SILENT"],"generic":[],"basic":1,"rare":4,
+             "cards":{"S":[1,1,1,3,[],[]],"BD":[2,2,1,3,["shiv"],[]],"ACC":[3,3,1,3,[],["shiv"]],"A":[1,2,1,3,["shiv"],[]],
+                      "B":[1,2,1,3,[],[]]},
+             "prior":{"m":8,"base":0.2,"tables":{"p_card":{},"p_card_act":{},"p_card_fit":{}}},
+             "card":{"base":0,"trees":[[[1,0.5,1,2],[-1,-2,0,0],[-1,2,0,0]]]},
+             "skip":{"base":0,"trees":[[[0,0.5,1,2],[-1,2,0,0],[-1,-2,0,0]]]},
+             "sure":{"pick":0.65,"skip":0.55},"gate":{"SILENT":{"pick":[10,0.7],"skip":[10,0.6]}}}
+            """)!.AsObject();
+        PickModel picks = PickModel.Parse(pickFile)!;
+        List<(string, int)> shivDeck = [("S", 0), ("BD", 0), ("ACC", 0)];
+        PickCall fitCall = picks.Call("SILENT", 0, 1, 5, shivDeck, [("A", 0), ("B", 0)]);
+        PickCall noCall = picks.Call("SILENT", 0, 1, 5, [("S", 0)], [("A", 0), ("B", 0)]);
+        Check("pick model: a file of another version does not load; a fitting card is a sure pick, and with nothing fitting it is a sure skip",
+            PickModel.Parse(JsonNode.Parse("{\"v\":2}")!.AsObject()) == null && PickModel.Parse(null) == null &&
+            fitCall.SurePick == 0 && !fitCall.SureSkip && Math.Abs(fitCall.Take[0] - 1 / (1 + Math.Exp(-2))) < 1e-12 &&
+            Math.Abs(fitCall.Take[1] - 1 / (1 + Math.Exp(2))) < 1e-12 &&
+            noCall.SurePick == -1 && noCall.SureSkip && picks.Gate("SILENT") == (0.7, 0.6) && picks.Gate("DEFECT") == (0, 0));
+        // Aim, impale and Arrows: every Fool fight starts with an Arrow, so no Shot waits on a feeder, but a new card names the starters it links with; Quiver
         // (Arrows, no dislodge) also lodges Arrows and spends Aim.
         JsonObject arrows = JsonNode.Parse("""
             {"basic":["FSHOT"],
@@ -550,9 +641,13 @@ public static class Advice
             Synergy.Of(arrows, "X", Card(id), owned, PickReasons.NotALink)?.Wants.Concat(
                 Synergy.Of(arrows, "X", Card(id), owned, PickReasons.NotALink)!.Gives).SelectMany(l => l.Names)
                 .Distinct().Order().ToList() ?? [];
-        Check("arrows: Song Bow's Aim feeds no Shot, Arrows still do; a new card names starters' Aim and impale",
-            Synergy.Unfed(arrows, Card("QSHOT"), [bow, Card("FSHOT")], PickReasons.Boost, PickReasons.NotALink) &&
+        Check("arrows: a Shot is never unfed (the starting Arrow), nor barely fed by Quiver; a new card names starters' Aim and impale",
+            !Synergy.Unfed(arrows, Card("QSHOT"), [bow, Card("FSHOT")], PickReasons.Boost, PickReasons.NotALink) &&
+            !Synergy.Unfed(arrows, Card("QSHOT"), [], PickReasons.Boost, PickReasons.NotALink) &&
             !Synergy.Unfed(arrows, Card("QSHOT"), [Card("QUIVER")], PickReasons.Boost, PickReasons.NotALink) &&
+            Synergy.Feeders(arrows, Card("QSHOT"), [Card("QUIVER")], PickReasons.Boost, PickReasons.NotALink) == -1 &&
+            !Synergy.IsPayoff(arrows, Card("QSHOT"), PickReasons.Boost, PickReasons.NotALink) &&
+            Synergy.Users(arrows, Card("QUIVER"), [Card("QSHOT")], PickReasons.Boost, PickReasons.NotALink) == 1 &&
             !Synergy.Unfed(arrows, Card("NAIL"), [], PickReasons.Boost, PickReasons.NotALink) &&
             string.Join(",", Named("QSHOT", bow, Card("FSHOT"))) == "bow" &&
             string.Join(",", Named("NAIL", Card("FSHOT"))) == "fshot" &&
@@ -561,6 +656,42 @@ public static class Advice
         Check("arrows: Quiver pairs with Aim and impale cards, a dislodge card does not lodge",
             string.Join(",", Named("QUIVER", Card("NAIL"), Card("BRACE"), Card("FSHOT"), bow)) == "bow,brace,fshot,nail" &&
             !Named("WREST", Card("NAIL")).Contains("nail"));
+        // Draft rule, for the owner to approve (owner, 2026-12-03): a second Shoot card shares the Fool's one Arrow, so it is
+        // yellow when the deck has no Arrow help (arrows, dislodge) and no multi-hit Attack; it lifts green and no mark only.
+        JsonObject shoot = JsonNode.Parse("""
+            {"basic":["FSHOT"],
+             "synergy":{"cards":{"QSHOT":[["attacks","impale","shots"],["aim","arrows"]],"FSHOT":[["attacks","impale","shots"],["aim","arrows"]],
+                          "QUIVER":[["arrows"],[]],"WREST":[["arrows","dislodge"],["impale"]],"STRIKE":[["attacks"],[]],
+                          "WHIRL":[["attacks"],[]],"NAIL":[[],["impale"]]},
+                        "relics":{"RELIC.SONG_BOW":[["aim"],[]]}}}
+            """)!.AsObject();
+        CardFacts Arrow(string id, string type = "Attack", int hits = 0, bool x = false, string rarity = "Common") =>
+            new(new SynergyItem(id, id), id, type, rarity, x, 1, -1, false, false, false, new HashSet<string>(),
+                hits > 0 ? new Dictionary<string, int> { ["HitCount"] = hits } : []);
+        CardReasons Shoot(string offer, int act, params CardFacts[] deck) => CardJudge.Judge(
+            new RunFacts("FOOL", 3, act, 5, 0, deck, [], shoot, null, null, null), [Arrow(offer)])[0];
+        CardReasons shotHeld = Shoot("QSHOT", 1, Arrow("FSHOT", rarity: "Basic")),
+            shotCopy = Shoot("QSHOT", 1, Arrow("QSHOT")),
+            shotQuiver = Shoot("QSHOT", 1, Arrow("FSHOT", rarity: "Basic"), Arrow("QUIVER", "Skill")),
+            shotWrest = Shoot("QSHOT", 1, Arrow("FSHOT", rarity: "Basic"), Arrow("WREST")),
+            shotMulti = Shoot("QSHOT", 1, Arrow("FSHOT", rarity: "Basic"), Arrow("WHIRL", hits: 3)),
+            shotX = Shoot("QSHOT", 1, Arrow("FSHOT", rarity: "Basic"), Arrow("WHIRL", x: true)),
+            shotAlone = Shoot("QSHOT", 1, Arrow("STRIKE")),
+            shotPlain = Shoot("QSHOT", 3, Arrow("FSHOT", rarity: "Basic")),
+            nailHeld = Shoot("NAIL", 1, Arrow("FSHOT", rarity: "Basic"));
+        Check("shoot share: a Shoot card is yellow with its line when another Shoot card is held, a held copy counts",
+            shotHeld is { State: PickState.BarelyFed, Green: false, Detail: "shares your one Arrow with FSHOT" } &&
+            shotCopy is { State: PickState.BarelyFed, Detail: "shares your one Arrow with QSHOT" });
+        Check("shoot share: not yellow with Quiver or Wrest held, a multi-hit or X Attack held, no other Shoot card, or a non-Shoot card",
+            shotQuiver.State != PickState.BarelyFed && shotWrest.State != PickState.BarelyFed &&
+            shotMulti.State != PickState.BarelyFed && shotX.State != PickState.BarelyFed &&
+            shotAlone.State != PickState.BarelyFed && nailHeld.State != PickState.BarelyFed);
+        Check("shoot share: no mark is lifted to yellow, a third copy is not, the pure rule needs all four",
+            shotPlain.State == PickState.BarelyFed &&
+            Shoot("QSHOT", 3, Arrow("FSHOT", rarity: "Basic"), Arrow("QSHOT"), Arrow("QSHOT")).State == PickState.Plain &&
+            PickReasons.ShareArrowWords(true, ["A", "B", "C", "D"], false, false) == "shares your one Arrow with A, B, C +1" &&
+            PickReasons.ShareArrowWords(false, ["A"], false, false) == null && PickReasons.ShareArrowWords(true, [], false, false) == null &&
+            PickReasons.ShareArrowWords(true, ["A"], true, false) == null && PickReasons.ShareArrowWords(true, ["A"], false, true) == null);
         // Owner, 2026-12-02: Reptile Trinket's Strength is conditional (a potion, that turn), so it feeds no Strength card;
         // Dominate needs the Vulnerable it makes, so Bash and Uppercut feed it and it never waits on "users".
         JsonObject strength = JsonNode.Parse("""
@@ -578,8 +709,8 @@ public static class Advice
             Synergy.Users(strength, Card("DOMINATE"), [Card("BASH"), Card("UPPERCUT")], PickReasons.Boost, PickReasons.NotALink) == -1 &&
             Synergy.Feeders(strength, Card("DOMINATE"), [Card("BASH"), Card("UPPERCUT")], PickReasons.Boost, PickReasons.NotALink) == 2);
         Check("body slam: yellow with 1 good Block card, no mark with none, left alone from 2; other cards untouched",
-            PickReasons.FewGoodBlock("A", PickReasons.BodySlam, 1) is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.OneGoodBlockLine } &&
-            PickReasons.FewGoodBlock("A", PickReasons.BodySlam, 0) is { State: PickState.FewCostly, Green: false, Detail: PickReasons.NoGoodBlockLine } &&
+            PickReasons.FewGoodBlock("A", PickReasons.BodySlam, 1) is { State: PickState.AlwaysGood, Green: false, Detail: var detail2 } && detail2 == PickReasons.OneGoodBlockLine &&
+            PickReasons.FewGoodBlock("A", PickReasons.BodySlam, 0) is { State: PickState.FewCostly, Green: false, Detail: var detail3 } && detail3 == PickReasons.NoGoodBlockLine &&
             PickReasons.FewGoodBlock("A", PickReasons.BodySlam, 2) == null && PickReasons.FewGoodBlock("A", "CARD.PYRE", 0) == null);
         Check("draw: Unceasing Top closes the draw need and Pyre's little-draw line; other relics don't",
             SolveLists.DrawCovered([SolveLists.UnceasingTop]) && !SolveLists.DrawCovered(["RELIC.FIDDLE"]) &&
@@ -698,6 +829,15 @@ public static class Advice
         Check("state: too late is act 2 or 3, can't link, on no list",
             State([], [], 1) == PickState.Plain && State([], [], 2) == PickState.TooLate &&
             State([], [], 3, two: true) == PickState.TooLate && State([], [], 2, listed: true) == PickState.Plain);
+        CardReasons lateA = PickReasons.Judge("A", [], [], false, false, false, false, 2);
+        Check("state: Hand of Greed is too late from act 3, no mark in act 2; other cards keep act 2",
+            PickReasons.NotLateYet(PickReasons.HandOfGreed, 2, lateA).State == PickState.Plain &&
+            PickReasons.NotLateYet(PickReasons.HandOfGreed, 3, lateA).State == PickState.TooLate &&
+            PickReasons.NotLateYet("CARD.OTHER", 2, lateA).State == PickState.TooLate);
+        CardReasons unfedLate = PickReasons.Judge("A", [], ["x"], false, true, false, true, 3, unfed: true);
+        Check("words: in act 3 a card nothing feeds is too late and says why",
+            unfedLate.State == PickState.TooLate && PickReasons.Words([unfedLate]).EndsWith(PickReasons.UnfedLateLine) &&
+            PickReasons.Words([lateA]).EndsWith(PickReasons.TooLateLine));
 
         // "Enough already": a pairing alone stops being a reason when the deck has the card or enough givers.
         JsonObject vuln = JsonNode.Parse("""
@@ -837,7 +977,7 @@ public static class Advice
         Check("words: speculative then too late, after the green cards",
             Words(late, spec, link) ==
             "[gold]B[/gold]: synergizes with x\n[gold]S[/gold]: nothing in your deck uses it yet\n" +
-            "[gold]L[/gold]: too late for this card");
+            "[gold]L[/gold]: Late in run for this");
 
         Check("words: the three new yellow lines come after the green ones",
             Words(R("C", [], [], PickState.AttackCheap), R("B", [], [], PickState.BarelyFed), R("N", [], [], PickState.NoTarget),
@@ -1132,7 +1272,7 @@ public static class Advice
             [Fact("CARD.NOT_YET", "Skill")])[0];
         Check("situational: Not Yet is yellow with the owner's line, a third copy unmarked, others unaffected",
             notYetCard is { State: PickState.AlwaysGood, Green: false, Detail: "heals 10 damage if you have the space to play it" } &&
-            !notYet.Green && PickReasons.SituationalLines.Count == 3 && notYet3.State == PickState.Plain &&
+            !notYet.Green && PickReasons.SituationalLines.Count == 2 && notYet3.State == PickState.Plain &&
             PickReasons.AlwaysGood.ContainsKey("CARD.ALCHEMIZE"));
 
         // Draft rules, for the owner to approve (owner, 2026-12-02, Barricade, Hellraiser and Pyre with 4 Stone Armor, Body Slam and
@@ -1159,14 +1299,14 @@ public static class Advice
             barrOffer is { State: PickState.PaysOff, Green: true } &&
             barrOffer.With.SequenceEqual(["STONE x3", "BODYSLAM"]) && !barrOffer.With.Contains("DEF"));
         Check("hellraiser: under 4 non-Basic Strikes it has a line and no mark; with 4 it keeps its green",
-            hell3 is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewStrikesLine } &&
+            hell3 is { State: PickState.FewCostly, Green: false, Detail: var detail4 } && detail4 == PickReasons.FewStrikesLine &&
             PickReasons.StrikeWords("CARD.HELLRAISER", 3) == PickReasons.FewStrikesLine && PickReasons.StrikeWords("CARD.HELLRAISER", 4) == null &&
             PickReasons.StrikeWords("CARD.PYRE", 0) == null && hell4.State == PickState.PaysOff);
         CardReasons rage = Offer("CARD.RAGE", "Skill", slamDeck);
         CardFacts Cheap(string id, int cost, bool x = false, string rarity = "Common") => new(new SynergyItem(id, id), id, "Attack", rarity, x, cost,
             -1, false, false, false, new HashSet<string>(), new Dictionary<string, int>());
         Check("rage: under 8 non-Basic Attacks costing 1 or less it has a line and no mark; X counts as 0, Basic and costly ones do not",
-            rage is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewCheapAttacksLine } &&
+            rage is { State: PickState.FewCostly, Green: false, Detail: var detail5 } && detail5 == PickReasons.FewCheapAttacksLine &&
             PickReasons.RageWords("CARD.RAGE", 7) == PickReasons.FewCheapAttacksLine && PickReasons.RageWords("CARD.RAGE", 8) == null &&
             Offer("CARD.RAGE", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("C", 1), Cheap("D", 0, true), Cheap("E", 1), Cheap("F", 2),
                 Cheap("G", 1, rarity: "Basic")]).Detail == PickReasons.FewCheapAttacksLine &&
@@ -1175,7 +1315,7 @@ public static class Advice
         Check("expect a fight: under 8 non-Basic 1-cost Attacks it has a line and no mark; 0-cost and X do not count, spare energy lets costlier ones in",
             PickReasons.ExpectWords("CARD.EXPECT_A_FIGHT", 7) == PickReasons.FewCheapForCostLine && PickReasons.ExpectWords("CARD.EXPECT_A_FIGHT", 8) == null &&
             PickReasons.ExpectWords("CARD.RAGE", 0) == null &&
-            Offer("CARD.EXPECT_A_FIGHT", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("F", 2)]) is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewCheapForCostLine } &&
+            Offer("CARD.EXPECT_A_FIGHT", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("F", 2)]) is { State: PickState.FewCostly, Green: false, Detail: var detail6 } && detail6 == PickReasons.FewCheapForCostLine &&
             PickReasons.ExpectSpare(3) == 0 && PickReasons.ExpectSpare(3.9) == 0 && PickReasons.ExpectSpare(4.2) == 1 &&
             Offer("CARD.EXPECT_A_FIGHT", "Skill", [Cheap("A", 1), Cheap("B", 0), Cheap("C", 1), Cheap("D", 0, true), Cheap("E", 1), Cheap("F", 1), Cheap("H", 0), Cheap("I", 1)]).Detail
                 == PickReasons.FewCheapForCostLine &&
@@ -1189,34 +1329,43 @@ public static class Advice
             PickReasons.ThrashWords("CARD.RAGE", ["A"]) == null && thrashSafe.State != PickState.FewCostly);
         CardReasons ruptureHeld(int n) => Offer("CARD.RUPTURE", "Power", Enumerable.Range(0, n).Select(_ => BFact("CARD.RUPTURE", "Power")).ToArray());
         Check("rupture: with 1 held it is yellow 'you already have one for scaling', with 2 or more no mark, with none the logic is unchanged",
-            ruptureHeld(1) is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.HaveOneLine } &&
-            ruptureHeld(2) is { State: PickState.FewCostly, Green: false, Detail: PickReasons.HaveCapLine } &&
+            ruptureHeld(1) is { State: PickState.AlwaysGood, Green: false, Detail: var detail7 } && detail7 == PickReasons.HaveOneLine &&
+            ruptureHeld(2) is { State: PickState.FewCostly, Green: false, Detail: var detail8 } && detail8 == PickReasons.HaveCapLine &&
             ruptureHeld(3).Detail == PickReasons.HaveCapLine && ruptureHeld(0).Detail != PickReasons.HaveOneLine &&
             PickReasons.CopyCap("A", "CARD.PYRE", 2) == null);
         Check("pyre: under 3 draw cards it is yellow with a line, with 3 it is not capped; others are left alone",
-            pyre2 is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.LittleDrawLine } &&
+            pyre2 is { State: PickState.AlwaysGood, Green: false, Detail: var detail9 } && detail9 == PickReasons.LittleDrawLine &&
             pyre3.State != PickState.AlwaysGood && PickReasons.DrawWords("CARD.PYRE", 2) == PickReasons.LittleDrawLine &&
             PickReasons.DrawWords("CARD.PYRE", 3) == null && PickReasons.DrawWords("CARD.INVOKE", 0) == null);
         Check("iron wave: no mark with a line from act 2, left alone in act 1; inflame: yellow with Rupture held, left alone without",
-            PickReasons.WeakLate("A", PickReasons.IronWave, 2) is { State: PickState.FewCostly, Green: false, Detail: PickReasons.WeakLateLine } &&
+            PickReasons.WeakLate("A", PickReasons.IronWave, 2) is { State: PickState.FewCostly, Green: false, Detail: var detail10 } && detail10 == PickReasons.WeakLateLine &&
             PickReasons.WeakLate("A", PickReasons.IronWave, 1) == null && PickReasons.WeakLate("A", "CARD.PYRE", 3) == null &&
-            PickReasons.AlreadyScales("A", PickReasons.Inflame, true) is { State: PickState.AlwaysGood, Green: false, Detail: PickReasons.AlreadyScalesLine } &&
+            PickReasons.AlreadyScales("A", PickReasons.Inflame, true) is { State: PickState.AlwaysGood, Green: false, Detail: var detail11 } && detail11 == PickReasons.AlreadyScalesLine &&
             PickReasons.AlreadyScales("A", PickReasons.Inflame, false) == null && PickReasons.AlreadyScales("A", "CARD.PYRE", true) == null);
 
-        // Draft lines, for the owner to approve (owner, 2026-12-02: "Gambit is ALWAYS yellow because of the condition... It can get
-        // you killed. Pillage is situational and conditional - always yellow"): capped at yellow over any green, pairing names dropped.
+        // Pillage: draft line, for the owner to approve (owner, 2026-12-02: "Pillage is situational and conditional - always yellow"):
+        // capped at yellow over any green, pairing names dropped. The Gambit and Panic Button are never suggested (owner, 2026-12-04):
+        // no mark and no line, here with a pairing in the deck and with a deck short on Block cards.
         CardReasons gambit = Offer("CARD.THE_GAMBIT", "Skill", BFact("STONE", "Power"), BFact("BODYSLAM", "Attack")),
             pillage = CardJudge.Judge(new RunFacts("IRONCLAD", 3, 2, 25, 1, [BFact("POMMEL", "Attack", draw: true)], [], bTable, null, null, null),
                 [BFact("CARD.PILLAGE", "Attack", "Rare")])[0];
-        Check("situational: The Gambit and Pillage are yellow with the owner's lines, never green, with no pairing names",
-            gambit is { State: PickState.AlwaysGood, Green: false, Detail: "can get you killed if any attack damage gets through" } &&
+        CardFacts panicFact = new(new SynergyItem("CARD.PANIC_BUTTON", "CARD.PANIC_BUTTON"), "CARD.PANIC_BUTTON", "Skill", "Uncommon", false, 0, -1,
+            true, true, false, new HashSet<string> { "Exhaust" }, new Dictionary<string, int> { ["Block"] = 30, ["Turns"] = 2 }),
+            plainBlock = panicFact with { Item = new SynergyItem("SHRUG", "SHRUG"), Name = "SHRUG", Keywords = new HashSet<string>() };
+        List<CardReasons> shortOnBlock = CardJudge.Judge(new RunFacts("IRONCLAD", 3, 1, 3, 8, [BFact("POMMEL", "Attack")], [], bTable, null, null, null),
+            [panicFact, plainBlock]);
+        Check("situational: Pillage is yellow with the owner's line, never green, with no pairing names",
             pillage is { State: PickState.AlwaysGood, Green: false, Detail: "situational, stops drawing at the first non-Attack" } &&
-            gambit.With.Count == 0 && pillage.With.Count == 0);
+            pillage.With.Count == 0);
+        Check("never suggested: The Gambit and Panic Button get no mark and no line, while another Block card is still green",
+            gambit is { State: PickState.Plain, Green: false, Detail: null, With.Count: 0, Solves.Count: 0 } &&
+            shortOnBlock[0] is { State: PickState.Plain, Green: false, Detail: null } && shortOnBlock[1].Green &&
+            PickReasons.NeverSuggested.SetEquals(["CARD.THE_GAMBIT", "CARD.PANIC_BUTTON"]));
 
         // Solved deck, draft rule for the owner to approve (owner, 2026-12-02: "This is one deck where I can say any more pickups are
         // highly situational. I have block solved through barricade, and good block cards. I have damage solved through rupture and
         // tear asunder ... Right now if it's not energy or draw, I'm not interested."): Block and damage solved, only energy and
-        // draw cards are green, the rest get no mark; Gambit and Pillage stay yellow; an unsolved deck is judged as before.
+        // draw cards are green, the rest get no mark; Pillage stays yellow; an unsolved deck is judged as before.
         SolveLists solvedLists = SolveLists.Parse(Encoding.UTF8.GetBytes("""
             {"v":2,"damage":["RUP"],"block":["B1","B2","B3","B4","B5","B6"],"energy":[],"draw":["DRAWPOWER"],"stars":[],"multi":["M1","M2"],
              "attack":["A1","A2","A3"],"singleStack":[],"relics":{"damage":[],"block":[],"energy":[],"draw":[]},"strong":[],"costly":[]}
@@ -1237,10 +1386,10 @@ public static class Advice
             CardJudge.Solved(new RunFacts("IRONCLAD", 3, 2, 27, 1, solvedDeck.Where(c => c.Id != "CARD.BARRICADE").ToList(), [], bTable,
                 solvedLists, null, null)) is { Block: false });
         Check("solved deck: a draw card is green with the draw line, an energy card with the energy line",
-            solvedOut[0] is { State: PickState.Strong, Green: true, Detail: PickReasons.SolvedDrawLine } &&
-            solvedOut[1] is { State: PickState.Strong, Green: true, Detail: PickReasons.SolvedEnergyLine });
+            solvedOut[0] is { State: PickState.Strong, Green: true, Detail: var detail12 } && detail12 == PickReasons.SolvedDrawLine &&
+            solvedOut[1] is { State: PickState.Strong, Green: true, Detail: var detail13 } && detail13 == PickReasons.SolvedEnergyLine);
         Check("solved deck: Stone Armor style Plating cards get no mark, Pillage keeps its yellow cap",
-            solvedOut[2] is { State: PickState.FewCostly, Green: false, Detail: PickReasons.SolvedOnlyLine } &&
+            solvedOut[2] is { State: PickState.FewCostly, Green: false, Detail: var detail14 } && detail14 == PickReasons.SolvedOnlyLine &&
             solvedOut[3] is { State: PickState.AlwaysGood, Green: false } &&
             PickReasons.SkipIsGood(2, Solving(solvedDeck, BFact("STONE", "Power"))));
         List<CardReasons> unsolved = Solving(solvedDeck.Where(c => c.Id != "CARD.BARRICADE").ToList(), drawCard, BFact("STONE", "Power"));
@@ -1293,7 +1442,7 @@ public static class Advice
         CardReasons stampedeTwo = Stampede(Costed("A", "Attack", 2), Costed("B", "Attack", 3), Costed("CARD.WHIRLWIND", "Attack", 0, true), Costed("C", "Attack", 1));
         CardReasons stampedeThree = Stampede(Costed("A", "Attack", 2), Costed("B", "Attack", 3), Costed("D", "Attack", 2));
         Check("stampede: 2 costly Attacks plus an X-cost one gives no mark with the draft line, not green or yellow",
-            stampedeTwo is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewCostlyLine } &&
+            stampedeTwo is { State: PickState.FewCostly, Green: false, Detail: var detail15 } && detail15 == PickReasons.FewCostlyLine &&
             PickReasons.FewCostlyLine == "not enough costly attacks to warrant it" && PickReasons.StampedeCostlyAttacks == 3 &&
             Words(stampedeTwo) == "[gold]CARD.STAMPEDE[/gold]: not enough costly attacks to warrant it" &&
             PickReasons.Judge("CARD.STAMPEDE", [], [], false, false, true, false, 3, fewCostly: PickReasons.FewCostlyLine).State == PickState.FewCostly &&
@@ -1301,6 +1450,29 @@ public static class Advice
         Check("stampede: with 3 costly Attacks, and for other cards, nothing changes",
             stampedeThree.State != PickState.FewCostly && PickReasons.CostlyWords("CARD.STAMPEDE", 3) == null &&
             PickReasons.CostlyWords("CARD.STAMPEDE", 2) != null && PickReasons.CostlyWords("CARD.HEADBUTT", 0) == null);
+
+        // Danse Macabre wants 3 cards of any type costing 2 or more (owner, 2026-12-05: "Yes, use 3"): too few gives a line and no mark.
+        CardReasons Danse(params CardFacts[] deck) => CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, 1, 5, 0, deck.ToList(), [], null, null, null, null),
+            [Costed("CARD.DANSE_MACABRE", "Power", 1)])[0];
+        CardReasons danse0 = Danse(Costed("A", "Attack", 1), Costed("B", "Skill", 0), Costed("X", "Attack", 0, true));
+        CardReasons danse1 = Danse(Costed("A", "Skill", 2));
+        CardReasons danse2 = Danse(Costed("A", "Skill", 2), Costed("B", "Power", 3), Costed("X", "Attack", 0, true), Costed("C", "Attack", 1));
+        CardReasons danse3 = Danse(Costed("A", "Skill", 2), Costed("B", "Power", 3), Costed("C", "Attack", 2), Costed("X", "Skill", 0, true));
+        Check("danse macabre: 0 costly cards (X-cost not counted) is no mark with 'no cards in your deck cost 2 or more'",
+            danse0 is { State: PickState.FewCostly, Green: false, Detail: "no cards in your deck cost 2 or more" } &&
+            Words(danse0) == "[gold]CARD.DANSE_MACABRE[/gold]: no cards in your deck cost 2 or more");
+        Check("danse macabre: 1 and 2 costly cards (Skills and Powers count) give the 'only ...' lines, no mark",
+            danse1 is { State: PickState.FewCostly, Green: false, Detail: "only 1 card in your deck costs 2 or more" } &&
+            danse2 is { State: PickState.FewCostly, Green: false, Detail: "only 2 cards in your deck cost 2 or more" });
+        Check("danse macabre: 3 costly cards is judged as before, and other cards are not touched",
+            danse3.State != PickState.FewCostly && danse3.Detail == null && PickReasons.CostlyCardNeeds["CARD.DANSE_MACABRE"] == 3 &&
+            PickReasons.CostlyCardCost == 2 && PickReasons.CostlyCardWords("CARD.HEADBUTT", 0) == null &&
+            PickReasons.CostlyCardWords("CARD.DANSE_MACABRE", 3) == null &&
+            CardJudge.CostlyCards([Costed("A", "Skill", 2), Costed("B", "Attack", 1), Costed("C", "Power", 0, true)]) == 1);
+        Check("danse macabre: the too-few line wins over a green need, and a third copy still says nothing",
+            PickReasons.Judge("CARD.DANSE_MACABRE", ["P"], ["damage"], false, true, false, true, 1, fewCostlyCards: "x").State == PickState.FewCostly &&
+            PickReasons.Judge("CARD.DANSE_MACABRE", ["P"], [], false, true, false, true, 1, fewCostlyCards: "x", manyCopies: true).State != PickState.FewCostly);
 
         // Pact's End, Stoke and Tear Asunder (owner, 2026-12-02; draft numbers and lines at PickReasons.PactsEnd, FirstCopyLines, GrowsPerHpLoss).
         JsonObject pathTable = JsonNode.Parse("""
@@ -1317,7 +1489,7 @@ public static class Advice
             pactsKeyword = Path("CARD.PACTS_END", "Attack", null, Pf("EXH1", "Skill"), Pf("EXH2", "Skill"), Pf("EXH3", "Skill"), Pf("K", "Skill", "Common", "Exhaust")),
             pactsEnough = Path("CARD.PACTS_END", "Attack", null, Pf("EXH1", "Skill"), Pf("EXH2", "Skill"), Pf("EXH3", "Skill"), Pf("EXH1", "Skill"));
         Check("pactsend: 2 non-Basic exhausters (a Basic Exhaust card and a plain one do not count) gives no mark and the draft line",
-            pactsFew is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewExhaustLine } &&
+            pactsFew is { State: PickState.FewCostly, Green: false, Detail: var detail16 } && detail16 == PickReasons.FewExhaustLine &&
             PickReasons.FewExhaustLine == "not enough exhaust in your deck to turn it on" &&
             PickReasons.ExhaustSources == 3 && PickReasons.ExhaustOthers == 2 &&
             Words(pactsFew) == "[gold]CARD.PACTS_END[/gold]: not enough exhaust in your deck to turn it on");
@@ -1335,7 +1507,7 @@ public static class Advice
             fnp2 = Fnp("CARD.FEEL_NO_PAIN", Pf("EXH1", "Skill"), Pf("GRIT", "Skill")),
             embrace2 = Fnp("CARD.DARK_EMBRACE", Pf("EXH1", "Skill"), Pf("GRIT", "Skill"));
         Check("exhaust payoffs: Feel No Pain and Dark Embrace are unmarked below 3 sources or 2 exhaust-others cards, not above",
-            fnp2 is { State: PickState.FewCostly, Green: false, Detail: PickReasons.FewExhaustLine } &&
+            fnp2 is { State: PickState.FewCostly, Green: false, Detail: var detail17 } && detail17 == PickReasons.FewExhaustLine &&
             embrace2.State == PickState.FewCostly && fnp3.State != PickState.FewCostly && fnpOthers.State != PickState.FewCostly);
         // A card that feeds payoffs in the deck stays green however few cards feed it (owner, 2026-12-02, Inferno with
         // Rupture+ and Tear Asunder held and one Breakthrough behind it): the payoffs win over "only 1 card feeds it".
@@ -1366,8 +1538,8 @@ public static class Advice
             tear2 = Path("CARD.TEAR_ASUNDER", "Attack", tearVars, Pf("RUPTURE", "Power"), Pf("CARD.TEAR_ASUNDER", "Attack", "Rare", null, tearVars)),
             tearNone = Path("CARD.TEAR_ASUNDER", "Attack", tearVars, Pf("PLAIN", "Skill")),
             otherCalc = Path("CARD.TEAR_ASUNDER", "Attack", new Dictionary<string, int> { ["CalculatedHits"] = 1 }, Pf("RUPTURE", "Power"));
-        Check("tear asunder: its CalculatedHits plus Repeat vars make it multi-hit: green with Rupture, yellow for a second copy, nothing without a Strength maker",
-            tear1 is { State: PickState.PaysOff, Green: true } && tear2.State == PickState.SecondCopy && !tearNone.Green &&
+        Check("tear asunder: its CalculatedHits plus Repeat vars make it multi-hit: green with Rupture (act 2: a Strength payoff keeps its pairing green), no mark for a second copy from act 2, nothing without a Strength maker",
+            tear1 is { State: PickState.PaysOff, Green: true } && tear2.State == PickState.Plain && !tearNone.Green &&
             PickReasons.GrowsPerHpLoss(true, true, true) && !PickReasons.GrowsPerHpLoss(true, true, false) &&
             !PickReasons.GrowsPerHpLoss(false, true, true) && PickReasons.MultiHit(true, false, 0, true) && !PickReasons.MultiHit(true, false, 0));
         Check("tear asunder: CalculatedHits alone (Barrage's kind) is not covered by this rule", !PickReasons.MultiHit(true, false, 0, PickReasons.GrowsPerHpLoss(true, true, false)));
@@ -1387,6 +1559,8 @@ public static class Advice
             Kinds(PickState.BarelyFed, PickState.AlwaysGood, PickState.TooLate) == "BarelyFed,AlwaysGood,TooLate" &&
             PickReasons.Words(PickReasons.OneKind([Kind("A", PickState.Need), Kind("B", PickState.BarelyFed), Kind("C", PickState.PaysOff)])) ==
             PickReasons.Words([Kind("A", PickState.Need)]));
+        ok &= AdviceFileTest.Run(Check);
+        ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
         return ok ? 0 : 1;
     }

@@ -1,0 +1,139 @@
+namespace SlayMyStats.SlayMyStatsCode;
+
+/// <summary>What the card screen shows once the pick model has had its say.</summary>
+/// <param name="Cards">What the suggestions say about each offered card, in the order given.</param>
+/// <param name="Skip">Whether the Skip button is the suggestion.</param>
+/// <param name="Overridden">1 when a data green replaced a yellow or red rule mark, else 0 (the probe counts these).</param>
+/// <param name="Suggestion">The one suggestion for a combat reward screen (a card or Skip, with 1 to 3 bars), or null.</param>
+public sealed record Marked(IReadOnlyList<CardReasons> Cards, bool Skip, int Overridden, Suggestion? Suggestion = null);
+
+/// <summary>The single suggestion on a combat card reward screen.</summary>
+/// <param name="Card">Index into the offered cards, or -1 for Skip.</param>
+/// <param name="Bars">Confidence bars, 1 to 3; 3 is the sure tier (shown green). Skip stops at <see cref="PickMarks.MaxSkipBars"/>.</param>
+/// <param name="Confidence">The model's number behind it: the suggested option's chance (the best card's take, or the
+/// skip chance when Skip is the suggestion).</param>
+/// <param name="Take">The model's take chance per offered card.</param>
+/// <param name="Skip">The model's skip chance.</param>
+/// <param name="ModelBuilt">When the model file was built (epoch seconds), so the call can be traced to it.</param>
+/// <param name="SkipMargin">How far the skip chance had to beat the best card for a 1- or 2-bar Skip (recorded).</param>
+/// <param name="Likely">The model's cut between 2 bars and 1, used to give the other options of the tip their own bars.</param>
+/// <param name="RulesLed">The model had no clear pick or said Skip, and the rules favour a card: the suggestion is the
+/// rules' card at <see cref="PickMarks.RulesBars"/> bars, and the tip gives the rules' reason, not a share of winning runs.</param>
+public sealed record Suggestion(int Card, int Bars, double Confidence, IReadOnlyList<double> Take, double Skip, long ModelBuilt,
+    double SkipMargin = 0, double Likely = PickModel.DefaultLikely, bool RulesLed = false);
+
+/// <summary>
+/// Draft, for the owner to approve: how the rules and the pick model (<see cref="PickModel"/>) share the marks on one
+/// screen. The game (CardAdvicePatch) and the probe's replay both call <see cref="Compose"/>, so they cannot drift.
+/// With a model loaded, green means one thing: the model's sure pick, shown only for a character whose sure picks
+/// were right at least the file's bar of the time. The rules' greens are put away (a card with nothing to say),
+/// except an Act 1 multi-enemy need. Yellow and red stay as the rules gave them. Skip is the model's sure skip, for a
+/// character whose sure skips proved right. Without a model everything is as the rules alone had it. No Godot or
+/// game code, and no words of its own: a data green keeps the rule's line if the rule had a green or yellow one.
+/// </summary>
+public static class PickMarks
+{
+    /// <param name="model">The loaded pick model, or null.</param>
+    /// <param name="combatReward">True for a card reward after a fight; the model only reads those.</param>
+    /// <param name="rules">What <see cref="CardJudge.Judge"/> said, one per offered card, before one-kind trimming.</param>
+    /// <param name="oneKind">Keep one kind of mark per screen (<see cref="PickReasons.OneKind"/>); not for the shop.</param>
+    /// <param name="barred">Offered indexes that can never be the suggestion (<see cref="CardJudge.Barred"/>). A barred sure
+    /// pick counts as none; the best card and the Skip comparison look only at the others, and with none left the
+    /// suggestion is Skip at 1 bar. A barred card's own entry in the result is as the rules gave it.</param>
+    public static Marked Compose(PickModel? model, bool combatReward, string character, int ascension, int act,
+        int floor, IReadOnlyList<(string Id, int Level)> deck, IReadOnlyList<(string Id, int Level)> offered,
+        IReadOnlyList<CardReasons> rules, bool oneKind, IReadOnlySet<int>? barred = null)
+    {
+        if (model == null)
+        {
+            IReadOnlyList<CardReasons> same = oneKind ? PickReasons.OneKind(rules) : rules;
+            return new(same, PickReasons.SkipIsGood(act, same), 0);
+        }
+
+        // The model only speaks on a card reward after a fight. Anywhere else (the shop, other card picks) it has no
+        // suggestion to put in a green's place, so the rules' greens stay (owner, 2026-12-05, on Sleight of Flesh and
+        // Poke unmarked in shops while yellow cards were outlined: "Why tf is poke not highlighted here?").
+        bool speaks = combatReward && offered.Count > 0 && offered.Count == rules.Count;
+        List<CardReasons> cards = rules.Select(c =>
+            speaks && c.Green && !(c.State == PickState.Need && c.Solves.Contains(SolveLists.Multi))
+                ? new CardReasons(c.Name, [], [])
+                : c).ToList();
+        bool skip = false;
+        int overridden = 0;
+        Suggestion? suggestion = null;
+        if (speaks)
+        {
+            PickCall call = model.Call(character, ascension, act, floor, deck, offered);
+            int sure = call.SurePick >= 0 && barred?.Contains(call.SurePick) != true ? call.SurePick : -1;
+            if (sure >= 0 && model.GateOn(character, skip: false))
+            {
+                CardReasons was = rules[sure];
+                string? line = was.Green || IsYellow(was.State) ? PickReasons.LineText(was) : null;
+                cards[sure] = new(was.Name, [], [], PickState.Data, line);
+                if (IsYellow(was.State) || was.State == PickState.TooLate) overridden = 1;
+            }
+            skip = call.SureSkip && model.GateOn(character, skip: true);
+
+            int best = -1;
+            for (int i = 0; i < call.Take.Count; i++)
+                if (barred?.Contains(i) != true && (best < 0 || call.Take[i] > call.Take[best])) best = i;
+            double bestTake = best < 0 ? 0 : call.Take[best];
+            double margin = model.SkipMargin;
+            if (sure >= 0 && model.GateOn(character, skip: false))
+                suggestion = new(sure, 3, bestTake, call.Take, call.Skip, model.Built, margin, model.Likely);
+            else if (skip)
+                // A Skip suggestion never shows as sure: on players the model had not seen, strong winning runs
+                // skipped on 52 of 98 sure-skip screens, under the 2-in-3 bar (owner capped it, 2026-12-05).
+                suggestion = new(-1, MaxSkipBars, call.Skip, call.Take, call.Skip, model.Built, margin, model.Likely);
+            else
+            {
+                // Below the sure tier, Skip must clearly beat the best card: winning runs skip less than the model
+                // guesses (owner chose a 0.15 margin for the offline test, 2026-12-05).
+                bool skipIt = best < 0 || call.Skip >= bestTake + margin;
+                double conf = skipIt ? call.Skip : bestTake;
+                suggestion = new(skipIt ? -1 : best,
+                    best < 0 ? 1 : TierBars(conf, model.Likely), conf, call.Take, call.Skip, model.Built, margin, model.Likely);
+            }
+        }
+        // No clear pick from the model (1 bar): a card the rules mark green is shown as the rules show it, with their
+        // line, instead of "No clear pick here." (owner, 2026-12-05, on Banshee's Cry unmarked with Sentry Mode held: "I have
+        // a power that feeds this card a free ethereal card every turn already on its own. Why wouldn't I take this?").
+        // A barred card's green does not count.
+        // The same when the model's suggestion is Skip, which is never sure (owner, 2026-12-05, on Skip lit over Invoke+
+        // with 8 costly cards in the deck: "Why no invoke here?").
+        // One scale for everything (owner, 2026-12-06: "If we're sure, we're sure. If it's some degree of confidence, that's
+        // what that means too."): the rules' card becomes the suggestion at RulesBars, the one the model rates highest when
+        // the rules favour several. The rules paint no colours of their own.
+        // A best-guess card (2 bars) also gives way to a card that fills an open all-enemy need: the deck holds too few of
+        // them for the act (owner, 2026-12-06: "If you don't have at least one AOE card, you're dead").
+        bool multiOpen = suggestion is { Bars: 2, Card: >= 0 } && Enumerable.Range(0, rules.Count).Any(i =>
+            rules[i].Green && rules[i].Solves.Contains(SolveLists.Multi) && barred?.Contains(i) != true);
+        if (suggestion is { Bars: <= 1 } or { Card: < 0 } || multiOpen)
+        {
+            List<CardReasons> plain = rules.Select((c, i) => c.Green && barred?.Contains(i) == true ? new CardReasons(c.Name, [], []) : c).ToList();
+            IReadOnlyList<CardReasons> same = oneKind ? PickReasons.OneKind(plain) : plain;
+            int led = -1;
+            for (int i = 0; i < same.Count; i++)
+                if (same[i].Green && (!multiOpen || same[i].Solves.Contains(SolveLists.Multi)) &&
+                    (led < 0 || suggestion.Take[i] > suggestion.Take[led])) led = i;
+            if (led >= 0)
+                return new(same, false, 0, suggestion with { Card = led, Bars = RulesBars, Confidence = suggestion.Take[led], RulesLed = true });
+        }
+        return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion);
+    }
+
+    /// <summary>The bars a card the rules favour gets when the model has no clear pick: some confidence, never sure. On 2,504
+    /// reward screens of winning runs such cards were taken 24 to 43 in 100 by act (2026-12-06).</summary>
+    public const int RulesBars = 2;
+
+    /// <summary>The most bars a Skip suggestion gets: best guess, never sure.</summary>
+    public const int MaxSkipBars = 2;
+
+    /// <summary>Bars below the sure tier: 2 when the chance reaches the model's "likely" cut, else 1. The one rule for
+    /// the suggestion and for the other rows of the tip (<see cref="SuggestionWords"/>).</summary>
+    public static int TierBars(double chance, double likely) => chance >= likely ? 2 : 1;
+
+    private static bool IsYellow(PickState state) =>
+        state is not (PickState.Plain or PickState.EnoughBlock or PickState.FewCostly or PickState.TooLate) &&
+        state is not (PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data);
+}

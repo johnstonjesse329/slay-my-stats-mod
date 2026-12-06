@@ -23,22 +23,31 @@ namespace SlayMyStats.Probe;
 ///   SlayMyStatsProbe help
 ///       Self-test of the help log (HelpLog), what the question mark asks are recorded as. Needs no game or Steam.
 ///
+///   SlayMyStatsProbe uploadresult
+///       Self-test of the log line made from the site's result file for an upload (UploadResult). Needs no network.
+///
+///   SlayMyStatsProbe sitesafe
+///       Self-test that every string and key the mod sends in a run's help log matches the site's ingest rule
+///       (SAFE_STRING_RE), for a downloaded advice file name and the built-in one. Needs no game or Steam.
+///
 ///   SlayMyStatsProbe shop
 ///       Self-test of the shop's card removal advice (ShopRules). Needs no game or Steam.
 ///
 ///   SlayMyStatsProbe pathhints
-///   SlayMyStatsProbe advice [<solves.json>]
+///   SlayMyStatsProbe advice [<advice.json or solves.json>]
 ///       Self-test of the card suggestions words (PickReasons); with a file, checks it loads and counts its lists.
 ///
-///   SlayMyStatsProbe advice <solves.json> <synergy.json> <CHARACTER> <deck and relic ids> <offered ids> [act] [ascension] [card_data.json]
+///   SlayMyStatsProbe advice <advice.json or solves.json> <synergy.json> <CHARACTER> <deck and relic ids> <offered ids> [act] [ascension] [card_data.json]
 ///       The tip's words for that deck and offer. Ids are comma separated; the synergy file is the site's, unzipped.
 ///
-///   SlayMyStatsProbe replay <solves.json> <synergy.json> <card_data.json> <pack.json.gz> <out.tsv> <history folder>... [--any]
+///   SlayMyStatsProbe replay <advice.json or solves.json> <synergy.json> <card_data.json> <pack.json.gz> <out.tsv> <history folder>... [--any] [--picks <picks.json or .gz>]
 ///       Replays the card suggestions over every combat reward of the won solo runs rated OP in the history folders
 ///       and counts where they disagree with the card taken. Every screen goes to the out file. It runs the same
 ///       rule code as the game (CardJudge); card targets and GainsBlock come from the decompiled card classes
 ///       (folder in the SMST_CARD_SOURCE environment variable, else the sibling dashboard repo's pck_recover_full).
 ///       --any replays every solo standard run, won or lost, whatever the ruler rates it.
+///       --picks composes the marks with the pick model (PickMarks, as the game does) and adds columns to the out
+///       file: composed offer, composed green, composed skip, overridden (a data green over a yellow or red mark).
 ///
 ///   SlayMyStatsProbe strength <pack.json.gz> <file.run>
 ///       The stats tip's fight rows for that run's last act, solo: counted fights, then the fight it was lost in.
@@ -80,9 +89,13 @@ public static class Program
         if (args is ["pathhints"]) return PathHintsTest.SelfTest();
         if (args is ["shop"]) return ShopTest.SelfTest();
         if (args is ["help"]) return HelpTest.SelfTest();
+        if (args is ["uploadresult"]) return UploadResultTest.Result();
+        if (args is ["sitesafe"]) return UploadResultTest.SiteSafe_();
         if (args is ["replay", var rSolves, var rSynergy, var rCards, var rPack, var rOut, .. var rFolders])
-            return Replay.Run(rSolves, rSynergy, rCards, rPack, rOut, rFolders.Where(f => f != "--any").ToList(),
-                any: rFolders.Contains("--any"));
+            return Replay.Run(rSolves, rSynergy, rCards, rPack, rOut, rFolders.Where((f, i) => f != "--any" && f != "--picks" && !(i > 0 && rFolders[i - 1] == "--picks")).ToList(),
+                any: rFolders.Contains("--any"),
+                picksFile: Array.IndexOf(rFolders, "--picks") is var at && at >= 0 && at + 1 < rFolders.Length ? rFolders[at + 1] : null);
+        if (args is ["picks", var pModel, var pState, var pOut]) return Replay.Picks(pModel, pState, pOut);
         if (args is ["advice"]) return Advice.SelfTest();
         if (args is ["advice", var solves]) return Advice.Lists(solves);
         if (args is ["advice", var solveFile, var synergyFile, var who, var owned, var offered])

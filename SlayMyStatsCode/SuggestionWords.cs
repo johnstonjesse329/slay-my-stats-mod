@@ -1,0 +1,81 @@
+using System.Globalization;
+
+namespace SlayMyStats.SlayMyStatsCode;
+
+/// <summary>
+/// The "Card suggestions" tip when the pick model made a suggestion (<see cref="Suggestion"/>): one sentence on top,
+/// then one row per option (every offered card, and Skip), the suggestion first. No Godot or game code, so the probe
+/// tests it. The wording is the owner's (2026-12-05).
+/// </summary>
+public static class SuggestionWords
+{
+    private const int MaxNames = 3;
+
+    /// <summary>The tip's text. Top line: "No clear pick here." for a 1-bar suggestion, else how often winning runs took
+    /// the card (or skipped), in tens (the confidence rounded, 1 to 9). Then a row per option: the suggestion, the
+    /// other cards in the order offered, then Skip (first when Skip is the suggestion). A row is the bars image, the name
+    /// and, when there is one, ": why". An option's bars come from its own chance by the suggestion's tier rule
+    /// (<see cref="PickMarks.TierBars"/>), never above the suggested row's and, for Skip, at most
+    /// <see cref="PickMarks.MaxSkipBars"/>. A card the rules mark too late, or a barred one, gets no bars.</summary>
+    /// <param name="barsMarkup">Bars count (1 to 3) to the tip markup for that image; null leaves the image out.</param>
+    /// <param name="cards">What the rules say about each offered card, in the order offered.</param>
+    /// <param name="links">The deck cards the suggested card links to, titled, with the keys they share (<see cref="PickModel.Links"/>).</param>
+    /// <param name="barred">Offered indexes that can never be the suggestion (<see cref="CardJudge.Barred"/>): the row is the
+    /// name and the rules' words, with no bars.</param>
+    /// <summary>The Skip row's name, and the name it takes when the screen has Pael's Wing's Sacrifice button.</summary>
+    public const string Skip = "Skip", Sacrifice = "Sacrifice";
+
+    public static string Lines(Suggestion suggestion, Func<int, string?> barsMarkup, IReadOnlyList<CardReasons> cards,
+        IReadOnlyList<(string Title, IReadOnlyList<string> Keys)> links, IReadOnlySet<int>? barred = null, string skipName = Skip)
+    {
+        bool skip = suggestion.Card < 0 || suggestion.Card >= cards.Count;
+        int tens = Math.Clamp((int)Math.Round(suggestion.Confidence * 10, MidpointRounding.AwayFromZero), 1, 9);
+        string n = tens.ToString(CultureInfo.InvariantCulture);
+        string top = suggestion.Bars <= 1 ? "No clear pick here."
+            : skip ? $"Winning runs skipped about {n} in 10 with a deck like yours."
+            : $"Winning runs took {cards[suggestion.Card].Name} about {n} in 10 with a deck like yours.";
+
+        // A rules-led suggestion has no share of winning runs to quote: its row carries the rules' reason.
+        List<string> lines = suggestion.RulesLed ? [] : [top];
+        string SkipRow() => Row(barsMarkup, skip ? suggestion.Bars : OwnBars(suggestion, suggestion.Skip, PickMarks.MaxSkipBars),
+            skipName, null);
+        if (skip) lines.Add(SkipRow());
+        else lines.Add(CardRow(suggestion, barsMarkup, cards[suggestion.Card], suggestion.Bars, Why(cards[suggestion.Card], barred?.Contains(suggestion.Card) == true ? [] : links),
+            barred?.Contains(suggestion.Card) == true));
+        for (int i = 0; i < cards.Count; i++)
+        {
+            if (i == suggestion.Card) continue;
+            double chance = i < suggestion.Take.Count ? suggestion.Take[i] : 0;
+            lines.Add(CardRow(suggestion, barsMarkup, cards[i], suggestion.RulesLed && cards[i].Green ? PickMarks.RulesBars : OwnBars(suggestion, chance, 3), PickReasons.LineText(cards[i]),
+                barred?.Contains(i) == true));
+        }
+        if (!skip) lines.Add(SkipRow());
+        return string.Join("\n", lines);
+    }
+
+    private static int OwnBars(Suggestion suggestion, double chance, int cap) =>
+        Math.Min(Math.Min(PickMarks.TierBars(chance, suggestion.Likely), cap), suggestion.Bars);
+
+    private static string CardRow(Suggestion suggestion, Func<int, string?> barsMarkup, CardReasons card, int bars, string? why,
+        bool barred) =>
+        Row(barsMarkup, card.State == PickState.TooLate || barred ? 0 : bars, $"[gold]{card.Name}[/gold]", why);
+
+    private static string Row(Func<int, string?> barsMarkup, int bars, string name, string? why)
+    {
+        string? image = bars > 0 ? barsMarkup(bars) : null;
+        string text = why is { Length: > 0 } ? $"{name}: {why}" : name;
+        return image == null ? text : $"{image} {text}";
+    }
+
+    private static string? Why(CardReasons card, IReadOnlyList<(string Title, IReadOnlyList<string> Keys)> links)
+    {
+        if (PickReasons.LineText(card) is { Length: > 0 } words) return words;
+        if (links.Count == 0) return null;
+        string cards = string.Join(", ", links.Select(l => l.Title).Distinct().Take(MaxNames));
+        // A key is the table's raw word, e.g. "power:Doom"; show it without the prefix, once.
+        string keys = string.Join(", ", links.SelectMany(l => l.Keys)
+            .Select(k => k.StartsWith("power:", StringComparison.Ordinal) ? k["power:".Length..] : k)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxNames));
+        return $"Works with your {cards}: {keys}.";
+    }
+}
