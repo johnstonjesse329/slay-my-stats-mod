@@ -217,6 +217,42 @@ public static class PicksTest
         Check("suggest: a 1-2 bar suggestion does not count as green; the kept Act 1 multi need is the only green",
             oneBar.Suggestion is { Bars: 1 } && States(oneBar) == "Plain,Need");
 
+        // Barred cards (CardJudge.Barred) are never the suggestion.
+        Marked Bar(PickModel m, List<(string, int)> deck, int[] barredIdx, params CardReasons[] rules) =>
+            PickMarks.Compose(m, true, "SILENT", 0, 2, 5, deck, offer, rules, oneKind: true, barredIdx.ToHashSet());
+        Marked barSure = Bar(on, shivDeck, [0], Plain("A"), Plain("B"));
+        Check("barred: a barred sure pick is no sure pick: no data green, the suggestion is another card or Skip",
+            barSure.Suggestion is { } bs && bs.Card != 0 && bs.Bars < 3 && States(barSure) == "Plain,Plain" && !barSure.Skip);
+        Marked barBest = Bar(fewScreens, shivDeck, [0], Plain("A"), Plain("B"));
+        Check("barred: a barred best card is skipped over for the next best (or Skip when it beats it by the margin)",
+            barBest.Suggestion is { } bb && bb.Card != 0 &&
+            (bb.Card == 1 ? bb.Confidence == bb.Take[1] && bb.Skip < bb.Take[1] + bb.SkipMargin
+                : bb.Skip >= bb.Take[1] + bb.SkipMargin));
+        Check("barred: not barred, the same best card is still suggested",
+            Bar(fewScreens, shivDeck, [], Plain("A"), Plain("B")).Suggestion is { Card: 0 } &&
+            Bar(on, shivDeck, [1], Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 3 });
+        Marked barAll = Bar(on, shivDeck, [0, 1], Plain("A"), Plain("B"));
+        Check("barred: every card barred suggests Skip at 1 bar",
+            barAll.Suggestion is { Card: -1, Bars: 1 } && !barAll.Skip && Bar(fewScreens, plainDeck, [0, 1], Plain("A"), Plain("B")).Suggestion is { Card: -1, Bars: 1 });
+        Check("barred: the barred card's own entry keeps what the rules said",
+            Bar(on, shivDeck, [0], R("A", PickState.Speculative), Plain("B")).Cards[0].State == PickState.Speculative);
+
+        // CardJudge.Barred: an owned Power costing 3 or more, and the never-suggested cards.
+        SynergyItem Item(string id) => new(id, id, false);
+        CardFacts Fc(string id, string type, int cost, bool costsX = false) => new(Item(id), id, type, "Rare", costsX, cost, -1,
+            false, true, false, new HashSet<string>(), new Dictionary<string, int>());
+        Check("barred: the cost threshold is 3 in the advice file", CardJudge.OwnedPowerNoSuggestCost == 3);
+        Check("barred: an owned Power costing 3 is barred; not owned, owned at 2, or a 3-cost Skill is not",
+            CardJudge.Barred([Fc("CARD.REAPER_FORM", "Power", 3)], ["CARD.REAPER_FORM"]).SequenceEqual([0]) &&
+            CardJudge.Barred([Fc("CARD.REAPER_FORM", "Power", 3)], ["CARD.OTHER"]).Count == 0 &&
+            CardJudge.Barred([Fc("CARD.P2", "Power", 2)], ["CARD.P2"]).Count == 0 &&
+            CardJudge.Barred([Fc("CARD.S3", "Skill", 3)], ["CARD.S3"]).Count == 0 &&
+            CardJudge.Barred([Fc("CARD.P4", "Power", 4)], ["CARD.P4"]).SequenceEqual([0]));
+        Check("barred: an X-cost Power is not barred; a never-suggested card is, owned or not",
+            CardJudge.Barred([Fc("CARD.PX", "Power", 0, costsX: true)], ["CARD.PX"]).Count == 0 &&
+            CardJudge.Barred([Fc("CARD.A", "Skill", 1), Fc("CARD.THE_GAMBIT", "Skill", 1), Fc("CARD.PANIC_BUTTON", "Skill", 0)], [])
+                .SequenceEqual([1, 2]));
+
         // The model's card table links an offered card to the deck: A makes shiv, ACC uses it, BD makes it, S is basic.
         string Linked(string offeredId, params string[] deck) =>
             string.Join("|", on.Links(offeredId, deck).Select(l => $"{l.Id}:{string.Join("+", l.Keys)}"));
@@ -297,6 +333,24 @@ public static class PicksTest
         Check("tip: the 'nothing' line never shows with a suggestion, even beside a block line",
             !SuggestionWords.Lines(Sg(0, 2, 0.5, [0.5, 0.2], 0.1), bars, [Plain("Arrow"), R("Brick", PickState.EnoughBlock)], noLinks)
                 .Contains(PickReasons.Nothing));
+
+        // The tip with a barred card: its row has no bars and no "Works with" line; the 'power:' key loses its prefix.
+        IReadOnlySet<int> bar0 = new HashSet<int> { 0 }, bar1 = new HashSet<int> { 1 };
+        string[] barTip = SuggestionWords.Lines(Sg(0, 2, 0.5, [0.5, 0.2], 0.1), bars, two, [("Recall", ["shiv"])], bar0).Split('\n');
+        Check("tip: a barred card's row is its name only (no bars, no 'Works with'); the others as before",
+            barTip.SequenceEqual(["Winning runs took Arrow about 5 in 10 with a deck like yours.",
+                "[gold]Arrow[/gold]", "[b1] [gold]Brick[/gold]", "[b1] Skip"]));
+        string[] barOther = SuggestionWords.Lines(Sg(0, 2, 0.5, [0.5, 0.2], 0.1), bars,
+            [Plain("Arrow"), R("Brick", PickState.Speculative)], noLinks, bar1).Split('\n');
+        Check("tip: a barred card that is not the suggestion keeps the rules' words, with no bars",
+            barOther[2] == "[gold]Brick[/gold]: " + PickReasons.SpeculativeLine);
+        string[] doomTip = Words(Sg(0, 3, 0.9, [0.9, 0.2], 0.05), two,
+            [("Death's Door", ["Doom application", "power:Doom"]), ("Shroud", ["Doom application", "power:Doom"])]);
+        Check("tip: the 'power:' prefix is not shown, and a repeat is dropped",
+            doomTip[1] == "[b3] [gold]Arrow[/gold]: Works with your Death's Door, Shroud: Doom application, Doom." &&
+            Words(Sg(0, 3, 0.9, [0.9, 0.2], 0.05), two, [("Recall", ["Doom", "power:Doom", "power:doom"])])[1] ==
+            "[b3] [gold]Arrow[/gold]: Works with your Recall: Doom.");
+
 
         try { Directory.Delete(root, true); } catch (IOException) { }
         return ok;

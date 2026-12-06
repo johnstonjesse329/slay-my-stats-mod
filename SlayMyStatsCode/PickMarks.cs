@@ -35,9 +35,12 @@ public static class PickMarks
     /// <param name="combatReward">True for a card reward after a fight; the model only reads those.</param>
     /// <param name="rules">What <see cref="CardJudge.Judge"/> said, one per offered card, before one-kind trimming.</param>
     /// <param name="oneKind">Keep one kind of mark per screen (<see cref="PickReasons.OneKind"/>); not for the shop.</param>
+    /// <param name="barred">Offered indexes that can never be the suggestion (<see cref="CardJudge.Barred"/>). A barred sure
+    /// pick counts as none; the best card and the Skip comparison look only at the others, and with none left the
+    /// suggestion is Skip at 1 bar. A barred card's own entry in the result is as the rules gave it.</param>
     public static Marked Compose(PickModel? model, bool combatReward, string character, int ascension, int act,
         int floor, IReadOnlyList<(string Id, int Level)> deck, IReadOnlyList<(string Id, int Level)> offered,
-        IReadOnlyList<CardReasons> rules, bool oneKind)
+        IReadOnlyList<CardReasons> rules, bool oneKind, IReadOnlySet<int>? barred = null)
     {
         if (model == null)
         {
@@ -55,19 +58,23 @@ public static class PickMarks
         if (combatReward && offered.Count > 0 && offered.Count == rules.Count)
         {
             PickCall call = model.Call(character, ascension, act, floor, deck, offered);
-            if (call.SurePick >= 0 && model.GateOn(character, skip: false))
+            int sure = call.SurePick >= 0 && barred?.Contains(call.SurePick) != true ? call.SurePick : -1;
+            if (sure >= 0 && model.GateOn(character, skip: false))
             {
-                CardReasons was = rules[call.SurePick];
+                CardReasons was = rules[sure];
                 string? line = was.Green || IsYellow(was.State) ? PickReasons.LineText(was) : null;
-                cards[call.SurePick] = new(was.Name, [], [], PickState.Data, line);
+                cards[sure] = new(was.Name, [], [], PickState.Data, line);
                 if (IsYellow(was.State) || was.State == PickState.TooLate) overridden = 1;
             }
             skip = call.SureSkip && model.GateOn(character, skip: true);
 
-            double bestTake = call.Take.Max();
+            int best = -1;
+            for (int i = 0; i < call.Take.Count; i++)
+                if (barred?.Contains(i) != true && (best < 0 || call.Take[i] > call.Take[best])) best = i;
+            double bestTake = best < 0 ? 0 : call.Take[best];
             double margin = model.SkipMargin;
-            if (call.SurePick >= 0 && model.GateOn(character, skip: false))
-                suggestion = new(call.SurePick, 3, bestTake, call.Take, call.Skip, model.Built, margin, model.Likely);
+            if (sure >= 0 && model.GateOn(character, skip: false))
+                suggestion = new(sure, 3, bestTake, call.Take, call.Skip, model.Built, margin, model.Likely);
             else if (skip)
                 // A Skip suggestion never shows as sure: on players the model had not seen, strong winning runs
                 // skipped on 52 of 98 sure-skip screens, under the 2-in-3 bar (owner capped it, 2026-12-05).
@@ -76,10 +83,10 @@ public static class PickMarks
             {
                 // Below the sure tier, Skip must clearly beat the best card: winning runs skip less than the model
                 // guesses (owner chose a 0.15 margin for the offline test, 2026-12-05).
-                bool skipIt = call.Skip >= bestTake + margin;
+                bool skipIt = best < 0 || call.Skip >= bestTake + margin;
                 double conf = skipIt ? call.Skip : bestTake;
-                suggestion = new(skipIt ? -1 : call.Take.ToList().IndexOf(bestTake),
-                    TierBars(conf, model.Likely), conf, call.Take, call.Skip, model.Built, margin, model.Likely);
+                suggestion = new(skipIt ? -1 : best,
+                    best < 0 ? 1 : TierBars(conf, model.Likely), conf, call.Take, call.Skip, model.Built, margin, model.Likely);
             }
         }
         return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion);
