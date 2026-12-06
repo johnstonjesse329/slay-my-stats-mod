@@ -71,7 +71,8 @@ public static class CardJudge
             // A dead card: it wants costly cards and the deck has none (Danse Macabre).
             else if (costlyCards == 0 && PickReasons.CostlyCardNeeds.ContainsKey(c.Id)) barred.Add(i);
             // A dead card by the rules' own verdict: nothing in the deck feeds it. <paramref name="rules"/> null skips this.
-            else if (rules != null && i < rules.Count && rules[i].State == PickState.Unfed) barred.Add(i);
+            // Likewise the rules' red verdict, "Late in run for this": the box cannot lead with a card its own row rejects.
+            else if (rules != null && i < rules.Count && rules[i].State is PickState.Unfed or PickState.TooLate) barred.Add(i);
         }
         return barred;
     }
