@@ -117,13 +117,22 @@ public static class Advice
         string[] Many(string id, int n) => Enumerable.Repeat(id, n).ToArray();
         string Solved(string card, int act = 1, string who = "IRONCLAD", string[]? deck = null, string[]? relics = null) =>
             string.Join(",", lists.Solved(who, card, act, deck ?? [], relics ?? []));
+        Check("all-enemy Attack that is not multi-hit: act 1 as the rules say; act 2 the all-enemy need alone gives no mark, other greens stay; act 3 too late and red whatever the rules found",
+            PickReasons.LateActs(1, true, true, new("A", [], ["multi"], PickState.Need)).State == PickState.Need &&
+            PickReasons.LateActs(2, true, true, new("A", [], ["multi"], PickState.Need)).State == PickState.Plain &&
+            PickReasons.LateActs(2, true, true, new("A", [], ["multi", "damage"], PickState.Need)).State == PickState.Need &&
+            PickReasons.LateActs(2, true, true, new("A", [], [], PickState.Strong)).State == PickState.Strong &&
+            PickReasons.LateActs(3, true, true, new("A", [], [], PickState.Strong)) is { State: PickState.TooLate } late3 && PickReasons.LateAllEnemy(late3) &&
+            PickReasons.LateActs(3, true, false, new("A", [], ["multi"], PickState.Need)).State == PickState.Need &&
+            !PickReasons.LateAllEnemy(new("A", [], [], PickState.TooLate)) &&
+            PickReasons.Words([late3]).EndsWith("[gold]A[/gold]: " + PickReasons.TooLateLine));
         Check("late acts: from act 2 a second-copy warning and a pairing green on a plain Attack become no mark; act 1, other cards and other verdicts stay",
-            PickReasons.LateActs(2, false, new("A", [], [], PickState.SecondCopy)).State == PickState.Plain &&
-            PickReasons.LateActs(1, false, new("A", [], [], PickState.SecondCopy)).State == PickState.SecondCopy &&
-            PickReasons.LateActs(2, true, new("A", ["x"], [], PickState.PaysOff)).State == PickState.Plain &&
-            PickReasons.LateActs(1, true, new("A", ["x"], [], PickState.PaysOff)).State == PickState.PaysOff &&
-            PickReasons.LateActs(3, false, new("A", ["x"], [], PickState.PaysOff)).State == PickState.PaysOff &&
-            PickReasons.LateActs(3, true, new("A", [], ["block"], PickState.Need)).State == PickState.Need &&
+            PickReasons.LateActs(2, false, false, new("A", [], [], PickState.SecondCopy)).State == PickState.Plain &&
+            PickReasons.LateActs(1, false, false, new("A", [], [], PickState.SecondCopy)).State == PickState.SecondCopy &&
+            PickReasons.LateActs(2, true, false, new("A", ["x"], [], PickState.PaysOff)).State == PickState.Plain &&
+            PickReasons.LateActs(1, true, false, new("A", ["x"], [], PickState.PaysOff)).State == PickState.PaysOff &&
+            PickReasons.LateActs(3, false, false, new("A", ["x"], [], PickState.PaysOff)).State == PickState.PaysOff &&
+            PickReasons.LateActs(3, true, false, new("A", [], ["block"], PickState.Need)).State == PickState.Need &&
             PickReasons.EnoughBlockFromAct == 3);
         Check("own job: a speculative verdict on a card that gains Block, energy or draw becomes no mark; other verdicts and other cards stay",
             PickReasons.OwnJob(true, new("A", [], [], PickState.Speculative)).State == PickState.Plain &&

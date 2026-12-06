@@ -225,7 +225,8 @@ public static class CardAdvicePatch
     internal static (Color? Colour, string? Name) Shown(Judged judged, int index)
     {
         // Red is kept for the cards never worth suggesting.
-        if (PickReasons.NeverSuggested.Contains(judged.Cards[index].Card.Id.ToString())) return (NCardHighlight.red, "red");
+        if (PickReasons.NeverSuggested.Contains(judged.Cards[index].Card.Id.ToString()) ||
+            PickReasons.LateAllEnemy(judged.Cards[index].Reasons)) return (NCardHighlight.red, "red");
         PickState state = judged.Cards[index].Reasons.State;
         if (judged.Suggestion is not { } s) return (Outline(state), Mark(state));
         if (index == s.Card)

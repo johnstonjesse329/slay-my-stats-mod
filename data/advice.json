@@ -891,6 +891,8 @@
     "EnoughBlockFromAct": 3,
     "SecondCopyWarnUntilAct": 1,
     "PairingDamageUntilAct": 1,
+    "AllEnemyIffyAct": 2,
+    "AllEnemyLateAct": 3,
     "DoomDeckCards": 3,
     "FetchTargets": 1,
     "CurseCards": 2,
