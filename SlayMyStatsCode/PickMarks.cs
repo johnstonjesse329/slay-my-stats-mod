@@ -17,8 +17,10 @@ public sealed record Marked(IReadOnlyList<CardReasons> Cards, bool Skip, int Ove
 /// <param name="ModelBuilt">When the model file was built (epoch seconds), so the call can be traced to it.</param>
 /// <param name="SkipMargin">How far the skip chance had to beat the best card for a 1- or 2-bar Skip (recorded).</param>
 /// <param name="Likely">The model's cut between 2 bars and 1, used to give the other options of the tip their own bars.</param>
+/// <param name="RulesLed">The model had no clear pick or said Skip, and the rules favour a card: the suggestion is the
+/// rules' card at <see cref="PickMarks.RulesBars"/> bars, and the tip gives the rules' reason, not a share of winning runs.</param>
 public sealed record Suggestion(int Card, int Bars, double Confidence, IReadOnlyList<double> Take, double Skip, long ModelBuilt,
-    double SkipMargin = 0, double Likely = PickModel.DefaultLikely);
+    double SkipMargin = 0, double Likely = PickModel.DefaultLikely, bool RulesLed = false);
 
 /// <summary>
 /// Draft, for the owner to approve: how the rules and the pick model (<see cref="PickModel"/>) share the marks on one
@@ -99,14 +101,25 @@ public static class PickMarks
         // A barred card's green does not count.
         // The same when the model's suggestion is Skip, which is never sure (owner, 2026-12-05, on Skip lit over Invoke+
         // with 8 costly cards in the deck: "Why no invoke here?").
+        // One scale for everything (owner, 2026-12-06: "If we're sure, we're sure. If it's some degree of confidence, that's
+        // what that means too."): the rules' card becomes the suggestion at RulesBars, the one the model rates highest when
+        // the rules favour several. The rules paint no colours of their own.
         if (suggestion is { Bars: <= 1 } or { Card: < 0 })
         {
             List<CardReasons> plain = rules.Select((c, i) => c.Green && barred?.Contains(i) == true ? new CardReasons(c.Name, [], []) : c).ToList();
             IReadOnlyList<CardReasons> same = oneKind ? PickReasons.OneKind(plain) : plain;
-            if (same.Any(c => c.Green)) return new(same, PickReasons.SkipIsGood(act, same), 0);
+            int led = -1;
+            for (int i = 0; i < same.Count; i++)
+                if (same[i].Green && (led < 0 || suggestion.Take[i] > suggestion.Take[led])) led = i;
+            if (led >= 0)
+                return new(same, false, 0, suggestion with { Card = led, Bars = RulesBars, Confidence = suggestion.Take[led], RulesLed = true });
         }
         return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion);
     }
+
+    /// <summary>The bars a card the rules favour gets when the model has no clear pick: some confidence, never sure. On 2,504
+    /// reward screens of winning runs such cards were taken 24 to 43 in 100 by act (2026-12-06).</summary>
+    public const int RulesBars = 2;
 
     /// <summary>The most bars a Skip suggestion gets: best guess, never sure.</summary>
     public const int MaxSkipBars = 2;
