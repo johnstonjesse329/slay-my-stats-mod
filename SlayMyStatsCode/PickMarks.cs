@@ -16,8 +16,9 @@ public sealed record Marked(IReadOnlyList<CardReasons> Cards, bool Skip, int Ove
 /// <param name="Skip">The model's skip chance.</param>
 /// <param name="ModelBuilt">When the model file was built (epoch seconds), so the call can be traced to it.</param>
 /// <param name="SkipMargin">How far the skip chance had to beat the best card for a 1- or 2-bar Skip (recorded).</param>
+/// <param name="Likely">The model's cut between 2 bars and 1, used to give the other options of the tip their own bars.</param>
 public sealed record Suggestion(int Card, int Bars, double Confidence, IReadOnlyList<double> Take, double Skip, long ModelBuilt,
-    double SkipMargin = 0);
+    double SkipMargin = 0, double Likely = PickModel.DefaultLikely);
 
 /// <summary>
 /// Draft, for the owner to approve: how the rules and the pick model (<see cref="PickModel"/>) share the marks on one
@@ -66,11 +67,11 @@ public static class PickMarks
             double bestTake = call.Take.Max();
             double margin = model.SkipMargin;
             if (call.SurePick >= 0 && model.GateOn(character, skip: false))
-                suggestion = new(call.SurePick, 3, bestTake, call.Take, call.Skip, model.Built, margin);
+                suggestion = new(call.SurePick, 3, bestTake, call.Take, call.Skip, model.Built, margin, model.Likely);
             else if (skip)
                 // A Skip suggestion never shows as sure: on players the model had not seen, strong winning runs
                 // skipped on 52 of 98 sure-skip screens, under the 2-in-3 bar (owner capped it, 2026-12-05).
-                suggestion = new(-1, MaxSkipBars, call.Skip, call.Take, call.Skip, model.Built, margin);
+                suggestion = new(-1, MaxSkipBars, call.Skip, call.Take, call.Skip, model.Built, margin, model.Likely);
             else
             {
                 // Below the sure tier, Skip must clearly beat the best card: winning runs skip less than the model
@@ -78,7 +79,7 @@ public static class PickMarks
                 bool skipIt = call.Skip >= bestTake + margin;
                 double conf = skipIt ? call.Skip : bestTake;
                 suggestion = new(skipIt ? -1 : call.Take.ToList().IndexOf(bestTake),
-                    conf >= model.Likely ? 2 : 1, conf, call.Take, call.Skip, model.Built, margin);
+                    TierBars(conf, model.Likely), conf, call.Take, call.Skip, model.Built, margin, model.Likely);
             }
         }
         return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion);
@@ -86,6 +87,10 @@ public static class PickMarks
 
     /// <summary>The most bars a Skip suggestion gets: best guess, never sure.</summary>
     public const int MaxSkipBars = 2;
+
+    /// <summary>Bars below the sure tier: 2 when the chance reaches the model's "likely" cut, else 1. The one rule for
+    /// the suggestion and for the other rows of the tip (<see cref="SuggestionWords"/>).</summary>
+    public static int TierBars(double chance, double likely) => chance >= likely ? 2 : 1;
 
     private static bool IsYellow(PickState state) =>
         state is not (PickState.Plain or PickState.EnoughBlock or PickState.FewCostly or PickState.TooLate) &&

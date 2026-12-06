@@ -955,7 +955,7 @@ public static class Advice
         Check("words: speculative then too late, after the green cards",
             Words(late, spec, link) ==
             "[gold]B[/gold]: synergizes with x\n[gold]S[/gold]: nothing in your deck uses it yet\n" +
-            "[gold]L[/gold]: too late for this card");
+            "[gold]L[/gold]: Late in run for this");
 
         Check("words: the three new yellow lines come after the green ones",
             Words(R("C", [], [], PickState.AttackCheap), R("B", [], [], PickState.BarelyFed), R("N", [], [], PickState.NoTarget),
