@@ -97,7 +97,9 @@ public static class PickMarks
         // line, instead of "No clear pick here." (owner, 2026-12-05, on Banshee's Cry unmarked with Sentry Mode held: "I have
         // a power that feeds this card a free ethereal card every turn already on its own. Why wouldn't I take this?").
         // A barred card's green does not count.
-        if (suggestion is { Bars: <= 1 })
+        // The same when the model's suggestion is Skip, which is never sure (owner, 2026-12-05, on Skip lit over Invoke+
+        // with 8 costly cards in the deck: "Why no invoke here?").
+        if (suggestion is { Bars: <= 1 } or { Card: < 0 })
         {
             List<CardReasons> plain = rules.Select((c, i) => c.Green && barred?.Contains(i) == true ? new CardReasons(c.Name, [], []) : c).ToList();
             IReadOnlyList<CardReasons> same = oneKind ? PickReasons.OneKind(plain) : plain;
