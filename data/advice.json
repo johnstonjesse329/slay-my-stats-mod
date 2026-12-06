@@ -797,7 +797,7 @@
     "FewFeedersLine": "only {0} of your {1} cards feed it",
     "StacksLine": "stacks with your {0} {1}",
     "OtherScalingLine": "you already scale with Doom",
-    "TooLateLine": "too late for this card",
+    "TooLateLine": "Late in run for this",
     "UnfedLateLine": "nothing in your deck feeds it",
     "BarelyFedLine": "only 1 card in your deck feeds it",
     "BarelyUsedLine": "only 1 card in your deck uses it",
