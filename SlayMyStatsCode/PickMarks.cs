@@ -54,7 +54,7 @@ public static class PickMarks
         // suggestion to put in a green's place, so the rules' greens stay.
         bool speaks = combatReward && offered.Count > 0 && offered.Count == rules.Count;
         List<CardReasons> cards = rules.Select(c =>
-            speaks && c.Green && !(act == 1 && c.State == PickState.Need && c.Solves.Contains(SolveLists.Multi))
+            speaks && c.Green && !(c.State == PickState.Need && c.Solves.Contains(SolveLists.Multi))
                 ? new CardReasons(c.Name, [], [])
                 : c).ToList();
         bool skip = false;
@@ -100,13 +100,18 @@ public static class PickMarks
         // The same when the model's suggestion is Skip, which is never sure.
         // One scale for everything: the rules' card becomes the suggestion at RulesBars, the one the model rates highest when
         // the rules favour several. The rules paint no colours of their own.
-        if (suggestion is { Bars: <= 1 } or { Card: < 0 })
+        // A best-guess card (2 bars) also gives way to a card that fills an open all-enemy need: the deck holds too few of
+        // them for the act.
+        bool multiOpen = suggestion is { Bars: 2, Card: >= 0 } && Enumerable.Range(0, rules.Count).Any(i =>
+            rules[i].Green && rules[i].Solves.Contains(SolveLists.Multi) && barred?.Contains(i) != true);
+        if (suggestion is { Bars: <= 1 } or { Card: < 0 } || multiOpen)
         {
             List<CardReasons> plain = rules.Select((c, i) => c.Green && barred?.Contains(i) == true ? new CardReasons(c.Name, [], []) : c).ToList();
             IReadOnlyList<CardReasons> same = oneKind ? PickReasons.OneKind(plain) : plain;
             int led = -1;
             for (int i = 0; i < same.Count; i++)
-                if (same[i].Green && (led < 0 || suggestion.Take[i] > suggestion.Take[led])) led = i;
+                if (same[i].Green && (!multiOpen || same[i].Solves.Contains(SolveLists.Multi)) &&
+                    (led < 0 || suggestion.Take[i] > suggestion.Take[led])) led = i;
             if (led >= 0)
                 return new(same, false, 0, suggestion with { Card = led, Bars = RulesBars, Confidence = suggestion.Take[led], RulesLed = true });
         }

@@ -162,8 +162,8 @@ public static class PicksTest
             m5.Cards[0].Detail == null && m5.Overridden == 1);
         Marked m6 = Go(fewScreens, true, 1, shivDeck, Plain("A"), R("B", PickState.Need, SolveLists.Multi));
         Marked m7 = Go(fewScreens, true, 2, shivDeck, Plain("A"), R("B", PickState.Need, SolveLists.Multi));
-        Check("marks: gate off (too few screens) gives no data green; the Act 1 multi need stays green, later acts' does not",
-            States(m6) == "Plain,Need" && States(m7) == "Plain,Plain");
+        Check("marks: gate off (too few screens) gives no data green; the multi need stays green in any act (the rules decide when it is open)",
+            States(m6) == "Plain,Need" && States(m7) == "Plain,Need");
         Check("marks: gate off (share under the bar) gives no data green",
             States(Go(lowShare, true, 2, shivDeck, Plain("A"), Plain("B"))) == "Plain,Plain");
         Check("marks: other rule greens (Strong, ThinStrong, a Need that is not multi) lose green with a model",
@@ -227,6 +227,12 @@ public static class PicksTest
             Go(strictOff, true, 2, shivDeck, Plain("A"), R("B", PickState.Speculative)).Suggestion is { Bars: 1, RulesLed: false } &&
             Go(strictOff, true, 2, shivDeck, R("A", PickState.Strong), R("B", PickState.Strong)).Suggestion is { RulesLed: true, Card: var ledCard } ledBoth &&
             ledBoth.Take[ledCard] == ledBoth.Take.Max());
+        Marked guessA = Go(fewScreens, true, 2, shivDeck, Plain("A"), Plain("B"));
+        Check("suggest: a best-guess card (2 bars) gives way to a card filling an open all-enemy need, not to another green; a sure pick (3 bars) stays",
+            guessA.Suggestion is { Card: 0, Bars: 2 } &&
+            Go(fewScreens, true, 2, shivDeck, Plain("A"), R("B", PickState.Need, SolveLists.Multi)).Suggestion is { Card: 1, Bars: 2, RulesLed: true } &&
+            Go(fewScreens, true, 2, shivDeck, Plain("A"), R("B", PickState.Strong)).Suggestion is { Card: 0, RulesLed: false } &&
+            Go(on, true, 2, shivDeck, Plain("A"), R("B", PickState.Need, SolveLists.Multi)).Suggestion is { Card: 0, Bars: 3 });
         Marked skipGreen = Go(fewScreens, true, 2, plainDeck, Plain("A"), R("B", PickState.Strong));
         Check("suggest: a Skip suggestion gives way to a card the rules mark green (rules-led, 2 bars); with no green it stays",
             guessSkip.Suggestion is { Card: -1, RulesLed: false } && skipGreen.Suggestion is { Card: 1, Bars: 2, RulesLed: true } &&
