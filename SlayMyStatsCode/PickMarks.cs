@@ -95,7 +95,9 @@ public static class PickMarks
         // No clear pick from the model (1 bar): a card the rules mark green is shown as the rules show it, with their
         // line, instead of "No clear pick here.".
         // A barred card's green does not count.
-        if (suggestion is { Bars: <= 1 })
+        // The same when the model's suggestion is Skip, which is never sure.
+        // with 8 costly cards in the deck: "Why no invoke here?").
+        if (suggestion is { Bars: <= 1 } or { Card: < 0 })
         {
             List<CardReasons> plain = rules.Select((c, i) => c.Green && barred?.Contains(i) == true ? new CardReasons(c.Name, [], []) : c).ToList();
             IReadOnlyList<CardReasons> same = oneKind ? PickReasons.OneKind(plain) : plain;

@@ -224,6 +224,9 @@ public static class PicksTest
             oneBarGreen.Suggestion == null && States(oneBarGreen) == "Plain,PaysOff" &&
             oneBarBarred.Suggestion is { Bars: 1 } &&
             Go(strictOff, true, 2, shivDeck, Plain("A"), R("B", PickState.Speculative)).Suggestion is { Bars: 1 });
+        Marked skipGreen = Go(fewScreens, true, 2, plainDeck, Plain("A"), R("B", PickState.Strong));
+        Check("suggest: a Skip suggestion gives way to a card the rules mark green; with no green it stays",
+            guessSkip.Suggestion is { Card: -1 } && skipGreen.Suggestion == null && States(skipGreen) == "Plain,Strong" && !skipGreen.Skip);
 
         // Barred cards (CardJudge.Barred) are never the suggestion.
         Marked Bar(PickModel m, List<(string, int)> deck, int[] barredIdx, params CardReasons[] rules) =>
