@@ -211,10 +211,13 @@ public static class Replay
                 offered.Select(c => (Item(c), 1)).ToList(), act, ascension, at, recent, actDamage);
             List<CardReasons> judged = PickReasons.OneKind(raw);
             // With a model, the marks the game would show: the one function the game's card screen calls too.
+            IReadOnlySet<int> barred = CardJudge.Barred(offered.Select(c => catalog.Facts(Item(c), 1)).ToList(), deck.Select(c => c.Id),
+                deck.Select(c => catalog.Facts(Item(c), 1)).ToList(), raw);
             Marked? composed = model == null ? null : PickMarks.Compose(model, true, character, ascension, act, at,
-                deck.Select(c => (c.Id, c.Level)).ToList(), offered.Select(c => (c.Id, c.Level)).ToList(), raw, oneKind: true,
-                CardJudge.Barred(offered.Select(c => catalog.Facts(Item(c), 1)).ToList(), deck.Select(c => c.Id),
-                    deck.Select(c => catalog.Facts(Item(c), 1)).ToList(), raw));
+                deck.Select(c => (c.Id, c.Level)).ToList(), offered.Select(c => (c.Id, c.Level)).ToList(), raw, oneKind: true, barred);
+            // What the rules alone show once a barred card's green is put away (the fallback PickMarks.Compose uses).
+            IReadOnlyList<CardReasons> unbarred = PickReasons.OneKind(raw.Select((c, i) =>
+                c.Green && barred.Contains(i) ? new CardReasons(c.Name, [], []) : c).ToList());
             screens.Add(new Screen(name, character, ascension, act, at, judged.Select(j => j.Name).ToList(),
                 judged.Select(j => j.State).ToList(), choices.Select(c => (bool)c!["was_picked"]!).ToList(),
                 PickReasons.SkipIsGood(act, judged),
@@ -228,6 +231,11 @@ public static class Replay
                         (JsonNode)new JsonArray(c.Id, c.Level, (bool)choices[i]!["was_picked"]!)).ToArray()),
                     ["states"] = new JsonArray(judged.Select(j => (JsonNode)j.State.ToString()).ToArray()),
                     ["needs"] = new JsonArray(judged.Select(j => (JsonNode)string.Join(';', j.Solves)).ToArray()),
+                    ["raw"] = new JsonArray(raw.Select(j => (JsonNode)j.State.ToString()).ToArray()),
+                    ["barred"] = new JsonArray(barred.Order().Select(i => (JsonNode)i).ToArray()),
+                    ["rulesStates"] = new JsonArray(unbarred.Select(j => (JsonNode)j.State.ToString()).ToArray()),
+                    ["rulesGreen"] = new JsonArray(unbarred.Select(j => (JsonNode)j.Green).ToArray()),
+                    ["rulesSkip"] = PickReasons.SkipIsGood(act, unbarred),
                 }, composed));
         }
 
