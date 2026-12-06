@@ -32,7 +32,8 @@ public static class SuggestionWords
             : skip ? $"Winning runs skipped about {n} in 10 with a deck like yours."
             : $"Winning runs took {cards[suggestion.Card].Name} about {n} in 10 with a deck like yours.";
 
-        List<string> lines = [top];
+        // A rules-led suggestion has no share of winning runs to quote: its row carries the rules' reason.
+        List<string> lines = suggestion.RulesLed ? [] : [top];
         string SkipRow() => Row(barsMarkup, skip ? suggestion.Bars : OwnBars(suggestion, suggestion.Skip, PickMarks.MaxSkipBars),
             "Skip", null);
         if (skip) lines.Add(SkipRow());
@@ -42,7 +43,7 @@ public static class SuggestionWords
         {
             if (i == suggestion.Card) continue;
             double chance = i < suggestion.Take.Count ? suggestion.Take[i] : 0;
-            lines.Add(CardRow(suggestion, barsMarkup, cards[i], OwnBars(suggestion, chance, 3), PickReasons.LineText(cards[i]),
+            lines.Add(CardRow(suggestion, barsMarkup, cards[i], suggestion.RulesLed && cards[i].Green ? PickMarks.RulesBars : OwnBars(suggestion, chance, 3), PickReasons.LineText(cards[i]),
                 barred?.Contains(i) == true));
         }
         if (!skip) lines.Add(SkipRow());

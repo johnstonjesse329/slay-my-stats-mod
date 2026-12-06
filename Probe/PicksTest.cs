@@ -219,14 +219,22 @@ public static class PicksTest
         Marked oneBarGreen = Go(strictOff, true, 2, shivDeck, Plain("A"), R("B", PickState.PaysOff));
         Marked oneBarBarred = PickMarks.Compose(strictOff, true, "SILENT", 0, 2, 5, shivDeck, offer,
             [Plain("A"), R("B", PickState.PaysOff)], oneKind: true, new HashSet<int> { 1 });
-        Check("suggest: with no clear pick (1 bar) a card the rules mark green shows as the rules show it, with no suggestion; a barred green does not count; with no green the 1-bar suggestion stays",
-            oneBar.Suggestion == null && States(oneBar) == "Plain,Need" &&
-            oneBarGreen.Suggestion == null && States(oneBarGreen) == "Plain,PaysOff" &&
-            oneBarBarred.Suggestion is { Bars: 1 } &&
-            Go(strictOff, true, 2, shivDeck, Plain("A"), R("B", PickState.Speculative)).Suggestion is { Bars: 1 });
+        Check("suggest: with no clear pick (1 bar) a card the rules mark green becomes the suggestion at 2 bars, rules-led; a barred green does not count; with no green the 1-bar suggestion stays",
+            oneBar.Suggestion is { Card: 1, Bars: 2, RulesLed: true } && States(oneBar) == "Plain,Need" && !oneBar.Skip &&
+            oneBarGreen.Suggestion is { Card: 1, Bars: 2, RulesLed: true } && States(oneBarGreen) == "Plain,PaysOff" &&
+            oneBarGreen.Suggestion.Confidence == oneBarGreen.Suggestion.Take[1] &&
+            oneBarBarred.Suggestion is { Bars: 1, RulesLed: false } &&
+            Go(strictOff, true, 2, shivDeck, Plain("A"), R("B", PickState.Speculative)).Suggestion is { Bars: 1, RulesLed: false } &&
+            Go(strictOff, true, 2, shivDeck, R("A", PickState.Strong), R("B", PickState.Strong)).Suggestion is { RulesLed: true, Card: var ledCard } ledBoth &&
+            ledBoth.Take[ledCard] == ledBoth.Take.Max());
         Marked skipGreen = Go(fewScreens, true, 2, plainDeck, Plain("A"), R("B", PickState.Strong));
-        Check("suggest: a Skip suggestion gives way to a card the rules mark green; with no green it stays",
-            guessSkip.Suggestion is { Card: -1 } && skipGreen.Suggestion == null && States(skipGreen) == "Plain,Strong" && !skipGreen.Skip);
+        Check("suggest: a Skip suggestion gives way to a card the rules mark green (rules-led, 2 bars); with no green it stays",
+            guessSkip.Suggestion is { Card: -1, RulesLed: false } && skipGreen.Suggestion is { Card: 1, Bars: 2, RulesLed: true } &&
+            States(skipGreen) == "Plain,Strong" && !skipGreen.Skip);
+        string[] ledTip = SuggestionWords.Lines(skipGreen.Suggestion!, n => $"[b{n}]", [Plain("Arrow"), new CardReasons("Brick", [], [], PickState.Strong, "why")], [])
+            .Split((char)10);
+        Check("tip rows: a rules-led suggestion has no winning-runs sentence; its row is 2 bars, the name and the rules' reason",
+            ledTip.Length == 3 && ledTip[0] == "[b2] [gold]Brick[/gold]: why" && ledTip[1].EndsWith("[gold]Arrow[/gold]") && ledTip[2].EndsWith("Skip"));
 
         // Barred cards (CardJudge.Barred) are never the suggestion.
         Marked Bar(PickModel m, List<(string, int)> deck, int[] barredIdx, params CardReasons[] rules) =>
