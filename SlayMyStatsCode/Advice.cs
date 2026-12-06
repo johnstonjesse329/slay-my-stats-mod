@@ -30,11 +30,11 @@ public sealed class AdviceFile
     public int Rev { get; }
 
     /// <summary>What the help log says was in use: the file name (<c>advice.&lt;hash&gt;.json</c>) of a downloaded
-    /// file, or <c>built-in:&lt;rev&gt;</c>.</summary>
+    /// file, or <c>built-in.&lt;rev&gt;</c>.</summary>
     public string Label { get; }
 
     /// <summary>An empty file: it holds no name, so every name is read from the built-in one.</summary>
-    public static AdviceFile Empty() => new([], 0, "built-in:0");
+    public static AdviceFile Empty() => new([], 0, "built-in.0");
 
     /// <summary>The file in these (already unzipped) bytes, or null when they aren't JSON, "v" isn't 1 or "rev"
     /// isn't a whole number.</summary>
@@ -46,7 +46,7 @@ public sealed class AdviceFile
         {
             if (JsonNode.Parse(json) is not JsonObject root || root["v"]?.GetValue<int>() != 1) return null;
             int rev = root["rev"]?.GetValue<int>() ?? throw new FormatException("no rev");
-            return new AdviceFile(root, rev, name ?? $"built-in:{rev}");
+            return new AdviceFile(root, rev, name ?? $"built-in.{rev}");
         }
         catch (Exception)
         {

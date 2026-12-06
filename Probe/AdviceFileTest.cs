@@ -36,7 +36,7 @@ public static class AdviceFileTest
         Rules.Use(null);
 
         // The file built into the mod is the only default.
-        Check("built-in: usable, with a revision", Rules.Builtin.Rev >= 1 && Rules.Builtin.Label == $"built-in:{Rules.Builtin.Rev}");
+        Check("built-in: usable, with a revision", Rules.Builtin.Rev >= 1 && Rules.Builtin.Label == $"built-in.{Rules.Builtin.Rev}");
         Check("built-in: The Gambit and Panic Button are never suggested",
             PickReasons.NeverSuggested.SetEquals(["CARD.THE_GAMBIT", "CARD.PANIC_BUTTON"]));
         Check("built-in: carries the solves lists", Rules.Solves is { } s && s.Count("damage") > 0 && s.StrongCount > 0);
