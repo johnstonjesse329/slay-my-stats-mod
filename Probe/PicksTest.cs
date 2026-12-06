@@ -177,9 +177,11 @@ public static class PicksTest
             !Go(fewScreens, true, 2, plainDeck, Plain("A"), Plain("B")).Skip &&
             !Go(on, true, 2, shivDeck, Plain("A"), Plain("B")).Skip && PickReasons.SkipIsGood(2, [Plain("A"), Plain("B")]));
         Marked shop = Go(on, false, 2, shivDeck, R("A", PickState.PaysOff), R("B", PickState.Need, SolveLists.Multi));
-        Check("marks: a screen that isn't a combat reward gets no data call, and loses rule greens (Act 1 multi excepted)",
-            States(shop) == "Plain,Plain" && !shop.Skip && !Go(on, false, 2, plainDeck, Plain("A"), Plain("B")).Skip &&
-            States(Go(on, false, 1, shivDeck, R("A", PickState.PaysOff), R("B", PickState.Need, SolveLists.Multi))) == "Plain,Need");
+        Check("marks: a screen that isn't a combat reward gets no data call and no suggestion, and keeps the rules' greens",
+            shop.Suggestion == null && States(shop) == States(Go(null, false, 2, shivDeck, R("A", PickState.PaysOff), R("B", PickState.Need, SolveLists.Multi))) &&
+            States(shop) == "Plain,Need" && !shop.Skip && !Go(on, false, 2, plainDeck, Plain("A"), Plain("B")).Skip &&
+            States(Go(on, false, 1, shivDeck, R("A", PickState.PaysOff), R("B", PickState.Need, SolveLists.Multi)))
+                == States(Go(null, false, 1, shivDeck, R("A", PickState.PaysOff), R("B", PickState.Need, SolveLists.Multi))));
         Marked none1 = Go(null, true, 2, shivDeck, R("A", PickState.PaysOff), Plain("B"));
         Marked none2 = Go(null, true, 2, shivDeck, Plain("A"), Plain("B"));
         Check("marks: with no model the rules and SkipIsGood are exactly as before",

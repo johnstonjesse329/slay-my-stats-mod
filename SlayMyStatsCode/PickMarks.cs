@@ -48,14 +48,18 @@ public static class PickMarks
             return new(same, PickReasons.SkipIsGood(act, same), 0);
         }
 
+        // The model only speaks on a card reward after a fight. Anywhere else (the shop, other card picks) it has no
+        // suggestion to put in a green's place, so the rules' greens stay (owner, 2026-12-05, on Sleight of Flesh and
+        // Poke unmarked in shops while yellow cards were outlined: "Why tf is poke not highlighted here?").
+        bool speaks = combatReward && offered.Count > 0 && offered.Count == rules.Count;
         List<CardReasons> cards = rules.Select(c =>
-            c.Green && !(act == 1 && c.State == PickState.Need && c.Solves.Contains(SolveLists.Multi))
+            speaks && c.Green && !(act == 1 && c.State == PickState.Need && c.Solves.Contains(SolveLists.Multi))
                 ? new CardReasons(c.Name, [], [])
                 : c).ToList();
         bool skip = false;
         int overridden = 0;
         Suggestion? suggestion = null;
-        if (combatReward && offered.Count > 0 && offered.Count == rules.Count)
+        if (speaks)
         {
             PickCall call = model.Call(character, ascension, act, floor, deck, offered);
             int sure = call.SurePick >= 0 && barred?.Contains(call.SurePick) != true ? call.SurePick : -1;
