@@ -93,6 +93,16 @@ public static class PickMarks
                     best < 0 ? 1 : TierBars(conf, model.Likely), conf, call.Take, call.Skip, model.Built, margin, model.Likely);
             }
         }
+        // No clear pick from the model (1 bar): a card the rules mark green is shown as the rules show it, with their
+        // line, instead of "No clear pick here." (owner, 2026-12-05, on Banshee's Cry unmarked with Sentry Mode held: "I have
+        // a power that feeds this card a free ethereal card every turn already on its own. Why wouldn't I take this?").
+        // A barred card's green does not count.
+        if (suggestion is { Bars: <= 1 })
+        {
+            List<CardReasons> plain = rules.Select((c, i) => c.Green && barred?.Contains(i) == true ? new CardReasons(c.Name, [], []) : c).ToList();
+            IReadOnlyList<CardReasons> same = oneKind ? PickReasons.OneKind(plain) : plain;
+            if (same.Any(c => c.Green)) return new(same, PickReasons.SkipIsGood(act, same), 0);
+        }
         return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion);
     }
 
