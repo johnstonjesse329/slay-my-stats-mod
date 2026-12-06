@@ -73,7 +73,7 @@ public static class PathHints
     public static string MostLine => Advice.Line("PathHints.MostLine");
     public static string ForkLine => Advice.Line("PathHints.ForkLine");
 
-    /// <summary>Draft wording, for the owner to approve. Said in place of the red and green lines when the route
+    /// <summary>Owner approved 2026-12-05. Said in place of the red and green lines when the route
     /// with the most elites is also the moderate one: only green is drawn then, so no red route is named (owner,
     /// 2026-12-05: "There is no red").</summary>
     public static string OneRouteLine => Advice.Line("PathHints.OneRouteLine");
