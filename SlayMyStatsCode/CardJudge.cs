@@ -75,7 +75,7 @@ public static class CardJudge
             // Likewise the rules' red verdict, "Late in run for this": the box cannot lead with a card its own row rejects.
             else if (rules != null && i < rules.Count && rules[i].State is PickState.Unfed or PickState.TooLate) barred.Add(i);
             // A barely fed Power: all it does waits on the deck, and the deck barely makes it. Barely fed Attacks and Skills still do their own thing and can lead.
-            else if (rules != null && i < rules.Count && rules[i].State == PickState.BarelyFed && c.Is("Power") && !rules[i].Lean) barred.Add(i);
+            else if (rules != null && i < rules.Count && rules[i].State == PickState.BarelyFed && c.Is("Power")) barred.Add(i);
         }
         return barred;
     }
