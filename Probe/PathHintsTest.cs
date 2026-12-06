@@ -87,7 +87,7 @@ public static class PathHintsTest
         Check("words: no elites ahead", Run("e2").Words == PathHints.NoElites && Run("e2").MostElites == 0);
         HintResult clearOfWorries = Run("o", graph: new HintGraph(
             [N("o", HintKind.Other, "e", "b"), N("e", HintKind.Elite, "b"), N("b", HintKind.Boss)], ["o"]));
-        Check("words: elites ahead, none to warn about", clearOfWorries.Words == PathHints.AllClear + "\n[red]Red[/red] route: 1 elites, the most (rest sites: 0), safe\nForks to a rest site on the red route: 0\n[green]Green[/green] route: 1 elites (rest sites: 0), safe");
+        Check("words: elites ahead, none to warn about", clearOfWorries.Words == PathHints.AllClear + "\n[green]Green[/green] route: 1 elites, the most (rest sites: 0), safe\nForks to a rest site on the green route: 0");
         HintResult low1 = Run(null, hp: 30, max: 80, act: 1);
         Check("words: low, gap, rests and unavoidable, in that order",
             low1.Words == "HP 30/80: low for an elite\nNo card that hits all enemies\n" +
@@ -106,10 +106,10 @@ public static class PathHintsTest
             N("a", HintKind.Other, "e1"), N("e1", HintKind.Elite, "e2"), N("e2", HintKind.Elite, "b"), N("b", HintKind.Boss),
         ], ["a"]);
         Check("words: plural unavoidable",
-            Run(null, graph: twoStuck).Words == "2 elites ahead can't be avoided\n[red]Red[/red] route: 2 elites, the most (rest sites: 0), risky\nForks to a rest site on the red route: 0\n[green]Green[/green] route: 2 elites (rest sites: 0), risky");
+            Run(null, graph: twoStuck).Words == "2 elites ahead can't be avoided\n[green]Green[/green] route: 2 elites, the most (rest sites: 0), risky\nForks to a rest site on the green route: 0");
         Check("words: a gap alone", Run("o", act: 2, graph: new HintGraph(
             [N("o", HintKind.Other, "e", "b"), N("e", HintKind.Elite, "b"), N("b", HintKind.Boss)], ["o"])).Words ==
-            "No card that hits all enemies\n[red]Red[/red] route: 1 elites, the most (rest sites: 0), safe\nForks to a rest site on the red route: 0\n[green]Green[/green] route: 1 elites (rest sites: 0), safe");
+            "No card that hits all enemies\n[green]Green[/green] route: 1 elites, the most (rest sites: 0), safe\nForks to a rest site on the green route: 0");
 
         string R(HintResult r) => string.Join(",", r.Route);
         string Shop(HintResult r) => string.Join(",", r.ShopRoute);

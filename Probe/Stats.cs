@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using SlayMyStats.SlayMyStatsCode;
+using Rules = SlayMyStats.SlayMyStatsCode.Advice;
 
 namespace SlayMyStats.Probe;
 
@@ -279,8 +280,9 @@ public static class Stats
             byte[] json = Encoding.UTF8.GetBytes($"{{\"v\":1,\"synergy\":{{\"tag\":\"{tag}\"}}}}");
             return (Zip(json), $"synergy.{Convert.ToHexString(SHA256.HashData(json))[..10].ToLowerInvariant()}.json");
         }
-        byte[] Pack(long built, string? synergy, int version = 1) => Zip(Encoding.UTF8.GetBytes(
+        byte[] Pack(long built, string? synergy, int version = 1, string? advice = null) => Zip(Encoding.UTF8.GetBytes(
             $"{{\"v\":{version},\"built\":{built},\"synergy\":{(synergy == null ? "null" : $"\"{synergy}\"")}," +
+            (advice == null ? "" : $"\"advice\":\"{advice}\",") +
             "\"ruler\":{\"encounters\":{},\"cuts\":{\"acts\":[],\"run\":{\"guard\":[1,2],\"pace\":[1,2]}}},\"lanes\":{}}"));
         PackStore Store(string folder, Dictionary<string, byte[]>? shipped = null) =>
             new(folder, name => shipped?.GetValueOrDefault(name), log.Add);
@@ -377,6 +379,53 @@ public static class Stats
         updated.Load();
         Check("a mod update ships a newer snapshot than the cache: the shipped one",
             Built(updated) == 900 && updated.Current!.Source == "shipped");
+
+        // The advice file the pack names: downloaded, checked against its name, kept apart from the synergy file.
+        byte[] adviceJson(int rev, string cardId) => Encoding.UTF8.GetBytes(
+            "{\"v\":1,\"rev\":" + rev + ",\"sets\":{\"NeverSuggested\":[\"" + cardId + "\"]}}");
+        int builtIn = Rules.Builtin.Rev;
+        byte[] adviceA = adviceJson(builtIn + 1, "CARD.DOWNLOADED"), adviceB = adviceJson(builtIn + 2, "CARD.NEXT");
+        string adviceNameA = AdviceFileTest.NameOf(adviceA), adviceNameB = AdviceFileTest.NameOf(adviceB);
+        string adviceFolder = Path.Combine(root, "advice-cache");
+        PackStore withAdvice = Store(adviceFolder, bundle);
+        withAdvice.Load();
+        Check("advice: nothing downloaded, the built-in file is in use", Rules.Rules == Rules.Builtin.Label &&
+            PickReasons.NeverSuggested.Contains("CARD.PANIC_BUTTON"));
+        site.Pack = Pack(1000, null, advice: adviceNameA);
+        site.Etag = "\"c\"";
+        site.Files[adviceNameA] = Zip(adviceA);
+        log.Clear();
+        await withAdvice.Refresh(site.Url, http, quick);
+        Check("advice: the file the pack names is downloaded and used", Rules.Rules == adviceNameA &&
+            File.Exists(Path.Combine(adviceFolder, adviceNameA)) && PickReasons.NeverSuggested.SetEquals(["CARD.DOWNLOADED"]) &&
+            PickReasons.Thinners.Contains("CARD.BEGONE") && log.Contains($"Advice: downloaded {adviceNameA}."));
+        PackStore offline = Store(adviceFolder, bundle);
+        await offline.Refresh(nowhere, http, quick);
+        Check("advice: offline, the cached file is used again", Rules.Rules == adviceNameA);
+        site.Pack = Pack(1001, null, advice: adviceNameB);
+        site.Etag = "\"d\"";
+        site.Files[adviceNameB] = Zip(adviceA); // not what the name says
+        log.Clear();
+        await withAdvice.Refresh(site.Url, http, quick);
+        Check("advice: a file that doesn't match its name is one log line and the old file stays",
+            Rules.Rules == adviceNameA && !File.Exists(Path.Combine(adviceFolder, adviceNameB)) &&
+            log.Count(l => l.StartsWith("Advice: couldn't use")) == 1);
+        site.Files.Remove(adviceNameB);
+        log.Clear();
+        await withAdvice.Refresh(site.Url, http, quick);
+        Check("advice: a file the site doesn't have is one log line and the old file stays",
+            Rules.Rules == adviceNameA && log.Count(l => l.StartsWith("Advice: couldn't use")) == 1 &&
+            Built(withAdvice) == 1001);
+        site.Files[adviceNameB] = Zip(adviceB);
+        await withAdvice.Refresh(site.Url, http, quick);
+        Check("advice: a newer file replaces it, and only the one in use is kept", Rules.Rules == adviceNameB &&
+            !File.Exists(Path.Combine(adviceFolder, adviceNameA)) && PickReasons.NeverSuggested.SetEquals(["CARD.NEXT"]));
+        site.Pack = Pack(1002, null, advice: "advice.nothex.json");
+        site.Etag = "\"e\"";
+        await withAdvice.Refresh(site.Url, http, quick);
+        Check("advice: a name of the wrong shape is ignored, the pack still counts", Built(withAdvice) == 1002 &&
+            Rules.Rules == adviceNameB);
+        Rules.Use(null);
 
         // Settings.
         string user = Path.Combine(root, "user");

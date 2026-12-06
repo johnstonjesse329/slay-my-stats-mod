@@ -72,7 +72,8 @@ public partial class MainFile : Node
                     {
                         if (Uploaders.Where(u => u.Wants(profile)).All(u => u.HasQueuedOrSent(start)))
                             CheckpointFile.Delete(path);
-                    }));
+                    },
+                    SiteFor(name, config!, ModConfig.StatsUrl(userDir, modDir))));
                 sites.Add(name);
             }
 
@@ -102,6 +103,16 @@ public partial class MainFile : Node
         Logger.Info($"Slay My Stats loaded. Uploads are {(Uploaders.Count == 0 ? "off" : $"on, to {string.Join(" and ", sites)}")}.");
     }
 
+    /// <summary>Where a site's upload results are read from: its "sites" entry, else for "prod" the address of
+    /// "statsUrl"; null for a site with neither.</summary>
+    private static Uri? SiteFor(string name, ModConfig config, Uri? statsUrl)
+    {
+        if (config.Sites.TryGetValue(name, out string? text) && Uri.TryCreate(text, UriKind.Absolute, out Uri? site) &&
+            site.Scheme is "https" or "http")
+            return site;
+        return name == "prod" && statsUrl != null ? new Uri(statsUrl.GetLeftPart(UriPartial.Authority)) : null;
+    }
+
     /// <summary>Load the snapshot on this computer and, if any stats are switched on, ask the site for a newer
     /// one in the background.</summary>
     private static void StartStats()
@@ -113,11 +124,17 @@ public partial class MainFile : Node
 
         PackStore store = new(Path.Combine(userDir, "cache"), Bundled, log);
         store.Load();
-        CardAdvicePatch.Solves = SolveLists.Parse(Bundled("solves.json"));
-        if (CardAdvicePatch.Solves == null) log("Advice: no usable solves.json in the mod; card suggestions only show synergy.");
+        // store.Load picked the advice file (downloaded or built in); CardAdvicePatch.Solves reads it from there.
+        if (CardAdvicePatch.Solves == null) log("Advice: no usable solves in the advice file; card suggestions only show synergy.");
+        PickStore picks = new(Path.Combine(userDir, "cache"), Bundled, log);
+        picks.Load();
+        CardAdvicePatch.Picks = picks;
         LiveRun.Watch(store, Settings);
         if (Settings().Any && ModConfig.StatsUrl(userDir, modDir) is { } url)
+        {
             _ = Task.Run(() => store.Refresh(url, new System.Net.Http.HttpClient()));
+            _ = Task.Run(() => picks.Refresh(new Uri(url, PickStore.PicksFile), new System.Net.Http.HttpClient()));
+        }
     }
 
     /// <summary>A file built into the .dll (the stats snapshot from workshop/stage.ps1, the mod's own art), or null.</summary>
