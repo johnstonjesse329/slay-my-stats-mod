@@ -560,6 +560,10 @@ public enum PickState
 public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadOnlyList<string> Solves,
     PickState State = PickState.Plain, string? Detail = null)
 {
+    /// <summary>A Sly card in a deck with too few discard sources (<see cref="PickReasons.SlyLeanWords"/>): the pick model
+    /// may suggest it at 2 bars, never 3, and it is not barred.</summary>
+    public bool Lean { get; init; }
+
     public int Count => With.Count + Solves.Count;
 
     public bool Green => State is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data;
@@ -1408,6 +1412,17 @@ public static class PickReasons
             return new(name, [], [], !costsTwoOrMore ? PickState.Plain : lateCommon ? PickState.TooLate : PickState.Speculative);
         return new(name, [], [], listed ? PickState.Plain : PickState.TooLate);
     }
+
+    // Owner, 2026-12-06: "Silent needs at least 2 discard sources before you lean heavily into sly... You can still play sly
+    // cards for energy so it's not a must but that's the efficient way to do it. The reasons should be clear like we usually
+    // have." Below this many discard sources a Sly card is never green or a sure pick, only a soft one, with the discard line.
+    public static int SlyLeanSources => Advice.Int("SlyLeanSources");
+    public const string DiscardKey = "discard";
+
+    /// <summary>The line of a Sly card with fewer than <see cref="SlyLeanSources"/> discard sources behind it: the existing
+    /// "only 1 card" line or, with none, the unfed line; null when it has enough.</summary>
+    public static string? SlyLeanWords(int makers) =>
+        makers >= SlyLeanSources ? null : makers <= 0 ? UnfedLine : makers == 1 ? DiscardOne : string.Format(DiscardLine, makers);
 
     // Draft number, for the owner to approve (owner, 2026-12-01: "another abrasive is good since I have lots of draw
     // and discard for sly (effectively free power)"): "lots" is this many deck cards that discard.

@@ -922,6 +922,7 @@
     "VulnerableEnoughWithPayoff": 3,
     "PlanPayoffs": 2,
     "SlyFedSources": 3,
+    "SlyLeanSources": 2,
     "LateFloor": 25,
     "CopiesPlenty": 2,
     "RageCheapAttacks": 8,
