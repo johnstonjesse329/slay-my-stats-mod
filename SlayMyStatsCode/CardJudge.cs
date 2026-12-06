@@ -348,6 +348,9 @@ public static class CardJudge
             // A card that gains Block, gains energy or draws does its job with nothing pairing with it.
             bool ownJob = card.GainsBlock || AddsEnergyOrDraw(card, solves) != null;
             return PickReasons.Detailed(PickReasons.LateActs(act, card.Is("Attack") && !ownJob && !strengthSolve,
+                // Only once the deck holds an all-enemy card: with none, the need stands in every act (owner, 2026-12-06, dead to
+                // the Decimillipede elite in act 2 with none: "If you don't have at least one AOE card, you're dead").
+                (solves?.HoldsMulti(deck) ?? cards.Any(c => c.Is("Attack") && c.AllEnemies)) &&
                 card.Is("Attack") && card.AllEnemies && !ownJob && !PickReasons.MultiHit(true, card.CostsX, card.Vars.GetValueOrDefault("HitCount"),
                     PickReasons.GrowsPerHpLoss(true, card.HasVar("CalculatedHits"), card.HasVar("Repeat"))), PickReasons.OwnJob(ownJob, PickReasons.NotLateYet(id, act, PickReasons.Judge(card.Name,
                 judgeWith,

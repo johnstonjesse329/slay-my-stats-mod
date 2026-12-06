@@ -487,6 +487,9 @@ public sealed class SolveLists
     }
 
     private int Held(string gap, List<string> deck) => deck.Count(_cards[gap].Contains);
+
+    /// <summary>True when the deck holds a card on the all-enemy list.</summary>
+    public bool HoldsMulti(IEnumerable<string> deck) => deck.Any(_cards[Multi].Contains);
 }
 
 /// <summary>What the suggestions say about an offered card; the outline drawn on it follows from this.</summary>
