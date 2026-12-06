@@ -72,6 +72,12 @@ public static class PathHints
     public static string UnavoidableOne => Advice.Line("PathHints.UnavoidableOne");
     public static string MostLine => Advice.Line("PathHints.MostLine");
     public static string ForkLine => Advice.Line("PathHints.ForkLine");
+
+    /// <summary>Draft wording, for the owner to approve. Said in place of the red and green lines when the route
+    /// with the most elites is also the moderate one: only green is drawn then, so no red route is named (owner,
+    /// 2026-12-05: "There is no red").</summary>
+    public static string OneRouteLine => Advice.Line("PathHints.OneRouteLine");
+    public static string OneRouteForkLine => Advice.Line("PathHints.OneRouteForkLine");
     public static string ModerateLine => Advice.Line("PathHints.ModerateLine");
     /// <summary>How a route line ends: risky when a step on it is dangerous (<see cref="Step"/>: two elites with no
     /// rest site between, or low health and an elite before any rest site), else safe.</summary>
@@ -176,10 +182,11 @@ public static class PathHints
             : ahead;
         var moderate = ModerateRoute(nodes, entries, band, mysteryFight ?? MysteryFight);
         // The aggressive route is drawn only where it differs from the moderate one.
-        List<string> route = path.SequenceEqual(moderate.Path) ? [] : Whole(path);
+        bool oneRoute = path.SequenceEqual(moderate.Path);
+        List<string> route = oneRoute ? [] : Whole(path);
         int forks = RestForks(nodes, Whole(path));
-        string words = Words(elites, hp, maxHp, most, forks, mostRests, IsDangerous(nodes, path, band));
-        if (elites.Count > 0)
+        string words = Words(elites, hp, maxHp, most, forks, mostRests, IsDangerous(nodes, path, band), oneRoute);
+        if (elites.Count > 0 && !oneRoute)
             words += "\n" + string.Format(ModerateLine, moderate.Elites, moderate.Rests,
                 Safety(IsDangerous(nodes, moderate.Path, band)));
         List<string> shop = [];
@@ -569,7 +576,7 @@ public static class PathHints
     }
 
     private static string Words(List<EliteHint> elites, int hp, int maxHp, int most, int forks, int mostRests,
-        bool mostRisky)
+        bool mostRisky, bool oneRoute)
     {
         if (elites.Count == 0) return NoElites;
         List<string> lines = [];
@@ -585,8 +592,8 @@ public static class PathHints
         else if (stuck > 1) lines.Add(string.Format(UnavoidableLine, stuck));
         // With nothing to warn about, the route line still says how many elites the worst route holds.
         if (lines.Count == 0) lines.Add(AllClear);
-        lines.Add(string.Format(MostLine, most, mostRests, Safety(mostRisky)));
-        lines.Add(string.Format(ForkLine, forks));
+        lines.Add(string.Format(oneRoute ? OneRouteLine : MostLine, most, mostRests, Safety(mostRisky)));
+        lines.Add(string.Format(oneRoute ? OneRouteForkLine : ForkLine, forks));
         return string.Join("\n", lines);
     }
 }
