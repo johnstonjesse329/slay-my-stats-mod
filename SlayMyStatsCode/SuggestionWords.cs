@@ -22,8 +22,11 @@ public static class SuggestionWords
     /// <param name="links">The deck cards the suggested card links to, titled, with the keys they share (<see cref="PickModel.Links"/>).</param>
     /// <param name="barred">Offered indexes that can never be the suggestion (<see cref="CardJudge.Barred"/>): the row is the
     /// name and the rules' words, with no bars.</param>
+    /// <summary>The Skip row's name, and the name it takes when the screen has Pael's Wing's Sacrifice button.</summary>
+    public const string Skip = "Skip", Sacrifice = "Sacrifice";
+
     public static string Lines(Suggestion suggestion, Func<int, string?> barsMarkup, IReadOnlyList<CardReasons> cards,
-        IReadOnlyList<(string Title, IReadOnlyList<string> Keys)> links, IReadOnlySet<int>? barred = null)
+        IReadOnlyList<(string Title, IReadOnlyList<string> Keys)> links, IReadOnlySet<int>? barred = null, string skipName = Skip)
     {
         bool skip = suggestion.Card < 0 || suggestion.Card >= cards.Count;
         int tens = Math.Clamp((int)Math.Round(suggestion.Confidence * 10, MidpointRounding.AwayFromZero), 1, 9);
@@ -35,7 +38,7 @@ public static class SuggestionWords
         // A rules-led suggestion has no share of winning runs to quote: its row carries the rules' reason.
         List<string> lines = suggestion.RulesLed ? [] : [top];
         string SkipRow() => Row(barsMarkup, skip ? suggestion.Bars : OwnBars(suggestion, suggestion.Skip, PickMarks.MaxSkipBars),
-            "Skip", null);
+            skipName, null);
         if (skip) lines.Add(SkipRow());
         else lines.Add(CardRow(suggestion, barsMarkup, cards[suggestion.Card], suggestion.Bars, Why(cards[suggestion.Card], barred?.Contains(suggestion.Card) == true ? [] : links),
             barred?.Contains(suggestion.Card) == true));

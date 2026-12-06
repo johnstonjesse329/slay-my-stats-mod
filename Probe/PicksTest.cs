@@ -382,6 +382,9 @@ public static class PicksTest
         CardReasons danseRow = new("Danse Macabre", [], [], PickState.FewCostly, "no cards in your deck cost 2 or more");
         Marked danseBar = Bar(on, shivDeck, [0], danseRow, Plain("B"));
         Suggestion dsg = danseBar.Suggestion!;
+        Check("sacrifice: with Pael's Wing the Skip row is named Sacrifice; without, Skip",
+            SuggestionWords.Lines(Sg(-1, 2, 0.5, [0.2], 0.5), _ => null, [Plain("Arrow")], noLinks, null, SuggestionWords.Sacrifice).Split((char)10)[1] == "Sacrifice" &&
+            SuggestionWords.Lines(Sg(-1, 2, 0.5, [0.2], 0.5), _ => null, [Plain("Arrow")], noLinks).Split((char)10)[1] == "Skip");
         string danseTip = SuggestionWords.Lines(Sg(1, 2, 0.5, [0.5, 0.2], 0.1), bars, [danseRow, Plain("Brick")], noLinks, bar0);
         Console.WriteLine("danse tip rows: " + danseTip.Replace("\n", " | "));
         Check("barred: with the model preferring a barred Danse Macabre the suggestion is another card or Skip, and its row has the line and no bars",

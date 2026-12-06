@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Godot;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -78,12 +79,12 @@ public static class CardAdvicePatch
     /// (<see cref="PickModel.Links"/>); empty for Skip or when there is no suggestion.</param>
     internal sealed record Judged(int Act, IReadOnlyList<(CardModel Card, CardReasons Reasons)> Cards, bool Skip,
         Suggestion? Suggestion = null, IReadOnlyList<(string Title, IReadOnlyList<string> Keys)>? Links = null,
-        IReadOnlySet<int>? Barred = null)
+        IReadOnlySet<int>? Barred = null, bool Sacrifice = false)
     {
         /// <summary>The tip's words: led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>),
         /// else the rules' words for each card.</summary>
         public string Words => Suggestion is { } s
-            ? SuggestionWords.Lines(s, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList(), Links ?? [], Barred)
+            ? SuggestionWords.Lines(s, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList(), Links ?? [], Barred, Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
             : PickReasons.Words(Cards.Select(c => c.Reasons));
     }
 
@@ -115,7 +116,12 @@ public static class CardAdvicePatch
             links = model.Links(offeredId, run.Deck.Select(c => c.Item.Id))
                 .Select(l => (titles.GetValueOrDefault(l.Id, l.Id), l.Keys)).ToList();
         }
-        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred);
+        // With Pael's Wing the reward screen has a Sacrifice button, and giving the reward up there counts toward the
+        // relic's payout where Skip gives nothing (owner, 2026-12-06: "if we have paels wing and the recommendation is
+        // skip, the real recommendation should be sacrifice").
+        bool sacrifice = reward && RunManager.Instance.DebugOnlyGetState() is { } state &&
+            LocalContext.GetMe(state)?.Relics.Any(r => r is PaelsWing) == true;
+        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred, sacrifice);
     }
 
     /// <summary>The run as the rules read it now; null outside a run.</summary>
@@ -190,10 +196,12 @@ public static class CardAdvicePatch
                 var options = fields.Field("_extraOptions").GetValue<IReadOnlyList<CardRewardAlternative>>();
                 List<NCardRewardAlternativeButton> buttons = fields.Field("_rewardAlternativesContainer")
                     .GetValue<Control>().GetChildren().OfType<NCardRewardAlternativeButton>().ToList();
-                // The buttons are made in the options' order.
+                // The buttons are made in the options' order. Pael's Wing's Sacrifice stands in for Skip when it is there.
+                string lit = options?.Any(o => o.OptionId == PaelsWing.sacrificeAlternativeKey) == true
+                    ? PaelsWing.sacrificeAlternativeKey : "Skip";
                 for (int i = 0; options != null && i < options.Count && i < buttons.Count; i++)
                 {
-                    if (options[i].OptionId != "Skip") continue;
+                    if (options[i].OptionId != lit) continue;
                     painted.Add((buttons[i], buttons[i].Modulate));
                     // A white tint multiplies to no change, so a best-guess Skip lights the button up instead.
                     buttons[i].Modulate = colour == Guess
