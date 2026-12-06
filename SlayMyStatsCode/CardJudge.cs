@@ -59,7 +59,7 @@ public static class CardJudge
     /// (<see cref="PickReasons.CostlyCardWords"/>; read from <paramref name="deck"/>, skipped when null). Both the game and the
     /// probe's replay call this.</summary>
     public static IReadOnlySet<int> Barred(IReadOnlyList<CardFacts> offered, IEnumerable<string> deckIds,
-        IReadOnlyList<CardFacts>? deck = null)
+        IReadOnlyList<CardFacts>? deck = null, IReadOnlyList<CardReasons>? rules = null)
     {
         HashSet<string> held = deckIds.ToHashSet();
         HashSet<string> never = PickReasons.NeverSuggested;
@@ -72,6 +72,9 @@ public static class CardJudge
             if (never.Contains(c.Id) || (c.Is("Power") && !c.CostsX && c.Cost >= cost && held.Contains(c.Id))) barred.Add(i);
             // A dead card: it wants costly cards and the deck has none (Danse Macabre, owner 2026-12-05).
             else if (costlyCards == 0 && PickReasons.CostlyCardNeeds.ContainsKey(c.Id)) barred.Add(i);
+            // A dead card by the rules' own verdict: nothing in the deck feeds it (owner, 2026-12-05, on Spirit of Ash
+            // suggested with no Ethereal card held: "Highly speculative. Why?"). <paramref name="rules"/> null skips this.
+            else if (rules != null && i < rules.Count && rules[i].State == PickState.Unfed) barred.Add(i);
         }
         return barred;
     }
