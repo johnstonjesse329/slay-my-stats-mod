@@ -148,6 +148,10 @@ public static class PicksTest
         Marked m1 = Go(on, true, 2, shivDeck, Plain("A"), Plain("B"));
         Check("marks: the model's sure pick is green when its gate is on, with no line of its own to say",
             States(m1) == "Data,Plain" && m1.Cards[0].Green && m1.Cards[0].Detail == null && !m1.Skip && m1.Overridden == 0);
+        Marked lean = Go(on, true, 2, shivDeck, new CardReasons("A", [], [], PickState.BarelyFed, PickReasons.DiscardOne) { Lean = true }, Plain("B"));
+        Check("marks: the model's sure pick of a Sly card with too few discard sources is shown at 2 bars, not green, with the rules' line",
+            lean.Suggestion is { Card: 0, Bars: 2 } && !lean.Cards[0].Green && lean.Cards[0].State == PickState.BarelyFed &&
+            lean.Cards[0].Detail == PickReasons.DiscardOne);
         Marked m2 = Go(on, true, 2, shivDeck, Plain("A"), R("B", PickState.PaysOff));
         Check("marks: a rule green is put away, the data green stays",
             States(m2) == "Data,Plain" && m2.Cards[1].With.Count == 0);
