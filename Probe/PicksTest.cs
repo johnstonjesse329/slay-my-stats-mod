@@ -216,8 +216,14 @@ public static class PicksTest
         Check("suggest: no model, or not a combat reward, gives none",
             none1.Suggestion == null && shop.Suggestion == null);
         Marked oneBar = Go(strictOff, true, 1, shivDeck, Plain("A"), R("B", PickState.Need, SolveLists.Multi));
-        Check("suggest: a 1-2 bar suggestion does not count as green; the kept Act 1 multi need is the only green",
-            oneBar.Suggestion is { Bars: 1 } && States(oneBar) == "Plain,Need");
+        Marked oneBarGreen = Go(strictOff, true, 2, shivDeck, Plain("A"), R("B", PickState.PaysOff));
+        Marked oneBarBarred = PickMarks.Compose(strictOff, true, "SILENT", 0, 2, 5, shivDeck, offer,
+            [Plain("A"), R("B", PickState.PaysOff)], oneKind: true, new HashSet<int> { 1 });
+        Check("suggest: with no clear pick (1 bar) a card the rules mark green shows as the rules show it, with no suggestion; a barred green does not count; with no green the 1-bar suggestion stays",
+            oneBar.Suggestion == null && States(oneBar) == "Plain,Need" &&
+            oneBarGreen.Suggestion == null && States(oneBarGreen) == "Plain,PaysOff" &&
+            oneBarBarred.Suggestion is { Bars: 1 } &&
+            Go(strictOff, true, 2, shivDeck, Plain("A"), R("B", PickState.Speculative)).Suggestion is { Bars: 1 });
 
         // Barred cards (CardJudge.Barred) are never the suggestion.
         Marked Bar(PickModel m, List<(string, int)> deck, int[] barredIdx, params CardReasons[] rules) =>
@@ -253,7 +259,7 @@ public static class PicksTest
         Check("barred: a card the rules call unfed (nothing in the deck feeds it) is never the suggestion; a barely fed one still can be",
             CardJudge.Barred([Fc("CARD.A", "Power", 1), Fc("CARD.B", "Skill", 1)], [], null,
                 [R("A", PickState.Unfed), R("B", PickState.BarelyFed)]).SequenceEqual([0]) &&
-            CardJudge.Barred([Fc("CARD.A", "Power", 1)], [], null, [Plain("A")]).Count == 0) &&
+            CardJudge.Barred([Fc("CARD.A", "Power", 1)], [], null, [Plain("A")]).Count == 0 &&
             CardJudge.Barred([Fc("CARD.A", "Skill", 1), Fc("CARD.B", "Skill", 1)], [], null,
                 [R("A", PickState.TooLate), R("B", PickState.Speculative)]).SequenceEqual([0]));
         Check("barred: an X-cost Power is not barred; a never-suggested card is, owned or not",
