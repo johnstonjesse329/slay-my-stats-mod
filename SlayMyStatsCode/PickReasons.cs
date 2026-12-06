@@ -1527,10 +1527,23 @@ public static class PickReasons
     /// <summary>After those acts: a second-copy warning becomes no mark, and so does a pairing green on an Attack that
     /// neither gains Block, gains energy nor draws. A multi-hit Attack with a Strength maker held keeps its green (owner's
     /// earlier ruling: multi-hit is a Strength payoff).</summary>
-    public static CardReasons LateActs(int act, bool attackOnly, CardReasons found) =>
-        (found.State == PickState.SecondCopy && act > SecondCopyWarnUntilAct) ||
-        (found.State == PickState.PaysOff && attackOnly && act > PairingDamageUntilAct)
+    /// <param name="allEnemyOnly">An Attack that hits all enemies, is not multi-hit, and neither gains Block, gains energy nor
+    /// draws. From <see cref="AllEnemyLateAct"/> it is too late whatever else the rules found, and is outlined red
+    /// (<see cref="LateAllEnemy"/>); from <see cref="AllEnemyIffyAct"/> the all-enemy need alone no longer marks it.</param>
+    public static CardReasons LateActs(int act, bool attackOnly, bool allEnemyOnly, CardReasons found) =>
+        allEnemyOnly && act >= AllEnemyLateAct ? new(found.Name, [], [SolveLists.Multi], PickState.TooLate)
+        : (found.State == PickState.SecondCopy && act > SecondCopyWarnUntilAct) ||
+          (found.State == PickState.PaysOff && attackOnly && act > PairingDamageUntilAct) ||
+          (allEnemyOnly && act >= AllEnemyIffyAct && found.State == PickState.Need && found.With.Count == 0 &&
+           found.Solves.All(s => s == SolveLists.Multi))
             ? new(found.Name, [], []) : found;
+    /// <summary>Owner, 2026-12-06: "Red can also be for multi attacks (that aren't multi hits) in act 3 with iffy in act 2 for
+    /// example as I think the data backs that too." Winning runs took a card marked for the all-enemy need 8 of 107 times in
+    /// act 2 and 2 of 58 in act 3; an unmarked all-enemy card 18 and 6 in 100.</summary>
+    public static int AllEnemyIffyAct => Advice.Int("AllEnemyIffyAct");
+    public static int AllEnemyLateAct => Advice.Int("AllEnemyLateAct");
+    /// <summary>The too-late verdict <see cref="LateActs"/> gives an all-enemy Attack: one of the two things outlined red.</summary>
+    public static bool LateAllEnemy(CardReasons found) => found.State == PickState.TooLate && found.Solves.Contains(SolveLists.Multi);
     public static CardReasons NotLateYet(string id, int act, CardReasons found) =>
         id == HandOfGreed && act < GreedLateAct && found.State == PickState.TooLate ? new(found.Name, [], []) : found;
     // Draft rule and line, for the owner to approve (owner, 2026-12-02, act 3 with Body Slam, Barricade and Unmovable held: "Iron
