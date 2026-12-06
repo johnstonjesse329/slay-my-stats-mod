@@ -267,9 +267,11 @@ public static class PicksTest
             CardJudge.Barred([Fc("CARD.P2", "Power", 2)], ["CARD.P2"]).Count == 0 &&
             CardJudge.Barred([Fc("CARD.S3", "Skill", 3)], ["CARD.S3"]).Count == 0 &&
             CardJudge.Barred([Fc("CARD.P4", "Power", 4)], ["CARD.P4"]).SequenceEqual([0]));
-        Check("barred: a card the rules call unfed (nothing in the deck feeds it) is never the suggestion; a barely fed one still can be",
+        Check("barred: a card the rules call unfed (nothing in the deck feeds it) is never the suggestion; a barely fed Skill still can be, a barely fed Power cannot",
             CardJudge.Barred([Fc("CARD.A", "Power", 1), Fc("CARD.B", "Skill", 1)], [], null,
                 [R("A", PickState.Unfed), R("B", PickState.BarelyFed)]).SequenceEqual([0]) &&
+            CardJudge.Barred([Fc("CARD.LULLABY", "Power", 1), Fc("CARD.B", "Attack", 1)], [], null,
+                [R("Lullaby", PickState.BarelyFed), R("B", PickState.BarelyFed)]).SequenceEqual([0]) &&
             CardJudge.Barred([Fc("CARD.A", "Power", 1)], [], null, [Plain("A")]).Count == 0 &&
             CardJudge.Barred([Fc("CARD.A", "Skill", 1), Fc("CARD.B", "Skill", 1)], [], null,
                 [R("A", PickState.TooLate), R("B", PickState.Speculative)]).SequenceEqual([0]));
