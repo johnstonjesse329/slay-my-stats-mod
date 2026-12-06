@@ -213,7 +213,8 @@ public static class Replay
             // With a model, the marks the game would show: the one function the game's card screen calls too.
             Marked? composed = model == null ? null : PickMarks.Compose(model, true, character, ascension, act, at,
                 deck.Select(c => (c.Id, c.Level)).ToList(), offered.Select(c => (c.Id, c.Level)).ToList(), raw, oneKind: true,
-                CardJudge.Barred(offered.Select(c => catalog.Facts(Item(c), 1)).ToList(), deck.Select(c => c.Id)));
+                CardJudge.Barred(offered.Select(c => catalog.Facts(Item(c), 1)).ToList(), deck.Select(c => c.Id),
+                    deck.Select(c => catalog.Facts(Item(c), 1)).ToList()));
             screens.Add(new Screen(name, character, ascension, act, at, judged.Select(j => j.Name).ToList(),
                 judged.Select(j => j.State).ToList(), choices.Select(c => (bool)c!["was_picked"]!).ToList(),
                 PickReasons.SkipIsGood(act, judged),

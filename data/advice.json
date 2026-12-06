@@ -823,6 +823,9 @@
     "UproarOne": "only 1 big Attack in your deck",
     "UproarNone": "no big Attacks in your deck",
     "FewCostlyLine": "not enough costly attacks to warrant it",
+    "NoCostlyCardsLine": "no cards in your deck cost 2 or more",
+    "FewCostlyCardsLine": "only {0} cards in your deck cost 2 or more",
+    "OneCostlyCardLine": "only 1 card in your deck costs 2 or more",
     "EnoughBlockLine": "{0} Block cards in your deck already",
     "HurtLine": "{0} damage taken in your last 3 fights, winners take {1}",
     "SlowLine": "{0} turns in your last 3 fights, winners take {1}",
@@ -907,6 +910,7 @@
     "UproarClaws": 2,
     "StampedeCostlyAttacks": 3,
     "StampedeAttackCost": 2,
+    "CostlyCardCost": 2,
     "EnoughSources": 2,
     "FedSources": 2,
     "UsersEnough": 2,
@@ -954,6 +958,9 @@
   },
   "costlyNeeds": {
     "CARD.STAMPEDE": "StampedeCostlyAttacks"
+  },
+  "costlyCardNeeds": {
+    "CARD.DANSE_MACABRE": 3
   },
   "needs": {
     "damage": [

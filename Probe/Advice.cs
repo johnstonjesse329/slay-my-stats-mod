@@ -1430,6 +1430,29 @@ public static class Advice
             stampedeThree.State != PickState.FewCostly && PickReasons.CostlyWords("CARD.STAMPEDE", 3) == null &&
             PickReasons.CostlyWords("CARD.STAMPEDE", 2) != null && PickReasons.CostlyWords("CARD.HEADBUTT", 0) == null);
 
+        // Danse Macabre wants 3 cards of any type costing 2 or more (owner, 2026-12-05: "Yes, use 3"): too few gives a line and no mark.
+        CardReasons Danse(params CardFacts[] deck) => CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, 1, 5, 0, deck.ToList(), [], null, null, null, null),
+            [Costed("CARD.DANSE_MACABRE", "Power", 1)])[0];
+        CardReasons danse0 = Danse(Costed("A", "Attack", 1), Costed("B", "Skill", 0), Costed("X", "Attack", 0, true));
+        CardReasons danse1 = Danse(Costed("A", "Skill", 2));
+        CardReasons danse2 = Danse(Costed("A", "Skill", 2), Costed("B", "Power", 3), Costed("X", "Attack", 0, true), Costed("C", "Attack", 1));
+        CardReasons danse3 = Danse(Costed("A", "Skill", 2), Costed("B", "Power", 3), Costed("C", "Attack", 2), Costed("X", "Skill", 0, true));
+        Check("danse macabre: 0 costly cards (X-cost not counted) is no mark with 'no cards in your deck cost 2 or more'",
+            danse0 is { State: PickState.FewCostly, Green: false, Detail: "no cards in your deck cost 2 or more" } &&
+            Words(danse0) == "[gold]CARD.DANSE_MACABRE[/gold]: no cards in your deck cost 2 or more");
+        Check("danse macabre: 1 and 2 costly cards (Skills and Powers count) give the 'only ...' lines, no mark",
+            danse1 is { State: PickState.FewCostly, Green: false, Detail: "only 1 card in your deck costs 2 or more" } &&
+            danse2 is { State: PickState.FewCostly, Green: false, Detail: "only 2 cards in your deck cost 2 or more" });
+        Check("danse macabre: 3 costly cards is judged as before, and other cards are not touched",
+            danse3.State != PickState.FewCostly && danse3.Detail == null && PickReasons.CostlyCardNeeds["CARD.DANSE_MACABRE"] == 3 &&
+            PickReasons.CostlyCardCost == 2 && PickReasons.CostlyCardWords("CARD.HEADBUTT", 0) == null &&
+            PickReasons.CostlyCardWords("CARD.DANSE_MACABRE", 3) == null &&
+            CardJudge.CostlyCards([Costed("A", "Skill", 2), Costed("B", "Attack", 1), Costed("C", "Power", 0, true)]) == 1);
+        Check("danse macabre: the too-few line wins over a green need, and a third copy still says nothing",
+            PickReasons.Judge("CARD.DANSE_MACABRE", ["P"], ["damage"], false, true, false, true, 1, fewCostlyCards: "x").State == PickState.FewCostly &&
+            PickReasons.Judge("CARD.DANSE_MACABRE", ["P"], [], false, true, false, true, 1, fewCostlyCards: "x", manyCopies: true).State != PickState.FewCostly);
+
         // Pact's End, Stoke and Tear Asunder (owner, 2026-12-02; draft numbers and lines at PickReasons.PactsEnd, FirstCopyLines, GrowsPerHpLoss).
         JsonObject pathTable = JsonNode.Parse("""
             {"basic":[],"synergy":{"cards":{"CARD.PACTS_END":[["attacks"],["exhaust"]],"EXH1":[["exhaust"],[]],"EXH2":[["Skill Exhaust"],[]],

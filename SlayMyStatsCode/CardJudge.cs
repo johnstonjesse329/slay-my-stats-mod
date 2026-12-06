@@ -55,20 +55,31 @@ public static class CardJudge
 
     /// <summary>The indexes of the offered cards that can never be the suggestion: a Power costing
     /// <see cref="OwnedPowerNoSuggestCost"/> or more (not X) when the deck already holds the same card at any upgrade
-    /// level, and any card in <see cref="PickReasons.NeverSuggested"/>. Both the game and the probe's replay call this.</summary>
-    public static IReadOnlySet<int> Barred(IReadOnlyList<CardFacts> offered, IEnumerable<string> deckIds)
+    /// level, any card in <see cref="PickReasons.NeverSuggested"/>, and a card that wants costly cards when the deck holds none
+    /// (<see cref="PickReasons.CostlyCardWords"/>; read from <paramref name="deck"/>, skipped when null). Both the game and the
+    /// probe's replay call this.</summary>
+    public static IReadOnlySet<int> Barred(IReadOnlyList<CardFacts> offered, IEnumerable<string> deckIds,
+        IReadOnlyList<CardFacts>? deck = null)
     {
         HashSet<string> held = deckIds.ToHashSet();
         HashSet<string> never = PickReasons.NeverSuggested;
         int cost = OwnedPowerNoSuggestCost;
+        int costlyCards = deck == null ? -1 : CostlyCards(deck);
         HashSet<int> barred = [];
         for (int i = 0; i < offered.Count; i++)
         {
             CardFacts c = offered[i];
             if (never.Contains(c.Id) || (c.Is("Power") && !c.CostsX && c.Cost >= cost && held.Contains(c.Id))) barred.Add(i);
+            // A dead card: it wants costly cards and the deck has none (Danse Macabre, owner 2026-12-05).
+            else if (costlyCards == 0 && PickReasons.CostlyCardNeeds.ContainsKey(c.Id)) barred.Add(i);
         }
         return barred;
     }
+
+    /// <summary>Deck cards of any type costing <see cref="PickReasons.CostlyCardCost"/> or more; X-cost ones do not count.
+    /// The offered card is not in the deck, so it is never counted.</summary>
+    public static int CostlyCards(IReadOnlyList<CardFacts> deck) =>
+        deck.Count(c => !c.CostsX && c.Cost >= PickReasons.CostlyCardCost);
 
     /// <summary>What the suggestions say about each offered card, in the order given. In a solved deck (<see cref="Solved"/>)
     /// only energy and draw cards are green and the rest get no mark (draft rule at <see cref="PickReasons.SolvedOnlyLine"/>).
@@ -93,7 +104,7 @@ public static class CardJudge
             if (PickReasons.SituationalLines.ContainsKey(card.Id)) continue;
             // A card-specific warning (Thrash eating scaling Attacks, Rupture copies, Rage short of cheap Attacks) says more
             // than the solved line, so it stays (owner, 2026-12-02).
-            if (KeepsOwnWarning(judged[i].Detail)) continue;
+            if (KeepsOwnWarning(judged[i].Detail) || PickReasons.CostlyCardWords(card.Id, CostlyCards(run.Deck)) != null) continue;
             string? adds = AddsEnergyOrDraw(card, run.Lists);
             judged[i] = adds == null
                 ? new(card.Name, [], [], PickState.FewCostly, PickReasons.SolvedOnlyLine)
@@ -179,6 +190,8 @@ public static class CardJudge
         int strikes = cards.Count(c => !c.Is("Curse") && PickReasons.ThinTarget(c.Id, false));
         int thinLevel = PickReasons.ThinLevel(strikes, curses);
         int costly = cards.Count(c => !c.CostsX && c.Cost >= PickReasons.FreePlayCost);
+        // Cards of any type costing 2 or more, for Danse Macabre (PickReasons.CostlyCardWords).
+        int costlyCards = CostlyCards(cards);
         // Game facts read from the card's own vars and target: Doom or Poison put on enemies count as early damage, a
         // Summon var marks a Summon card, and Weak on all enemies is never a soft need.
         static bool DoomOrPoison(CardFacts c) =>
@@ -405,6 +418,7 @@ public static class CardJudge
                 stackingLine: PickReasons.StackingLineOf(id),
                 feedersNeeded: id == SolveLists.ChoChorus ? SolveLists.ChorusFeeders(cards.Count) : -1,
                 chorusShort: chorusShort,
+                fewCostlyCards: PickReasons.CostlyCardWords(id, costlyCards),
                 arrowShare: PickReasons.ShareArrowWords(table != null && Synergy.Makers(table, [item], shootKeys).Count > 0,
                     otherShots, arrowHelp, deckMultiHit))), strikes, curses, costly, cards.Count);
         }).ToList();
