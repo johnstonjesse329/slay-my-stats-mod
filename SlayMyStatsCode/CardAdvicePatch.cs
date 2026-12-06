@@ -195,7 +195,10 @@ public static class CardAdvicePatch
                 {
                     if (options[i].OptionId != "Skip") continue;
                     painted.Add((buttons[i], buttons[i].Modulate));
-                    buttons[i].Modulate = new Color(colour, buttons[i].Modulate.A);
+                    // A white tint multiplies to no change, so a best-guess Skip lights the button up instead.
+                    buttons[i].Modulate = colour == Guess
+                        ? new Color(GuessButtonLift, GuessButtonLift, GuessButtonLift, buttons[i].Modulate.A)
+                        : new Color(colour, buttons[i].Modulate.A);
                 }
             });
     }
@@ -203,6 +206,9 @@ public static class CardAdvicePatch
     /// <summary>The best-guess suggestion's colour: white, because the game's gold highlight disappears on the Fool's
     /// gold card frames (owner, 2026-12-05).</summary>
     internal static readonly Color Guess = new(1f, 1f, 1f, NCardHighlight.gold.A);
+
+    /// <summary>How much brighter the Skip button is drawn for a best-guess Skip (1 = as the game draws it).</summary>
+    internal const float GuessButtonLift = 1.8f;
 
     /// <summary>The Skip button's colour: with a suggestion, green for a sure Skip and white for a best-guess Skip, none
     /// when a card is suggested; without one, green when the rules call Skip good.</summary>
