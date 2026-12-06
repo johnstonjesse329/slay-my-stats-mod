@@ -2,6 +2,7 @@
 #
 #   .\workshop\stage.ps1 -Uploads On     subscribers upload to prod as soon as the mod loads
 #   .\workshop\stage.ps1 -Uploads Off    subscribers turn uploads on themselves (see the Workshop description)
+#   .\workshop\stage.ps1 -Uploads On -PicksFile <picks.json.gz>    bundle this pick model, not prod's
 #
 # The .dll carries the day's stats snapshot and pick model (bundle\, downloaded from prod).
 # content\ gets the release .dll, the manifest and a SlayMyStats.config.json pointing at prod only (gamma stays
@@ -16,7 +17,10 @@
 # Visibility, branches and the change note come from workshop.json on every upload.
 
 param(
-    [Parameter(Mandatory)][ValidateSet("On", "Off")][string]$Uploads
+    [Parameter(Mandatory)][ValidateSet("On", "Off")][string]$Uploads,
+    # A pick model file to bundle in place of prod's (mod/v1/picks.json.gz), for a release that must carry the
+    # exact model it was tested with, or while prod publishes none.
+    [string]$PicksFile
 )
 
 $ErrorActionPreference = "Stop"
@@ -61,7 +65,8 @@ if ($json.synergy) {
     [IO.File]::WriteAllBytes((Join-Path $bundle "synergy.json"), $synergy)
 }
 # The pick model beside it (picks.json.gz); a release is staged only with one this mod reads.
-$picks = $http.GetByteArrayAsync([Uri]::new([Uri]$statsUrl, "picks.json.gz")).GetAwaiter().GetResult()
+$picks = if ($PicksFile) { [IO.File]::ReadAllBytes((Resolve-Path $PicksFile)) }
+    else { $http.GetByteArrayAsync([Uri]::new([Uri]$statsUrl, "picks.json.gz")).GetAwaiter().GetResult() }
 $picksJson = [IO.StreamReader]::new([IO.Compression.GZipStream]::new([IO.MemoryStream]::new($picks),
     [IO.Compression.CompressionMode]::Decompress)).ReadToEnd() | ConvertFrom-Json
 if ($picksJson.v -ne 1) { throw "The pick model isn't one this mod reads." }
