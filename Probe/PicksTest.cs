@@ -177,9 +177,11 @@ public static class PicksTest
             !Go(fewScreens, true, 2, plainDeck, Plain("A"), Plain("B")).Skip &&
             !Go(on, true, 2, shivDeck, Plain("A"), Plain("B")).Skip && PickReasons.SkipIsGood(2, [Plain("A"), Plain("B")]));
         Marked shop = Go(on, false, 2, shivDeck, R("A", PickState.PaysOff), R("B", PickState.Need, SolveLists.Multi));
-        Check("marks: a screen that isn't a combat reward gets no data call, and loses rule greens (Act 1 multi excepted)",
-            States(shop) == "Plain,Plain" && !shop.Skip && !Go(on, false, 2, plainDeck, Plain("A"), Plain("B")).Skip &&
-            States(Go(on, false, 1, shivDeck, R("A", PickState.PaysOff), R("B", PickState.Need, SolveLists.Multi))) == "Plain,Need");
+        Check("marks: a screen that isn't a combat reward gets no data call and no suggestion, and keeps the rules' greens",
+            shop.Suggestion == null && States(shop) == States(Go(null, false, 2, shivDeck, R("A", PickState.PaysOff), R("B", PickState.Need, SolveLists.Multi))) &&
+            States(shop) == "Plain,Need" && !shop.Skip && !Go(on, false, 2, plainDeck, Plain("A"), Plain("B")).Skip &&
+            States(Go(on, false, 1, shivDeck, R("A", PickState.PaysOff), R("B", PickState.Need, SolveLists.Multi)))
+                == States(Go(null, false, 1, shivDeck, R("A", PickState.PaysOff), R("B", PickState.Need, SolveLists.Multi))));
         Marked none1 = Go(null, true, 2, shivDeck, R("A", PickState.PaysOff), Plain("B"));
         Marked none2 = Go(null, true, 2, shivDeck, Plain("A"), Plain("B"));
         Check("marks: with no model the rules and SkipIsGood are exactly as before",
@@ -214,8 +216,17 @@ public static class PicksTest
         Check("suggest: no model, or not a combat reward, gives none",
             none1.Suggestion == null && shop.Suggestion == null);
         Marked oneBar = Go(strictOff, true, 1, shivDeck, Plain("A"), R("B", PickState.Need, SolveLists.Multi));
-        Check("suggest: a 1-2 bar suggestion does not count as green; the kept Act 1 multi need is the only green",
-            oneBar.Suggestion is { Bars: 1 } && States(oneBar) == "Plain,Need");
+        Marked oneBarGreen = Go(strictOff, true, 2, shivDeck, Plain("A"), R("B", PickState.PaysOff));
+        Marked oneBarBarred = PickMarks.Compose(strictOff, true, "SILENT", 0, 2, 5, shivDeck, offer,
+            [Plain("A"), R("B", PickState.PaysOff)], oneKind: true, new HashSet<int> { 1 });
+        Check("suggest: with no clear pick (1 bar) a card the rules mark green shows as the rules show it, with no suggestion; a barred green does not count; with no green the 1-bar suggestion stays",
+            oneBar.Suggestion == null && States(oneBar) == "Plain,Need" &&
+            oneBarGreen.Suggestion == null && States(oneBarGreen) == "Plain,PaysOff" &&
+            oneBarBarred.Suggestion is { Bars: 1 } &&
+            Go(strictOff, true, 2, shivDeck, Plain("A"), R("B", PickState.Speculative)).Suggestion is { Bars: 1 });
+        Marked skipGreen = Go(fewScreens, true, 2, plainDeck, Plain("A"), R("B", PickState.Strong));
+        Check("suggest: a Skip suggestion gives way to a card the rules mark green; with no green it stays",
+            guessSkip.Suggestion is { Card: -1 } && skipGreen.Suggestion == null && States(skipGreen) == "Plain,Strong" && !skipGreen.Skip);
 
         // Barred cards (CardJudge.Barred) are never the suggestion.
         Marked Bar(PickModel m, List<(string, int)> deck, int[] barredIdx, params CardReasons[] rules) =>
@@ -248,11 +259,25 @@ public static class PicksTest
             CardJudge.Barred([Fc("CARD.P2", "Power", 2)], ["CARD.P2"]).Count == 0 &&
             CardJudge.Barred([Fc("CARD.S3", "Skill", 3)], ["CARD.S3"]).Count == 0 &&
             CardJudge.Barred([Fc("CARD.P4", "Power", 4)], ["CARD.P4"]).SequenceEqual([0]));
+        Check("barred: a card the rules call unfed (nothing in the deck feeds it) is never the suggestion; a barely fed one still can be",
+            CardJudge.Barred([Fc("CARD.A", "Power", 1), Fc("CARD.B", "Skill", 1)], [], null,
+                [R("A", PickState.Unfed), R("B", PickState.BarelyFed)]).SequenceEqual([0]) &&
+            CardJudge.Barred([Fc("CARD.A", "Power", 1)], [], null, [Plain("A")]).Count == 0 &&
+            CardJudge.Barred([Fc("CARD.A", "Skill", 1), Fc("CARD.B", "Skill", 1)], [], null,
+                [R("A", PickState.TooLate), R("B", PickState.Speculative)]).SequenceEqual([0]));
         Check("barred: an X-cost Power is not barred; a never-suggested card is, owned or not",
             CardJudge.Barred([Fc("CARD.PX", "Power", 0, costsX: true)], ["CARD.PX"]).Count == 0 &&
             CardJudge.Barred([Fc("CARD.A", "Skill", 1), Fc("CARD.THE_GAMBIT", "Skill", 1), Fc("CARD.PANIC_BUTTON", "Skill", 0)], [])
                 .SequenceEqual([1, 2]));
 
+        // Danse Macabre with no card costing 2 or more in the deck is a dead card: barred, so never the suggestion.
+        CardFacts Danse = Fc("CARD.DANSE_MACABRE", "Power", 1);
+        Check("barred: Danse Macabre is barred with 0 deck cards costing 2+ (X-cost not counted), not with 1 or more",
+            CardJudge.Barred([Danse], [], [Fc("A", "Skill", 1), Fc("X", "Skill", 0, costsX: true)]).SequenceEqual([0]) &&
+            CardJudge.Barred([Danse], [], []).SequenceEqual([0]) &&
+            CardJudge.Barred([Danse], [], [Fc("A", "Skill", 2)]).Count == 0 &&
+            CardJudge.Barred([Fc("A", "Skill", 1), Danse], [], [Fc("A", "Power", 3)]).Count == 0 &&
+            CardJudge.Barred([Fc("A", "Skill", 1), Danse], [], [Fc("A", "Power", 1)]).SequenceEqual([1]));
         // The model's card table links an offered card to the deck: A makes shiv, ACC uses it, BD makes it, S is basic.
         string Linked(string offeredId, params string[] deck) =>
             string.Join("|", on.Links(offeredId, deck).Select(l => $"{l.Id}:{string.Join("+", l.Keys)}"));
@@ -344,6 +369,14 @@ public static class PicksTest
             [Plain("Arrow"), R("Brick", PickState.Speculative)], noLinks, bar1).Split('\n');
         Check("tip: a barred card that is not the suggestion keeps the rules' words, with no bars",
             barOther[2] == "[gold]Brick[/gold]: " + PickReasons.SpeculativeLine);
+        CardReasons danseRow = new("Danse Macabre", [], [], PickState.FewCostly, "no cards in your deck cost 2 or more");
+        Marked danseBar = Bar(on, shivDeck, [0], danseRow, Plain("B"));
+        Suggestion dsg = danseBar.Suggestion!;
+        string danseTip = SuggestionWords.Lines(Sg(1, 2, 0.5, [0.5, 0.2], 0.1), bars, [danseRow, Plain("Brick")], noLinks, bar0);
+        Console.WriteLine("danse tip rows: " + danseTip.Replace("\n", " | "));
+        Check("barred: with the model preferring a barred Danse Macabre the suggestion is another card or Skip, and its row has the line and no bars",
+            dsg.Card != 0 && danseBar.Cards[0].State == PickState.FewCostly && !danseBar.Skip &&
+            danseTip.Split('\n').Contains("[gold]Danse Macabre[/gold]: no cards in your deck cost 2 or more"));
         string[] doomTip = Words(Sg(0, 3, 0.9, [0.9, 0.2], 0.05), two,
             [("Death's Door", ["Doom application", "power:Doom"]), ("Shroud", ["Doom application", "power:Doom"])]);
         Check("tip: the 'power:' prefix is not shown, and a repeat is dropped",
