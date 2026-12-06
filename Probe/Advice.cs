@@ -439,6 +439,7 @@ public static class Advice
                           "CARD.UNTOUCHABLE":[["block scaling","card Block"],["discard","stretch"]],
                           "CARD.FLICK_FLACK":[["attacks"],["discard","power:Vigor"]],
                           "CARD.HAND_TRICK":[["block scaling","card Block"],["discard","stretch"]],
+                          "CARD.MASTER_PLANNER":[[],["discard"]],
                           "CARD.BLUR":[["block scaling","card Block"],["block scaling","stretch"]],
                           "CARD.ZAP":[["lightning","orb count"],["lightning focus","lightning slots"]],
                           "CARD.BALL_LIGHTNING":[["attacks","lightning","orb count"],["lightning focus","lightning slots"]]},
@@ -448,6 +449,7 @@ public static class Advice
             {"CARD.UNTOUCHABLE":{"type":"Skill","rarity":"Common","energy":2,"keywords":["Sly"],"vars":{"Block":9}},
              "CARD.FLICK_FLACK":{"type":"Attack","rarity":"Uncommon","energy":1,"keywords":["Sly"],"vars":{"Damage":7}},
              "CARD.HAND_TRICK":{"type":"Skill","rarity":"Uncommon","energy":1,"keywords":["Sly"],"vars":{"Block":7}},
+             "CARD.MASTER_PLANNER":{"type":"Power","rarity":"Rare","energy":2,"keywords":["Sly"],"vars":{}},
              "CARD.BALL_LIGHTNING":{"type":"Attack","rarity":"Common","energy":1,"keywords":[],"vars":{"Damage":7}},
              "CARD.SURVIVOR":{"type":"Skill","rarity":"Basic","energy":1,"keywords":[],"vars":{"Block":8}},
              "CARD.PREPARED":{"type":"Skill","rarity":"Common","energy":0,"keywords":[],"vars":{}},
@@ -457,14 +459,14 @@ public static class Advice
         SolveLists slyLists = SolveLists.Parse(Encoding.UTF8.GetBytes(
             "{\"v\":2,\"damage\":[\"CARD.FLICK_FLACK\",\"CARD.UNTOUCHABLE\",\"CARD.HAND_TRICK\"],\"block\":[],\"energy\":[],\"draw\":[],\"stars\":[],\"multi\":[],\"relics\":{},\"strong\":[],\"costly\":[]}"))!;
         SynergyItem Sc(string id) => new(id, id[(id.IndexOf('.') + 1)..]);
-        CardReasons SlyOffer(string who, string[] deck, string offered)
+        CardReasons SlyOffer(string who, string[] deck, string offered, int actNo = 1)
         {
             List<SynergyItem> have = deck.Select(Sc).ToList();
-            return Judge(slyLists, slyTable, slyCatalog, who, have, [(Sc(offered), 1)], 1, 0, 6)[0];
+            return Judge(slyLists, slyTable, slyCatalog, who, have, [(Sc(offered), 1)], actNo, 0, 6)[0];
         }
-        bool SlyBarred(string[] deck, string offered)
+        bool SlyBarred(string[] deck, string offered, int actNo = 1)
         {
-            List<CardReasons> rules = Judge(slyLists, slyTable, slyCatalog, "SILENT", deck.Select(Sc).ToList(), [(Sc(offered), 1)], 1, 0, 6);
+            List<CardReasons> rules = Judge(slyLists, slyTable, slyCatalog, "SILENT", deck.Select(Sc).ToList(), [(Sc(offered), 1)], actNo, 0, 6);
             return CardJudge.Barred([slyCatalog.Facts(Sc(offered))], deck, deck.Select(d => slyCatalog.Facts(Sc(d))).ToList(), rules).Count > 0;
         }
         CardReasons oneSource = SlyOffer("SILENT", ["CARD.SURVIVOR", "CARD.BLUR"], "CARD.UNTOUCHABLE");
@@ -476,8 +478,14 @@ public static class Advice
         Check("sly lean: with Survivor and Prepared, Flick Flack keeps its green as before",
             fed is { Green: true, Lean: false });
         CardReasons none = SlyOffer("SILENT", ["CARD.BLUR"], "CARD.UNTOUCHABLE");
-        Check("sly lean: with no discard source at all the line is the unfed one, not green, not barred",
-            none is { Green: false, Lean: true } && none.Detail == PickReasons.UnfedLine && !SlyBarred(["CARD.BLUR"], "CARD.UNTOUCHABLE"));
+        CardReasons none3 = SlyOffer("SILENT", ["CARD.BLUR"], "CARD.UNTOUCHABLE", 3);
+        Check("sly lean: with no discard source at all the existing states stand (not lifted to yellow); in act 3 too late and barred",
+            none is { Green: false, Lean: false } && none.State is not PickState.BarelyFed &&
+            none3 is { Lean: false, State: PickState.TooLate } && SlyBarred(["CARD.BLUR"], "CARD.UNTOUCHABLE", 3));
+        CardReasons planner = SlyOffer("SILENT", ["CARD.SURVIVOR"], "CARD.MASTER_PLANNER");
+        Check("sly lean: a Sly Power with 1 discard source is barely fed and still barred",
+            planner.State == PickState.BarelyFed && planner.Detail == PickReasons.DiscardOne &&
+            SlyBarred(["CARD.SURVIVOR"], "CARD.MASTER_PLANNER"));
         CardReasons trick = SlyOffer("SILENT", ["CARD.SURVIVOR", "CARD.PREPARED"], "CARD.HAND_TRICK");
         Check("sly lean: Hand Trick with Survivor and Prepared is still yellow (it needs 3) with its own line",
             trick is { Green: false, Lean: false, State: PickState.BarelyFed } && trick.Detail == "only 2 cards in your deck discard");

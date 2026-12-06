@@ -80,7 +80,7 @@ public static class CardJudge
             // A barely fed Power: all it does waits on the deck, and the deck barely makes it (owner, 2026-12-06, on Lullaby
             // suggested at 2 bars with 1 Melody card held: "I don't get 12 block for free, I need the other cards to meet the
             // condition and I don't have but 1"). Barely fed Attacks and Skills still do their own thing and can lead.
-            else if (rules != null && i < rules.Count && rules[i].State == PickState.BarelyFed && c.Is("Power") && !rules[i].Lean) barred.Add(i);
+            else if (rules != null && i < rules.Count && rules[i].State == PickState.BarelyFed && c.Is("Power")) barred.Add(i);
         }
         return barred;
     }

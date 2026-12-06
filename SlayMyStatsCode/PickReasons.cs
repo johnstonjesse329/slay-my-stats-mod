@@ -1420,9 +1420,9 @@ public static class PickReasons
     public const string DiscardKey = "discard";
 
     /// <summary>The line of a Sly card with fewer than <see cref="SlyLeanSources"/> discard sources behind it: the existing
-    /// "only 1 card" line or, with none, the unfed line; null when it has enough.</summary>
+    /// "only 1 card" line; null with none (the Unfed / too late rules already speak) or when it has enough.</summary>
     public static string? SlyLeanWords(int makers) =>
-        makers >= SlyLeanSources ? null : makers <= 0 ? UnfedLine : makers == 1 ? DiscardOne : string.Format(DiscardLine, makers);
+        makers <= 0 || makers >= SlyLeanSources ? null : makers == 1 ? DiscardOne : string.Format(DiscardLine, makers);
 
     // Draft number, for the owner to approve (owner, 2026-12-01: "another abrasive is good since I have lots of draw
     // and discard for sly (effectively free power)"): "lots" is this many deck cards that discard.
