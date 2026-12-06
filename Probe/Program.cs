@@ -23,6 +23,13 @@ namespace SlayMyStats.Probe;
 ///   SlayMyStatsProbe help
 ///       Self-test of the help log (HelpLog), what the question mark asks are recorded as. Needs no game or Steam.
 ///
+///   SlayMyStatsProbe uploadresult
+///       Self-test of the log line made from the site's result file for an upload (UploadResult). Needs no network.
+///
+///   SlayMyStatsProbe sitesafe
+///       Self-test that every string and key the mod sends in a run's help log matches the site's ingest rule
+///       (SAFE_STRING_RE), for a downloaded advice file name and the built-in one. Needs no game or Steam.
+///
 ///   SlayMyStatsProbe shop
 ///       Self-test of the shop's card removal advice (ShopRules). Needs no game or Steam.
 ///
@@ -82,6 +89,8 @@ public static class Program
         if (args is ["pathhints"]) return PathHintsTest.SelfTest();
         if (args is ["shop"]) return ShopTest.SelfTest();
         if (args is ["help"]) return HelpTest.SelfTest();
+        if (args is ["uploadresult"]) return UploadResultTest.Result();
+        if (args is ["sitesafe"]) return UploadResultTest.SiteSafe_();
         if (args is ["replay", var rSolves, var rSynergy, var rCards, var rPack, var rOut, .. var rFolders])
             return Replay.Run(rSolves, rSynergy, rCards, rPack, rOut, rFolders.Where((f, i) => f != "--any" && f != "--picks" && !(i > 0 && rFolders[i - 1] == "--picks")).ToList(),
                 any: rFolders.Contains("--any"),
