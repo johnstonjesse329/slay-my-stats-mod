@@ -117,6 +117,10 @@ public static class Advice
         string[] Many(string id, int n) => Enumerable.Repeat(id, n).ToArray();
         string Solved(string card, int act = 1, string who = "IRONCLAD", string[]? deck = null, string[]? relics = null) =>
             string.Join(",", lists.Solved(who, card, act, deck ?? [], relics ?? []));
+        Check("own job: a speculative verdict on a card that gains Block, energy or draw becomes no mark; other verdicts and other cards stay",
+            PickReasons.OwnJob(true, new("A", [], [], PickState.Speculative)).State == PickState.Plain &&
+            PickReasons.OwnJob(false, new("A", [], [], PickState.Speculative)).State == PickState.Speculative &&
+            PickReasons.OwnJob(true, new("A", [], [], PickState.TooLate)).State == PickState.TooLate);
         Check("needs: a listed card fills the need an empty deck has", Solved("INFLAME") == "damage");
         Check("needs: one card can fill two needs", Solved("PROWESS") == "damage,block");
         Check("needs: a card on no list fills nothing", Solved("STRIKE") == "" && !lists.Listed("STRIKE"));

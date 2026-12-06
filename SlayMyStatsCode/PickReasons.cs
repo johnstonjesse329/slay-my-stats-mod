@@ -1402,6 +1402,10 @@ public static class PickReasons
     // Hand of Greed is too late from act 3, not before: an act 2 too-late verdict becomes no mark.
     public const string HandOfGreed = "CARD.HAND_OF_GREED";
     public static int GreedLateAct => Advice.Int("GreedLateAct");
+    /// <summary>A card that gains Block, gains energy or draws is never called speculative ("nothing in your deck uses it yet"):
+    /// it needs no partner.</summary>
+    public static CardReasons OwnJob(bool ownJob, CardReasons found) =>
+        ownJob && found.State == PickState.Speculative ? new(found.Name, [], []) : found;
     public static CardReasons NotLateYet(string id, int act, CardReasons found) =>
         id == HandOfGreed && act < GreedLateAct && found.State == PickState.TooLate ? new(found.Name, [], []) : found;
     // Draft rule and line: from act 2 Iron Wave gets no mark and says so, over any pairing green.
