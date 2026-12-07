@@ -1127,6 +1127,16 @@ public static class PickReasons
     // user is marked; 0 users keeps the existing path.
     public static int UsersEnough => Advice.Int("UsersEnough");
 
+    // Draft number, for the owner to approve (owner, 2026-12-06: "I get to use the benefit of wah any time because it's a power in
+    // play"): a Power payoff needs one maker per this many deck cards, and at least one, instead of the fixed <see cref="FedSources"/>.
+    // A missing or non-positive number gives the Power the fixed bar again.
+    public static int PowerDeckPerSource => Advice.Int("PowerDeckPerSource");
+
+    /// <summary>The makers a Power payoff needs in a deck of this size: max(1, deck / <see cref="PowerDeckPerSource"/>);
+    /// <see cref="FedSources"/> when that number is missing.</summary>
+    public static int PowerFeedersNeeded(int deckSize) =>
+        PowerDeckPerSource > 0 ? Math.Max(1, deckSize / PowerDeckPerSource) : FedSources;
+
     // Draft number, for the owner to approve: Vulnerable, with a card that pays it off held, is only enough from this
     // many supplying deck cards (owner: Bash and one Tremble with Colossus held is not yet enough).
     public static int VulnerableEnoughWithPayoff => Advice.Int("VulnerableEnoughWithPayoff");
@@ -1239,7 +1249,7 @@ public static class PickReasons
         bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
         string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0,
         string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null, int feedersNeeded = -1, string? chorusShort = null,
-        string? arrowShare = null, string? fewCostlyCards = null)
+        string? arrowShare = null, string? fewCostlyCards = null, bool power = false)
     {
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
@@ -1278,7 +1288,7 @@ public static class PickReasons
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
             forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons, energy,
-            energyStrong, users, feedsPayoffs);
+            energyStrong, users, feedsPayoffs, power, deckSize);
         // Owner-approved 2026-12-03 (Ki Chant offered, Cho Chorus held with 2 Wah/Ki cards; owner: "It does synergize but I
         // think leaving this damage on the table for the deck I have to take draw I can't use is bad."). Data: Fool v0.113+
         // runs that ended holding Cho Chorus won 0% with 0-2 Wah/Ki cards (5 runs), 29% with 3-4 (7), 65% with 5+ (20).
@@ -1293,7 +1303,8 @@ public static class PickReasons
         // asunder in my deck inferno is a great scaling option. I also have a breakthrough already to make it work and a
         // rupture."): a card that feeds a payoff already in the deck keeps its pairing green however few cards feed it.
         // Cho Chorus asks for ChorusFeeders (feedersNeeded) instead of the general count.
-        int needed = feedersNeeded >= 0 ? feedersNeeded : FeedersNeeded(deckSize);
+        // A Power payoff in play pays all fight, so it needs fewer feeders (<see cref="PowerFeedersNeeded"/>).
+        int needed = feedersNeeded >= 0 ? feedersNeeded : power ? PowerFeedersNeeded(deckSize) : FeedersNeeded(deckSize);
         if (marked.State == PickState.PaysOff && feederCards >= 1 && feederCards < needed && feedsPayoffs < 1)
             return feederCards == 1 ? new(name, [], [], PickState.BarelyFed, BarelyFedLine)
                 : new(name, [], [], PickState.FewFeeders, string.Format(FewFeedersLine, feederCards, deckSize));
@@ -1329,14 +1340,15 @@ public static class PickReasons
         bool xStarved, bool manyCopies, bool noPayoff, bool lateCommon,
         bool freePower, bool starStarved, bool forgeEarly,
         bool voidForm, bool situational, bool heldCopy, bool gamble,
-        bool thin, bool thinStrong, string? always, string? hungry, string? dicey, bool fewSummons, string? energy, bool energyStrong, int users, int feedsPayoffs = 0)
+        bool thin, bool thinStrong, string? always, string? hungry, string? dicey, bool fewSummons, string? energy, bool energyStrong, int users, int feedsPayoffs = 0,
+        bool power = false, int deckSize = 0)
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark (owner,
         // 2026-12-01: "It's definitely not too late for hidden gem. That's a speculative (risk) any time card").
         if (gamble) return new(name, [], [], manyCopies ? PickState.Plain : PickState.Gamble);
         CardReasons found = Decide(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
-            forgeEarly, voidForm, users, feedsPayoffs);
+            forgeEarly, voidForm, users, feedsPayoffs, power, deckSize);
         // A green card drops to a soft recommendation when it only works under a play condition, or when the deck
         // already holds one (owner, 2026-12-01: "Yellow for both I think").
         if (hungry != null && found.State != PickState.Plain)
@@ -1365,7 +1377,8 @@ public static class PickReasons
         bool covered, bool listed, bool costsTwoOrMore, bool canLink, int act, bool unfed, bool soft,
         bool enough, int fed, bool noTarget, bool attackCheap, bool ownedPower,
         bool xStarved, bool manyCopies, bool noPayoff, bool lateCommon,
-        bool freePower, bool starStarved, bool forgeEarly, bool voidForm, int users, int feedsPayoffs = 0)
+        bool freePower, bool starStarved, bool forgeEarly, bool voidForm, int users, int feedsPayoffs = 0,
+        bool power = false, int deckSize = 0)
     {
         // A third copy is never marked (owner, 2026-12-01: "I already have two acrobatics").
         if (manyCopies) return new(name, [], []);
@@ -1411,8 +1424,13 @@ public static class PickReasons
             !needs.Contains(SolveLists.Multi))
             return new(name, [], [], PickState.BarelyUsed);
         if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
-        if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < FedSources && feedsPayoffs < 1)
-            return new(name, [], [], PickState.BarelyFed);
+        // A Power needs only max(1, deck / PowerDeckPerSource) makers (owner, 2026-12-06, Violent Chord with one Wah maker: "I get to
+        // use the benefit of wah any time because it's a power in play"); a card that is not a Power keeps FedSources. Below the bar a
+        // count over 1 says it with the "only N of your M cards" line.
+        int fedNeeded = power ? PowerFeedersNeeded(deckSize) : FedSources;
+        if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < fedNeeded && feedsPayoffs < 1)
+            return fed == 1 ? new(name, [], [], PickState.BarelyFed)
+                : new(name, [], [], PickState.BarelyFed, string.Format(FewFeedersLine, fed, deckSize));
         if (needs.Count > 0 && soft)
             return with.Count > 0 ? new(name, with, [], PickState.PaysOff) : new(name, [], [], PickState.SoftNeed);
         if (needs.Count > 0) return new(name, with, needs, PickState.Need);
@@ -1433,10 +1451,20 @@ public static class PickReasons
     public static int SlyLeanSources => Advice.Int("SlyLeanSources");
     public const string DiscardKey = "discard";
 
-    /// <summary>The line of a Sly card with fewer than <see cref="SlyLeanSources"/> discard sources behind it: the existing
+    // Owner, 2026-12-06: "As a more scalable rule... 1 discard per 10 cards or so ideal." Draft number, for the owner to approve.
+    public static int SlyDeckPerSource => Advice.Int("SlyDeckPerSource");
+
+    /// <summary>The discard sources a Sly card needs in a deck of this size: <see cref="SlyLeanSources"/>, or one per
+    /// <see cref="SlyDeckPerSource"/> cards (rounded up) if that is more.</summary>
+    public static int SlySourcesNeeded(int deckSize) =>
+        Math.Max(SlyLeanSources, SlyDeckPerSource > 0 ? (deckSize + SlyDeckPerSource - 1) / SlyDeckPerSource : 0);
+
+    /// <summary>The line of a Sly card with fewer than <see cref="SlySourcesNeeded"/> discard sources behind it: the existing
     /// "only 1 card" line; null with none (the Unfed / too late rules already speak) or when it has enough.</summary>
-    public static string? SlyLeanWords(int makers) =>
-        makers <= 0 || makers >= SlyLeanSources ? null : makers == 1 ? DiscardOne : string.Format(DiscardLine, makers);
+    /// <param name="deckSize">All the cards in the deck, the offered one not counted.</param>
+    public static string? SlyLeanWords(int makers, int deckSize = 0) =>
+        SlyLeanSources <= 0 || makers <= 0 || makers >= SlySourcesNeeded(deckSize) ? null :
+        makers == 1 ? DiscardOne : string.Format(DiscardLine, makers);
 
     // Arrow caps (owner, 2026-12-06): "You CAN take arrow things and when you do you want to rotate them frequently, not have a
     // ton of it. You can't mitigate damage with them so they don't stand on their own like melodies do." Draft numbers, lists

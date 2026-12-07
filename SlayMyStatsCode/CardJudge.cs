@@ -358,7 +358,7 @@ public static class CardJudge
             // A card that gains Block, gains energy or draws does its job with nothing pairing with it.
             bool ownJob = card.GainsBlock || AddsEnergyOrDraw(card, solves) != null;
             string? leanLine = table != null && card.Has("Sly") && !PickReasons.Hungry.ContainsKey(id)
-                ? PickReasons.SlyLeanWords(Synergy.MakerCount(table, item, sources, PickReasons.DiscardKey)) : null;
+                ? PickReasons.SlyLeanWords(Synergy.MakerCount(table, item, sources, PickReasons.DiscardKey), cards.Count) : null;
             CardReasons judged = PickReasons.Detailed(PickReasons.LateActs(act, card.Is("Attack") && !ownJob && !strengthSolve,
                 // Only once the deck holds an all-enemy card: with none, the need stands in every act (owner, 2026-12-06, dead to
                 // the Decimillipede elite in act 2 with none: "If you don't have at least one AOE card, you're dead").
@@ -455,7 +455,7 @@ public static class CardJudge
                 chorusShort: chorusShort,
                 fewCostlyCards: PickReasons.CostlyCardWords(id, costlyCards),
                 arrowShare: PickReasons.ShareArrowWords(table != null && Synergy.Makers(table, [item], shootKeys).Count > 0,
-                    otherShots, arrowHelp, deckMultiHit))))), strikes, curses, costly, cards.Count);
+                    otherShots, arrowHelp, deckMultiHit), power: card.Is("Power"))))), strikes, curses, costly, cards.Count);
             // Arrow caps (owner, 2026-12-06: "You CAN take arrow things and when you do you want to rotate them frequently, not
             // have a ton of it. You can't mitigate damage with them so they don't stand on their own like melodies do."):
             // an Arrow card the deck holds enough of gets an unmarked row with the cap line, and the model may only suggest it

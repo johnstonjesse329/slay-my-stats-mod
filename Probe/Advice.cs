@@ -1698,8 +1698,9 @@ public static class Advice
             {"basic":[],"synergy":{"cards":{"CARD.INFERNO":[["HP loss"],["HP loss"]],"BREAK":[["HP loss"],[]],
               "RUPT":[[],["HP loss"]],"TEAR":[[],["HP loss"]],"BASICSELF":[[],["HP loss"]],"PLAIN":[[],[]]},"relics":{}}}
             """)!.AsObject();
+        // Padded to 20 or more cards: a Power payoff needs max(1, deck / 10) makers (batch rule 2), so in a small deck one maker is enough.
         CardReasons Feed(params CardFacts[] deck) => CardJudge.Judge(
-            new RunFacts("IRONCLAD", 3, 2, 20, 0, deck.ToList(), [], feedTable, null, null, null), [Pf("CARD.INFERNO", "Power", "Rare")])[0];
+            new RunFacts("IRONCLAD", 3, 2, 20, 0, [.. deck, .. Enumerable.Repeat(Pf("PLAIN", "Skill"), 17)], [], feedTable, null, null, null), [Pf("CARD.INFERNO", "Power", "Rare")])[0];
         CardReasons infernoFeeds = Feed(Pf("BREAK", "Skill"), Pf("RUPT", "Power"), Pf("TEAR", "Attack"), Pf("PLAIN", "Skill")),
             infernoBasicOnly = Feed(Pf("BREAK", "Skill"), Pf("BASICSELF", "Skill", "Basic"), Pf("PLAIN", "Skill"));
         Check("feeds payoffs: Inferno with a feeder and two payoffs in the deck is green, not 'only 1 card feeds it'; a Basic payoff does not count",
@@ -1756,6 +1757,27 @@ public static class Advice
         Check("batch 1: Rain Shot with 3 shots held, no Dislodge card and no all-enemy card shows the need green, not the shared-Arrow line",
             rainNeed is { State: PickState.Need, Green: true } && rainNeed.Solves.Contains(SolveLists.Multi) &&
             ArrowOffer(threeShots, "CARD.TRICK_SHOT", 2).State != PickState.Need);
+        // Rule batch item 2 (owner, 2026-12-06): feeders scale with deck size. Sly: ceil(deck / 10), at least SlyLeanSources;
+        // a Power payoff: max(1, floor(deck / 10)) makers; a card that is not a Power keeps FedSources.
+        Check("batch 2: Sly sources needed is max(2, ceil(deck / 10)); the line says the count",
+            PickReasons.SlyDeckPerSource == 10 && PickReasons.SlySourcesNeeded(10) == 2 && PickReasons.SlySourcesNeeded(20) == 2 &&
+            PickReasons.SlySourcesNeeded(21) == 3 && PickReasons.SlySourcesNeeded(30) == 3 && PickReasons.SlySourcesNeeded(31) == 4 &&
+            PickReasons.SlyLeanWords(2, 20) == null && PickReasons.SlyLeanWords(2, 21) == "only 2 cards in your deck discard" &&
+            PickReasons.SlyLeanWords(1, 5) == PickReasons.DiscardOne && PickReasons.SlyLeanWords(0, 40) == null &&
+            PickReasons.SlyLeanWords(3, 30) == null && PickReasons.SlyLeanWords(3, 31) != null);
+        string[] slyFill(int n) => ["CARD.SURVIVOR", "CARD.PREPARED", .. Enumerable.Repeat("CARD.BLUR", n - 2)];
+        CardReasons sly20 = SlyOffer("SILENT", slyFill(20), "CARD.UNTOUCHABLE"), sly21 = SlyOffer("SILENT", slyFill(21), "CARD.UNTOUCHABLE");
+        Check("batch 2: Sly Untouchable with 2 discard sources is not lean at 20 cards and lean (2 bars, 'only 2' line) at 21",
+            sly20.Lean == false && sly21 is { Lean: true, State: PickState.BarelyFed } && sly21.Detail == "only 2 cards in your deck discard");
+        CardReasons Feed1(bool power, int deck, int fedCount = 1) => PickReasons.Judge("Violent Chord", ["Wah"], [], false, true, false, true, 2,
+            fed: fedCount, feederCards: fedCount, deckSize: deck, power: power);
+        Check("batch 2: a Power with 1 maker is fine in a deck of 19 and barely fed at 20; a non-Power with 1 maker is barely fed at any size",
+            PickReasons.PowerDeckPerSource == 10 && PickReasons.PowerFeedersNeeded(19) == 1 && PickReasons.PowerFeedersNeeded(20) == 2 &&
+            Feed1(true, 19) is { State: PickState.PaysOff, Green: true } && Feed1(true, 20).State == PickState.BarelyFed &&
+            Feed1(false, 12).State == PickState.BarelyFed && Feed1(false, 19).State == PickState.BarelyFed);
+        Check("batch 2: a Power with 2 makers passes up to 29 cards; at 30 it needs 3, and says 'only 2 of your 30 cards feed it'",
+            Feed1(true, 29, 2).Green && Feed1(true, 30, 2) is { State: PickState.BarelyFed, Detail: "only 2 of your 30 cards feed it" } &&
+            Feed1(true, 30, 3).Green && Feed1(true, 30, 1).Detail == null);
         ok &= AdviceFileTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");

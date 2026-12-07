@@ -1029,6 +1029,8 @@
     "PlanPayoffs": 2,
     "SlyFedSources": 3,
     "SlyLeanSources": 2,
+    "SlyDeckPerSource": 10,
+    "PowerDeckPerSource": 10,
     "ArrowShotsCap": 3,
     "ArrowDislodgeCap": 2,
     "ArrowAimCap": 2,
