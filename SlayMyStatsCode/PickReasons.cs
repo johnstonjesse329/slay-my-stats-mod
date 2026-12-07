@@ -1470,13 +1470,17 @@ public static class PickReasons
     // non-positive number turns that rule off. Copies count, upgrades are the same card; the offered card is not in the deck.
     private static readonly string[] MelodySides = ["MelodyWah", "MelodyCho", "MelodyKi"];
 
-    /// <summary>The deck holds <see cref="Advice"/> "MelodyDeckCards" or more Melody cards (a card in two sets counts once).</summary>
+    /// <summary>The deck holds <see cref="Advice"/> "MelodyDeckCards" or more Melody cards (a card in two sets counts once) and "MelodyDeckPayoffs" or more Melody payoffs.</summary>
     public static bool MelodyDeck(IReadOnlyList<string> deck)
     {
         int need = Advice.Int("MelodyDeckCards");
         if (need <= 0) return false;
         HashSet<string> all = MelodySides.SelectMany(k => Advice.Set(k)).ToHashSet();
-        return deck.Count(all.Contains) >= need;
+        // Owner, 2026-12-06: "I don't want to guide every fool deck that way necessarily"; then "2 and 2 payoffs probably
+        // works as well. Signals they should be ready to steer more into it": the deck must also hold this many cards
+        // that pay off Melodies ("MelodyPayoffs"; 0 or missing = no payoff needed).
+        int payoffs = Advice.Int("MelodyDeckPayoffs");
+        return deck.Count(all.Contains) >= need && (payoffs <= 0 || deck.Count(Advice.Set("MelodyPayoffs").Contains) >= payoffs);
     }
 
     /// <summary>M1/M2: the line of a Wah or Cho card offered to a Melody deck short of that side; null when none applies.
