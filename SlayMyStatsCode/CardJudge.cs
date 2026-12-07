@@ -339,6 +339,7 @@ public static class CardJudge
                 .Concat(solves?.KillHelpers(id, held, table) ?? []).Distinct().ToList();
             bool unfed = table != null && Synergy.Unfed(table, item, held, PickReasons.Boost, PickReasons.NotALink)
                 && solves?.HitsAllAlone(id, card.Is("Attack")) != true;
+            if (table != null && PickReasons.AllSidesFeeders(id, deck) == 0) unfed = true;
             with = PickReasons.RingFit(with, ring, card.Is("Power"), card.CostsX, card.Cost, unfed);
             with = PickReasons.PlannerFit(with, planner, card.Is("Skill"), card.CostsX, card.Cost);
             with = PickReasons.ChemicalXFit(with, chemicalX, card.CostsX);
@@ -347,6 +348,10 @@ public static class CardJudge
             // A card that draws or gains energy does its job with nothing feeding it, so few feeders never take its mark
             // (owner, 2026-12-02, Drum of Battle yellow with "only 1 card in your deck feeds it").
             int feedCards = table != null ? Synergy.FeederCards(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1;
+            // A card that needs every Melody side in one turn (Lullaby, see PickReasons.AllSidesFeeders) is fed by its smallest side,
+            // and judged by the ordinary feeder bars, not the Power ones.
+            int allSides = table != null ? PickReasons.AllSidesFeeders(id, deck) : -1;
+            if (allSides >= 0) feedCards = allSides;
             // Expect a Fight with enough cheap Attacks is fed by those, whatever the pair table counts.
             bool standsAlone = AddsEnergyOrDraw(card, solves) != null || stretched ||
                 (id == PickReasons.ExpectAFight && expectAttacks >= PickReasons.ExpectCheapAttacks);
@@ -354,6 +359,7 @@ public static class CardJudge
             bool fedPayoff = links is { Wants.Count: > 0 } && feedCards >= PickReasons.FeedersNeeded(cards.Count);
             HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
             int fed = table != null ? Synergy.Feeders(table, item, held, PickReasons.Boost, PickReasons.NotALink) : -1;
+            if (allSides >= 0) fed = allSides;
             if (stretched) fed = Math.Max(fed, PickReasons.FedSources);
             // A listed Block scaler whose Block waits on something the deck does not make, or barely makes, fills no Block
             // need (owner, 2026-12-06, Lullaby marked "strong pick for Block scaling" with 1 Melody card held: "I don't get
@@ -494,8 +500,9 @@ public static class CardJudge
                 chorusShort: chorusShort,
                 fewCostlyCards: PickReasons.CostlyCardWords(id, costlyCards),
                 arrowShare: PickReasons.ShareArrowWords(table != null && Synergy.Makers(table, [item], shootKeys).Count > 0,
-                    otherShots, arrowHelp, deckMultiHit), power: card.Is("Power"),
-                secondCopyOk: act > PickReasons.SecondCopyWarnUntilAct && deck.Count(c => c == id) == 1, bare: bare)))), strikes, curses, costly, cards.Count);
+                    otherShots, arrowHelp, deckMultiHit), power: card.Is("Power") && allSides < 0,
+                secondCopyOk: act > PickReasons.SecondCopyWarnUntilAct && deck.Count(c => c == id) == 1, bare: bare,
+                    allSidesUnfed: allSides == 0)))), strikes, curses, costly, cards.Count);
             // Arrow caps (owner, 2026-12-06: "You CAN take arrow things and when you do you want to rotate them frequently, not
             // have a ton of it. You can't mitigate damage with them so they don't stand on their own like melodies do."):
             // an Arrow card the deck holds enough of gets an unmarked row with the cap line, and the model may only suggest it
