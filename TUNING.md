@@ -11,6 +11,20 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## v0.0.12-test.5 (2026-12-06)
+
+Advice rev 7.
+
+- An open all-enemy need is not downgraded by "only 1 card uses it" or by the shared-Arrow line.
+- Feeders scale with deck size: a Sly card wants one discard source per 10 cards (2 at least); a Power payoff wants one maker per 10 cards (1 at least).
+- X-cost cards that scale with a stat (Repeat Shot with Aim; Eradicate, Heavenly Drill, Skewer, Volley, Whirlwind with Strength; Tempest, Multi-Cast with Focus) pass on that stat's makers or on energy, whichever is better.
+- With Chemical X held, every X-cost card pairs with it.
+- A second Mythic Form is a soft 2-bar pick when the deck has an energy source.
+- From Act 2 a card the deck already holds one of keeps the mark it earns; a third copy stays unmarked.
+- Deck-size Skip: at 25 cards in Act 2 or 31 in Act 3, with no open Block or turns gap, Skip (2 bars) beats a 2-bar pick or a pairing-only green. Off when recent fights give no reading.
+- Rows that had no text get a reason line (third copy, X cost short on energy, Star shortfall, owned Power, enough sources).
+- The help log records which rule made the final call (`call.rule`, e.g. size-skip).
+
 ## v0.0.12-test.4 (2026-12-06)
 
 Advice rev 6.
