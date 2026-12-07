@@ -155,6 +155,9 @@ public static class PicksTest
         Marked arrowCapped = Go(on, true, 2, shivDeck, new CardReasons("A", [], [], PickState.Plain, "3 cards that Shoot in your deck already") { Lean = true }, Plain("B"));
         Check("marks: the model's sure pick of a capped Arrow card is shown at 2 bars, never 3, with the cap line",
             arrowCapped.Suggestion is { Card: 0, Bars: 2 } && !arrowCapped.Cards[0].Green && arrowCapped.Cards[0].Detail == "3 cards that Shoot in your deck already");
+        Marked payoffCapped = Go(on, true, 2, shivDeck, new CardReasons("A", [], [], PickState.Plain, "2 Melody damage payoffs in your deck already") { Lean = true }, Plain("B"));
+        Check("marks: the model's sure pick of a payoff-capped Melody card is shown at 2 bars, never 3, with the cap line",
+            payoffCapped.Suggestion is { Card: 0, Bars: 2 } && !payoffCapped.Cards[0].Green && payoffCapped.Cards[0].Detail == "2 Melody damage payoffs in your deck already");
         Marked m2 = Go(on, true, 2, shivDeck, Plain("A"), R("B", PickState.PaysOff));
         Check("marks: a rule green is put away, the data green stays",
             States(m2) == "Data,Plain" && m2.Cards[1].With.Count == 0);
