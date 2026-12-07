@@ -691,7 +691,8 @@
       "CARD.COMPILE_DRIVER"
     ],
     "OrbSlots": [
-      "CARD.CAPACITOR"
+      "CARD.CAPACITOR",
+      "CARD.MODDED"
     ],
     "StartOnly": [
       "RELIC.CRACKED_CORE"
@@ -910,6 +911,7 @@
     "EnergyUses": 3,
     "OrbKindsEnough": 3,
     "OrbSlotsCopies": 2,
+    "OrbSlotsOrbCards": 3,
     "UproarAct": 2,
     "UproarAttacks": 3,
     "UproarClaws": 2,
