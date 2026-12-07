@@ -55,14 +55,15 @@ public static class CardJudge
 
     /// <summary>The indexes of the offered cards that can never be the suggestion: a Power costing
     /// <see cref="OwnedPowerNoSuggestCost"/> or more (not X) when the deck already holds the same card at any upgrade
-    /// level, any card in <see cref="PickReasons.NeverSuggested"/>, and a card that wants costly cards when the deck holds none
+    /// level (a second copy of a <see cref="PickReasons.SecondCopyOk"/> card the rules left a soft 2-bar row excepted), any card in <see cref="PickReasons.NeverSuggested"/>, and a card that wants costly cards when the deck holds none
     /// (<see cref="PickReasons.CostlyCardWords"/>; read from <paramref name="deck"/>, skipped when null), and a card the rules call
     /// unfed, too late, or (a Power) barely fed. Both the game and the
     /// probe's replay call this.</summary>
     public static IReadOnlySet<int> Barred(IReadOnlyList<CardFacts> offered, IEnumerable<string> deckIds,
         IReadOnlyList<CardFacts>? deck = null, IReadOnlyList<CardReasons>? rules = null)
     {
-        HashSet<string> held = deckIds.ToHashSet();
+        List<string> deckList = deckIds.ToList();
+        HashSet<string> held = deckList.ToHashSet();
         HashSet<string> never = PickReasons.NeverSuggested;
         int cost = OwnedPowerNoSuggestCost;
         int costlyCards = deck == null ? -1 : CostlyCards(deck);
@@ -70,7 +71,11 @@ public static class CardJudge
         for (int i = 0; i < offered.Count; i++)
         {
             CardFacts c = offered[i];
-            if (never.Contains(c.Id) || (c.Is("Power") && !c.CostsX && c.Cost >= cost && held.Contains(c.Id))) barred.Add(i);
+            // A second copy of a card in PickReasons.SecondCopyOk that the rules left a soft 2-bar row (Mythic Form with an energy
+            // source) is not barred; a third copy still is.
+            bool secondOk = PickReasons.SecondCopyOk.Contains(c.Id) && deckList.Count(d => d == c.Id) == 1 &&
+                rules != null && i < rules.Count && rules[i].Lean;
+            if (never.Contains(c.Id) || (c.Is("Power") && !c.CostsX && c.Cost >= cost && held.Contains(c.Id) && !secondOk)) barred.Add(i);
             // A dead card: it wants costly cards and the deck has none (Danse Macabre, owner 2026-12-05).
             else if (costlyCards == 0 && PickReasons.CostlyCardNeeds.ContainsKey(c.Id)) barred.Add(i);
             // A dead card by the rules' own verdict: nothing in the deck feeds it (owner, 2026-12-05, on Spirit of Ash
@@ -83,6 +88,19 @@ public static class CardJudge
             else if (rules != null && i < rules.Count && rules[i].State == PickState.BarelyFed && c.Is("Power")) barred.Add(i);
         }
         return barred;
+    }
+
+    /// <summary>The deck-size Skip rule applies on this screen (owner, 2026-12-06: "Agreed with B as long as there's not a clear
+    /// deficit in block or turns. Skipping won't fix the deck at that point."): the deck holds the act's
+    /// <see cref="PickReasons.SkipDeckSize"/> cards or more, Block is not an open deficit (<see cref="BlockOpen"/>) and the last
+    /// fights did not run long against winners' (<see cref="SolveLists.TakingLong"/>). With no lists, or no reading of recent
+    /// fights (null, or no winners' turns or damage to compare), a signal is unknown and the rule is off.</summary>
+    public static bool SizeSkip(RunFacts run)
+    {
+        int cap = PickReasons.SkipDeckSize(run.Act);
+        if (cap <= 0 || run.Deck.Count < cap) return false;
+        if (run.Lists is not { } solves || run.Recent is not { WinTurns: > 0, Winners: > 0 } recent) return false;
+        return !BlockOpen(run, solves) && !SolveLists.TakingLong(recent);
     }
 
     /// <summary>Deck cards of any type costing <see cref="PickReasons.CostlyCardCost"/> or more; X-cost ones do not count.
@@ -198,6 +216,7 @@ public static class CardJudge
         int ascension = run.Ascension;
         string? ring = run.Relics.FirstOrDefault(r => r.Id == PickReasons.RainbowRing)?.Name;
         string? planner = cards.FirstOrDefault(c => c.Id == PickReasons.MasterPlanner)?.Name;
+        string? chemicalX = run.Relics.FirstOrDefault(r => r.Id == SolveLists.ChemicalX)?.Name;
         // Only cards that gain Block: Frost on the block list didn't count as defense (owner, 2026-12-01: "Not enough
         // frost or anything to scale it"; the run data showed no gain from counting Frost either). One that Exhausts
         // doesn't count either, as for enough Block (Boot Sequence held, Hologram+ unmarked on floor 19).
@@ -293,6 +312,16 @@ public static class CardJudge
                     PickReasons.GrowsPerHpLoss(card.Is("Attack"), card.HasVar("CalculatedHits"), card.HasVar("Repeat")));
             IReadOnlyList<string> needs = solves?.Solved(character, id, act, deck, relics,
                 table != null && Synergy.StarShort(table, held), addedAttacks) ?? [];
+            // An X-cost card that scales with a stat is judged by the deck's makers of that stat as well as by energy
+            // (PickReasons.XStatVerdict): the better of the two paths.
+            IReadOnlySet<string>? statKeys = card.CostsX && table != null ? PickReasons.XStatKeys(id) : null;
+            int statMakers = statKeys == null ? 0 : Synergy.Makers(table!, held, statKeys)
+                .Count(m => m.Id != id && !(statKeys.Contains(PickReasons.StrengthKey) && PickReasons.TemporaryStrength.Contains(m.Id)));
+            (bool xStarved, string? xSoft) = PickReasons.XStatVerdict(solves?.XStarved(card.CostsX, deck, relics, id) ?? false,
+                statKeys != null, statMakers, cards.Count);
+            // A second copy of a SecondCopyOk Power (Mythic Form) is not an owned costly Power while the deck has an energy source.
+            bool mythicSecond = card.Is("Power") && PickReasons.SecondCopyOk.Contains(id) && deck.Count(c => c == id) == 1 &&
+                (solves?.EnergySources(deck, relics) ?? 0) >= 1;
             // Cho Ki follows Stretch alone (owner, 2026-12-02: "Stays green when you have stretch"): with a Stretch
             // source it is green however few cards feed it, without one its own 8 Block earns no Block mark.
             bool choKi = id == SolveLists.ChoKi;
@@ -312,6 +341,7 @@ public static class CardJudge
                 && solves?.HitsAllAlone(id, card.Is("Attack")) != true;
             with = PickReasons.RingFit(with, ring, card.Is("Power"), card.CostsX, card.Cost, unfed);
             with = PickReasons.PlannerFit(with, planner, card.Is("Skill"), card.CostsX, card.Cost);
+            with = PickReasons.ChemicalXFit(with, chemicalX, card.CostsX);
             // An Attack that needs what the deck makes (a Wants link) and is fed by enough deck cards is a payoff the
             // surplus rule leaves alone (owner, 2026-12-02: Ashen Strike with Stoke, Thrash, Forgotten Ritual and 2 Tremble).
             // A card that draws or gains energy does its job with nothing feeding it, so few feeders never take its mark
@@ -357,9 +387,20 @@ public static class CardJudge
             }
             // A card that gains Block, gains energy or draws does its job with nothing pairing with it.
             bool ownJob = card.GainsBlock || AddsEnergyOrDraw(card, solves) != null;
+            // The pairing "enough" verdict and the lines of the rows that come back unmarked (PickReasons.BareWords).
+            IReadOnlyList<int> supply = table != null ? Synergy.Supply(table, links, owned) : [];
+            bool pairEnough = table != null && PickReasons.Enough(supply, links, plans);
+            bool plentyMulti = solves?.PlentyMulti(id, deck, card.Rarity == "Common") ?? false;
+            bool attackSurplus = solves?.AttackSurplus(id, card.Is("Attack"), deck, act, fedPayoff || plans.Count > 0) ?? false;
+            int enoughCount = pairEnough ? supply.Min() : plentyMulti ? deck.Count(solves!.Cards(SolveLists.Multi).Contains) :
+                attackSurplus ? deck.Count(solves!.Cards(SolveLists.Attack).Contains) : 0;
+            bool starShort = table != null && Synergy.StarStarved(table, item, held, card.StarCost, SolveLists.StarsPerMaker);
+            BareLines bare = PickReasons.BareWords(deck.Count(c => c == id), solves?.EnergySources(deck, relics) ?? 0, starShort, enoughCount);
             string? leanLine = table != null && card.Has("Sly") && !PickReasons.Hungry.ContainsKey(id)
-                ? PickReasons.SlyLeanWords(Synergy.MakerCount(table, item, sources, PickReasons.DiscardKey)) : null;
-            CardReasons judged = PickReasons.Detailed(PickReasons.LateActs(act, card.Is("Attack") && !ownJob && !strengthSolve,
+                ? PickReasons.SlyLeanWords(Synergy.MakerCount(table, item, sources, PickReasons.DiscardKey), cards.Count) : null;
+            // An X-cost Attack with Chemical X held keeps its pairing green past act 1 (owner's hard rule, see ChemicalXFit).
+            CardReasons judged = PickReasons.Detailed(PickReasons.LateActs(act,
+                card.Is("Attack") && !ownJob && !strengthSolve && !(card.CostsX && chemicalX != null),
                 // Only once the deck holds an all-enemy card: with none, the need stands in every act (owner, 2026-12-06, dead to
                 // the Decimillipede elite in act 2 with none: "If you don't have at least one AOE card, you're dead").
                 (solves?.HoldsMulti(deck) ?? cards.Any(c => c.Is("Attack") && c.AllEnemies)) &&
@@ -377,15 +418,13 @@ public static class CardJudge
                 unfed,
                 needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension,
                     SolveLists.AppliesWeakToAll(card.AllEnemies, card.HasVar("WeakPower")))),
-                (table != null && PickReasons.Enough(Synergy.Supply(table, links, owned), links, plans)) ||
-                (solves?.PlentyMulti(id, deck, card.Rarity == "Common") ?? false) ||
-                (solves?.AttackSurplus(id, card.Is("Attack"), deck, act, fedPayoff || plans.Count > 0) ?? false),
+                pairEnough || plentyMulti || attackSurplus,
                 standsAlone ? -1 : fed,
                 solves?.NoTarget(id, costlyAttacks, card.Cost, run.MaxEnergy, card.Vars.GetValueOrDefault("Energy"),
                     cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost == card.Vars.GetValueOrDefault("Energy"))) ?? false,
                 solves?.CheapWithAttacks(id, act, attacks, deck.Count) ?? false,
-                card.Is("Power") && deck.Contains(id),
-                solves?.XStarved(card.CostsX, deck, relics, id) ?? false,
+                card.Is("Power") && deck.Contains(id) && !mythicSecond,
+                xStarved,
                 deck.Count(c => c == id) >= PickReasons.CopiesPlenty,
                 table != null && Synergy.NoPayoff(table, item, PickReasons.ShivPayoffs(held), PickReasons.Shiv),
                 PickReasons.LateCommon(card.Rarity == "Common", floor),
@@ -455,7 +494,8 @@ public static class CardJudge
                 chorusShort: chorusShort,
                 fewCostlyCards: PickReasons.CostlyCardWords(id, costlyCards),
                 arrowShare: PickReasons.ShareArrowWords(table != null && Synergy.Makers(table, [item], shootKeys).Count > 0,
-                    otherShots, arrowHelp, deckMultiHit))))), strikes, curses, costly, cards.Count);
+                    otherShots, arrowHelp, deckMultiHit), power: card.Is("Power"),
+                secondCopyOk: act > PickReasons.SecondCopyWarnUntilAct && deck.Count(c => c == id) == 1, bare: bare)))), strikes, curses, costly, cards.Count);
             // Arrow caps (owner, 2026-12-06: "You CAN take arrow things and when you do you want to rotate them frequently, not
             // have a ton of it. You can't mitigate damage with them so they don't stand on their own like melodies do."):
             // an Arrow card the deck holds enough of gets an unmarked row with the cap line, and the model may only suggest it
@@ -476,6 +516,13 @@ public static class CardJudge
             if (judged.State is PickState.Plain or PickState.TooLate &&
                 PickReasons.MelodyShortWords(id, deck, deckBlockOpen, deckDamageOpen) is { } shortLine)
                 return new CardReasons(card.Name, [], [], PickState.SoftNeed, shortLine) { Keeps = true };
+            // It shows the soft row and line it gets as a first copy, 2 bars at most, never barred (CardJudge.Barred).
+            if (mythicSecond && PickReasons.AlwaysLine(id, costly, cards.Any(c => c.CostsX)) is { } mythicLine)
+                return new CardReasons(card.Name, [], [], PickState.AlwaysGood, mythicLine) { Lean = true };
+            // One maker short of the stat bar and the energy rule fails too: a soft pick with the "only N" line, 2 bars at most.
+            if (xSoft != null && deck.Count(c => c == id) < PickReasons.CopiesPlenty &&
+                (judged.Green || judged.State is PickState.Plain or PickState.Speculative))
+                return new CardReasons(card.Name, [], [], PickState.BarelyFed, xSoft) { Lean = true };
             return judged;
         }).ToList();
     }

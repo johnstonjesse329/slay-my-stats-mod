@@ -107,7 +107,7 @@ public static class CardAdvicePatch
         bool combat = reward && RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is CombatRoom;
         Marked marked = PickMarks.Compose(Picks?.Current, combat, run.Character, run.Ascension, run.Act, run.Floor,
             run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
-            rules, oneKind, barred);
+            rules, oneKind, barred, CardJudge.SizeSkip(run));
         List<(string Title, IReadOnlyList<string> Keys)> links = [];
         if (marked.Suggestion is { Card: >= 0 } pick && Picks?.Current is { } model)
         {

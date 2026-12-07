@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "rev": 6,
+  "rev": 7,
   "solves": {
     "v": 2,
     "from": "the owner's card rulings (2026-11-29) and relic rulings (2026-11-30); strong and costly are a draft from run data, not yet reviewed; attack is a draft from card numbers (non-basic attacks of 9 or more damage per energy), not yet reviewed, plus the owner's rulings (2026-12-02): Leading Strike (\"Great damage at 1 energy for 11 damage\", its 2 Shivs counted) and Predator (\"Why no predator here?\", 15 damage and draw 2 next turn); fetch is from the game code (2026-12-02): cards that move a card the player picks from the discard pile to the hand or onto the top of the draw pile (CardSelectCmd.FromCombatPile on PileType.Discard, then CardPileCmd.Add to Hand or Draw/Top: Cosmic Indifference, Dredge, Graveblast, Headbutt, Hologram, Neow's Fury, Wah-Ki); not random or move-all (The World, All for One), not from the draw pile (Ki Chant), not potions or relics; cleanse is from the game code (2026-12-02): cards that exhaust a card the player picks from the hand, draw pile or discard pile (CardSelectCmd.FromHand or FromCombatPile, then CardCmd.Exhaust on the pick: Brand, Burning Pact, Cleanse, Purity, Scavenge); singleStack is from the game code (2026-12-02): Power cards whose own power has PowerStackType.Single (Barricade, Beacon of Hope, Corruption, Fan of Knives, Hammer Time, Hellraiser, Master Planner, Seeking Edge, Tank, Well-Laid Plans), so a second copy adds nothing; every other Power card here applies a Counter power; left out: True Grit (exhausts a random hand card unless upgraded), The Hermit (a token that only exhausts a Curse it was discarded with); Rhythm Strike moved from damage to attack (owner, 2026-12-03: \"This is early damage, not damage scaling. You can only have 3 melodies total at a time\")",
@@ -813,6 +813,21 @@
     "XScaling": [
       "CARD.BRACE"
     ],
+    "SecondCopyOk": [
+      "CARD.MYTHIC_FORM"
+    ],
+    "XKeysAim": [
+      "aim"
+    ],
+    "XKeysStrength": [
+      "power:Strength"
+    ],
+    "XKeysFocus": [
+      "lightning focus",
+      "dark focus",
+      "frost focus",
+      "glass focus"
+    ],
     "StretchGivers": [
       "CARD.DEEP_STRETCH",
       "CARD.BOUNCE",
@@ -918,6 +933,11 @@
     "ThinLine": "{0} to remove in combat",
     "FewExhaustLine": "not enough exhaust in your deck to turn it on",
     "XCostLine": "energy for your X-cost card",
+    "ManyCopiesLine": "you already have {0}",
+    "XStarvedLine": "X cost: only {0} energy sources in your deck",
+    "StarStarvedLine": "not enough Star makers in your deck",
+    "OwnedPowerLine": "you already have this Power",
+    "EnoughSourcesLine": "{0} cards in your deck already do this",
     "HungryLine": "only {0} Lightning sources in your deck",
     "HungryOne": "only 1 Lightning source in your deck",
     "DiscardLine": "only {0} cards in your deck discard",
@@ -1029,6 +1049,10 @@
     "PlanPayoffs": 2,
     "SlyFedSources": 3,
     "SlyLeanSources": 2,
+    "SkipDeckSizeAct2": 25,
+    "SkipDeckSizeAct3": 31,
+    "SlyDeckPerSource": 10,
+    "PowerDeckPerSource": 10,
     "ArrowShotsCap": 3,
     "ArrowDislodgeCap": 2,
     "ArrowAimCap": 2,
@@ -1111,6 +1135,22 @@
     2,
     2
   ],
+  "XStat": {
+    "Aim": [
+      "CARD.REPEAT_SHOT"
+    ],
+    "Strength": [
+      "CARD.ERADICATE",
+      "CARD.HEAVENLY_DRILL",
+      "CARD.SKEWER",
+      "CARD.VOLLEY",
+      "CARD.WHIRLWIND"
+    ],
+    "Focus": [
+      "CARD.TEMPEST",
+      "CARD.MULTI_CAST"
+    ]
+  },
   "sometimesMakes": {
     "RELIC.REPTILE_TRINKET": [
       "power:Strength"

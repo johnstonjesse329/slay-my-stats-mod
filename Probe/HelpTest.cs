@@ -145,6 +145,11 @@ public static class HelpTest
         Check("call: a card entry records the suggestion; a shop entry does not; no 3-bar skip flag",
             Json(HelpLog.Take()?[0]).Contains(wantCall) && !Json(HelpLog.Take()?[1]).Contains("call") &&
             !Json(HelpLog.Take()?[0]).Contains("\"skip\":true"));
+        HelpLog.Reset();
+        HelpLog.Card("card", 8, [O("CARD.A"), O("CARD.B")], false, Deck(deck), call with { Rule = PickMarks.SizeSkipRule });
+        Check("call: a suggestion from the deck-size Skip records its rule", Json(HelpLog.Take()?[0]).Contains("\"margin\":0.15,\"rule\":\"size-skip\"}"));
+        HelpLog.Reset();
+        HelpLog.Card("card", 8, [O("CARD.A"), O("CARD.B")], false, Deck(deck), call);
         JsonArray? callSaved = HelpLog.Snapshot();
         HelpLog.Reset();
         HelpLog.Restore(callSaved);
