@@ -1174,6 +1174,16 @@ public static class PickReasons
         return makers >= 1 && makers == need - 1 ? (false, string.Format(FewFeedersLine, makers, deckSize)) : (true, null);
     }
 
+    // Owner, 2026-12-06: "Agreed with B as long as there's not a clear deficit in block or turns. Skipping won't fix the deck at
+    // that point." Draft numbers, for the owner to approve, from winning decks' sizes at reward time: from this many cards in
+    // act 2 / act 3 the deck is big enough that Skip beats a 2-bar guess or a pairing-only green (<see cref="PickMarks.Compose"/>,
+    // <see cref="CardJudge.SizeSkip"/>). Act 1 has none. A missing or non-positive number turns the rule off for that act.
+    public static int SkipDeckSizeAct2 => Advice.Int("SkipDeckSizeAct2");
+    public static int SkipDeckSizeAct3 => Advice.Int("SkipDeckSizeAct3");
+
+    /// <summary>The deck size from which the size-skip rule applies in this act; 0 (off) for act 1 or a missing number.</summary>
+    public static int SkipDeckSize(int act) => act >= 3 ? Math.Max(0, SkipDeckSizeAct3) : act == 2 ? Math.Max(0, SkipDeckSizeAct2) : 0;
+
     // Draft number, for the owner to approve: Vulnerable, with a card that pays it off held, is only enough from this
     // many supplying deck cards (owner: Bash and one Tremble with Colossus held is not yet enough).
     public static int VulnerableEnoughWithPayoff => Advice.Int("VulnerableEnoughWithPayoff");

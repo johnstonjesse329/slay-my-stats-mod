@@ -90,6 +90,19 @@ public static class CardJudge
         return barred;
     }
 
+    /// <summary>The deck-size Skip rule applies on this screen (owner, 2026-12-06: "Agreed with B as long as there's not a clear
+    /// deficit in block or turns. Skipping won't fix the deck at that point."): the deck holds the act's
+    /// <see cref="PickReasons.SkipDeckSize"/> cards or more, Block is not an open deficit (<see cref="BlockOpen"/>) and the last
+    /// fights did not run long against winners' (<see cref="SolveLists.TakingLong"/>). With no lists, or no reading of recent
+    /// fights (null, or no winners' turns or damage to compare), a signal is unknown and the rule is off.</summary>
+    public static bool SizeSkip(RunFacts run)
+    {
+        int cap = PickReasons.SkipDeckSize(run.Act);
+        if (cap <= 0 || run.Deck.Count < cap) return false;
+        if (run.Lists is not { } solves || run.Recent is not { WinTurns: > 0, Winners: > 0 } recent) return false;
+        return !BlockOpen(run, solves) && !SolveLists.TakingLong(recent);
+    }
+
     /// <summary>Deck cards of any type costing <see cref="PickReasons.CostlyCardCost"/> or more; X-cost ones do not count.
     /// The offered card is not in the deck, so it is never counted.</summary>
     public static int CostlyCards(IReadOnlyList<CardFacts> deck) =>

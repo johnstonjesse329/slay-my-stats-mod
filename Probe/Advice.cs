@@ -1920,6 +1920,25 @@ public static class Advice
         Check("batch 6: an owned costly Power (not Mythic Form) is still barred and blank from act 2 and in act 3",
             MythOffer("CARD.DEMON_FORM", 3, "CARD.DEMON_FORM", "CARD.E1") is { Row.State: PickState.Plain, Barred: true } &&
             MythOffer("CARD.MYTHIC_FORM", 3, "CARD.MYTHIC_FORM", "CARD.E1") is { Row.Lean: true, Barred: false });
+        // Rule batch item 7 (owner, 2026-12-06): the deck-size Skip applies only at the act's size with no Block or turns deficit.
+        SolveLists blkLists = SolveLists.Parse(Encoding.UTF8.GetBytes(
+            "{\"v\":2,\"damage\":[],\"block\":[\"CARD.BLK\"],\"energy\":[],\"draw\":[],\"stars\":[],\"multi\":[],\"relics\":{\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[]},\"strong\":[],\"costly\":[]}"))!;
+        bool Size(int actNo, int deckSize, int blk, RecentFights? recent, SolveLists? lists = null)
+        {
+            List<CardFacts> deckFacts = [.. Enumerable.Repeat(blkCatalog.Facts(Sc("CARD.BLK")), blk),
+                .. Enumerable.Repeat(blkCatalog.Facts(Sc("CARD.FILL")), deckSize - blk)];
+            return CardJudge.SizeSkip(new RunFacts("FOOL", 3, actNo, 20, 0, deckFacts, [], blkTable, lists ?? blkLists, null, recent));
+        }
+        RecentFights fine = new(Took: 40, Winners: 40, Turns: 20, WinTurns: 20);
+        Check("batch 7: the caps are 25 (act 2) and 31 (act 3), none in act 1; the rule is on at the cap and off one card below it",
+            PickReasons.SkipDeckSize(1) == 0 && PickReasons.SkipDeckSize(2) == 25 && PickReasons.SkipDeckSize(3) == 31 &&
+            Size(2, 25, 6, fine) && !Size(2, 24, 6, fine) && Size(3, 31, 6, fine) && !Size(3, 30, 6, fine) && !Size(1, 40, 6, fine));
+        Check("batch 7: a Block deficit (fewer than 6 Block cards, or taking damage over fights no longer than winners') or a turns deficit turns it off",
+            !Size(2, 30, 5, fine) && !Size(2, 30, 6, new RecentFights(Took: 80, Winners: 40, Turns: 20, WinTurns: 20)) &&
+            !Size(2, 30, 6, new RecentFights(Took: 40, Winners: 40, Turns: 30, WinTurns: 20)));
+        Check("batch 7: an unknown signal (no recent-fights reading, no winners' turns, no lists) turns it off",
+            !Size(2, 30, 6, null) && !Size(2, 30, 6, new RecentFights(40, 40, 20, 0)) && !Size(2, 30, 6, new RecentFights(40, 0, 20, 20)) &&
+            !CardJudge.SizeSkip(new RunFacts("FOOL", 3, 2, 20, 0, [], [], blkTable, null, null, fine)));
         ok &= AdviceFileTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");

@@ -252,6 +252,35 @@ public static class PicksTest
         Check("tip rows: a rules-led suggestion has no winning-runs sentence; its row is 2 bars, the name and the rules' reason",
             ledTip.Length == 3 && ledTip[0] == "[b2] [gold]Brick[/gold]: why" && ledTip[1].EndsWith("[gold]Arrow[/gold]") && ledTip[2].EndsWith("Skip"));
 
+        // Deck-size Skip (owner, 2026-12-06: "Agreed with B as long as there's not a clear deficit in block or turns. Skipping won't fix
+        // the deck at that point."): at the size cap a 2-bar pick and a pairing-only rules green lose to Skip at 2 bars.
+        Marked Big(PickModel? m, List<(string, int)> deck, bool size, params CardReasons[] rules) =>
+            PickMarks.Compose(m, true, "SILENT", 0, 2, 5, deck, offer, rules, oneKind: true, sizeSkip: size);
+        Marked sizeCard = Big(fewScreens, shivDeck, true, Plain("A"), Plain("B"));
+        Check("size skip: at the cap a 2-bar model pick gives way to Skip at 2 bars and the call records the rule; below the cap it stays",
+            sizeCard.Suggestion is { Card: -1, Bars: 2, Rule: "size-skip", RulesLed: false } && sizeCard.Suggestion.Confidence == sizeCard.Suggestion.Skip &&
+            Big(fewScreens, shivDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 2, Rule: null });
+        Check("size skip: a sure pick (3 bars) survives the cap, and so does a 2-bar pick whose row fills a live need",
+            Big(on, shivDeck, true, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 3, Rule: null } &&
+            Big(fewScreens, shivDeck, true, R("A", PickState.Need, "block"), Plain("B")).Suggestion is { Card: 0, Bars: 2, Rule: null });
+        Marked sizeNeedElse = Big(fewScreens, shivDeck, true, Plain("A"), R("B", PickState.Need, "block"));
+        Check("size skip: a card that fills a live need (or is strong) still leads over the Skip",
+            sizeNeedElse.Suggestion is { Card: 1, Bars: 2, RulesLed: true } &&
+            Big(fewScreens, plainDeck, true, Plain("A"), R("B", PickState.Strong)).Suggestion is { Card: 1, Bars: 2, RulesLed: true });
+        Marked pairSkipBelow = Big(fewScreens, plainDeck, false, Plain("A"), R("B", PickState.PaysOff)),
+            pairSkipAt = Big(fewScreens, plainDeck, true, Plain("A"), R("B", PickState.PaysOff));
+        Check("size skip: Skip suggested (skip 0.88 vs card 0.12) and a pairing-only green: below the cap the green replaces Skip as before, at the cap Skip stays at 2 bars",
+            pairSkipBelow.Suggestion is { Card: 1, Bars: 2, RulesLed: true, Rule: null } &&
+            pairSkipAt.Suggestion is { Card: -1, Bars: 2, Rule: "size-skip", RulesLed: false } && States(pairSkipAt) == "Plain,Plain");
+        Marked pairNoClear = Big(strictOff, shivDeck, true, Plain("A"), R("B", PickState.PaysOff));
+        Check("size skip: with no clear pick (1 bar) a pairing-only green gives way to Skip at 2 bars at the cap; a Skip already suggested at 2 bars stays one",
+            pairNoClear.Suggestion is { Card: -1, Bars: 2, Rule: "size-skip" } &&
+            Big(strictOff, shivDeck, false, Plain("A"), R("B", PickState.PaysOff)).Suggestion is { Card: 1, RulesLed: true } &&
+            Big(fewScreens, plainDeck, true, Plain("A"), Plain("B")).Suggestion is { Card: -1, Bars: 2, Rule: null });
+        Check("size skip: with no model, or off a combat reward, it does nothing",
+            Big(null, shivDeck, true, Plain("A"), Plain("B")).Suggestion == null &&
+            PickMarks.Compose(fewScreens, false, "SILENT", 0, 2, 5, shivDeck, offer, [Plain("A"), Plain("B")], oneKind: true, sizeSkip: true).Suggestion == null);
+
         // Barred cards (CardJudge.Barred) are never the suggestion.
         Marked Bar(PickModel m, List<(string, int)> deck, int[] barredIdx, params CardReasons[] rules) =>
             PickMarks.Compose(m, true, "SILENT", 0, 2, 5, deck, offer, rules, oneKind: true, barredIdx.ToHashSet());
