@@ -11,6 +11,13 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## v0.0.12-test.2 (2026-12-06)
+
+Advice rev 4.
+
+- Arrow cards are capped: an offered one gets no mark and is a 2-bar pick at most once the deck holds 3 cards that Shoot, 2 that Dislodge, 2 Aim cards, 2 that need an Impaled enemy, or 7 Arrow cards in all. Not capped: a card that fills an open all-enemy, Block or early damage need, or a Melody payoff in a deck with 2 Melody makers.
+- Modded is an Orb slot card like Capacitor, and slot cards count from 3 Orb cards in the deck (was 4).
+
 ## v0.0.12-test.1 (2026-12-06)
 
 Advice rev 3.
