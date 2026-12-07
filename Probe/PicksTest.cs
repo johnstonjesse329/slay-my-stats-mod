@@ -152,6 +152,9 @@ public static class PicksTest
         Check("marks: the model's sure pick of a Sly card with too few discard sources is shown at 2 bars, not green, with the rules' line",
             lean.Suggestion is { Card: 0, Bars: 2 } && !lean.Cards[0].Green && lean.Cards[0].State == PickState.BarelyFed &&
             lean.Cards[0].Detail == PickReasons.DiscardOne);
+        Marked arrowCapped = Go(on, true, 2, shivDeck, new CardReasons("A", [], [], PickState.Plain, "3 cards that Shoot in your deck already") { Lean = true }, Plain("B"));
+        Check("marks: the model's sure pick of a capped Arrow card is shown at 2 bars, never 3, with the cap line",
+            arrowCapped.Suggestion is { Card: 0, Bars: 2 } && !arrowCapped.Cards[0].Green && arrowCapped.Cards[0].Detail == "3 cards that Shoot in your deck already");
         Marked m2 = Go(on, true, 2, shivDeck, Plain("A"), R("B", PickState.PaysOff));
         Check("marks: a rule green is put away, the data green stays",
             States(m2) == "Data,Plain" && m2.Cards[1].With.Count == 0);

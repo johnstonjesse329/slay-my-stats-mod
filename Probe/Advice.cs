@@ -492,6 +492,72 @@ public static class Advice
         CardReasons bolt = SlyOffer("DEFECT", ["CARD.ZAP"], "CARD.BALL_LIGHTNING");
         Check("sly lean: a card with no Sly keyword, Defect with Zap, is judged as before",
             bolt is { Lean: false } && bolt.State is not (PickState.BarelyFed or PickState.Unfed));
+        // Arrow caps (owner, 2026-12-06: "You CAN take arrow things and when you do you want to rotate them frequently, not have a
+        // ton of it..."). The lines are drafts for the owner to approve.
+        JsonObject arrowTable = JsonNode.Parse("""
+            {"basic":[],
+             "synergy":{"cards":{"CARD.QUICK_SHOT":[["shots"],["aim"]],"CARD.TWIN_SHOT":[["shots"],["aim"]],"CARD.HEAVY_SHOT":[["shots"],["aim"]],
+                          "CARD.SKY_SHOT":[["shots"],["aim"]],"CARD.TRICK_SHOT":[["shots"],["aim"]],"CARD.REPEAT_SHOT":[["shots"],["aim"]],
+                          "CARD.RAIN_SHOT":[["shots"],["aim"]],
+                          "CARD.MELODIC_SHOT":[["attacks","shots"],["aim","melodies"]],
+                          "CARD.WREST":[["dislodge"],[]],"CARD.UPROOT":[["dislodge"],[]],
+                          "CARD.ARCHERY":[["aim"],[]],"CARD.NOCK":[["aim"],[]],
+                          "CARD.BOW_SMACK":[[],["impale"]],"CARD.NAIL":[[],["impale"]],
+                          "CARD.WAH":[["melodies"],[]],"CARD.CHO_KI":[["melodies"],[]]},
+                        "relics":{}}}
+            """)!.AsObject();
+        CardCatalog arrowCatalog = new(JsonNode.Parse("""
+            {"CARD.QUICK_SHOT":{"type":"Attack","rarity":"Common","energy":1,"keywords":[],"vars":{"Damage":6}},
+             "CARD.TWIN_SHOT":{"type":"Attack","rarity":"Common","energy":1,"keywords":[],"vars":{"Damage":6}},
+             "CARD.HEAVY_SHOT":{"type":"Attack","rarity":"Common","energy":1,"keywords":[],"vars":{"Damage":6}},
+             "CARD.SKY_SHOT":{"type":"Attack","rarity":"Common","energy":1,"keywords":[],"vars":{"Damage":6}},
+             "CARD.TRICK_SHOT":{"type":"Attack","rarity":"Common","energy":1,"keywords":[],"vars":{"Damage":6}},
+             "CARD.REPEAT_SHOT":{"type":"Attack","rarity":"Common","energy":1,"keywords":[],"vars":{"Damage":6}},
+             "CARD.RAIN_SHOT":{"type":"Attack","rarity":"Common","energy":1,"keywords":[],"vars":{"Damage":6},"target":"AllEnemies"},
+             "CARD.MELODIC_SHOT":{"type":"Attack","rarity":"Uncommon","energy":1,"keywords":[],"vars":{"Damage":6}},
+             "CARD.WREST":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}},
+             "CARD.UPROOT":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}},
+             "CARD.ARCHERY":{"type":"Power","rarity":"Common","energy":1,"keywords":[],"vars":{}},
+             "CARD.NOCK":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}},
+             "CARD.BOW_SMACK":{"type":"Attack","rarity":"Common","energy":1,"keywords":[],"vars":{"Damage":6}},
+             "CARD.NAIL":{"type":"Attack","rarity":"Common","energy":1,"keywords":[],"vars":{"Damage":6}},
+             "CARD.WAH":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}},
+             "CARD.CHO_KI":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}}}
+            """)!.AsObject());
+        SolveLists arrowLists = SolveLists.Parse(Encoding.UTF8.GetBytes(
+            "{\"v\":2,\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[],\"stars\":[],\"multi\":[\"CARD.RAIN_SHOT\"],\"attack\":[\"CARD.NAIL\"],\"relics\":{\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[]},\"strong\":[],\"costly\":[]}"))!;
+        CardReasons ArrowOffer(string[] deck, string offered, int actNo = 2, string who = "FOOL")
+        {
+            List<SynergyItem> have = deck.Select(Sc).ToList();
+            return Judge(arrowLists, arrowTable, arrowCatalog, who, have, [(Sc(offered), 1)], actNo, 0, 20)[0];
+        }
+        string[] threeShots = ["CARD.QUICK_SHOT", "CARD.TWIN_SHOT", "CARD.SKY_SHOT"];
+        CardReasons shot4 = ArrowOffer(threeShots, "CARD.TRICK_SHOT");
+        Check("arrow caps: with 3 shots held a 4th is an unmarked row with the cap line and the 2-bar ceiling, not barred",
+            shot4 is { State: PickState.Plain, Lean: true } && shot4.With.Count == 0 && shot4.Solves.Count == 0 &&
+            shot4.Detail == "3 cards that Shoot in your deck already" && PickReasons.Words([shot4]).Contains("3 cards that Shoot") &&
+            CardJudge.Barred([arrowCatalog.Facts(Sc("CARD.TRICK_SHOT"))], threeShots, threeShots.Select(d => arrowCatalog.Facts(Sc(d))).ToList(), [shot4]).Count == 0);
+        CardReasons shot3 = ArrowOffer(["CARD.QUICK_SHOT", "CARD.TWIN_SHOT"], "CARD.TRICK_SHOT");
+                Check("arrow caps: with 2 shots held a 3rd is judged as before", shot3 is { Lean: false } && shot3.Detail?.Contains("in your deck already") != true);
+        CardReasons rain = ArrowOffer([.. threeShots, "CARD.WREST"], "CARD.RAIN_SHOT", 2);
+        Check("arrow caps: Rain Shot filling the open all-enemy need is exempt and stays green",
+            rain is { Lean: false, Green: true } && rain.Solves.Contains(SolveLists.Multi));
+        CardReasons arrowEarly = ArrowOffer(["CARD.BOW_SMACK", "CARD.BOW_SMACK"], "CARD.NAIL", 1);
+        Check("arrow caps: an Impaled Attack filling the open act 1 early damage need is exempt with 2 Impaled held", arrowEarly is { Lean: false } && arrowEarly.Solves.Contains(SolveLists.Attack));
+        CardReasons melodic = ArrowOffer([.. threeShots, "CARD.WAH", "CARD.CHO_KI"], "CARD.MELODIC_SHOT");
+        CardReasons melodicOne = ArrowOffer([.. threeShots, "CARD.WAH"], "CARD.MELODIC_SHOT");
+        Check("arrow caps: Melodic Shot with 2 Melody makers is exempt; with 1 it is capped",
+            melodic is { Lean: false } && melodicOne is { Lean: true });
+        CardReasons dislodge = ArrowOffer(["CARD.WREST", "CARD.UPROOT"], "CARD.WREST");
+        Check("arrow caps: with 2 Dislodge cards held a 3rd is capped with the Dislodge line",
+            dislodge is { Lean: true } && dislodge.Detail == "2 cards that Dislodge in your deck already");
+        CardReasons total = ArrowOffer([.. threeShots, "CARD.WREST", "CARD.UPROOT", "CARD.ARCHERY", "CARD.NOCK"], "CARD.NAIL");
+        Check("arrow caps: 7 Arrow cards held and no Impaled card yet, an Impaled one is capped with the total line",
+            total is { Lean: true } && total.Detail == "7 Arrow cards in your deck already");
+        Check("arrow caps: a missing cap turns that cap off, the kind line wins over the total, a non-arrow card is never capped",
+            PickReasons.ArrowCapWords("CARD.NAIL", [.. threeShots, "CARD.WREST", "CARD.UPROOT", "CARD.ARCHERY", "CARD.NOCK"]) != null &&
+            PickReasons.ArrowCapWords("CARD.BARRICADE", [.. threeShots, "CARD.WREST", "CARD.UPROOT", "CARD.ARCHERY", "CARD.NOCK"]) == null &&
+            PickReasons.ArrowCapWords("CARD.BOW_SMACK", ["CARD.NAIL", "CARD.BOW_SMACK"]) == "2 cards that need an Impaled enemy in your deck already");
         Check("shivs: only Accuracy pays out for a Shiv maker, Knife Trap and Fan of Knives aside",
             PickReasons.ShivPayoffs([new("CARD.KNIFE_TRAP", "Knife Trap"), new("CARD.FAN_OF_KNIVES", "Fan of Knives")]).Count == 0 &&
             PickReasons.ShivPayoffs([new("CARD.ACCURACY", "Accuracy", Upgraded: true)]).Count == 1 &&
