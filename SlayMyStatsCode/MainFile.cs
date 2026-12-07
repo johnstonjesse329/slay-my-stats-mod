@@ -41,10 +41,12 @@ public partial class MainFile : Node
             try
             {
                 harmony.CreateClassProcessor(type).Patch();
+                Capabilities.Result(type, applied: true);
             }
             catch (Exception e)
             {
                 Logger.Error($"Patch {type.Name} did not apply: {e}");
+                Capabilities.Result(type, applied: false);
             }
         }
 

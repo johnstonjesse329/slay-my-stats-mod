@@ -290,7 +290,16 @@ public static class Program
         records &= EventLog.RecordsFor(0, 2) == expected;
         Console.WriteLine($"combat records: {EventLog.RecordsFor(0, 2)}");
 
-        bool ok = records && clean.Length == 0
+        // Added fields (instance, cost, caps) ride along: old readers ignore them and the log still serialises.
+        EventLog.Reset();
+        EventLog.NewFight();
+        EventLog.Add("fight0", new() { ["caps"] = new System.Text.Json.Nodes.JsonArray("aff", "upg") });
+        EventLog.Add("draw1", new() { ["targetSlot"] = 0, ["card"] = "CARD.X", ["instance"] = 7, ["cost"] = -1, ["x"] = true });
+        string taken = EventLog.Take()?.ToJsonString() ?? "";
+        bool newShape = taken.Contains("\"caps\":[\"aff\",\"upg\"]") && taken.Contains("\"instance\":7") && taken.Contains("\"v\":3");
+        Console.WriteLine($"new-shape events serialise: {newShape}");
+
+        bool ok = newShape && records && clean.Length == 0
                   && twice.Length == 1 && twice[0].Contains("duplicate-fight")
                   && open.Length == 1 && open[0].Contains("fight-unclosed");
         Console.WriteLine($"clean: {clean.Length} findings; repeated fight: {string.Join("|", twice)}; unclosed: {string.Join("|", open)}");
