@@ -3,7 +3,7 @@
   "name": "Slay My Stats",
   "author": "splitswigs",
   "description": "See card, relic and event stats across player runs while you play, track how your deck is doing floor by floor, and ask for card and map suggestions. Uploads each finished run to slay-my-stats.com.",
-  "version": "v0.0.12-test.4",
+  "version": "v0.0.12-test.5",
   "min_game_version": "0.107.0",
   "has_pck": false,
   "has_dll": true,
