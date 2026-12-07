@@ -1843,6 +1843,29 @@ public static class Advice
             PickReasons.XStatVerdict(true, true, 3, 30) == (false, null) && PickReasons.XStatVerdict(true, true, 0, 12) == (true, null) &&
             PickReasons.XStatVerdict(true, true, 1, 12) == (false, null) &&
             PickReasons.XStat["Aim"].SequenceEqual(["CARD.REPEAT_SHOT"]) && PickReasons.XStat["Strength"].Length == 5 && PickReasons.XStat["Focus"].Length == 2);
+        // Rule batch item 4 (owner, 2026-12-06, hard rule): "any deck with chemical X relic likes X cost".
+        SynergyItem chemX = new(SolveLists.ChemicalX, "Chemical X", Relic: true);
+        CardReasons XChem(int actNo, string offered, int deckSize, bool relic, params string[] held)
+        {
+            List<SynergyItem> have = [.. held.Select(Sc), .. Enumerable.Range(0, Math.Max(0, deckSize - held.Length)).Select(_ => Sc("CARD.FILL"))];
+            if (relic) have.Add(chemX);
+            return Judge(xLists, xTable, xCatalog, "IRONCLAD", have, [(Sc(offered), 1)], actNo, 0, 5)[0];
+        }
+        CardReasons cascadeChem = XChem(2, "CARD.CASCADE", 20, true), cascadeNo = XChem(2, "CARD.CASCADE", 20, false),
+            whirlChem = XChem(2, "CARD.WHIRLWIND", 20, true), whirlNo = XChem(2, "CARD.WHIRLWIND", 20, false);
+        Check("batch 4: with Chemical X an X-cost card is green with the pairing line naming the relic; without it the card is unmarked",
+            cascadeChem is { State: PickState.PaysOff, Green: true } && cascadeChem.With.SequenceEqual(["Chemical X"]) &&
+            PickReasons.Words([cascadeChem]) == "[gold]CASCADE[/gold]: synergizes with Chemical X" && cascadeNo.State == PickState.Plain);
+        Check("batch 4: an X-cost Attack with Chemical X keeps its pairing green past act 1; no relic, Whirlwind with no maker is unmarked",
+            whirlChem.Green && whirlNo.State == PickState.Plain && XChem(1, "CARD.WHIRLWIND", 20, true).Green);
+        Check("batch 4: the relic adds no pairing to a card that is not X-cost, never twice, and a need keeps its own lines",
+            XChem(2, "CARD.INFLAME", 20, true).With.Contains("Chemical X") == false &&
+            PickReasons.ChemicalXFit(["Chemical X", "Wah"], "Chemical X", true).Count == 2 &&
+            PickReasons.ChemicalXFit(["Wah"], "Chemical X", false).SequenceEqual(["Wah"]) &&
+            PickReasons.ChemicalXFit(["Wah"], null, true).SequenceEqual(["Wah"]) &&
+            PickReasons.ChemicalXFit(["Wah"], "Chemical X", true).SequenceEqual(["Chemical X", "Wah"]) &&
+            PickReasons.Judge("Whirlwind", PickReasons.ChemicalXFit([], "Chemical X", true), [SolveLists.Multi], false, true, true, true, 2) is
+                { State: PickState.Need } need && need.Solves.Contains(SolveLists.Multi));
         ok &= AdviceFileTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");

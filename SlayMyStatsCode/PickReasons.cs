@@ -1784,6 +1784,13 @@ public static class PickReasons
         return kept;
     }
 
+    /// <summary>The pairings with Chemical X added: every X-cost card pairs with it, named first (owner, 2026-12-06, hard rule:
+    /// "any deck with chemical X relic likes X cost"). <see cref="SolveLists.XStarved"/> already never starves an X-cost card
+    /// with the relic held; this gives the card the pairing line, once.</summary>
+    /// <param name="chemicalX">Chemical X's name as the pairings show it; null when the player doesn't hold it.</param>
+    public static IReadOnlyList<string> ChemicalXFit(IReadOnlyList<string> with, string? chemicalX, bool costsX) =>
+        chemicalX == null || !costsX || with.Contains(chemicalX) ? with : [chemicalX, .. with];
+
     /// <summary>The Power that makes a played Skill Sly, so a later discard plays it for free.</summary>
     public const string MasterPlanner = "CARD.MASTER_PLANNER";
 

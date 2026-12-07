@@ -198,6 +198,7 @@ public static class CardJudge
         int ascension = run.Ascension;
         string? ring = run.Relics.FirstOrDefault(r => r.Id == PickReasons.RainbowRing)?.Name;
         string? planner = cards.FirstOrDefault(c => c.Id == PickReasons.MasterPlanner)?.Name;
+        string? chemicalX = run.Relics.FirstOrDefault(r => r.Id == SolveLists.ChemicalX)?.Name;
         // Only cards that gain Block: Frost on the block list didn't count as defense (owner, 2026-12-01: "Not enough
         // frost or anything to scale it"; the run data showed no gain from counting Frost either). One that Exhausts
         // doesn't count either, as for enough Block (Boot Sequence held, Hologram+ unmarked on floor 19).
@@ -319,6 +320,7 @@ public static class CardJudge
                 && solves?.HitsAllAlone(id, card.Is("Attack")) != true;
             with = PickReasons.RingFit(with, ring, card.Is("Power"), card.CostsX, card.Cost, unfed);
             with = PickReasons.PlannerFit(with, planner, card.Is("Skill"), card.CostsX, card.Cost);
+            with = PickReasons.ChemicalXFit(with, chemicalX, card.CostsX);
             // An Attack that needs what the deck makes (a Wants link) and is fed by enough deck cards is a payoff the
             // surplus rule leaves alone (owner, 2026-12-02: Ashen Strike with Stoke, Thrash, Forgotten Ritual and 2 Tremble).
             // A card that draws or gains energy does its job with nothing feeding it, so few feeders never take its mark
@@ -366,7 +368,9 @@ public static class CardJudge
             bool ownJob = card.GainsBlock || AddsEnergyOrDraw(card, solves) != null;
             string? leanLine = table != null && card.Has("Sly") && !PickReasons.Hungry.ContainsKey(id)
                 ? PickReasons.SlyLeanWords(Synergy.MakerCount(table, item, sources, PickReasons.DiscardKey), cards.Count) : null;
-            CardReasons judged = PickReasons.Detailed(PickReasons.LateActs(act, card.Is("Attack") && !ownJob && !strengthSolve,
+            // An X-cost Attack with Chemical X held keeps its pairing green past act 1 (owner's hard rule, see ChemicalXFit).
+            CardReasons judged = PickReasons.Detailed(PickReasons.LateActs(act,
+                card.Is("Attack") && !ownJob && !strengthSolve && !(card.CostsX && chemicalX != null),
                 // Only once the deck holds an all-enemy card: with none, the need stands in every act (owner, 2026-12-06, dead to
                 // the Decimillipede elite in act 2 with none: "If you don't have at least one AOE card, you're dead").
                 (solves?.HoldsMulti(deck) ?? cards.Any(c => c.Is("Attack") && c.AllEnemies)) &&
