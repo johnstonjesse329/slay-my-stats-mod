@@ -192,6 +192,7 @@ public static class CardJudge
         int ascension = run.Ascension;
         string? ring = run.Relics.FirstOrDefault(r => r.Id == PickReasons.RainbowRing)?.Name;
         string? planner = cards.FirstOrDefault(c => c.Id == PickReasons.MasterPlanner)?.Name;
+        string? chemicalX = run.Relics.FirstOrDefault(r => r.Id == SolveLists.ChemicalX)?.Name;
         // Only cards that gain Block: Frost on the block list didn't count as defense. One that Exhausts
         // doesn't count either, as for enough Block (Boot Sequence held, Hologram+ unmarked on floor 19).
         int blockCards = cards.Count(c => SolveLists.CountsAsBlock(c.GainsBlock, c.Has("Exhaust")));
@@ -311,6 +312,7 @@ public static class CardJudge
                 && solves?.HitsAllAlone(id, card.Is("Attack")) != true;
             with = PickReasons.RingFit(with, ring, card.Is("Power"), card.CostsX, card.Cost, unfed);
             with = PickReasons.PlannerFit(with, planner, card.Is("Skill"), card.CostsX, card.Cost);
+            with = PickReasons.ChemicalXFit(with, chemicalX, card.CostsX);
             // An Attack that needs what the deck makes (a Wants link) and is fed by enough deck cards is a payoff the
             // surplus rule leaves alone.
             // A card that draws or gains energy does its job with nothing feeding it, so few feeders never take its mark
@@ -356,7 +358,9 @@ public static class CardJudge
             bool ownJob = card.GainsBlock || AddsEnergyOrDraw(card, solves) != null;
             string? leanLine = table != null && card.Has("Sly") && !PickReasons.Hungry.ContainsKey(id)
                 ? PickReasons.SlyLeanWords(Synergy.MakerCount(table, item, sources, PickReasons.DiscardKey), cards.Count) : null;
-            CardReasons judged = PickReasons.Detailed(PickReasons.LateActs(act, card.Is("Attack") && !ownJob && !strengthSolve,
+            // An X-cost Attack with Chemical X held keeps its pairing green past act 1 (hard rule, see ChemicalXFit).
+            CardReasons judged = PickReasons.Detailed(PickReasons.LateActs(act,
+                card.Is("Attack") && !ownJob && !strengthSolve && !(card.CostsX && chemicalX != null),
                 // Only once the deck holds an all-enemy card: with none, the need stands in every act.
                 (solves?.HoldsMulti(deck) ?? cards.Any(c => c.Is("Attack") && c.AllEnemies)) &&
                 card.Is("Attack") && card.AllEnemies && !ownJob && !PickReasons.MultiHit(true, card.CostsX, card.Vars.GetValueOrDefault("HitCount"),
