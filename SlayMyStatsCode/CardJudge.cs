@@ -337,7 +337,9 @@ public static class CardJudge
             }
             // A card that gains Block, gains energy or draws does its job with nothing pairing with it.
             bool ownJob = card.GainsBlock || AddsEnergyOrDraw(card, solves) != null;
-            return PickReasons.Detailed(PickReasons.LateActs(act, card.Is("Attack") && !ownJob && !strengthSolve,
+            string? leanLine = table != null && card.Has("Sly") && !PickReasons.Hungry.ContainsKey(id)
+                ? PickReasons.SlyLeanWords(Synergy.MakerCount(table, item, sources, PickReasons.DiscardKey)) : null;
+            CardReasons judged = PickReasons.Detailed(PickReasons.LateActs(act, card.Is("Attack") && !ownJob && !strengthSolve,
                 // Only once the deck holds an all-enemy card: with none, the need stands in every act.
                 (solves?.HoldsMulti(deck) ?? cards.Any(c => c.Is("Attack") && c.AllEnemies)) &&
                 card.Is("Attack") && card.AllEnemies && !ownJob && !PickReasons.MultiHit(true, card.CostsX, card.Vars.GetValueOrDefault("HitCount"),
@@ -381,7 +383,7 @@ public static class CardJudge
                 thinLevel > 0 && PickReasons.Thinners.Contains(id), thinLevel > 1,
                 PickReasons.AlwaysLine(id, costly, cards.Any(c => c.CostsX)),
                 table != null && PickReasons.Hungry.TryGetValue(id, out var hungry)
-                    ? PickReasons.HungryWords(id, Synergy.MakerCount(table, item, sources, hungry.Key)) : null,
+                    ? PickReasons.HungryWords(id, Synergy.MakerCount(table, item, sources, hungry.Key)) : leanLine,
                 PickReasons.EnoughBlockWords(card.GainsBlock, needs, blockCards, act),
                 PickReasons.DoomWords(AppliesDoom(card), doomCards) ??
                 PickReasons.CurseWords(solves?.OnList(SolveLists.Cleanse, id) ?? false, curseCards) ??
@@ -432,6 +434,8 @@ public static class CardJudge
                 fewCostlyCards: PickReasons.CostlyCardWords(id, costlyCards),
                 arrowShare: PickReasons.ShareArrowWords(table != null && Synergy.Makers(table, [item], shootKeys).Count > 0,
                     otherShots, arrowHelp, deckMultiHit))))), strikes, curses, costly, cards.Count);
+            // Marked as the one the model may only suggest at 2 bars (PickMarks.Compose).
+            return leanLine != null && judged.State == PickState.BarelyFed && judged.Detail == leanLine ? judged with { Lean = true } : judged;
         }).ToList();
     }
 }
