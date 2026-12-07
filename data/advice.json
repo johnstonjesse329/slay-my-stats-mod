@@ -1044,6 +1044,8 @@
     "PlanPayoffs": 2,
     "SlyFedSources": 3,
     "SlyLeanSources": 2,
+    "SkipDeckSizeAct2": 25,
+    "SkipDeckSizeAct3": 31,
     "SlyDeckPerSource": 10,
     "PowerDeckPerSource": 10,
     "ArrowShotsCap": 3,
