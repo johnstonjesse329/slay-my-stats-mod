@@ -387,6 +387,15 @@ public static class CardJudge
             }
             // A card that gains Block, gains energy or draws does its job with nothing pairing with it.
             bool ownJob = card.GainsBlock || AddsEnergyOrDraw(card, solves) != null;
+            // The pairing "enough" verdict and the lines of the rows that come back unmarked (PickReasons.BareWords).
+            IReadOnlyList<int> supply = table != null ? Synergy.Supply(table, links, owned) : [];
+            bool pairEnough = table != null && PickReasons.Enough(supply, links, plans);
+            bool plentyMulti = solves?.PlentyMulti(id, deck, card.Rarity == "Common") ?? false;
+            bool attackSurplus = solves?.AttackSurplus(id, card.Is("Attack"), deck, act, fedPayoff || plans.Count > 0) ?? false;
+            int enoughCount = pairEnough ? supply.Min() : plentyMulti ? deck.Count(solves!.Cards(SolveLists.Multi).Contains) :
+                attackSurplus ? deck.Count(solves!.Cards(SolveLists.Attack).Contains) : 0;
+            bool starShort = table != null && Synergy.StarStarved(table, item, held, card.StarCost, SolveLists.StarsPerMaker);
+            BareLines bare = PickReasons.BareWords(deck.Count(c => c == id), solves?.EnergySources(deck, relics) ?? 0, starShort, enoughCount);
             string? leanLine = table != null && card.Has("Sly") && !PickReasons.Hungry.ContainsKey(id)
                 ? PickReasons.SlyLeanWords(Synergy.MakerCount(table, item, sources, PickReasons.DiscardKey), cards.Count) : null;
             // An X-cost Attack with Chemical X held keeps its pairing green past act 1 (owner's hard rule, see ChemicalXFit).
@@ -409,9 +418,7 @@ public static class CardJudge
                 unfed,
                 needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension,
                     SolveLists.AppliesWeakToAll(card.AllEnemies, card.HasVar("WeakPower")))),
-                (table != null && PickReasons.Enough(Synergy.Supply(table, links, owned), links, plans)) ||
-                (solves?.PlentyMulti(id, deck, card.Rarity == "Common") ?? false) ||
-                (solves?.AttackSurplus(id, card.Is("Attack"), deck, act, fedPayoff || plans.Count > 0) ?? false),
+                pairEnough || plentyMulti || attackSurplus,
                 standsAlone ? -1 : fed,
                 solves?.NoTarget(id, costlyAttacks, card.Cost, run.MaxEnergy, card.Vars.GetValueOrDefault("Energy"),
                     cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost == card.Vars.GetValueOrDefault("Energy"))) ?? false,
@@ -488,7 +495,7 @@ public static class CardJudge
                 fewCostlyCards: PickReasons.CostlyCardWords(id, costlyCards),
                 arrowShare: PickReasons.ShareArrowWords(table != null && Synergy.Makers(table, [item], shootKeys).Count > 0,
                     otherShots, arrowHelp, deckMultiHit), power: card.Is("Power"),
-                secondCopyOk: act > PickReasons.SecondCopyWarnUntilAct && deck.Count(c => c == id) == 1)))), strikes, curses, costly, cards.Count);
+                secondCopyOk: act > PickReasons.SecondCopyWarnUntilAct && deck.Count(c => c == id) == 1, bare: bare)))), strikes, curses, costly, cards.Count);
             // Arrow caps (owner, 2026-12-06: "You CAN take arrow things and when you do you want to rotate them frequently, not
             // have a ton of it. You can't mitigate damage with them so they don't stand on their own like melodies do."):
             // an Arrow card the deck holds enough of gets an unmarked row with the cap line, and the model may only suggest it

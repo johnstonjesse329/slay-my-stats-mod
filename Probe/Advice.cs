@@ -1939,6 +1939,32 @@ public static class Advice
         Check("batch 7: an unknown signal (no recent-fights reading, no winners' turns, no lists) turns it off",
             !Size(2, 30, 6, null) && !Size(2, 30, 6, new RecentFights(40, 40, 20, 0)) && !Size(2, 30, 6, new RecentFights(40, 0, 20, 20)) &&
             !CardJudge.SizeSkip(new RunFacts("FOOL", 3, 2, 20, 0, [], [], blkTable, null, null, fine)));
+        // Rule batch item 8 (owner, 2026-12-06: "Missing descriptions for all of those. I'd like to have a reason why or why not."):
+        // the rows that came back bare get a line; they stay unmarked. The lines are drafts awaiting the owner.
+        BareLines bareAll = PickReasons.BareWords(2, 1, true, 3);
+        CardReasons Bare(bool many = false, bool xs = false, bool star = false, bool owned = false, bool enough = false) =>
+            PickReasons.Judge("A", enough ? ["x"] : [], [], false, true, false, true, 2, enough: enough, xStarved: xs, manyCopies: many,
+                starStarved: star, ownedPower: owned, bare: bareAll);
+        Check("batch 8: the five lines say what the draft says",
+            PickReasons.ManyCopiesLine == "you already have {0}" && PickReasons.XStarvedLine == "X cost: only {0} energy sources in your deck" &&
+            PickReasons.StarStarvedLine == "not enough Star makers in your deck" && PickReasons.OwnedPowerLine == "you already have this Power" &&
+            PickReasons.EnoughSourcesLine == "{0} cards in your deck already do this");
+        CardReasons[] bareRows = [Bare(many: true), Bare(xs: true), Bare(star: true), Bare(owned: true), Bare(enough: true)];
+        string[] bareWant = ["you already have 2", "X cost: only 1 energy sources in your deck", "not enough Star makers in your deck",
+            "you already have this Power", "3 cards in your deck already do this"];
+        Check("batch 8: a third copy, an X-cost card short of energy, a Star card short of makers, an owned Power and 'enough' each print their line, unmarked",
+            bareRows.Select((r, i) => r.State == PickState.Plain && !r.Green && r.Count == 0 && !r.Lean && r.Detail == bareWant[i] &&
+                PickReasons.Words([r]) == $"[gold]A[/gold]: {bareWant[i]}" && PickReasons.LineText(r) == bareWant[i]).All(ok => ok));
+        Check("batch 8: with no lines given, or no reason, a row is as bare as before; the Star line is only for the Star case",
+            PickReasons.Judge("A", [], [], false, true, false, true, 2, manyCopies: true) is { State: PickState.Plain, Detail: null } &&
+            PickReasons.Words([PickReasons.Judge("A", [], [], false, true, false, true, 1)]) == PickReasons.Nothing &&
+            PickReasons.BareWords(2, 0, false, 0).Star == null);
+        CardReasons thirdBlk = BlkOffer(3, 2), ownedPow = MythOffer("CARD.DEMON_FORM", 2, "CARD.DEMON_FORM", "CARD.E1").Row,
+            xShort = XOfferAct(2, "CARD.WHIRLWIND", 12, "CARD.E1", "CARD.E2"), xNone = XOffer("CARD.CASCADE", 12);
+        Check("batch 8: end to end, a third Block card, an owned Power and starved X cards say why and stay unmarked",
+            thirdBlk is { State: PickState.Plain, Detail: "you already have 2" } && ownedPow is { State: PickState.Plain, Detail: "you already have this Power" } &&
+            xShort is { State: PickState.Plain, Detail: "X cost: only 2 energy sources in your deck" } &&
+            xNone is { State: PickState.Plain, Detail: "X cost: only 0 energy sources in your deck" });
         ok &= AdviceFileTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");

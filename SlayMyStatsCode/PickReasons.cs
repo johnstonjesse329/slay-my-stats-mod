@@ -575,6 +575,10 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
     public bool Green => State is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data;
 }
 
+/// <summary>The lines of the rows that come back unmarked: "I'd like to have a reason why or why not" (owner, 2026-12-06, on rows that
+/// said nothing). Each is null when it does not apply or its line is missing. See <see cref="PickReasons.BareWords"/>.</summary>
+public sealed record BareLines(string? Many = null, string? X = null, string? Star = null, string? Owned = null, string? Enough = null);
+
 /// <summary>The card suggestions: each offered card's state, and the words of the tip. The rules are code; the
 /// per-card lists, lines and numbers they use are read from the advice file (<see cref="Advice"/>), so a card-level
 /// correction needs no new mod version. A few card ids and synergy keys stay in the rules where the rule is about that
@@ -953,6 +957,26 @@ public static class PickReasons
     public static string? EnergyWords(string id, bool onEnergyList, int costly) =>
         id != Supercritical && onEnergyList && costly >= EnergyUses ? FreePlaysWords(costly) : null;
 
+    // DRAFT lines, awaiting the owner (owner, 2026-12-06: "Missing descriptions for all of those. I'd like to have a reason why or why
+    // not."), for the rows the rules leave unmarked with no line: a third copy, an X-cost card short of energy, a Star card short of Star
+    // makers, an owned Power, and a pairing the deck already has enough of. The state stays Plain (no bars); only the text is added.
+    public static string ManyCopiesLine => Advice.Line("ManyCopiesLine");
+    public static string XStarvedLine => Advice.Line("XStarvedLine");
+    public static string StarStarvedLine => Advice.Line("StarStarvedLine");
+    public static string OwnedPowerLine => Advice.Line("OwnedPowerLine");
+    public static string EnoughSourcesLine => Advice.Line("EnoughSourcesLine");
+
+    private static string? Say(string line, params object[] values) => line.Length == 0 ? null : string.Format(line, values);
+
+    /// <summary>The lines for the unmarked rows of one offered card, from the deck's own numbers.</summary>
+    /// <param name="copies">Copies of the card the deck holds (third-copy line).</param>
+    /// <param name="energySources">The deck's energy sources (<see cref="SolveLists.EnergySources"/>), for the X-cost line.</param>
+    /// <param name="starShort">The card is a Star card short of Star makers (not the Focus, Sadness or ally-Block cases, which have no line).</param>
+    /// <param name="enoughCount">How many deck cards already do what the card would add (the "enough" line); 0 when unknown.</param>
+    public static BareLines BareWords(int copies, int energySources, bool starShort, int enoughCount) =>
+        new(Say(ManyCopiesLine, copies), Say(XStarvedLine, energySources), starShort ? Say(StarStarvedLine) : null,
+            Say(OwnedPowerLine), Say(EnoughSourcesLine, enoughCount));
+
     /// <summary>The line of a card that is at least a yellow pick in this deck; null when it is not one.</summary>
     /// <param name="costly">Deck cards costing <see cref="FreePlayCost"/> or more, X-cost ones aside.</param>
     /// <param name="hasX">The deck holds an X-cost card.</param>
@@ -1296,7 +1320,8 @@ public static class PickReasons
         bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
         string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0,
         string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null, int feedersNeeded = -1, string? chorusShort = null,
-        string? arrowShare = null, string? fewCostlyCards = null, bool power = false, bool secondCopyOk = false)
+        string? arrowShare = null, string? fewCostlyCards = null, bool power = false, bool secondCopyOk = false,
+        BareLines? bare = null)
     {
         // From the act after <see cref="SecondCopyWarnUntilAct"/> a held copy is no "situational, you already have one" (owner,
         // 2026-12-06: from act 2 winners take a card they already hold more often than a new one): the card shows the mark and
@@ -1339,7 +1364,7 @@ public static class PickReasons
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
             forgeEarly, voidForm, situational, warnCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons, energy,
-            energyStrong, users, feedsPayoffs, power, deckSize);
+            energyStrong, users, feedsPayoffs, power, deckSize, bare);
         // Owner-approved 2026-12-03 (Ki Chant offered, Cho Chorus held with 2 Wah/Ki cards; owner: "It does synergize but I
         // think leaving this damage on the table for the deck I have to take draw I can't use is bad."). Data: Fool v0.113+
         // runs that ended holding Cho Chorus won 0% with 0-2 Wah/Ki cards (5 runs), 29% with 3-4 (7), 65% with 5+ (20).
@@ -1392,14 +1417,14 @@ public static class PickReasons
         bool freePower, bool starStarved, bool forgeEarly,
         bool voidForm, bool situational, bool heldCopy, bool gamble,
         bool thin, bool thinStrong, string? always, string? hungry, string? dicey, bool fewSummons, string? energy, bool energyStrong, int users, int feedsPayoffs = 0,
-        bool power = false, int deckSize = 0)
+        bool power = false, int deckSize = 0, BareLines? bare = null)
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark (owner,
         // 2026-12-01: "It's definitely not too late for hidden gem. That's a speculative (risk) any time card").
         if (gamble) return new(name, [], [], manyCopies ? PickState.Plain : PickState.Gamble);
         CardReasons found = Decide(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
-            forgeEarly, voidForm, users, feedsPayoffs, power, deckSize);
+            forgeEarly, voidForm, users, feedsPayoffs, power, deckSize, bare);
         // A green card drops to a soft recommendation when it only works under a play condition, or when the deck
         // already holds one (owner, 2026-12-01: "Yellow for both I think").
         if (hungry != null && found.State != PickState.Plain)
@@ -1429,21 +1454,21 @@ public static class PickReasons
         bool enough, int fed, bool noTarget, bool attackCheap, bool ownedPower,
         bool xStarved, bool manyCopies, bool noPayoff, bool lateCommon,
         bool freePower, bool starStarved, bool forgeEarly, bool voidForm, int users, int feedsPayoffs = 0,
-        bool power = false, int deckSize = 0)
+        bool power = false, int deckSize = 0, BareLines? bare = null)
     {
         // A third copy is never marked (owner, 2026-12-01: "I already have two acrobatics").
-        if (manyCopies) return new(name, [], []);
+        if (manyCopies) return new(name, [], [], PickState.Plain, bare?.Many);
         // A covered card the deck feeds well is still a candidate (owner, 2026-12-01: Reflex with plenty of discard
         // and one strong draw card held). One that depends on nothing (Demon Form) stays unmarked.
         if (covered && fed < FedSources) return new(name, [], []);
         // An X-cost card with little energy behind it is not a candidate, whatever it pairs with.
-        if (xStarved) return new(name, [], []);
+        if (xStarved) return new(name, [], [], PickState.Plain, bare?.X);
         // A Star-cost card the deck cannot pay for often enough is not a candidate either (owner, 2026-12-01: "very
         // low on star generation and I can't play enough of them consistently").
-        if (starStarved) return new(name, [], []);
+        if (starStarved) return new(name, [], [], PickState.Plain, bare?.Star);
         // A second copy of a Power the deck already holds is never marked, whatever it would fill, unless it is a
         // Sly one the deck plays for free.
-        if (ownedPower && !freePower) return new(name, [], []);
+        if (ownedPower && !freePower) return new(name, [], [], PickState.Plain, bare?.Owned);
         // A card that makes Shivs is no candidate until Accuracy is owned (owner, 2026-12-02: "All Shiv makers"; see
         // ShivPayoffs). Except while it fills the act 1 early damage need: its Shivs are the damage, and that need is
         // its reason, whatever else owned uses Shivs (owner, 2026-12-02, Leading Strike: "Great damage at 1 energy for
@@ -1454,7 +1479,7 @@ public static class PickReasons
         // "Forge is speculative right now").
         if (forgeEarly) return new(name, [], [], PickState.Speculative);
         if (noTarget) return new(name, [], [], PickState.NoTarget);
-        if (needs.Count == 0 && enough && !freePower && with.Count > 0) return new(name, [], []);
+        if (needs.Count == 0 && enough && !freePower && with.Count > 0) return new(name, [], [], PickState.Plain, bare?.Enough);
         if (needs.Count > 0 && soft && enough) with = [];
         // Late in the run a Common that fills a need and pairs with nothing is too late (owner, 2026-12-01: "it's
         // late in the game for commons like predator").
@@ -1890,8 +1915,9 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.Thin).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, c.Detail ?? TooLateLine)))
             .Concat(cards.Where(c => c.State == PickState.FewCostly).Select(c => Line(c.Name, c.Detail ?? FewCostlyLine)))
-            // An unmarked row that still has a line to say: a capped Arrow card (ArrowCapWords).
-            .Concat(cards.Where(c => c.State == PickState.Plain && c.Lean && c.Detail != null).Select(c => Line(c.Name, c.Detail!)))
+            // An unmarked row that still has a line to say: a capped Arrow card (ArrowCapWords), or one of the rows that come back
+            // unmarked with a reason (<see cref="BareLines"/>).
+            .Concat(cards.Where(c => c.State == PickState.Plain && c.Detail != null).Select(c => Line(c.Name, c.Detail!)))
             .ToList();
         // Block the deck has enough of is said under whatever else there is to say, "nothing" included.
         List<string> block = cards.Where(c => c.State == PickState.EnoughBlock).Select(c => Line(c.Name, c.Detail ?? "")).ToList();
