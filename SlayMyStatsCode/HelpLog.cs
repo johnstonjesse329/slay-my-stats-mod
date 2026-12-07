@@ -123,6 +123,7 @@ public static class HelpLog
                 ["skip"] = R(call.Skip),
             };
             if (call.SkipMargin > 0) entry["call"]!["margin"] = R(call.SkipMargin);
+            if (call.Rule != null) entry["call"]!["rule"] = call.Rule;
         }
         entry[Had] = had;
         Entries.Add(entry);

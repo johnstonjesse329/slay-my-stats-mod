@@ -19,8 +19,10 @@ public sealed record Marked(IReadOnlyList<CardReasons> Cards, bool Skip, int Ove
 /// <param name="Likely">The model's cut between 2 bars and 1, used to give the other options of the tip their own bars.</param>
 /// <param name="RulesLed">The model had no clear pick or said Skip, and the rules favour a card: the suggestion is the
 /// rules' card at <see cref="PickMarks.RulesBars"/> bars, and the tip gives the rules' reason, not a share of winning runs.</param>
+/// <param name="Rule">Which rule produced the final suggestion when it is not the plain model call: "size-skip" for the
+/// deck-size Skip (<see cref="PickMarks.SizeSkipRule"/>); null otherwise. Recorded in the logged call.</param>
 public sealed record Suggestion(int Card, int Bars, double Confidence, IReadOnlyList<double> Take, double Skip, long ModelBuilt,
-    double SkipMargin = 0, double Likely = PickModel.DefaultLikely, bool RulesLed = false);
+    double SkipMargin = 0, double Likely = PickModel.DefaultLikely, bool RulesLed = false, string? Rule = null);
 
 /// <summary>
 /// Draft, for the owner to approve: how the rules and the pick model (<see cref="PickModel"/>) share the marks on one
@@ -40,9 +42,12 @@ public static class PickMarks
     /// <param name="barred">Offered indexes that can never be the suggestion (<see cref="CardJudge.Barred"/>). A barred sure
     /// pick counts as none; the best card and the Skip comparison look only at the others, and with none left the
     /// suggestion is Skip at 1 bar. A barred card's own entry in the result is as the rules gave it.</param>
+    /// <param name="sizeSkip">The deck is big and has no clear Block or turns deficit (<see cref="CardJudge.SizeSkip"/>):
+    /// a 2-bar model pick, or a rules-led pairing-only green, loses to Skip at 2 bars. A model sure pick (3 bars) and a card that
+    /// fills a live need keep their place.</param>
     public static Marked Compose(PickModel? model, bool combatReward, string character, int ascension, int act,
         int floor, IReadOnlyList<(string Id, int Level)> deck, IReadOnlyList<(string Id, int Level)> offered,
-        IReadOnlyList<CardReasons> rules, bool oneKind, IReadOnlySet<int>? barred = null)
+        IReadOnlyList<CardReasons> rules, bool oneKind, IReadOnlySet<int>? barred = null, bool sizeSkip = false)
     {
         if (model == null)
         {
@@ -65,7 +70,8 @@ public static class PickMarks
         {
             PickCall call = model.Call(character, ascension, act, floor, deck, offered);
             int sure = call.SurePick >= 0 && barred?.Contains(call.SurePick) != true ? call.SurePick : -1;
-            if (sure >= 0 && model.GateOn(character, skip: false))
+            bool lean = sure >= 0 && rules[sure].Lean;
+            if (sure >= 0 && !lean && model.GateOn(character, skip: false))
             {
                 CardReasons was = rules[sure];
                 string? line = was.Green || IsYellow(was.State) ? PickReasons.LineText(was) : null;
@@ -79,7 +85,10 @@ public static class PickMarks
                 if (barred?.Contains(i) != true && (best < 0 || call.Take[i] > call.Take[best])) best = i;
             double bestTake = best < 0 ? 0 : call.Take[best];
             double margin = model.SkipMargin;
-            if (sure >= 0 && model.GateOn(character, skip: false))
+            if (lean && model.GateOn(character, skip: false))
+                // A Sly card the deck barely discards for, or a capped Arrow card (owner, 2026-12-06): the model's sure pick shows at 2 bars, its row as the rules gave it.
+                suggestion = new(sure, 2, bestTake, call.Take, call.Skip, model.Built, margin, model.Likely);
+            else if (sure >= 0 && model.GateOn(character, skip: false))
                 suggestion = new(sure, 3, bestTake, call.Take, call.Skip, model.Built, margin, model.Likely);
             else if (skip)
                 // A Skip suggestion never shows as sure: on players the model had not seen, strong winning runs
@@ -108,19 +117,41 @@ public static class PickMarks
         // them for the act (owner, 2026-12-06: "If you don't have at least one AOE card, you're dead").
         bool multiOpen = suggestion is { Bars: 2, Card: >= 0 } && Enumerable.Range(0, rules.Count).Any(i =>
             rules[i].Green && rules[i].Solves.Contains(SolveLists.Multi) && barred?.Contains(i) != true);
+        // Deck-size Skip (owner, 2026-12-06: "Agreed with B as long as there's not a clear deficit in block or turns. Skipping
+        // won't fix the deck at that point."), part 1: a 2-bar model pick that fills no live need gives way to Skip at 2 bars.
+        bool sizeSkipOn = sizeSkip && speaks && suggestion != null;
+        if (sizeSkipOn && !multiOpen && suggestion is { Card: >= 0, Bars: 2 } two && rules[two.Card].State != PickState.Need)
+            suggestion = SizeSkipCall(suggestion!);
         if (suggestion is { Bars: <= 1 } or { Card: < 0 } || multiOpen)
         {
             List<CardReasons> plain = rules.Select((c, i) => c.Green && barred?.Contains(i) == true ? new CardReasons(c.Name, [], []) : c).ToList();
             IReadOnlyList<CardReasons> same = oneKind ? PickReasons.OneKind(plain) : plain;
             int led = -1;
+            bool pairingOnly = false;
             for (int i = 0; i < same.Count; i++)
+            {
+                // Part 2: a rules green that is only a pairing (no live need, not strong) loses to Skip at the size cap.
+                if (sizeSkipOn && same[i].State == PickState.PaysOff)
+                {
+                    pairingOnly = true;
+                    continue;
+                }
                 if (same[i].Green && (!multiOpen || same[i].Solves.Contains(SolveLists.Multi)) &&
-                    (led < 0 || suggestion.Take[i] > suggestion.Take[led])) led = i;
+                    (led < 0 || suggestion!.Take[i] > suggestion.Take[led])) led = i;
+            }
             if (led >= 0)
-                return new(same, false, 0, suggestion with { Card = led, Bars = RulesBars, Confidence = suggestion.Take[led], RulesLed = true });
+                return new(same, false, 0, suggestion! with { Card = led, Bars = RulesBars, Confidence = suggestion!.Take[led], RulesLed = true });
+            if (pairingOnly)
+                return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, SizeSkipCall(suggestion!));
         }
         return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion);
     }
+
+    /// <summary>The <see cref="Suggestion.Rule"/> of a Skip the deck-size rule put in place of a card.</summary>
+    public const string SizeSkipRule = "size-skip";
+
+    private static Suggestion SizeSkipCall(Suggestion call) =>
+        call with { Card = -1, Bars = MaxSkipBars, Confidence = call.Skip, RulesLed = false, Rule = SizeSkipRule };
 
     /// <summary>The bars a card the rules favour gets when the model has no clear pick: some confidence, never sure. On 2,504
     /// reward screens of winning runs such cards were taken 24 to 43 in 100 by act (2026-12-06).</summary>

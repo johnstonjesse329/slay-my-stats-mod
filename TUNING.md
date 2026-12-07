@@ -11,6 +11,46 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## v0.0.12-test.5 (2026-12-06)
+
+Advice rev 7.
+
+- An open all-enemy need is not downgraded by "only 1 card uses it" or by the shared-Arrow line.
+- Feeders scale with deck size: a Sly card wants one discard source per 10 cards (2 at least); a Power payoff wants one maker per 10 cards (1 at least).
+- X-cost cards that scale with a stat (Repeat Shot with Aim; Eradicate, Heavenly Drill, Skewer, Volley, Whirlwind with Strength; Tempest, Multi-Cast with Focus) pass on that stat's makers or on energy, whichever is better.
+- With Chemical X held, every X-cost card pairs with it.
+- A second Mythic Form is a soft 2-bar pick when the deck has an energy source.
+- From Act 2 a card the deck already holds one of keeps the mark it earns; a third copy stays unmarked.
+- Deck-size Skip: at 25 cards in Act 2 or 31 in Act 3, with no open Block or turns gap, Skip (2 bars) beats a 2-bar pick or a pairing-only green. Off when recent fights give no reading.
+- Rows that had no text get a reason line (third copy, X cost short on energy, Star shortfall, owned Power, enough sources).
+- The help log records which rule made the final call (`call.rule`, e.g. size-skip).
+
+## v0.0.12-test.4 (2026-12-06)
+
+Advice rev 6.
+
+- The Wah and Cho short tips now wait until the deck also holds 2 cards that pay off Melodies (was: any deck with 2 Melody cards).
+
+## v0.0.12-test.3 (2026-12-06)
+
+Advice rev 5.
+
+- Melody decks (2 or more Wah, Cho or Ki cards held): an offered Wah card is a soft pick, never too late, while fewer than 5 Wah cards are held; the same for a Cho card under 4 Cho cards. Not when the other side (Block for Wah, damage for Cho) is the deck's only open gap. A green it earns otherwise is kept.
+- A third Melody damage payoff (Violent Chord, Rhythm Strike, Melodic Shot, Coda, Steady Cadence) gets no mark and is a 2-bar pick at most, unless it fills an open all-enemy, Block or early damage need.
+
+## v0.0.12-test.2 (2026-12-06)
+
+Advice rev 4.
+
+- Arrow cards are capped: an offered one gets no mark and is a 2-bar pick at most once the deck holds 3 cards that Shoot, 2 that Dislodge, 2 Aim cards, 2 that need an Impaled enemy, or 7 Arrow cards in all. Not capped: a card that fills an open all-enemy, Block or early damage need, or a Melody payoff in a deck with 2 Melody makers.
+- Modded is an Orb slot card like Capacitor, and slot cards count from 3 Orb cards in the deck (was 4).
+
+## v0.0.12-test.1 (2026-12-06)
+
+Advice rev 3.
+
+- A Sly card with one discard source held reads as barely fed and is a 2-bar pick at most; it takes two sources to lean green or be a sure pick. No source held and Sly Powers are unchanged.
+
 ## v0.0.11 (2026-12-06)
 
 Advice rev 2. Scoring table: built 1796256000 (374 winning runs), bundled.
