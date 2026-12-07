@@ -126,8 +126,8 @@ public static class Advice
             PickReasons.LateActs(3, true, false, new("A", [], ["multi"], PickState.Need)).State == PickState.Need &&
             !PickReasons.LateAllEnemy(new("A", [], [], PickState.TooLate)) &&
             PickReasons.Words([late3]).EndsWith("[gold]A[/gold]: " + PickReasons.TooLateLine));
-        Check("late acts: from act 2 a second-copy warning and a pairing green on a plain Attack become no mark; act 1, other cards and other verdicts stay",
-            PickReasons.LateActs(2, false, false, new("A", [], [], PickState.SecondCopy)).State == PickState.Plain &&
+        Check("late acts: from act 2 a pairing green on a plain Attack becomes no mark; act 1, other cards and other verdicts stay (the second-copy warning is lifted in Judge now, batch 6)",
+            PickReasons.LateActs(2, false, false, new("A", [], [], PickState.SecondCopy)).State == PickState.SecondCopy &&
             PickReasons.LateActs(1, false, false, new("A", [], [], PickState.SecondCopy)).State == PickState.SecondCopy &&
             PickReasons.LateActs(2, true, false, new("A", ["x"], [], PickState.PaysOff)).State == PickState.Plain &&
             PickReasons.LateActs(1, true, false, new("A", ["x"], [], PickState.PaysOff)).State == PickState.PaysOff &&
@@ -1722,8 +1722,8 @@ public static class Advice
             tear2 = Path("CARD.TEAR_ASUNDER", "Attack", tearVars, Pf("RUPTURE", "Power"), Pf("CARD.TEAR_ASUNDER", "Attack", "Rare", null, tearVars)),
             tearNone = Path("CARD.TEAR_ASUNDER", "Attack", tearVars, Pf("PLAIN", "Skill")),
             otherCalc = Path("CARD.TEAR_ASUNDER", "Attack", new Dictionary<string, int> { ["CalculatedHits"] = 1 }, Pf("RUPTURE", "Power"));
-        Check("tear asunder: its CalculatedHits plus Repeat vars make it multi-hit: green with Rupture (act 2: a Strength payoff keeps its pairing green), no mark for a second copy from act 2, nothing without a Strength maker",
-            tear1 is { State: PickState.PaysOff, Green: true } && tear2.State == PickState.Plain && !tearNone.Green &&
+        Check("tear asunder: its CalculatedHits plus Repeat vars make it multi-hit: green with Rupture (act 2: a Strength payoff keeps its pairing green), a second copy from act 2 earns the same green (batch 6), nothing without a Strength maker",
+            tear1 is { State: PickState.PaysOff, Green: true } && tear2 is { State: PickState.PaysOff, Green: true } && !tearNone.Green &&
             PickReasons.GrowsPerHpLoss(true, true, true) && !PickReasons.GrowsPerHpLoss(true, true, false) &&
             !PickReasons.GrowsPerHpLoss(false, true, true) && PickReasons.MultiHit(true, false, 0, true) && !PickReasons.MultiHit(true, false, 0));
         Check("tear asunder: CalculatedHits alone (Barrage's kind) is not covered by this rule", !PickReasons.MultiHit(true, false, 0, PickReasons.GrowsPerHpLoss(true, true, false)));
@@ -1898,6 +1898,28 @@ public static class Advice
             demonSecond.Row.State == PickState.Plain && demonSecond.Barred);
         Check("batch 5: the exemption leaves the energy count to the rules: XStarved and the Mythic bar read one count (EnergySources)",
             xLists.EnergySources(["CARD.E1", "CARD.E2", "CARD.FILL"], []) == 2 && xLists.EnergySources([], []) == 0);
+        // Rule batch item 6 (owner, 2026-12-06, Cho Limbs with 1 held, a block need and feeders, blank in act 3): "Why not cho limbs?
+        // Basically free block given the amount of ki and wah I have". From act 2 a held copy keeps the mark it earns.
+        Check("batch 6: Judge with the second-copy warning lifted gives the earned state; third copy and the warning in act 1 are as before",
+            PickReasons.Judge("A", ["x"], [], false, true, false, true, 3, heldCopy: true).State == PickState.SecondCopy &&
+            PickReasons.Judge("A", ["x"], [], false, true, false, true, 3, heldCopy: true, secondCopyOk: true).State == PickState.PaysOff &&
+            PickReasons.Judge("A", [], ["block"], false, true, false, true, 3, heldCopy: true, secondCopyOk: true).State == PickState.Need &&
+            PickReasons.Judge("A", [], [], false, true, false, true, 3, heldCopy: true, strong: "s", secondCopyOk: true).State == PickState.Strong &&
+            PickReasons.Judge("A", ["x"], ["draw"], false, true, false, true, 3, heldCopy: true, secondCopyOk: true, manyCopies: true).State == PickState.Plain);
+        CardCatalog blkCatalog = new(JsonNode.Parse("""
+            {"CARD.BLK":{"type":"Skill","rarity":"Uncommon","energy":1,"keywords":[],"vars":{"Block":5}},
+             "CARD.FILL":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}}}
+            """)!.AsObject());
+        JsonObject blkTable = JsonNode.Parse("""{"basic":[],"synergy":{"cards":{},"relics":{}}}""")!.AsObject();
+        CardReasons BlkOffer(int actNo, int held) => Judge(xLists, blkTable, blkCatalog, "FOOL",
+            [.. Enumerable.Repeat(Sc("CARD.BLK"), held), .. Enumerable.Range(0, 8).Select(_ => Sc("CARD.FILL"))], [(Sc("CARD.BLK"), 1)], actNo, 0, 20)[0];
+        Check("batch 6: a second Block card is the warning yellow in act 1 and the Block need green from act 2; a third copy is unmarked in every act",
+            PickReasons.SecondCopyWarnUntilAct == 1 && BlkOffer(1, 1).State == PickState.SecondCopy &&
+            BlkOffer(2, 1) is { State: PickState.Need, Green: true } && BlkOffer(3, 1) is { State: PickState.Need, Green: true } &&
+            BlkOffer(1, 2).State == PickState.Plain && BlkOffer(2, 2).State == PickState.Plain && BlkOffer(3, 2).State == PickState.Plain);
+        Check("batch 6: an owned costly Power (not Mythic Form) is still barred and blank from act 2 and in act 3",
+            MythOffer("CARD.DEMON_FORM", 3, "CARD.DEMON_FORM", "CARD.E1") is { Row.State: PickState.Plain, Barred: true } &&
+            MythOffer("CARD.MYTHIC_FORM", 3, "CARD.MYTHIC_FORM", "CARD.E1") is { Row.Lean: true, Barred: false });
         ok &= AdviceFileTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");

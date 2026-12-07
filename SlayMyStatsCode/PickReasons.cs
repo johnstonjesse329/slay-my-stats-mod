@@ -1286,8 +1286,12 @@ public static class PickReasons
         bool stacksPower = false, int copies = 0, bool strengthSolve = false, string? situationalLine = null,
         string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0,
         string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null, int feedersNeeded = -1, string? chorusShort = null,
-        string? arrowShare = null, string? fewCostlyCards = null, bool power = false)
+        string? arrowShare = null, string? fewCostlyCards = null, bool power = false, bool secondCopyOk = false)
     {
+        // From the act after <see cref="SecondCopyWarnUntilAct"/> a held copy is no "situational, you already have one" (owner,
+        // 2026-12-06: from act 2 winners take a card they already hold more often than a new one): the card shows the mark and
+        // line it would earn if it were not held. Only the SecondCopy warning is lifted; copies, Powers and Rule D are not.
+        bool warnCopy = heldCopy && !secondCopyOk;
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
             ? new(name, [], [], PickState.SummonEnergy, summonEnergy) : r;
         // Too few costly cards of any type for Danse Macabre (<see cref="CostlyCardWords"/>): a line and no mark, over any green.
@@ -1306,14 +1310,14 @@ public static class PickReasons
         if (plenty != null) return new(name, [], [], PickState.BarelyFed, plenty);
         // A third copy still gets no mark, and a second one stays a soft recommendation unless the card is green twice.
         if (strong != null && !manyCopies)
-            return heldCopy && !strongAgain ? Lift(new(name, [], [], PickState.SecondCopy)) : new(name, [], [], PickState.Strong, strong);
+            return warnCopy && !strongAgain ? Lift(new(name, [], [], PickState.SecondCopy)) : new(name, [], [], PickState.Strong, strong);
         // A fetch card whose targets the deck barely builds up is yellow, outranking a pairing or need green; a third
         // copy stays unmarked.
         if (fetchLittle != null && !manyCopies) return new(name, [], [], PickState.AlwaysGood, fetchLittle);
         // A multi-hit Attack with a permanent Strength maker in the deck is a damage solve (owner quote at
         // <see cref="TemporaryStrength"/>): green for the first copy, yellow for the second, whatever the surplus rules say.
-        if (strengthSolve && !manyCopies && (with.Count > 0 || heldCopy))
-            return heldCopy ? new(name, [], [], PickState.SecondCopy) : new(name, with, [], PickState.PaysOff);
+        if (strengthSolve && !manyCopies && (with.Count > 0 || warnCopy))
+            return warnCopy ? new(name, [], [], PickState.SecondCopy) : new(name, with, [], PickState.PaysOff);
         // Draft rule, for the owner to approve (owner, 2026-12-02: "Plating scales. The more the better generally speaking.
         // This is an easy 3rd pickup for stone armor."): every copy of a card in <see cref="StackingScalers"/> adds more,
         // so a held copy is green at any count, before the copy and Power rules below.
@@ -1324,7 +1328,7 @@ public static class PickReasons
             return new(name, [], [], PickState.StacksPower, string.Format(StacksLine, copies, name));
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
-            forgeEarly, voidForm, situational, heldCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons, energy,
+            forgeEarly, voidForm, situational, warnCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons, energy,
             energyStrong, users, feedsPayoffs, power, deckSize);
         // Owner-approved 2026-12-03 (Ki Chant offered, Cho Chorus held with 2 Wah/Ki cards; owner: "It does synergize but I
         // think leaving this damage on the table for the deck I have to take draw I can't use is bad."). Data: Fool v0.113+
@@ -1693,22 +1697,22 @@ public static class PickReasons
     /// it needs no partner (owner, 2026-12-05, on Delay: "wtf do we mean here for delay. It's block and energy").</summary>
     public static CardReasons OwnJob(bool ownJob, CardReasons found) =>
         ownJob && found.State == PickState.Speculative ? new(found.Name, [], []) : found;
-    /// <summary>The last act the "situational, you already have one" warning shows in, and the last act a pairing alone marks
+    /// <summary>The last act the "situational, you already have one" warning shows in (<see cref="CardJudge"/> stops passing the
+    /// held copy to <see cref="Judge"/> after it: owner, 2026-12-06, Cho Limbs with 1 held, a block need and feeders, blank in act 3:
+    /// "Why not cho limbs? Basically free block given the amount of ki and wah I have"), and the last act a pairing alone marks
     /// an Attack green. Owner, 2026-12-06, on what strong winning runs took on 984 reward screens: from act 2 a card already
     /// held is taken more often than a new one (25 to 38 in 100 against 11 to 21), and an Attack is taken 12 in 100 in act 2
     /// and 5 in act 3 whatever it pairs with ("All sound good").</summary>
     public static int SecondCopyWarnUntilAct => Advice.Int("SecondCopyWarnUntilAct");
     public static int PairingDamageUntilAct => Advice.Int("PairingDamageUntilAct");
-    /// <summary>After those acts: a second-copy warning becomes no mark, and so does a pairing green on an Attack that
-    /// neither gains Block, gains energy nor draws. A multi-hit Attack with a Strength maker held keeps its green (owner's
+    /// <summary>After those acts: a pairing green on an Attack that neither gains Block, gains energy nor draws becomes no mark. A multi-hit Attack with a Strength maker held keeps its green (owner's
     /// earlier ruling: multi-hit is a Strength payoff).</summary>
     /// <param name="allEnemyOnly">An Attack that hits all enemies, is not multi-hit, and neither gains Block, gains energy nor
     /// draws. From <see cref="AllEnemyLateAct"/> it is too late whatever else the rules found, and is outlined red
     /// (<see cref="LateAllEnemy"/>); from <see cref="AllEnemyIffyAct"/> the all-enemy need alone no longer marks it.</param>
     public static CardReasons LateActs(int act, bool attackOnly, bool allEnemyOnly, CardReasons found) =>
         allEnemyOnly && act >= AllEnemyLateAct ? new(found.Name, [], [SolveLists.Multi], PickState.TooLate)
-        : (found.State == PickState.SecondCopy && act > SecondCopyWarnUntilAct) ||
-          (found.State == PickState.PaysOff && attackOnly && act > PairingDamageUntilAct) ||
+        : (found.State == PickState.PaysOff && attackOnly && act > PairingDamageUntilAct) ||
           (allEnemyOnly && act >= AllEnemyIffyAct && found.State == PickState.Need && found.With.Count == 0 &&
            found.Solves.All(s => s == SolveLists.Multi))
             ? new(found.Name, [], []) : found;
