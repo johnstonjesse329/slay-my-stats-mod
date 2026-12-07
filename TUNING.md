@@ -11,6 +11,12 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## v0.0.12-test.4 (2026-12-06)
+
+Advice rev 6.
+
+- The Wah and Cho short tips now wait until the deck also holds 2 cards that pay off Melodies (was: any deck with 2 Melody cards).
+
 ## v0.0.12-test.3 (2026-12-06)
 
 Advice rev 5.
