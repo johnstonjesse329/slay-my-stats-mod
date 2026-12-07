@@ -1537,7 +1537,7 @@ public static class Advice
         Check("never suggested: The Gambit and Panic Button get no mark and no line, while another Block card is still green",
             gambit is { State: PickState.Plain, Green: false, Detail: null, With.Count: 0, Solves.Count: 0 } &&
             shortOnBlock[0] is { State: PickState.Plain, Green: false, Detail: null } && shortOnBlock[1].Green &&
-            PickReasons.NeverSuggested.SetEquals(["CARD.THE_GAMBIT", "CARD.PANIC_BUTTON"]));
+            PickReasons.NeverSuggested.SetEquals(["CARD.THE_GAMBIT", "CARD.PANIC_BUTTON", "CARD.GRAND_FINALE"]));
 
         // Solved deck, draft rule: Block and damage solved, only energy and
         // draw cards are green, the rest get no mark; Pillage stays yellow; an unsolved deck is judged as before.
