@@ -574,27 +574,33 @@ public static class Advice
         CardReasons MelodyOffer(string[] deck, string offered, int actNo = 3) =>
             Judge(melodyLists, melodyTable, melodyCatalog, "FOOL", deck.Select(d => Sc("CARD." + d)).ToList(), [(Sc("CARD." + offered), 1)], actNo, 0, 20)[0];
         string[] damageSolved = ["GROW", "AOE1", "AOE2", "ATK1", "ATK2", "ATK3"];
-        CardReasons wah3 = MelodyOffer(["WAH_TOUCH", "WAH_SWEEP", "WAH_HAMMER", "KI_CHANT"], "WAH_BLAST");
+        CardReasons wah3 = MelodyOffer(["WAH_TOUCH", "WAH_SWEEP", "WAH_HAMMER", "KI_CHANT", "RHYTHM_STRIKE", "CODA"], "WAH_BLAST");
         Check("melody: a Melody deck with 3 Wah held gets an offered Wah card as a soft state with the short line, never too late",
             wah3 is { State: PickState.SoftNeed, Detail: "only 3 Wah cards in your deck for damage" } && PickReasons.Words([wah3]).Contains("only 3 Wah cards"));
         CardReasons wah5 = MelodyOffer(["WAH_TOUCH", "WAH_SWEEP", "WAH_HAMMER", "WAH_SYMPHONY", "WAH_TOUCH"], "WAH_BLAST");
         Check("melody: with 5 Wah held the card is judged as before", wah5.State != PickState.SoftNeed && wah5.Detail == null);
         CardReasons notMelody = MelodyOffer(["WAH_TOUCH", "ATK1"], "WAH_BLAST");
         Check("melody: not a Melody deck (1 Melody card), the card is judged as before", notMelody.State != PickState.SoftNeed && notMelody.Detail == null);
-        CardReasons wahGated = MelodyOffer([.. damageSolved, "WAH_TOUCH", "WAH_SWEEP", "KI_CHANT"], "WAH_BLAST");
+        CardReasons wahGated = MelodyOffer([.. damageSolved, "WAH_TOUCH", "WAH_SWEEP", "KI_CHANT", "RHYTHM_STRIKE", "CODA"], "WAH_BLAST");
         Check("melody: gate, Block open and damage solved, the Wah nudge is not applied", wahGated.State != PickState.SoftNeed);
         // A Cho card gains Block, so it fills any open Block need and earns green there: the Cho nudge is checked on the rule itself.
-        string[] choDeck3 = ["CARD.CHO_FIRM", "CARD.CHO_LIMBS", "CARD.CHO_FIRM", "CARD.KI_CHANT"];
+        string[] choDeck3 = ["CARD.CHO_FIRM", "CARD.CHO_LIMBS", "CARD.CHO_FIRM", "CARD.KI_CHANT", "CARD.MOTIF"];
         Check("melody: 3 Cho held gives the Cho short line, 4 held none, and the mirrored gate (damage open, Block not) stops it",
             PickReasons.MelodyShortWords("CARD.CHO_BARBS", choDeck3, true, true) == "only 3 Cho cards in your deck for Block" &&
             PickReasons.MelodyShortWords("CARD.CHO_BARBS", [.. choDeck3, "CARD.CHO_READY"], true, true) == null &&
             PickReasons.MelodyShortWords("CARD.CHO_BARBS", choDeck3, false, true) == null &&
             PickReasons.MelodyShortWords("CARD.CHO_BARBS", choDeck3, false, false) != null);
         Check("melody: the Wah gate on the rule itself, Block open and damage solved stops it; a card on both sides takes the short, ungated side",
-            PickReasons.MelodyShortWords("CARD.WAH_BLAST", ["CARD.WAH_TOUCH", "CARD.WAH_SWEEP", "CARD.KI_CHANT"], true, false) == null &&
-            PickReasons.MelodyShortWords("CARD.WAH_BLAST", ["CARD.WAH_TOUCH", "CARD.WAH_SWEEP", "CARD.KI_CHANT"], true, true) != null &&
-            PickReasons.MelodyShortWords("CARD.WAH_CHO", ["CARD.WAH_TOUCH", "CARD.CHO_FIRM", "CARD.KI_CHANT"], true, true)!.Contains("Wah") &&
+            PickReasons.MelodyShortWords("CARD.WAH_BLAST", ["CARD.WAH_TOUCH", "CARD.WAH_SWEEP", "CARD.KI_CHANT", "CARD.MOTIF", "CARD.TUNE"], true, false) == null &&
+            PickReasons.MelodyShortWords("CARD.WAH_BLAST", ["CARD.WAH_TOUCH", "CARD.WAH_SWEEP", "CARD.KI_CHANT", "CARD.MOTIF", "CARD.TUNE"], true, true) != null &&
+            PickReasons.MelodyShortWords("CARD.WAH_CHO", ["CARD.WAH_TOUCH", "CARD.CHO_FIRM", "CARD.KI_CHANT", "CARD.MOTIF", "CARD.TUNE"], true, true)!.Contains("Wah") &&
             PickReasons.MelodyShortWords("CARD.WAH_CHO", [.. choDeck3, "CARD.WAH_TOUCH", "CARD.WAH_SWEEP", "CARD.WAH_HAMMER", "CARD.WAH_BLAST", "CARD.WAH_SYMPHONY"], true, true)!.Contains("Cho"));
+        // Owner, 2026-12-06: "2 and 2 payoffs probably works as well. Signals they should be ready to steer more into it".
+        Check("melody: the tips wait for 2 Melody payoffs: 3 Wah held with 0 or 1 payoff gets no short line, with 2 it does",
+            PickReasons.MelodyShortWords("CARD.WAH_BLAST", ["CARD.WAH_TOUCH", "CARD.WAH_SWEEP", "CARD.WAH_HAMMER"], true, true) == null &&
+            PickReasons.MelodyShortWords("CARD.WAH_BLAST", ["CARD.WAH_TOUCH", "CARD.WAH_SWEEP", "CARD.WAH_HAMMER", "CARD.MOTIF"], true, true) == null &&
+            PickReasons.MelodyShortWords("CARD.WAH_BLAST", ["CARD.WAH_TOUCH", "CARD.WAH_SWEEP", "CARD.WAH_HAMMER", "CARD.MOTIF", "CARD.CHO_LIMBS"], true, true) ==
+                "only 3 Wah cards in your deck for damage");
         CardReasons choGreen = MelodyOffer(["CHO_FIRM", "CHO_LIMBS", "CHO_FIRM", "KI_CHANT"], "CHO_BARBS");
         Check("melody: a Cho card that already earns green (fills the open Block need) keeps its state and gets no short line",
             choGreen is { State: PickState.Need, Detail: null } && choGreen.Green);
