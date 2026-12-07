@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "rev": 2,
+  "rev": 3,
   "solves": {
     "v": 2,
     "from": "the owner's card rulings (2026-11-29) and relic rulings (2026-11-30); strong and costly are a draft from run data, not yet reviewed; attack is a draft from card numbers (non-basic attacks of 9 or more damage per energy), not yet reviewed, plus the owner's rulings (2026-12-02): Leading Strike (\"Great damage at 1 energy for 11 damage\", its 2 Shivs counted) and Predator (\"Why no predator here?\", 15 damage and draw 2 next turn); fetch is from the game code (2026-12-02): cards that move a card the player picks from the discard pile to the hand or onto the top of the draw pile (CardSelectCmd.FromCombatPile on PileType.Discard, then CardPileCmd.Add to Hand or Draw/Top: Cosmic Indifference, Dredge, Graveblast, Headbutt, Hologram, Neow's Fury, Wah-Ki); not random or move-all (The World, All for One), not from the draw pile (Ki Chant), not potions or relics; cleanse is from the game code (2026-12-02): cards that exhaust a card the player picks from the hand, draw pile or discard pile (CardSelectCmd.FromHand or FromCombatPile, then CardCmd.Exhaust on the pick: Brand, Burning Pact, Cleanse, Purity, Scavenge); singleStack is from the game code (2026-12-02): Power cards whose own power has PowerStackType.Single (Barricade, Beacon of Hope, Corruption, Fan of Knives, Hammer Time, Hellraiser, Master Planner, Seeking Edge, Tank, Well-Laid Plans), so a second copy adds nothing; every other Power card here applies a Counter power; left out: True Grit (exhausts a random hand card unless upgraded), The Hermit (a token that only exhausts a Curse it was discarded with); Rhythm Strike moved from damage to attack (owner, 2026-12-03: \"This is early damage, not damage scaling. You can only have 3 melodies total at a time\")",
@@ -922,6 +922,7 @@
     "VulnerableEnoughWithPayoff": 3,
     "PlanPayoffs": 2,
     "SlyFedSources": 3,
+    "SlyLeanSources": 2,
     "LateFloor": 25,
     "CopiesPlenty": 2,
     "RageCheapAttacks": 8,
