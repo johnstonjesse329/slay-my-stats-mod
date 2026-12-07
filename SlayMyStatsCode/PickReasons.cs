@@ -1215,7 +1215,9 @@ public static class PickReasons
         marked = Lift(marked);
         // A Shoot card sharing the deck's one Arrow is yellow over green and no mark (see <see cref="ShareArrowLine"/>);
         // too late, covered and a third copy stay as they are.
-        if (arrowShare != null && !manyCopies && (marked.Green || marked.State == PickState.Plain))
+        // It never replaces a card that fills an open all-enemy need.
+        if (arrowShare != null && !manyCopies && (marked.Green || marked.State == PickState.Plain) &&
+            !(marked.State == PickState.Need && needs.Contains(SolveLists.Multi)))
             return new(name, [], [], PickState.BarelyFed, arrowShare);
         // In act 3 a card nothing feeds is too late, not a maybe.
         // It still says why.
@@ -1305,7 +1307,8 @@ public static class PickReasons
         // A card that needs nothing itself and has a single owned card to pay it off is speculative, whatever need or
         // pairing would make it green.
         // The act 1 early damage need stands on its own: a single owned payoff doesn't make it speculative.
-        if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0) && !needs.Contains(SolveLists.Attack))
+        if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0) && !needs.Contains(SolveLists.Attack) &&
+            !needs.Contains(SolveLists.Multi))
             return new(name, [], [], PickState.BarelyUsed);
         if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
         if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < FedSources && feedsPayoffs < 1)
