@@ -334,11 +334,13 @@ public sealed class SolveLists
     {
         if (!costsX) return false;
         List<string> held = relics.ToList();
-        // Energy relics still count here: this is how much energy the deck makes, not a need a relic fills.
-        return !held.Contains(ChemicalX) && Held("energy", deck.ToList()) +
-            (_relics.TryGetValue("energy", out var list) ? held.Count(list.Contains) : 0) <
-            (XScaling.Contains(card) ? 1 : XEnergySources);
+        return !held.Contains(ChemicalX) && EnergySources(deck, held) < (XScaling.Contains(card) ? 1 : XEnergySources);
     }
+
+    /// <summary>The deck's energy sources: every deck card on the energy list (copies counted) plus every held relic on the
+    /// energy relic list. Energy relics still count here: this is how much energy the deck makes, not a need a relic fills.</summary>
+    public int EnergySources(IEnumerable<string> deck, IEnumerable<string> relics) =>
+        Held("energy", deck.ToList()) + (_relics.TryGetValue("energy", out var list) ? relics.Count(list.Contains) : 0);
 
     /// <summary>X-cost cards whose gain stays for the fight, so one energy card or relic is enough behind them
     /// (owner, 2026-12-01, Brace unmarked with Ki Whip in the deck: "Brace is a scaling option and I have some energy
@@ -856,6 +858,12 @@ public static class PickReasons
     public static bool ThinTarget(string id, bool curse) => curse || id.StartsWith("CARD.STRIKE_");
     /// <summary>Cards the owner called a gamble worth a look at any time. Only the ones named so far.</summary>
     public static HashSet<string> Gambles => Advice.Set("Gambles");
+    // Owner, 2026-12-06 (Mythic Form offered with one held): "Why not another mythic form here?"; "Mythic form is speculative at
+    // this point but we have an energy source and it's generally just really good if we can get it into play." A card on this
+    // list is exempt from the owned costly Power bar (<see cref="CardJudge.OwnedPowerNoSuggestCost"/>, the Rule D blank) for its
+    // second copy only, while the deck holds at least one energy source; it then shows as a soft 2-bar row with its own line.
+    public static IReadOnlySet<string> SecondCopyOk => Advice.Set("SecondCopyOk");
+
     /// <summary>Cards the owner called at least a yellow pick in any deck, each with its own line. Both lines
     /// approved by the owner, 2026-12-01 (owner, 2026-12-01: "Alchemize is always at least a yellow pick. Free potion is crazy
     /// good"; "dark shackles is an amazing "block card" where you can fully nullify huge multi-hit damage attacks.

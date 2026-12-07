@@ -1866,6 +1866,38 @@ public static class Advice
             PickReasons.ChemicalXFit(["Wah"], "Chemical X", true).SequenceEqual(["Chemical X", "Wah"]) &&
             PickReasons.Judge("Whirlwind", PickReasons.ChemicalXFit([], "Chemical X", true), [SolveLists.Multi], false, true, true, true, 2) is
                 { State: PickState.Need } need && need.Solves.Contains(SolveLists.Multi));
+        // Rule batch item 5 (owner, 2026-12-06, Mythic Form): "Why not another mythic form here?"; "Mythic form is speculative at this
+        // point but we have an energy source and it's generally just really good if we can get it into play."
+        CardCatalog mythCatalog = new(JsonNode.Parse("""
+            {"CARD.MYTHIC_FORM":{"type":"Power","rarity":"Rare","energy":3,"keywords":[],"vars":{}},
+             "CARD.DEMON_FORM":{"type":"Power","rarity":"Rare","energy":3,"keywords":[],"vars":{}},
+             "CARD.E1":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{"Energy":1}},
+             "CARD.FILL":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}}}
+            """)!.AsObject());
+        JsonObject mythTable = JsonNode.Parse("""{"basic":[],"synergy":{"cards":{"CARD.MYTHIC_FORM":[["creation","exhaust"],[]],"CARD.DEMON_FORM":[["power:Strength"],[]]},"relics":{}}}""")!.AsObject();
+        (CardReasons Row, bool Barred) MythOffer(string offered, int actNo, params string[] held)
+        {
+            List<SynergyItem> have = [.. held.Select(Sc), .. Enumerable.Range(0, 10).Select(_ => Sc("CARD.FILL"))];
+            CardReasons row = Judge(xLists, mythTable, mythCatalog, "REGENT", have, [(Sc(offered), 1)], actNo, 0, 20)[0];
+            IReadOnlyList<CardFacts> deckFacts = have.Select(h => mythCatalog.Facts(h)).ToList();
+            bool barred = CardJudge.Barred([mythCatalog.Facts(Sc(offered))], have.Select(h => h.Id), deckFacts, [row]).Count > 0;
+            return (row, barred);
+        }
+        var mythFirst = MythOffer("CARD.MYTHIC_FORM", 2, "CARD.E1");
+        var mythSecond = MythOffer("CARD.MYTHIC_FORM", 2, "CARD.MYTHIC_FORM", "CARD.E1");
+        var mythNoEnergy = MythOffer("CARD.MYTHIC_FORM", 2, "CARD.MYTHIC_FORM");
+        var mythThird = MythOffer("CARD.MYTHIC_FORM", 2, "CARD.MYTHIC_FORM", "CARD.MYTHIC_FORM", "CARD.E1");
+        var demonSecond = MythOffer("CARD.DEMON_FORM", 2, "CARD.DEMON_FORM", "CARD.E1");
+        Check("batch 5: a second Mythic Form with an energy source is a soft 2-bar row with its first-copy line and is not barred",
+            PickReasons.SecondCopyOk.SetEquals(["CARD.MYTHIC_FORM"]) &&
+            mythSecond.Row is { State: PickState.AlwaysGood, Lean: true, Detail: "great in any deck, costly" } && !mythSecond.Barred &&
+            mythFirst.Row is { State: PickState.AlwaysGood, Detail: "great in any deck, costly" } && !mythFirst.Row.Lean &&
+            PickReasons.Words([mythSecond.Row]) == "[gold]MYTHIC_FORM[/gold]: great in any deck, costly");
+        Check("batch 5: with no energy source the second copy keeps its row (not Lean) but stays barred; a third copy is unmarked and barred; another costly Power is still barred",
+            mythNoEnergy.Row is { State: PickState.AlwaysGood, Lean: false } && mythNoEnergy.Barred && mythThird.Row.State == PickState.Plain && mythThird.Barred &&
+            demonSecond.Row.State == PickState.Plain && demonSecond.Barred);
+        Check("batch 5: the exemption leaves the energy count to the rules: XStarved and the Mythic bar read one count (EnergySources)",
+            xLists.EnergySources(["CARD.E1", "CARD.E2", "CARD.FILL"], []) == 2 && xLists.EnergySources([], []) == 0);
         ok &= AdviceFileTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");

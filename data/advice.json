@@ -813,6 +813,9 @@
     "XScaling": [
       "CARD.BRACE"
     ],
+    "SecondCopyOk": [
+      "CARD.MYTHIC_FORM"
+    ],
     "XKeysAim": [
       "aim"
     ],
