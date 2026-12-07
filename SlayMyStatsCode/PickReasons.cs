@@ -915,18 +915,21 @@ public static class PickReasons
     public static HashSet<string> OrbSlots => Advice.Set("OrbSlots");
     public static string OrbSlotsLine => Advice.Line("OrbSlotsLine");
     public static int OrbSlotsCopies => Advice.Int("OrbSlotsCopies");
+    // A slot card counts from this many Orb
+    // cards, fewer than the Focus bar (FocusCommitted). Draft number.
+    public static int OrbSlotsOrbCards => Advice.Int("OrbSlotsOrbCards");
     // Draft line, after the approved "situational, you already have one".
     public static string OrbSlotsPlentyLine => Advice.Line("OrbSlotsPlentyLine");
 
     /// <summary>The line of a card that adds Orb slots when the deck holds enough Orb cards and fewer than
     /// <see cref="OrbSlotsCopies"/> copies of it; null otherwise.</summary>
     public static string? SlotWords(string id, int orbCards, int copies = 0) =>
-        OrbSlots.Contains(id) && orbCards >= SolveLists.FocusCommitted && copies < OrbSlotsCopies
+        OrbSlots.Contains(id) && orbCards >= OrbSlotsOrbCards && copies < OrbSlotsCopies
             ? string.Format(OrbSlotsLine, orbCards) : null;
 
     /// <summary>The yellow line of a further copy of such a card; null otherwise.</summary>
     public static string? SlotPlentyWords(string id, int orbCards, int copies) =>
-        OrbSlots.Contains(id) && orbCards >= SolveLists.FocusCommitted && copies >= OrbSlotsCopies
+        OrbSlots.Contains(id) && orbCards >= OrbSlotsOrbCards && copies >= OrbSlotsCopies
             ? string.Format(OrbSlotsPlentyLine, copies) : null;
 
     // Draft numbers and lines: from act 2 Uproar is yellow at most unless
