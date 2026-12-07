@@ -11,6 +11,13 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## v0.0.12-test.3 (2026-12-06)
+
+Advice rev 5.
+
+- Melody decks (2 or more Wah, Cho or Ki cards held): an offered Wah card is a soft pick, never too late, while fewer than 5 Wah cards are held; the same for a Cho card under 4 Cho cards. Not when the other side (Block for Wah, damage for Cho) is the deck's only open gap. A green it earns otherwise is kept.
+- A third Melody damage payoff (Violent Chord, Rhythm Strike, Melodic Shot, Coda, Steady Cadence) gets no mark and is a 2-bar pick at most, unless it fills an open all-enemy, Block or early damage need.
+
 ## v0.0.12-test.2 (2026-12-06)
 
 Advice rev 4.
