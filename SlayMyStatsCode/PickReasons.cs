@@ -1491,8 +1491,10 @@ public static class PickReasons
         bool wahShort = wahCap > 0 && Advice.Set("MelodyWah").Contains(id) && wah < wahCap && !(blockOpen && !damageOpen);
         bool choShort = choCap > 0 && Advice.Set("MelodyCho").Contains(id) && cho < choCap && !(damageOpen && !blockOpen);
         if (wahShort && choShort) choShort = blockOpen && !damageOpen;
-        return wahShort ? string.Format(Advice.Line("MelodyWahShortLine"), wah)
-            : choShort ? string.Format(Advice.Line("MelodyChoShortLine"), cho) : null;
+        // "no Wah cards", "only 1 Wah card", "only 3 Wah cards".
+        static string Short(string key, int n) =>
+            n <= 0 ? Advice.Line(key + "None") : n == 1 ? Advice.Line(key + "One") : string.Format(Advice.Line(key + "Line"), n);
+        return wahShort ? Short("MelodyWahShort", wah) : choShort ? Short("MelodyChoShort", cho) : null;
     }
 
     /// <summary>M3: the line of a Melody damage payoff offered to a deck that already holds "MelodyDamagePayoffCap" of them.</summary>
