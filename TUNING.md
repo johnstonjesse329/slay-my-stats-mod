@@ -11,6 +11,12 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## v0.0.12-test.1 (2026-12-06)
+
+Advice rev 3.
+
+- A Sly card with one discard source held reads as barely fed and is a 2-bar pick at most; it takes two sources to lean green or be a sure pick. No source held and Sly Powers are unchanged.
+
 ## v0.0.11 (2026-12-06)
 
 Advice rev 2. Scoring table: built 1796256000 (374 winning runs), bundled.
