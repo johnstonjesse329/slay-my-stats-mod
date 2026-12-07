@@ -11,6 +11,13 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## v0.0.12 (2026-12-06)
+
+Advice rev 7. Scoring table: prod's daily model at staging time, bundled.
+
+- Same suggestions as v0.0.12-test.5: everything in the test.1 to test.5 blocks below.
+- Workshop change note: General tuning.
+
 ## v0.0.12-test.5 (2026-12-06)
 
 Advice rev 7.
