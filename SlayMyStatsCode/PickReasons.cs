@@ -1300,7 +1300,10 @@ public static class PickReasons
         marked = Lift(marked);
         // A Shoot card sharing the deck's one Arrow is yellow over green and no mark (see <see cref="ShareArrowLine"/>);
         // too late, covered and a third copy stay as they are.
-        if (arrowShare != null && !manyCopies && (marked.Green || marked.State == PickState.Plain))
+        // It never replaces a card that fills an open all-enemy need (owner, 2026-12-06, Rain Shot with 3 shots held and no all-enemy
+        // card: the need green is what the card does on its own).
+        if (arrowShare != null && !manyCopies && (marked.Green || marked.State == PickState.Plain) &&
+            !(marked.State == PickState.Need && needs.Contains(SolveLists.Multi)))
             return new(name, [], [], PickState.BarelyFed, arrowShare);
         // In act 3 a card nothing feeds is too late, not a maybe (owner, 2026-12-01, Iteration yellow on floor 39:
         // "Nothing in your deck feeds it is a signal in act 3 we probably don't want it this late").
@@ -1402,7 +1405,10 @@ public static class PickReasons
         // pairing would make it green (owner, 2026-12-02: Calcify with Unleash the only Osty attack held).
         // The act 1 early damage need stands on its own: a single owned payoff doesn't make it speculative (owner,
         // 2026-12-02, Leading Strike: "Great damage at 1 energy for 11 damage", with Accuracy its one user).
-        if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0) && !needs.Contains(SolveLists.Attack))
+        // So does the all-enemy need (owner, 2026-12-06, Wah Sweep unmarked with no all-enemy card held: "why not AOE? ... it's
+        // synergy but it's also what the card does on its own for us too.").
+        if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0) && !needs.Contains(SolveLists.Attack) &&
+            !needs.Contains(SolveLists.Multi))
             return new(name, [], [], PickState.BarelyUsed);
         if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
         if ((needs.Count > 0 || with.Count > 0) && fed > 0 && fed < FedSources && feedsPayoffs < 1)

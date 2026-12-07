@@ -1742,6 +1742,20 @@ public static class Advice
             Kinds(PickState.BarelyFed, PickState.AlwaysGood, PickState.TooLate) == "BarelyFed,AlwaysGood,TooLate" &&
             PickReasons.Words(PickReasons.OneKind([Kind("A", PickState.Need), Kind("B", PickState.BarelyFed), Kind("C", PickState.PaysOff)])) ==
             PickReasons.Words([Kind("A", PickState.Need)]));
+        // Rule batch item 1 (owner, 2026-12-06): an all-enemy need beats "only 1 card uses it", and the shared-Arrow yellow.
+        Check("batch 1: an all-enemy need with exactly 1 user stays a need; a Block need or a pairing alone is still barely used",
+            PickReasons.Judge("Wah Sweep", ["Wah"], [SolveLists.Multi], false, true, false, true, 2, users: 1).State == PickState.Need &&
+            PickReasons.Judge("Calcify", ["Unleash"], ["block"], false, true, false, true, 2, users: 1).State == PickState.BarelyUsed &&
+            PickReasons.Judge("Calcify", ["Unleash"], [], false, true, false, true, 2, users: 1).State == PickState.BarelyUsed &&
+            PickReasons.Judge("Wah Sweep", ["Wah"], [SolveLists.Multi, "block"], false, true, false, true, 2, users: 1).State == PickState.Need);
+        Check("batch 1: the shared-Arrow yellow does not replace an all-enemy need green, but still replaces other greens",
+            PickReasons.Judge("Rain Shot", ["Quick Shot"], [SolveLists.Multi], false, true, false, true, 2, arrowShare: "shares").State == PickState.Need &&
+            PickReasons.Judge("Quick Shot", ["Archery"], ["block"], false, true, false, true, 2, arrowShare: "shares").State == PickState.BarelyFed &&
+            PickReasons.Judge("Quick Shot", ["Archery"], [], false, true, false, true, 2, arrowShare: "shares").State == PickState.BarelyFed);
+        CardReasons rainNeed = ArrowOffer(threeShots, "CARD.RAIN_SHOT", 2);
+        Check("batch 1: Rain Shot with 3 shots held, no Dislodge card and no all-enemy card shows the need green, not the shared-Arrow line",
+            rainNeed is { State: PickState.Need, Green: true } && rainNeed.Solves.Contains(SolveLists.Multi) &&
+            ArrowOffer(threeShots, "CARD.TRICK_SHOT", 2).State != PickState.Need);
         ok &= AdviceFileTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
