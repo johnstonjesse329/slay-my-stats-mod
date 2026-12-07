@@ -11,6 +11,12 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## v0.0.13-test.1 (2026-12-06)
+
+Advice rev 8.
+
+- Grand Finale is never suggested (owner: too difficult to play); it had been marked as an all-enemy need filler.
+
 ## v0.0.12 (2026-12-06)
 
 Advice rev 7. Scoring table: prod's daily model at staging time, bundled.
