@@ -112,7 +112,7 @@ public static class CardJudge
             // Pillage keeps its yellow cap, over the energy and draw green.
             if (PickReasons.SituationalLines.ContainsKey(card.Id)) continue;
             // A capped Arrow card keeps its cap line and its 2-bar ceiling.
-            if (judged[i] is { Lean: true, State: PickState.Plain }) continue;
+            if (judged[i] is { Lean: true, State: PickState.Plain } or { Keeps: true }) continue;
             // A card-specific warning (Thrash eating scaling Attacks, Rupture copies, Rage short of cheap Attacks) says more
             // than the solved line, so it stays (owner, 2026-12-02).
             if (KeepsOwnWarning(judged[i].Detail) || PickReasons.CostlyCardWords(card.Id, CostlyCards(run.Deck)) != null) continue;
@@ -153,15 +153,20 @@ public static class CardJudge
         public bool Both => Block && Damage;
     }
 
+    /// <summary>The deck's Block deficit is open: too few Block cards, a weak recent Block reading, or the "block" need still
+    /// live. Shared by <see cref="Solved"/> and the Melody gate (<see cref="PickReasons.MelodyShortWords"/>).</summary>
+    private static bool BlockOpen(RunFacts run, SolveLists? solves) =>
+        SolveLists.NeedsMoreBlock(true, run.Deck.Count(c => SolveLists.CountsAsBlock(c.GainsBlock, c.Has("Exhaust")))) ||
+        SolveLists.WeakBlock(run.Recent) ||
+        (solves?.BlockGapOpen(run.Act, run.Deck.Select(c => c.Id).ToList()) ?? false);
+
     public static SolvedState Solved(RunFacts run)
     {
         JsonObject? table = run.Table;
         SolveLists? solves = run.Lists;
         IReadOnlyList<CardFacts> cards = run.Deck;
         if (table == null || solves == null) return new(false, false);
-        int blockCards = cards.Count(c => SolveLists.CountsAsBlock(c.GainsBlock, c.Has("Exhaust")));
-        bool blockOpen = SolveLists.NeedsMoreBlock(true, blockCards) ||
-            SolveLists.WeakBlock(run.Recent) || solves.BlockGapOpen(run.Act, cards.Select(c => c.Id).ToList());
+        bool blockOpen = BlockOpen(run, solves);
         bool block = cards.Any(c => c.Id == PickReasons.Barricade) && !blockOpen;
         return new(block, solves.DamageSolved(cards.Select(c => c.Id).ToList(), run.Act));
     }
@@ -272,6 +277,9 @@ public static class CardJudge
         bool arrowHelp = table != null && Synergy.Makers(table, [.. owned, .. run.Relics], PickReasons.ArrowHelpKeys).Count > 0;
         bool deckMultiHit = cards.Any(c => PickReasons.MultiHit(c.Is("Attack"), c.CostsX, c.Vars.GetValueOrDefault("HitCount"),
             PickReasons.GrowsPerHpLoss(c.Is("Attack"), c.HasVar("CalculatedHits"), c.HasVar("Repeat"))));
+        // The deck's open deficits, for the Melody nudges: Block, and damage (not solved, all-enemy cards included).
+        bool deckBlockOpen = BlockOpen(run, solves);
+        bool deckDamageOpen = solves == null || !solves.DamageSolved(deck, act);
         return offered.Select(card =>
         {
             string id = card.Id;
@@ -453,13 +461,22 @@ public static class CardJudge
             // an Arrow card the deck holds enough of gets an unmarked row with the cap line, and the model may only suggest it
             // at 2 bars. Exempt, judged as before: a card that fills an open all-enemy, Block or early damage need, and a
             // card that pays off Melody with 2 or more Melody makers held (Melodic Shot in a melody deck).
-            if (PickReasons.ArrowCapWords(id, deck) is { } capLine &&
-                !needs.Any(n => n == SolveLists.Multi || n == SolveLists.Attack || n == "block" || SolveLists.BlockNeed(n)) &&
-                !(table != null && Synergy.ItemNeeds(table, item, PickReasons.MelodyKey) &&
-                  Synergy.MakerCount(table, item, owned, PickReasons.MelodyKey) >= PickReasons.MelodyMakersForShot))
+            bool fillsNeed = needs.Any(n => n == SolveLists.Multi || n == SolveLists.Attack || n == "block" || SolveLists.BlockNeed(n));
+            bool melodicExempt = table != null && Synergy.ItemNeeds(table, item, PickReasons.MelodyKey) &&
+                Synergy.MakerCount(table, item, owned, PickReasons.MelodyKey) >= PickReasons.MelodyMakersForShot;
+            // Melody damage payoffs (owner, 2026-12-06, melody rules; draft): a third payoff the deck holds two of is capped the
+            // same way, under the same exemptions. Melodic Shot is exempt from the arrow cap only, never from this one.
+            if (!fillsNeed &&
+                ((!melodicExempt ? PickReasons.ArrowCapWords(id, deck) : null) ?? PickReasons.MelodyPayoffCapWords(id, deck)) is { } capLine)
                 return new CardReasons(card.Name, [], [], PickState.Plain, capLine) { Lean = true };
             // Marked as the one the model may only suggest at 2 bars (PickMarks.Compose).
-            return leanLine != null && judged.State == PickState.BarelyFed && judged.Detail == leanLine ? judged with { Lean = true } : judged;
+            if (leanLine != null && judged.State == PickState.BarelyFed && judged.Detail == leanLine) return judged with { Lean = true };
+            // Melody nudges, after the caps (M1, M2; draft): a Wah or Cho card offered to a Melody deck short of that side is never
+            // too late, and one the rules left unmarked or too late turns yellow with the short line. Any green keeps its state.
+            if (judged.State is PickState.Plain or PickState.TooLate &&
+                PickReasons.MelodyShortWords(id, deck, deckBlockOpen, deckDamageOpen) is { } shortLine)
+                return new CardReasons(card.Name, [], [], PickState.SoftNeed, shortLine) { Keeps = true };
+            return judged;
         }).ToList();
     }
 }

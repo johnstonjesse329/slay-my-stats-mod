@@ -558,6 +558,55 @@ public static class Advice
             PickReasons.ArrowCapWords("CARD.NAIL", [.. threeShots, "CARD.WREST", "CARD.UPROOT", "CARD.ARCHERY", "CARD.NOCK"]) != null &&
             PickReasons.ArrowCapWords("CARD.BARRICADE", [.. threeShots, "CARD.WREST", "CARD.UPROOT", "CARD.ARCHERY", "CARD.NOCK"]) == null &&
             PickReasons.ArrowCapWords("CARD.BOW_SMACK", ["CARD.NAIL", "CARD.BOW_SMACK"]) == "2 cards that need an Impaled enemy in your deck already");
+        // Melody rules (owner, 2026-12-06: "We need to fill in some melody rules... Make sure we have some guidance on how to block
+        // and do damage with them based on good runs"). Numbers and lines are drafts from one cut of run data: Cho cards are the
+        // block, the Wah count drives damage, a third damage payoff hurts.
+        string[] melodyIds = ["WAH_BLAST", "WAH_TOUCH", "WAH_SWEEP", "WAH_HAMMER", "WAH_SYMPHONY", "WAH_CHO", "CHO_BARBS", "CHO_FIRM", "CHO_LIMBS", "CHO_READY",
+            "KI_CHANT", "VIOLENT_CHORD", "RHYTHM_STRIKE", "CODA", "MELODIC_SHOT"];
+        string[] fillerIds = ["GROW", "AOE1", "AOE2", "ATK1", "ATK2", "ATK3", "BLK1", "BLK2", "BLK3", "BLK4", "BLK5", "BLK6"];
+        string melodyCatalogText = "{" + string.Join(",", melodyIds.Concat(fillerIds).Select(i =>
+            $"\"CARD.{i}\":{{\"type\":\"{(i.StartsWith("BLK") || i.StartsWith("CHO") || i == "WAH_TOUCH" ? "Skill" : "Attack")}\",\"rarity\":\"Common\",\"energy\":1,\"keywords\":[],\"vars\":{{{(i.StartsWith("BLK") || (i.StartsWith("CHO") && i != "CHO_READY") ? "\"Block\":5" : "\"Damage\":6")}}}}}")) + "}";
+        CardCatalog melodyCatalog = new(JsonNode.Parse(melodyCatalogText)!.AsObject());
+        JsonObject melodyTable = JsonNode.Parse("{\"basic\":[],\"synergy\":{\"cards\":{},\"relics\":{}}}")!.AsObject();
+        SolveLists melodyLists = SolveLists.Parse(Encoding.UTF8.GetBytes(
+            "{\"v\":2,\"damage\":[\"CARD.GROW\"],\"block\":[\"CARD.BLK1\",\"CARD.BLK2\",\"CARD.BLK3\",\"CARD.BLK4\",\"CARD.BLK5\",\"CARD.BLK6\"],\"energy\":[],\"draw\":[],\"stars\":[]," +
+            "\"multi\":[\"CARD.AOE1\",\"CARD.AOE2\",\"CARD.VIOLENT_CHORD\"],\"attack\":[\"CARD.ATK1\",\"CARD.ATK2\",\"CARD.ATK3\"],\"relics\":{\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[]},\"strong\":[],\"costly\":[]}"))!;
+        CardReasons MelodyOffer(string[] deck, string offered, int actNo = 3) =>
+            Judge(melodyLists, melodyTable, melodyCatalog, "FOOL", deck.Select(d => Sc("CARD." + d)).ToList(), [(Sc("CARD." + offered), 1)], actNo, 0, 20)[0];
+        string[] damageSolved = ["GROW", "AOE1", "AOE2", "ATK1", "ATK2", "ATK3"];
+        CardReasons wah3 = MelodyOffer(["WAH_TOUCH", "WAH_SWEEP", "WAH_HAMMER", "KI_CHANT"], "WAH_BLAST");
+        Check("melody: a Melody deck with 3 Wah held gets an offered Wah card as a soft state with the short line, never too late",
+            wah3 is { State: PickState.SoftNeed, Detail: "only 3 Wah cards in your deck for damage" } && PickReasons.Words([wah3]).Contains("only 3 Wah cards"));
+        CardReasons wah5 = MelodyOffer(["WAH_TOUCH", "WAH_SWEEP", "WAH_HAMMER", "WAH_SYMPHONY", "WAH_TOUCH"], "WAH_BLAST");
+        Check("melody: with 5 Wah held the card is judged as before", wah5.State != PickState.SoftNeed && wah5.Detail == null);
+        CardReasons notMelody = MelodyOffer(["WAH_TOUCH", "ATK1"], "WAH_BLAST");
+        Check("melody: not a Melody deck (1 Melody card), the card is judged as before", notMelody.State != PickState.SoftNeed && notMelody.Detail == null);
+        CardReasons wahGated = MelodyOffer([.. damageSolved, "WAH_TOUCH", "WAH_SWEEP", "KI_CHANT"], "WAH_BLAST");
+        Check("melody: gate, Block open and damage solved, the Wah nudge is not applied", wahGated.State != PickState.SoftNeed);
+        // A Cho card gains Block, so it fills any open Block need and earns green there: the Cho nudge is checked on the rule itself.
+        string[] choDeck3 = ["CARD.CHO_FIRM", "CARD.CHO_LIMBS", "CARD.CHO_FIRM", "CARD.KI_CHANT"];
+        Check("melody: 3 Cho held gives the Cho short line, 4 held none, and the mirrored gate (damage open, Block not) stops it",
+            PickReasons.MelodyShortWords("CARD.CHO_BARBS", choDeck3, true, true) == "only 3 Cho cards in your deck for Block" &&
+            PickReasons.MelodyShortWords("CARD.CHO_BARBS", [.. choDeck3, "CARD.CHO_READY"], true, true) == null &&
+            PickReasons.MelodyShortWords("CARD.CHO_BARBS", choDeck3, false, true) == null &&
+            PickReasons.MelodyShortWords("CARD.CHO_BARBS", choDeck3, false, false) != null);
+        Check("melody: the Wah gate on the rule itself, Block open and damage solved stops it; a card on both sides takes the short, ungated side",
+            PickReasons.MelodyShortWords("CARD.WAH_BLAST", ["CARD.WAH_TOUCH", "CARD.WAH_SWEEP", "CARD.KI_CHANT"], true, false) == null &&
+            PickReasons.MelodyShortWords("CARD.WAH_BLAST", ["CARD.WAH_TOUCH", "CARD.WAH_SWEEP", "CARD.KI_CHANT"], true, true) != null &&
+            PickReasons.MelodyShortWords("CARD.WAH_CHO", ["CARD.WAH_TOUCH", "CARD.CHO_FIRM", "CARD.KI_CHANT"], true, true)!.Contains("Wah") &&
+            PickReasons.MelodyShortWords("CARD.WAH_CHO", [.. choDeck3, "CARD.WAH_TOUCH", "CARD.WAH_SWEEP", "CARD.WAH_HAMMER", "CARD.WAH_BLAST", "CARD.WAH_SYMPHONY"], true, true)!.Contains("Cho"));
+        CardReasons choGreen = MelodyOffer(["CHO_FIRM", "CHO_LIMBS", "CHO_FIRM", "KI_CHANT"], "CHO_BARBS");
+        Check("melody: a Cho card that already earns green (fills the open Block need) keeps its state and gets no short line",
+            choGreen is { State: PickState.Need, Detail: null } && choGreen.Green);
+        CardReasons payoff3 = MelodyOffer(["RHYTHM_STRIKE", "CODA"], "MELODIC_SHOT");
+        CardReasons payoff2 = MelodyOffer(["RHYTHM_STRIKE", "WAH_TOUCH"], "CODA");
+        CardReasons payoffAoe = MelodyOffer(["RHYTHM_STRIKE", "CODA"], "VIOLENT_CHORD");
+        Check("melody: 2 damage payoffs held cap a third with the payoff line and Lean; 1 held is as before; an all-enemy fill is exempt",
+            payoff3 is { State: PickState.Plain, Lean: true, Detail: "2 Melody damage payoffs in your deck already" } &&
+            payoff2 is { Lean: false } && payoffAoe is { Lean: false });
+        Check("melody: Melodic Shot capped by the payoff cap even with 2 Melody makers (the arrow exemption does not lift it)",
+            PickReasons.MelodyPayoffCapWords("CARD.MELODIC_SHOT", ["CARD.CODA", "CARD.RHYTHM_STRIKE"]) != null &&
+            PickReasons.MelodyPayoffCapWords("CARD.WAH_BLAST", ["CARD.CODA", "CARD.RHYTHM_STRIKE"]) == null);
         Check("shivs: only Accuracy pays out for a Shiv maker, Knife Trap and Fan of Knives aside",
             PickReasons.ShivPayoffs([new("CARD.KNIFE_TRAP", "Knife Trap"), new("CARD.FAN_OF_KNIVES", "Fan of Knives")]).Count == 0 &&
             PickReasons.ShivPayoffs([new("CARD.ACCURACY", "Accuracy", Upgraded: true)]).Count == 1 &&

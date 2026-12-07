@@ -565,6 +565,9 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
     /// (<see cref="PickReasons.ArrowCapWords"/>, a Plain row with its cap line as the Detail).</summary>
     public bool Lean { get; init; }
 
+    /// <summary>A rule's own line that the solved-deck line never replaces (<see cref="PickReasons.MelodyShortWords"/>).</summary>
+    public bool Keeps { get; init; }
+
     public int Count => With.Count + Solves.Count;
 
     public bool Green => State is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data;
@@ -1461,6 +1464,48 @@ public static class PickReasons
         return listed && totalCap > 0 && total >= totalCap ? string.Format(Advice.Line("ArrowTotalLine"), total) : null;
     }
 
+    // Melody rules (owner, 2026-12-06: "We need to fill in some melody rules... Make sure we have some guidance on how to block
+    // and do damage with them based on good runs"). The numbers, sets and lines are drafts for the owner to approve, from one
+    // cut of run data: Cho cards are the block, the Wah count drives damage, a third damage payoff hurts. A missing or
+    // non-positive number turns that rule off. Copies count, upgrades are the same card; the offered card is not in the deck.
+    private static readonly string[] MelodySides = ["MelodyWah", "MelodyCho", "MelodyKi"];
+
+    /// <summary>The deck holds <see cref="Advice"/> "MelodyDeckCards" or more Melody cards (a card in two sets counts once).</summary>
+    public static bool MelodyDeck(IReadOnlyList<string> deck)
+    {
+        int need = Advice.Int("MelodyDeckCards");
+        if (need <= 0) return false;
+        HashSet<string> all = MelodySides.SelectMany(k => Advice.Set(k)).ToHashSet();
+        return deck.Count(all.Contains) >= need;
+    }
+
+    /// <summary>M1/M2: the line of a Wah or Cho card offered to a Melody deck short of that side; null when none applies.
+    /// <paramref name="blockOpen"/> and <paramref name="damageOpen"/> are the deck's open deficits: a Wah card is not nudged
+    /// when only Block is open, a Cho card not when only damage is. A card on both sides takes whichever side is short and
+    /// not gated; if both, the side matching the open deficit, else Wah.</summary>
+    public static string? MelodyShortWords(string id, IReadOnlyList<string> deck, bool blockOpen, bool damageOpen)
+    {
+        if (!MelodyDeck(deck)) return null;
+        int wahCap = Advice.Int("MelodyWahShort"), choCap = Advice.Int("MelodyChoShort");
+        int wah = deck.Count(Advice.Set("MelodyWah").Contains), cho = deck.Count(Advice.Set("MelodyCho").Contains);
+        bool wahShort = wahCap > 0 && Advice.Set("MelodyWah").Contains(id) && wah < wahCap && !(blockOpen && !damageOpen);
+        bool choShort = choCap > 0 && Advice.Set("MelodyCho").Contains(id) && cho < choCap && !(damageOpen && !blockOpen);
+        if (wahShort && choShort) choShort = blockOpen && !damageOpen;
+        // "no Wah cards", "only 1 Wah card", "only 3 Wah cards".
+        static string Short(string key, int n) =>
+            n <= 0 ? Advice.Line(key + "None") : n == 1 ? Advice.Line(key + "One") : string.Format(Advice.Line(key + "Line"), n);
+        return wahShort ? Short("MelodyWahShort", wah) : choShort ? Short("MelodyChoShort", cho) : null;
+    }
+
+    /// <summary>M3: the line of a Melody damage payoff offered to a deck that already holds "MelodyDamagePayoffCap" of them.</summary>
+    public static string? MelodyPayoffCapWords(string id, IReadOnlyList<string> deck)
+    {
+        int cap = Advice.Int("MelodyDamagePayoffCap");
+        HashSet<string> members = Advice.Set("MelodyDamagePayoffs");
+        int held = deck.Count(members.Contains);
+        return cap > 0 && members.Contains(id) && held >= cap ? string.Format(Advice.Line("MelodyDamagePayoffLine"), held) : null;
+    }
+
     // Draft number, for the owner to approve (owner, 2026-12-01: "another abrasive is good since I have lots of draw
     // and discard for sly (effectively free power)"): "lots" is this many deck cards that discard.
     public static int SlyFedSources => Advice.Int("SlyFedSources");
@@ -1737,7 +1782,7 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.OtherScaling).Select(c => Line(c.Name, OtherScalingLine)))
             .Concat(cards.Where(c => c.State == PickState.StacksPower).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.NoTarget).Select(c => Line(c.Name, NoTargetLine)))
-            .Concat(cards.Where(c => c.State == PickState.SoftNeed).Select(c => Line(c.Name, SoftLine)))
+            .Concat(cards.Where(c => c.State == PickState.SoftNeed).Select(c => Line(c.Name, c.Detail ?? SoftLine)))
             .Concat(cards.Where(c => c.State == PickState.FewSummons).Select(c => Line(c.Name, FewSummonsLine)))
             .Concat(cards.Where(c => c.State == PickState.SummonEnergy).Select(c => Line(c.Name, c.Detail ?? SummonEnergyLine)))
             .Concat(cards.Where(c => c.State == PickState.AttackCheap).Select(c => Line(c.Name, AttackCheapLine)))
