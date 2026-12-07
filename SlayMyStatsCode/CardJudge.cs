@@ -111,6 +111,8 @@ public static class CardJudge
             CardFacts card = offered[i];
             // Pillage keeps its yellow cap, over the energy and draw green.
             if (PickReasons.SituationalLines.ContainsKey(card.Id)) continue;
+            // A capped Arrow card keeps its cap line and its 2-bar ceiling.
+            if (judged[i] is { Lean: true, State: PickState.Plain }) continue;
             // A card-specific warning (Thrash eating scaling Attacks, Rupture copies, Rage short of cheap Attacks) says more
             // than the solved line, so it stays (owner, 2026-12-02).
             if (KeepsOwnWarning(judged[i].Detail) || PickReasons.CostlyCardWords(card.Id, CostlyCards(run.Deck)) != null) continue;
@@ -446,6 +448,16 @@ public static class CardJudge
                 fewCostlyCards: PickReasons.CostlyCardWords(id, costlyCards),
                 arrowShare: PickReasons.ShareArrowWords(table != null && Synergy.Makers(table, [item], shootKeys).Count > 0,
                     otherShots, arrowHelp, deckMultiHit))))), strikes, curses, costly, cards.Count);
+            // Arrow caps (owner, 2026-12-06: "You CAN take arrow things and when you do you want to rotate them frequently, not
+            // have a ton of it. You can't mitigate damage with them so they don't stand on their own like melodies do."):
+            // an Arrow card the deck holds enough of gets an unmarked row with the cap line, and the model may only suggest it
+            // at 2 bars. Exempt, judged as before: a card that fills an open all-enemy, Block or early damage need, and a
+            // card that pays off Melody with 2 or more Melody makers held (Melodic Shot in a melody deck).
+            if (PickReasons.ArrowCapWords(id, deck) is { } capLine &&
+                !needs.Any(n => n == SolveLists.Multi || n == SolveLists.Attack || n == "block" || SolveLists.BlockNeed(n)) &&
+                !(table != null && Synergy.ItemNeeds(table, item, PickReasons.MelodyKey) &&
+                  Synergy.MakerCount(table, item, owned, PickReasons.MelodyKey) >= PickReasons.MelodyMakersForShot))
+                return new CardReasons(card.Name, [], [], PickState.Plain, capLine) { Lean = true };
             // Marked as the one the model may only suggest at 2 bars (PickMarks.Compose).
             return leanLine != null && judged.State == PickState.BarelyFed && judged.Detail == leanLine ? judged with { Lean = true } : judged;
         }).ToList();

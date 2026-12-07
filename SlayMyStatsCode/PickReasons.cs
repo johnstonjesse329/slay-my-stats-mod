@@ -560,8 +560,9 @@ public enum PickState
 public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadOnlyList<string> Solves,
     PickState State = PickState.Plain, string? Detail = null)
 {
-    /// <summary>A Sly card in a deck with too few discard sources (<see cref="PickReasons.SlyLeanWords"/>): the pick model
-    /// may suggest it at 2 bars, never 3, and it is not barred.</summary>
+    /// <summary>The pick model may suggest this card at 2 bars, never 3, and it is not barred. Set for a Sly card in a deck
+    /// with too few discard sources (<see cref="PickReasons.SlyLeanWords"/>) and for a capped Arrow card
+    /// (<see cref="PickReasons.ArrowCapWords"/>, a Plain row with its cap line as the Detail).</summary>
     public bool Lean { get; init; }
 
     public int Count => With.Count + Solves.Count;
@@ -1424,6 +1425,38 @@ public static class PickReasons
     public static string? SlyLeanWords(int makers) =>
         makers <= 0 || makers >= SlyLeanSources ? null : makers == 1 ? DiscardOne : string.Format(DiscardLine, makers);
 
+    // Arrow caps (owner, 2026-12-06): "You CAN take arrow things and when you do you want to rotate them frequently, not have a
+    // ton of it. You can't mitigate damage with them so they don't stand on their own like melodies do." Draft numbers, lists
+    // and lines, for the owner to approve: once the deck holds this many of a kind, or this many Arrow cards in all, another
+    // one gets no mark, says so, and the pick model may only suggest it at 2 bars. A missing or non-positive number turns that
+    // cap off. Fills of an open all-enemy, Block or early damage need, and Melodic Shot in a deck with 2 Melody makers, are
+    // exempt (CardJudge).
+    public const string MelodyKey = "melodies";
+    public static int MelodyMakersForShot => 2;
+
+    private static readonly string[] ArrowKinds = ["Shots", "Dislodge", "Aim", "Impaled"];
+
+    /// <summary>The line of an Arrow card the deck already holds enough of; null when it is not an Arrow card or no cap is
+    /// reached. A kind's own line wins over the total's. Copies count, upgrades are the same card; the offered card is not
+    /// in <paramref name="deck"/>.</summary>
+    public static string? ArrowCapWords(string id, IReadOnlyList<string> deck)
+    {
+        int total = 0;
+        string? kindLine = null;
+        foreach (string kind in ArrowKinds)
+        {
+            HashSet<string> members = Advice.Set("Arrow" + kind);
+            int held = deck.Count(members.Contains);
+            total += held;
+            int cap = Advice.Int("Arrow" + kind + "Cap");
+            if (members.Contains(id) && cap > 0 && held >= cap) kindLine = string.Format(Advice.Line("Arrow" + kind + "Line"), held);
+        }
+        if (kindLine != null) return kindLine;
+        int totalCap = Advice.Int("ArrowTotalCap");
+        bool listed = ArrowKinds.Any(k => Advice.Set("Arrow" + k).Contains(id));
+        return listed && totalCap > 0 && total >= totalCap ? string.Format(Advice.Line("ArrowTotalLine"), total) : null;
+    }
+
     // Draft number, for the owner to approve (owner, 2026-12-01: "another abrasive is good since I have lots of draw
     // and discard for sly (effectively free power)"): "lots" is this many deck cards that discard.
     public static int SlyFedSources => Advice.Int("SlyFedSources");
@@ -1712,6 +1745,8 @@ public static class PickReasons
             .Concat(cards.Where(c => c.State == PickState.Thin).Select(c => Line(c.Name, c.Detail ?? "")))
             .Concat(cards.Where(c => c.State == PickState.TooLate).Select(c => Line(c.Name, c.Detail ?? TooLateLine)))
             .Concat(cards.Where(c => c.State == PickState.FewCostly).Select(c => Line(c.Name, c.Detail ?? FewCostlyLine)))
+            // An unmarked row that still has a line to say: a capped Arrow card (ArrowCapWords).
+            .Concat(cards.Where(c => c.State == PickState.Plain && c.Lean && c.Detail != null).Select(c => Line(c.Name, c.Detail!)))
             .ToList();
         // Block the deck has enough of is said under whatever else there is to say, "nothing" included.
         List<string> block = cards.Where(c => c.State == PickState.EnoughBlock).Select(c => Line(c.Name, c.Detail ?? "")).ToList();

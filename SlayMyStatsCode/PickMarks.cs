@@ -81,7 +81,7 @@ public static class PickMarks
             double bestTake = best < 0 ? 0 : call.Take[best];
             double margin = model.SkipMargin;
             if (lean && model.GateOn(character, skip: false))
-                // A Sly card the deck barely discards for (owner, 2026-12-06): the model's sure pick shows at 2 bars, its row as the rules gave it.
+                // A Sly card the deck barely discards for, or a capped Arrow card (owner, 2026-12-06): the model's sure pick shows at 2 bars, its row as the rules gave it.
                 suggestion = new(sure, 2, bestTake, call.Take, call.Skip, model.Built, margin, model.Likely);
             else if (sure >= 0 && model.GateOn(character, skip: false))
                 suggestion = new(sure, 3, bestTake, call.Take, call.Skip, model.Built, margin, model.Likely);
