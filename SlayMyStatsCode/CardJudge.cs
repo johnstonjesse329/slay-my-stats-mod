@@ -462,7 +462,8 @@ public static class CardJudge
                 chorusShort: chorusShort,
                 fewCostlyCards: PickReasons.CostlyCardWords(id, costlyCards),
                 arrowShare: PickReasons.ShareArrowWords(table != null && Synergy.Makers(table, [item], shootKeys).Count > 0,
-                    otherShots, arrowHelp, deckMultiHit), power: card.Is("Power"))))), strikes, curses, costly, cards.Count);
+                    otherShots, arrowHelp, deckMultiHit), power: card.Is("Power"),
+                secondCopyOk: act > PickReasons.SecondCopyWarnUntilAct && deck.Count(c => c == id) == 1)))), strikes, curses, costly, cards.Count);
             // Arrow caps:
             // an Arrow card the deck holds enough of gets an unmarked row with the cap line, and the model may only suggest it
             // at 2 bars. Exempt, judged as before: a card that fills an open all-enemy, Block or early damage need, and a
