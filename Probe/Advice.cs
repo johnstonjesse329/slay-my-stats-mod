@@ -1778,6 +1778,71 @@ public static class Advice
         Check("batch 2: a Power with 2 makers passes up to 29 cards; at 30 it needs 3, and says 'only 2 of your 30 cards feed it'",
             Feed1(true, 29, 2).Green && Feed1(true, 30, 2) is { State: PickState.BarelyFed, Detail: "only 2 of your 30 cards feed it" } &&
             Feed1(true, 30, 3).Green && Feed1(true, 30, 1).Detail == null);
+        // Rule batch item 3 (owner, 2026-12-06): an X-cost card that scales with a stat is judged by the stat's makers as well as energy.
+        JsonObject xTable = JsonNode.Parse("""
+            {"basic":[],
+             "synergy":{"cards":{"CARD.WHIRLWIND":[["attacks"],["power:Strength","power:Vigor"]],
+                          "CARD.REPEAT_SHOT":[["attacks","shots"],["aim","power:Strength"]],
+                          "CARD.TEMPEST":[["lightning","orb count"],["lightning focus","lightning slots"]],
+                          "CARD.CASCADE":[[],["top of Draw Pile"]],
+                          "CARD.INFLAME":[["power:Strength"],[]],"CARD.RUPTURE":[["power:Strength"],[]],
+                          "CARD.SETUP_STRIKE":[["power:Strength"],[]],
+                          "CARD.DEFRAGMENT":[["lightning focus","dark focus"],[]],
+                          "CARD.ARCHERY":[["aim"],[]]},
+                        "relics":{"RELIC.SONG_BOW":[["aim"],[]]}}}
+            """)!.AsObject();
+        CardCatalog xCatalog = new(JsonNode.Parse("""
+            {"CARD.WHIRLWIND":{"type":"Attack","rarity":"Uncommon","energy":0,"costsX":true,"keywords":[],"vars":{"Damage":5}},
+             "CARD.REPEAT_SHOT":{"type":"Attack","rarity":"Uncommon","energy":0,"costsX":true,"keywords":[],"vars":{"Damage":5}},
+             "CARD.TEMPEST":{"type":"Skill","rarity":"Uncommon","energy":0,"costsX":true,"keywords":[],"vars":{}},
+             "CARD.CASCADE":{"type":"Skill","rarity":"Rare","energy":0,"costsX":true,"keywords":[],"vars":{}},
+             "CARD.INFLAME":{"type":"Power","rarity":"Uncommon","energy":1,"keywords":[],"vars":{}},
+             "CARD.RUPTURE":{"type":"Power","rarity":"Uncommon","energy":1,"keywords":[],"vars":{}},
+             "CARD.SETUP_STRIKE":{"type":"Attack","rarity":"Common","energy":1,"keywords":[],"vars":{"Damage":5}},
+             "CARD.DEFRAGMENT":{"type":"Power","rarity":"Uncommon","energy":1,"keywords":[],"vars":{}},
+             "CARD.ARCHERY":{"type":"Power","rarity":"Common","energy":1,"keywords":[],"vars":{}},
+             "CARD.E1":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{"Energy":1}},
+             "CARD.E2":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{"Energy":1}},
+             "CARD.E3":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{"Energy":1}},
+             "CARD.FILL":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}}}
+            """)!.AsObject());
+        SolveLists xLists = SolveLists.Parse(Encoding.UTF8.GetBytes(
+            "{\"v\":2,\"damage\":[],\"block\":[],\"energy\":[\"CARD.E1\",\"CARD.E2\",\"CARD.E3\"],\"draw\":[],\"stars\":[],\"multi\":[],\"relics\":{\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[]},\"strong\":[],\"costly\":[]}"))!;
+        CardReasons XOffer(string offered, int deckSize, params string[] held) => XOfferAct(1, offered, deckSize, held);
+        CardReasons XOfferAct(int actNo, string offered, int deckSize, params string[] held)
+        {
+            List<SynergyItem> have = [.. held.Select(h => h.StartsWith("RELIC.") ? new SynergyItem(h, h[6..], Relic: true) : Sc(h)), .. Enumerable.Range(0, Math.Max(0, deckSize - held.Count(h => !h.StartsWith("RELIC.")))).Select(_ => Sc("CARD.FILL"))];
+            return Judge(xLists, xTable, xCatalog, "IRONCLAD", have, [(Sc(offered), 1)], actNo, 0, 5)[0];
+        }
+        // Rank of a result: unmarked 0, soft yellow 1, green 2 (never lower with another stat maker).
+        int XRank(CardReasons r) => r.Green ? 2 : r.State == PickState.BarelyFed ? 1 : 0;
+        Check("batch 3: Whirlwind with no energy source and no Strength maker is unmarked in a small deck; one Strength maker makes it green (stat path)",
+            XOffer("CARD.WHIRLWIND", 12).State == PickState.Plain && XOffer("CARD.WHIRLWIND", 12, "CARD.INFLAME") is { Green: true } &&
+            XOffer("CARD.WHIRLWIND", 19, "CARD.INFLAME").Green);
+        CardReasons ww20none = XOffer("CARD.WHIRLWIND", 20), ww20one = XOffer("CARD.WHIRLWIND", 20, "CARD.INFLAME"),
+            ww20two = XOffer("CARD.WHIRLWIND", 20, "CARD.INFLAME", "CARD.RUPTURE");
+        Check("batch 3: at 20 cards 2 makers are needed: 0 is unmarked, 1 is a soft 2-bar row with the 'only 1 of your 20 cards' line, 2 is green; never worse with one more",
+            ww20none.State == PickState.Plain && ww20one is { State: PickState.BarelyFed, Lean: true, Detail: "only 1 of your 20 cards feed it" } &&
+            ww20two.Green && XRank(ww20none) <= XRank(ww20one) && XRank(ww20one) <= XRank(ww20two));
+        Check("batch 3: Strength makers that last one turn do not count; the offered card's own copies do not count",
+            XOffer("CARD.WHIRLWIND", 12, "CARD.SETUP_STRIKE").State == PickState.Plain);
+        // Act 2: a starved X card is unmarked, one that is not starved and pairs with nothing is speculative.
+        Check("batch 3: the energy path still passes with no stat maker (3 energy cards), at 12 and at 20 cards; 2 energy cards do not",
+            XOfferAct(2, "CARD.WHIRLWIND", 20).State == PickState.Plain &&
+            XOfferAct(2, "CARD.WHIRLWIND", 20, "CARD.E1", "CARD.E2", "CARD.E3").State == PickState.Speculative &&
+            XOfferAct(2, "CARD.WHIRLWIND", 12, "CARD.E1", "CARD.E2", "CARD.E3").State == PickState.Speculative &&
+            XOfferAct(2, "CARD.WHIRLWIND", 12, "CARD.E1", "CARD.E2").State == PickState.Plain &&
+            XOfferAct(2, "CARD.CASCADE", 20, "CARD.E1", "CARD.E2", "CARD.E3").State == PickState.Speculative);
+        Check("batch 3: Aim for Repeat Shot (the Song Bow relic counts) and Focus for Tempest pass the stat path; Cascade (no stat) is not helped by Strength makers",
+            XOffer("CARD.REPEAT_SHOT", 12, "RELIC.SONG_BOW") is { Green: true } && XOffer("CARD.REPEAT_SHOT", 12).State == PickState.Plain &&
+            XOffer("CARD.TEMPEST", 12, "CARD.DEFRAGMENT") is { Green: true } && XOffer("CARD.TEMPEST", 12).State == PickState.Plain &&
+            XOffer("CARD.CASCADE", 12, "CARD.INFLAME", "CARD.RUPTURE").State == PickState.Plain);
+        Check("batch 3: verdict: energy passes -> never starved; no stat -> starved; 1 short of the bar -> soft; a missing number turns the stat path off",
+            PickReasons.XStatVerdict(false, true, 0, 30) == (false, null) && PickReasons.XStatVerdict(true, false, 5, 30) == (true, null) &&
+            PickReasons.XStatVerdict(true, true, 2, 30) == (false, "only 2 of your 30 cards feed it") &&
+            PickReasons.XStatVerdict(true, true, 3, 30) == (false, null) && PickReasons.XStatVerdict(true, true, 0, 12) == (true, null) &&
+            PickReasons.XStatVerdict(true, true, 1, 12) == (false, null) &&
+            PickReasons.XStat["Aim"].SequenceEqual(["CARD.REPEAT_SHOT"]) && PickReasons.XStat["Strength"].Length == 5 && PickReasons.XStat["Focus"].Length == 2);
         ok &= AdviceFileTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");

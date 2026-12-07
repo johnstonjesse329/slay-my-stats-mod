@@ -1137,6 +1137,35 @@ public static class PickReasons
     public static int PowerFeedersNeeded(int deckSize) =>
         PowerDeckPerSource > 0 ? Math.Max(1, deckSize / PowerDeckPerSource) : FedSources;
 
+    // Owner, 2026-12-06: "aim feeds it too... a 3 energy standard turn with lots of aim is great over 4-6 energy with base aim"; "any
+    // X cost that benefits from stats can be calibrated that way. Cascade or malaise ... would like to have excess energy because
+    // there's no stat component." The X-cost cards that scale with a stat, by stat name (Aim, Strength, Focus), from the advice file;
+    // each stat's synergy keys are the "XKeys" + name sets. Draft lists and bar (<see cref="PowerFeedersNeeded"/>), for the owner to approve.
+    public static Dictionary<string, string[]> XStat => Advice.Map("XStat");
+
+    /// <summary>The synergy keys that make the stat an X-cost card scales with; null for an X-cost card with no stat.</summary>
+    public static IReadOnlySet<string>? XStatKeys(string id)
+    {
+        foreach (var (stat, ids) in XStat)
+            if (ids.Contains(id)) return Advice.Set("XKeys" + stat);
+        return null;
+    }
+
+    /// <summary>The verdict on an X-cost card that the energy rule alone would starve (<paramref name="energyStarved"/>): the card
+    /// is not starved when the deck's makers of its stat reach <see cref="PowerFeedersNeeded"/> (the better of the two paths);
+    /// one maker short of that (and at least one) is a soft pick with the "only N of your M cards" line; otherwise starved
+    /// as the energy rule says. Never worse with another maker.</summary>
+    /// <param name="statCard">The card scales with a stat (<see cref="XStatKeys"/>).</param>
+    /// <param name="makers">Distinct owned cards and relics that make the stat.</param>
+    public static (bool Starved, string? Soft) XStatVerdict(bool energyStarved, bool statCard, int makers, int deckSize)
+    {
+        if (!energyStarved) return (false, null);
+        int need = PowerFeedersNeeded(deckSize);
+        if (!statCard || PowerDeckPerSource <= 0) return (true, null);
+        if (makers >= need) return (false, null);
+        return makers >= 1 && makers == need - 1 ? (false, string.Format(FewFeedersLine, makers, deckSize)) : (true, null);
+    }
+
     // Draft number, for the owner to approve: Vulnerable, with a card that pays it off held, is only enough from this
     // many supplying deck cards (owner: Bash and one Tremble with Colossus held is not yet enough).
     public static int VulnerableEnoughWithPayoff => Advice.Int("VulnerableEnoughWithPayoff");

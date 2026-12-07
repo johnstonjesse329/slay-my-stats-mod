@@ -293,6 +293,13 @@ public static class CardJudge
                     PickReasons.GrowsPerHpLoss(card.Is("Attack"), card.HasVar("CalculatedHits"), card.HasVar("Repeat")));
             IReadOnlyList<string> needs = solves?.Solved(character, id, act, deck, relics,
                 table != null && Synergy.StarShort(table, held), addedAttacks) ?? [];
+            // An X-cost card that scales with a stat is judged by the deck's makers of that stat as well as by energy
+            // (PickReasons.XStatVerdict): the better of the two paths.
+            IReadOnlySet<string>? statKeys = card.CostsX && table != null ? PickReasons.XStatKeys(id) : null;
+            int statMakers = statKeys == null ? 0 : Synergy.Makers(table!, held, statKeys)
+                .Count(m => m.Id != id && !(statKeys.Contains(PickReasons.StrengthKey) && PickReasons.TemporaryStrength.Contains(m.Id)));
+            (bool xStarved, string? xSoft) = PickReasons.XStatVerdict(solves?.XStarved(card.CostsX, deck, relics, id) ?? false,
+                statKeys != null, statMakers, cards.Count);
             // Cho Ki follows Stretch alone (owner, 2026-12-02: "Stays green when you have stretch"): with a Stretch
             // source it is green however few cards feed it, without one its own 8 Block earns no Block mark.
             bool choKi = id == SolveLists.ChoKi;
@@ -385,7 +392,7 @@ public static class CardJudge
                     cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost == card.Vars.GetValueOrDefault("Energy"))) ?? false,
                 solves?.CheapWithAttacks(id, act, attacks, deck.Count) ?? false,
                 card.Is("Power") && deck.Contains(id),
-                solves?.XStarved(card.CostsX, deck, relics, id) ?? false,
+                xStarved,
                 deck.Count(c => c == id) >= PickReasons.CopiesPlenty,
                 table != null && Synergy.NoPayoff(table, item, PickReasons.ShivPayoffs(held), PickReasons.Shiv),
                 PickReasons.LateCommon(card.Rarity == "Common", floor),
@@ -476,6 +483,10 @@ public static class CardJudge
             if (judged.State is PickState.Plain or PickState.TooLate &&
                 PickReasons.MelodyShortWords(id, deck, deckBlockOpen, deckDamageOpen) is { } shortLine)
                 return new CardReasons(card.Name, [], [], PickState.SoftNeed, shortLine) { Keeps = true };
+            // One maker short of the stat bar and the energy rule fails too: a soft pick with the "only N" line, 2 bars at most.
+            if (xSoft != null && deck.Count(c => c == id) < PickReasons.CopiesPlenty &&
+                (judged.Green || judged.State is PickState.Plain or PickState.Speculative))
+                return new CardReasons(card.Name, [], [], PickState.BarelyFed, xSoft) { Lean = true };
             return judged;
         }).ToList();
     }
