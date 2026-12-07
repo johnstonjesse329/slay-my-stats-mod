@@ -813,6 +813,18 @@
     "XScaling": [
       "CARD.BRACE"
     ],
+    "XKeysAim": [
+      "aim"
+    ],
+    "XKeysStrength": [
+      "power:Strength"
+    ],
+    "XKeysFocus": [
+      "lightning focus",
+      "dark focus",
+      "frost focus",
+      "glass focus"
+    ],
     "StretchGivers": [
       "CARD.DEEP_STRETCH",
       "CARD.BOUNCE",
@@ -1113,6 +1125,22 @@
     2,
     2
   ],
+  "XStat": {
+    "Aim": [
+      "CARD.REPEAT_SHOT"
+    ],
+    "Strength": [
+      "CARD.ERADICATE",
+      "CARD.HEAVENLY_DRILL",
+      "CARD.SKEWER",
+      "CARD.VOLLEY",
+      "CARD.WHIRLWIND"
+    ],
+    "Focus": [
+      "CARD.TEMPEST",
+      "CARD.MULTI_CAST"
+    ]
+  },
   "sometimesMakes": {
     "RELIC.REPTILE_TRINKET": [
       "power:Strength"
