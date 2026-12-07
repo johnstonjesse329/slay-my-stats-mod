@@ -234,10 +234,10 @@ public static class Advice
             Synergy.FocusEarly(defect, RC("HOTFIX"), [RC("ZAP"), RC("ZAP"), RC("COOL"), core], 4) &&
             Synergy.OrbCards(defect, RC("HOTFIX"), [RC("ZAP"), RC("ZAP"), RC("COOL"), core]) == 4 &&
             PickReasons.SlotWords("CARD.CAPACITOR", 4) == "4 Orb cards in your deck" &&
-            PickReasons.SlotWords("CARD.CAPACITOR", 3) == null && PickReasons.SlotWords("CARD.ZAP", 9) == null &&
+            PickReasons.SlotWords("CARD.CAPACITOR", 2) == null && PickReasons.SlotWords("CARD.MODDED", 3) == "3 Orb cards in your deck" && PickReasons.SlotWords("CARD.ZAP", 9) == null &&
             PickReasons.SlotWords("CARD.CAPACITOR", 9, 1) != null && PickReasons.SlotWords("CARD.CAPACITOR", 9, 2) == null &&
             PickReasons.SlotPlentyWords("CARD.CAPACITOR", 9, 2) == "situational, you already have 2" &&
-            PickReasons.SlotPlentyWords("CARD.CAPACITOR", 9, 1) == null && PickReasons.SlotPlentyWords("CARD.CAPACITOR", 3, 2) == null &&
+            PickReasons.SlotPlentyWords("CARD.CAPACITOR", 9, 1) == null && PickReasons.SlotPlentyWords("CARD.CAPACITOR", 2, 2) == null &&
             PickReasons.Judge("A", [], [], false, true, false, true, 3, heldCopy: true, strong: "s", strongAgain: true).State == PickState.Strong &&
             PickReasons.Judge("A", [], [], false, true, false, true, 3, heldCopy: true, strong: "s").State == PickState.SecondCopy &&
             PickReasons.Judge("A", [], [], false, true, false, true, 3, manyCopies: true, plenty: "p") is { State: PickState.BarelyFed, Detail: "p" } &&
