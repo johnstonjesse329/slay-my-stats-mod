@@ -1543,7 +1543,7 @@ public static class Advice
         Check("never suggested: The Gambit and Panic Button get no mark and no line, while another Block card is still green",
             gambit is { State: PickState.Plain, Green: false, Detail: null, With.Count: 0, Solves.Count: 0 } &&
             shortOnBlock[0] is { State: PickState.Plain, Green: false, Detail: null } && shortOnBlock[1].Green &&
-            PickReasons.NeverSuggested.SetEquals(["CARD.THE_GAMBIT", "CARD.PANIC_BUTTON"]));
+            PickReasons.NeverSuggested.SetEquals(["CARD.THE_GAMBIT", "CARD.PANIC_BUTTON", "CARD.GRAND_FINALE"]));
 
         // Solved deck, draft rule for the owner to approve (owner, 2026-12-02: "This is one deck where I can say any more pickups are
         // highly situational. I have block solved through barricade, and good block cards. I have damage solved through rupture and
