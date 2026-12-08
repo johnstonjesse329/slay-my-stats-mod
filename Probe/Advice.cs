@@ -640,6 +640,70 @@ public static class Advice
         Check("melody: Melodic Shot capped by the payoff cap even with 2 Melody makers (the arrow exemption does not lift it)",
             PickReasons.MelodyPayoffCapWords("CARD.MELODIC_SHOT", ["CARD.CODA", "CARD.RHYTHM_STRIKE"]) != null &&
             PickReasons.MelodyPayoffCapWords("CARD.WAH_BLAST", ["CARD.CODA", "CARD.RHYTHM_STRIKE"]) == null);
+        // Lullaby needs a Wah, a Cho AND a Ki card in the same turn (game: LullabyPower.AfterCardPlayed; owner, 2026-12-07: "This means
+        // EVERY melody (all 3) in the same turn."): it is fed by the smallest side, not by every Melody card.
+        HashSet<string> allMelody = Rules.Set("MelodyWah").Concat(Rules.Set("MelodyCho")).Concat(Rules.Set("MelodyKi")).ToHashSet();
+        string[] lullabyIds = [.. allMelody, "CARD.LULLABY", "CARD.VIOLENT_CHORD", "CARD.DEEP_STRETCH", "CARD.DEFEND_FOOL", "CARD.STRIKE_FOOL",
+            "CARD.FLORESCENCE", "CARD.FOOLISH_SHOT", "CARD.NOCK", "CARD.QUIVER", "CARD.RAIN_SHOT", "CARD.WHISTLING_ARROWS", "CARD.WREST", "CARD.FILLER"];
+        CardCatalog lullabyCatalog = new(JsonNode.Parse("{" + string.Join(",", lullabyIds.Distinct().Select(i =>
+            $"\"{i}\":{{\"type\":\"{(i == "CARD.LULLABY" || i == "CARD.VIOLENT_CHORD" ? "Power" : i.Contains("STRIKE") || i.Contains("SHOT") ? "Attack" : "Skill")}\"," +
+            $"\"rarity\":\"Common\",\"energy\":1,\"keywords\":[],\"vars\":{{{(i.Contains("DEFEND") || i.Contains("CHO_") ? "\"Block\":5" : "\"Damage\":6")}}}}}")) + "}")!.AsObject());
+        JsonObject lullabyTable = JsonNode.Parse("{\"basic\":[],\"synergy\":{\"cards\":{" +
+            string.Join(",", allMelody.Select(i => $"\"{i}\":[[\"melodies\"],[]]")) +
+            ",\"CARD.LULLABY\":[[],[\"melodies\"]],\"CARD.VIOLENT_CHORD\":[[],[\"melodies\"]]},\"relics\":{}}}")!.AsObject();
+        SolveLists lullabyLists = SolveLists.Parse(Encoding.UTF8.GetBytes(
+            "{\"v\":2,\"damage\":[\"CARD.STRIKE_FOOL\"],\"block\":[\"CARD.DEFEND_FOOL\",\"CARD.LULLABY\"],\"energy\":[],\"draw\":[],\"stars\":[],\"multi\":[\"CARD.RAIN_SHOT\",\"CARD.VIOLENT_CHORD\"],\"attack\":[],\"relics\":{\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[]},\"strong\":[],\"costly\":[]}"))!;
+        (CardReasons Rule, bool Barred) LullabyOffer(string offered, string[] deck, int actNo = 2)
+        {
+            List<SynergyItem> have = deck.Select(d => d.StartsWith("CARD.") ? Sc(d) : Sc("CARD." + d)).ToList();
+            List<CardReasons> rules = Judge(lullabyLists, lullabyTable, lullabyCatalog, "FOOL", have, [(Sc(offered), 1)], actNo, 0, 20);
+            bool barred = CardJudge.Barred([lullabyCatalog.Facts(Sc(offered))], have.Select(h => h.Id).ToList(),
+                have.Select(h => lullabyCatalog.Facts(h)).ToList(), rules).Count > 0;
+            return (rules[0], barred);
+        }
+        string[] Ids(params string[] ids) => ids.Select(i => "CARD." + i).ToArray();
+        string[] realDeck = Ids("CHO_BARBS", "CHO_LIMBS", "CHO_READY", "WAH_CHO", "WAH_HAMMER", "WAH_KI", "WAH_TOUCH", "DEEP_STRETCH", "DEFEND_FOOL", "DEFEND_FOOL",
+            "DEFEND_FOOL", "DEFEND_FOOL", "FLORESCENCE", "FOOLISH_SHOT", "NOCK", "QUIVER", "RAIN_SHOT", "STRIKE_FOOL", "STRIKE_FOOL", "STRIKE_FOOL",
+            "STRIKE_FOOL", "STRIKE_FOOL", "WHISTLING_ARROWS", "WREST");
+        string[] LFill(string[] cards, int size) => [.. cards, .. Enumerable.Repeat("CARD.FILLER", Math.Max(0, size - cards.Length))];
+        string[] Without(string[] deck, params string[] drop) => deck.Where(d => !Ids(drop).Contains(d)).ToArray();
+        // The real deck, before (an empty "MelodyAllSides" in the file in use) and after.
+        JsonObject withoutMap = (JsonObject)JsonNode.Parse(Rules.Builtin.Root.ToJsonString())!;
+        withoutMap["MelodyAllSides"] = new JsonObject();
+        withoutMap["rev"] = 1000;
+        Rules.Use(AdviceFile.Parse(Encoding.UTF8.GetBytes(withoutMap.ToJsonString())));
+        (CardReasons Rule, bool Barred) lullabyBefore = LullabyOffer("CARD.LULLABY", realDeck);
+        Rules.Use(null);
+        (CardReasons Rule, bool Barred) lullabyReal = LullabyOffer("CARD.LULLABY", realDeck);
+        Console.WriteLine($"info lullaby real deck before: {lullabyBefore.Rule.State}, barred {lullabyBefore.Barred}, block need {lullabyBefore.Rule.Solves.Contains("block")}");
+        Console.WriteLine($"info lullaby real deck after:  {lullabyReal.Rule.State}, barred {lullabyReal.Barred}, block need {lullabyReal.Rule.Solves.Contains("block")}");
+        int Smallest(string[] deck) => PickReasons.AllSidesFeeders("CARD.LULLABY", deck);
+        Check("lullaby: real deck smallest side 1 (4 Wah, 4 Cho, 1 Ki), BarelyFed, barred from the suggestion, no Block need",
+            Smallest(realDeck) == 1 && lullabyReal is { Barred: true, Rule.State: PickState.BarelyFed } && !lullabyReal.Rule.Solves.Contains("block"));
+        Check("lullaby: with the map empty (the old rule) the same deck counts every Melody card and is a Block-need pick, not barred",
+            lullabyBefore is { Barred: false, Rule.State: PickState.Need } && lullabyBefore.Rule.Solves.Contains("block"));
+        (CardReasons Rule, bool Barred) noKi = LullabyOffer("CARD.LULLABY", Without(realDeck, "WAH_KI"));
+        Check("lullaby: each side missing in turn is Unfed and barred (no Ki, no Cho, no Wah)",
+            noKi is { Barred: true, Rule.State: PickState.Unfed } && Smallest(Without(realDeck, "WAH_KI")) == 0 &&
+            LullabyOffer("CARD.LULLABY", Without(realDeck, "CHO_BARBS", "CHO_LIMBS", "CHO_READY", "WAH_CHO")) is { Barred: true, Rule.State: PickState.Unfed } &&
+            LullabyOffer("CARD.LULLABY", Without(realDeck, "WAH_CHO", "WAH_HAMMER", "WAH_KI", "WAH_TOUCH")) is { Barred: true, Rule.State: PickState.Unfed });
+        string[] onlyTriple = LFill(Ids("WAH_CHO_KI"), 20);
+        Check("lullaby: one Wah-Cho-Ki card as the deck's only Melody card counts once on each side: smallest 1, BarelyFed",
+            Smallest(onlyTriple) == 1 && LullabyOffer("CARD.LULLABY", onlyTriple) is { Barred: true, Rule.State: PickState.BarelyFed });
+        string[] threeTriple = LFill(Ids("WAH_CHO_KI", "WAH_CHO_KI", "WAH_CHO_KI"), 20);
+        string[] threeEach = LFill(Ids("WAH_TOUCH", "WAH_SWEEP", "WAH_BLAST", "CHO_FIRM", "CHO_LIMBS", "CHO_BARBS", "KI_CHANT", "KI_HOP", "KI_REST"), 20);
+        (CardReasons Rule, bool Barred) viaTriple = LullabyOffer("CARD.LULLABY", threeTriple), viaEach = LullabyOffer("CARD.LULLABY", threeEach);
+        Check("lullaby: 3 triple cards and 3 single cards per side (20 cards each) both give smallest 3 and the same state, fed by the ordinary bar (not BarelyFed)",
+            Smallest(threeTriple) == 3 && Smallest(threeEach) == 3 && PickReasons.FeedersNeeded(20) == 2 && viaTriple.Rule.State == viaEach.Rule.State &&
+            viaTriple.Barred == viaEach.Barred && viaTriple.Rule.State is not (PickState.BarelyFed or PickState.FewFeeders or PickState.Unfed) && !viaEach.Barred);
+        Check("lullaby: the exact boundary at 20 cards (ordinary bar FedSources 2, FeedersNeeded 2): smallest 1 is barely fed, smallest 2 is fed",
+            PickReasons.FedSources == 2 && PickReasons.FeedersNeeded(20) == 2 &&
+            LullabyOffer("CARD.LULLABY", LFill(Ids("WAH_TOUCH", "WAH_SWEEP", "CHO_FIRM", "CHO_LIMBS", "KI_CHANT", "KI_HOP"), 20)) is { Barred: false, Rule.State: not (PickState.BarelyFed or PickState.FewFeeders or PickState.Unfed) } &&
+            LullabyOffer("CARD.LULLABY", LFill(Ids("WAH_TOUCH", "WAH_SWEEP", "CHO_FIRM", "CHO_LIMBS", "KI_CHANT"), 20)) is { Barred: true, Rule.State: PickState.BarelyFed });
+        CardReasons chordOne = LullabyOffer("CARD.VIOLENT_CHORD", LFill(Ids("WAH_TOUCH"), 4)).Rule;
+        Check("lullaby: a Melody payoff not on the map (Violent Chord with one Wah maker) is judged as before: not counted by the map, not barred or unfed by it",
+            PickReasons.AllSidesFeeders("CARD.VIOLENT_CHORD", Ids("WAH_TOUCH")) == -1 && chordOne.State is not (PickState.Unfed or PickState.BarelyFed) &&
+            PickReasons.AllSidesFeeders("CARD.LULLABY", []) == 0);
         Check("shivs: only Accuracy pays out for a Shiv maker, Knife Trap and Fan of Knives aside",
             PickReasons.ShivPayoffs([new("CARD.KNIFE_TRAP", "Knife Trap"), new("CARD.FAN_OF_KNIVES", "Fan of Knives")]).Count == 0 &&
             PickReasons.ShivPayoffs([new("CARD.ACCURACY", "Accuracy", Upgraded: true)]).Count == 1 &&

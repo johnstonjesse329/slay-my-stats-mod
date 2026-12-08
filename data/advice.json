@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "rev": 9,
+  "rev": 10,
   "LateBar": true,
   "AllEnemyNeedEnds": true,
   "AllEnemyUntilEncounter": "ENCOUNTER.DECIMILLIPEDE_ELITE",
@@ -1140,6 +1140,7 @@
       3
     ]
   },
+  "MelodyAllSides": { "CARD.LULLABY": ["MelodyWah", "MelodyCho", "MelodyKi"] },
   "multiTarget": [
     1,
     2,

@@ -1321,7 +1321,7 @@ public static class PickReasons
         string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0,
         string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null, int feedersNeeded = -1, string? chorusShort = null,
         string? arrowShare = null, string? fewCostlyCards = null, bool power = false, bool secondCopyOk = false,
-        BareLines? bare = null)
+        BareLines? bare = null, bool allSidesUnfed = false)
     {
         // From the act after <see cref="SecondCopyWarnUntilAct"/> a held copy is no "situational, you already have one" (owner,
         // 2026-12-06: from act 2 winners take a card they already hold more often than a new one): the card shows the mark and
@@ -1364,7 +1364,7 @@ public static class PickReasons
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
             forgeEarly, voidForm, situational, warnCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons, energy,
-            energyStrong, users, feedsPayoffs, power, deckSize, bare);
+            energyStrong, users, feedsPayoffs, power, deckSize, bare, allSidesUnfed);
         // Owner-approved 2026-12-03 (Ki Chant offered, Cho Chorus held with 2 Wah/Ki cards; owner: "It does synergize but I
         // think leaving this damage on the table for the deck I have to take draw I can't use is bad."). Data: Fool v0.113+
         // runs that ended holding Cho Chorus won 0% with 0-2 Wah/Ki cards (5 runs), 29% with 3-4 (7), 65% with 5+ (20).
@@ -1417,14 +1417,14 @@ public static class PickReasons
         bool freePower, bool starStarved, bool forgeEarly,
         bool voidForm, bool situational, bool heldCopy, bool gamble,
         bool thin, bool thinStrong, string? always, string? hungry, string? dicey, bool fewSummons, string? energy, bool energyStrong, int users, int feedsPayoffs = 0,
-        bool power = false, int deckSize = 0, BareLines? bare = null)
+        bool power = false, int deckSize = 0, BareLines? bare = null, bool allSidesUnfed = false)
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark (owner,
         // 2026-12-01: "It's definitely not too late for hidden gem. That's a speculative (risk) any time card").
         if (gamble) return new(name, [], [], manyCopies ? PickState.Plain : PickState.Gamble);
         CardReasons found = Decide(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
-            forgeEarly, voidForm, users, feedsPayoffs, power, deckSize, bare);
+            forgeEarly, voidForm, users, feedsPayoffs, power, deckSize, bare, allSidesUnfed);
         // A green card drops to a soft recommendation when it only works under a play condition, or when the deck
         // already holds one (owner, 2026-12-01: "Yellow for both I think").
         if (hungry != null && found.State != PickState.Plain)
@@ -1454,7 +1454,7 @@ public static class PickReasons
         bool enough, int fed, bool noTarget, bool attackCheap, bool ownedPower,
         bool xStarved, bool manyCopies, bool noPayoff, bool lateCommon,
         bool freePower, bool starStarved, bool forgeEarly, bool voidForm, int users, int feedsPayoffs = 0,
-        bool power = false, int deckSize = 0, BareLines? bare = null)
+        bool power = false, int deckSize = 0, BareLines? bare = null, bool allSidesUnfed = false)
     {
         // A third copy is never marked (owner, 2026-12-01: "I already have two acrobatics").
         if (manyCopies) return new(name, [], [], PickState.Plain, bare?.Many);
@@ -1499,7 +1499,9 @@ public static class PickReasons
         if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0) && !needs.Contains(SolveLists.Attack) &&
             !needs.Contains(SolveLists.Multi))
             return new(name, [], [], PickState.BarelyUsed);
-        if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
+        // A card that needs every side (<see cref="AllSidesFeeders"/>) with one side missing is unfed whatever need it would fill,
+        // though other sides' cards make a pairing.
+        if ((needs.Count > 0 || allSidesUnfed) && unfed) return new(name, [], [], PickState.Unfed);
         // A Power needs only max(1, deck / PowerDeckPerSource) makers (owner, 2026-12-06, Violent Chord with one Wah maker: "I get to
         // use the benefit of wah any time because it's a power in play"); a card that is not a Power keeps FedSources. Below the bar a
         // count over 1 says it with the "only N of your M cards" line.
@@ -1579,6 +1581,18 @@ public static class PickReasons
     // cut of run data: Cho cards are the block, the Wah count drives damage, a third damage payoff hurts. A missing or
     // non-positive number turns that rule off. Copies count, upgrades are the same card; the offered card is not in the deck.
     private static readonly string[] MelodySides = ["MelodyWah", "MelodyCho", "MelodyKi"];
+
+    /// <summary>A card that needs every side at once (<see cref="Advice"/> "MelodyAllSides": card id to the "sets" names of its
+    /// sides; Lullaby: a Wah, a Cho and a Ki card in the same turn) is fed by the SMALLEST count of deck cards on any one side:
+    /// copies count, a card on two or three sides counts once on each, the sides are never added up, the offered card is not in
+    /// the deck. -1 when the card is not listed. Owner, 2026-12-07: "This means EVERY melody (all 3) in the same turn."
+    /// Such a card is judged by the ordinary feeder bars (<see cref="FeedersNeeded"/>, <see cref="FedSources"/>), not the lower
+    /// Power bars (<see cref="PowerFeedersNeeded"/>): that bar rests on "one maker in play is enough", which is false when
+    /// three kinds must meet in one turn.</summary>
+    public static int AllSidesFeeders(string id, IReadOnlyList<string> deck) =>
+        Advice.Map("MelodyAllSides").TryGetValue(id, out string[]? sides) && sides.Length > 0
+            ? sides.Min(side => { HashSet<string> members = Advice.Set(side); return deck.Count(members.Contains); })
+            : -1;
 
     /// <summary>The deck holds <see cref="Advice"/> "MelodyDeckCards" or more Melody cards (a card in two sets counts once) and "MelodyDeckPayoffs" or more Melody payoffs.</summary>
     public static bool MelodyDeck(IReadOnlyList<string> deck)

@@ -11,6 +11,12 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (lullaby-all-melodies branch, 2026-12-07)
+
+Advice rev 10.
+
+- Lullaby needs a Wah, a Cho and a Ki card in the same turn (game: `LullabyPower`), so it is fed by the smallest of those three counts in the deck, not by every Melody card. None on one side: no mark (Unfed); one: barely fed (2 bars, never the suggestion, no Block-need credit). It uses the ordinary feeder bars, not the lower Power ones. Listed in `data/advice.json` `MelodyAllSides`.
+
 ## Unreleased (advice-guess-display branch, 2026-12-07)
 
 Advice rev 9. Owner: "some players are turning their brain off... they feel like any level of confidence we project must mean it's the right call", and "Ideally the deck is set up by the middle of act 2 more or less and we need much better reasons to take things at that point."
