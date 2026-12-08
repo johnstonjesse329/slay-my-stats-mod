@@ -217,8 +217,12 @@ public static class Replay
             (double, double)? actDamage = Strength.Of(sofar, demand, act - 1, 0) is { } strength && strength.Current.Act == act - 1
                 ? (strength.Current.Taken, strength.Current.WinTaken) : null;
             RecentFights? recent = Ruler.Recent(Ruler.RunFights(sofar), demand, f => f.Taken, SolveLists.HurtFights);
+            // Whether the Decimillipede elite is fought by this screen (its own reward counts: the fight is behind the player, as live).
+            string until = PickReasons.AllEnemyUntilEncounter;
+            bool encounterFought = points.Any(p => p.Floor <= at &&
+                (p.Point["rooms"]?.AsArray().Any(r => (string?)r?["model_id"] == until) ?? false));
             List<CardReasons> raw = Advice.Judge(lists, table, catalog, character, have,
-                offered.Select(c => (Item(c), 1)).ToList(), act, ascension, at, recent, actDamage);
+                offered.Select(c => (Item(c), 1)).ToList(), act, ascension, at, recent, actDamage, encounterFought);
             List<CardReasons> judged = PickReasons.OneKind(raw);
             // With a model, the marks the game would show: the one function the game's card screen calls too.
             IReadOnlySet<int> barred = CardJudge.Barred(offered.Select(c => catalog.Facts(Item(c), 1)).ToList(), deck.Select(c => c.Id),

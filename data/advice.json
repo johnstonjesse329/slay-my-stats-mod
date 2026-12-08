@@ -2,6 +2,8 @@
   "v": 1,
   "rev": 9,
   "LateBar": true,
+  "AllEnemyNeedEnds": true,
+  "AllEnemyUntilEncounter": "ENCOUNTER.DECIMILLIPEDE_ELITE",
   "draftLines": "DRAFT: the lines named ActReadingLine, ActReadingFewLine, ActRunningLongLine, ActMoreHpLostLine",
   "solves": {
     "v": 2,
