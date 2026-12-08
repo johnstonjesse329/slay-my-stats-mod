@@ -68,12 +68,29 @@ public static class LiveRun
     {
         if (Pack?.Data.Ruler is not { } demand || Record() is not { } run ||
             RunManager.Instance.DebugOnlyGetState() is not { } state) return (false, null);
-        if (SlayMyStatsCode.Strength.Of(run, demand, state.CurrentActIndex, LocalPlayer()) is not { } strength ||
-            strength.Current.Act != state.CurrentActIndex) return (true, null);
-        ActReading a = strength.Current;
+        if (SlayMyStatsCode.Strength.Of(run, demand, state.CurrentActIndex, LocalPlayer()) is { } strength &&
+            strength.Current.Act == state.CurrentActIndex) return (true, ReadOf(strength.Current));
+        // No fight in this act yet: no act reading, but the last fights still read against this act's cut.
+        (string? speed, string? held) = RecentMarks(demand, Ruler.ActCut(demand.Cuts, state.CurrentActIndex));
+        return (true, speed == null ? null : new ActRead(0, "", "", 0, 0, speed, held));
+    }
+
+    /// <summary>The act reading plus the last fights' verdicts, for both tips (the card tip's "?" and the top bar), so they
+    /// cannot disagree; null outside a run or without the stats file.</summary>
+    internal static ActRead? ReadOf(ActReading a)
+    {
+        if (Pack?.Data.Ruler is not { } demand) return null;
         Cut cut = Ruler.ActCut(demand.Cuts, a.Act);
         static double Gap(double value, double[] edges) => edges.Length > 0 && edges[0] > 0 ? value / edges[0] : value;
-        return (true, new ActRead(a.Fights, a.Speed, a.Held, Gap(a.Pace, cut.Pace), Gap(a.Guard, cut.Guard)));
+        (string? speed, string? held) = RecentMarks(demand, cut);
+        return new ActRead(a.Fights, a.Speed, a.Held, Gap(a.Pace, cut.Pace), Gap(a.Guard, cut.Guard), speed, held);
+    }
+
+    private static (string? Speed, string? Held) RecentMarks(RulerData demand, Cut cut)
+    {
+        if (RecentDamage(ActReadingTip.RecentFights) is not { } recent) return (null, null);
+        (string speed, string held) = Ruler.MarkRecent(recent, cut);
+        return (speed, held);
     }
 
     /// <summary>Whether the Decimillipede elite (advice "AllEnemyUntilEncounter") has been fought, the fact behind

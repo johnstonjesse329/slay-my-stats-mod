@@ -250,7 +250,9 @@ public static class StrengthMarkPatch
         cells.AddRange(TotalRow("Act total", act));
 
         IEnumerable<string> acts = strength.Earlier.Append(act).Select(a => ActLine(a.Act, a.Verdict));
-        return $"{string.Join("\n", acts)}\n{ComparisonLegend}\n[table=3]{string.Concat(cells)}[/table]";
+        // This act and the last fights as bars, the same block as the card tip's "?" (ActReadingTip.Block).
+        string block = ActReadingTip.Block(LiveRun.ReadOf(act), VerdictTipBars);
+        return $"{string.Join("\n", acts)}\n{ComparisonLegend}\n{block}\n[table=3]{string.Concat(cells)}[/table]";
     }
 
     /// <summary>The tip of a won run: the run and each act, then their damage and turns.</summary>
@@ -319,12 +321,10 @@ public static class StrengthMarkPatch
         return $"{player}\u00a0/\u00a0{Whole(reference)}{difference}";
     }
 
-    private static List<string> Header(string name) =>
-        Row(name, "Dmg\u00a0taken", "Turns");
+    // Shared with the card tip's block, so the two tables line up.
+    private static List<string> Header(string name) => ActReadingTip.Header(name);
 
-    /// <summary>Give the name column most of the extra width and keep the numbers right-aligned.</summary>
-    private static List<string> Row(string name, params string[] numbers) =>
-        [$"[cell=4]{name}[/cell]", .. numbers.Select(n => $"[cell][right]{n}[/right][/cell]")];
+    private static List<string> Row(string name, params string[] numbers) => ActReadingTip.Row(name, numbers);
 
     private static string Blue(string value) => $"[blue]{value}[/blue]";
 
