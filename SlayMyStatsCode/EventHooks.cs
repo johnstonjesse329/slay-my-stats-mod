@@ -117,8 +117,8 @@ public static class EventHooks
 
     public static void FightStart(IRunState runState, ICombatState state) => Safe(() =>
     {
-        string? fightKey = RunCheckpoint.FightStarted(runState, state.Encounter?.Id?.ToString() ?? "");
-        EventLog.NewFight();
+        string? fightKey = RunCheckpoint.FightStarted(runState, state.Encounter?.Id?.ToString() ?? "", out bool retry);
+        int attempt = EventLog.BeginFight(retry);
         _live = true;
         // Use the run roster order, which the save also uses for players and player_stats.
         // The event needs a seat number only, so it carries no online account identifier.
@@ -138,10 +138,15 @@ public static class EventHooks
             ["support"] = 1,
             ["deck"] = state.Players.Sum(p => p.PlayerCombatState?.AllCards?.Count() ?? 0)
         };
-        start["caps"] = new JsonArray(Caps.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
+        // "restart" is not a patch that can fail to install, so it is added here rather than through Capabilities.
+        start["caps"] = new JsonArray(Caps.Append("restart").Distinct().Order().Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
+        if (attempt > 1) start["attempt"] = attempt;
         if (RunHealth.Enabled && fightKey != null) start["key"] = fightKey;   // lets the self-check spot a fight recorded twice
         EventLog.Add("fight0", start);
         Snapshot(state, "fight0");
+        // The checkpoint file only learns of a fight at its end, so a quit before that would lose the attempt (and
+        // the key that tells a replay from a new fight). Saving here and at each turn's end keeps it.
+        RunCheckpoint.Save();
     });
 
     public static void FightVictory(ICombatState state) => Safe(() =>
@@ -235,7 +240,11 @@ public static class EventHooks
             ["round"] = state.RoundNumber
         });
         // The state the enemies attack into: block held, powers standing, intents.
-        if (side == CombatSide.Player) Snapshot(state, "side1");
+        if (side == CombatSide.Player)
+        {
+            Snapshot(state, "side1");
+            RunCheckpoint.Save();       // a restart reports the last turn saved
+        }
     });
 
     // ---- cards ----------------------------------------------------------
