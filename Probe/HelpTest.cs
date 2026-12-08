@@ -148,13 +148,13 @@ public static class HelpTest
         Suggestion call = new(-1, 2, 0.51234, [0.1, 0.20055], 0.51234, 1700000000, 0.15);
         HelpLog.Card("card", 8, [O("CARD.A"), O("CARD.B")], false, Deck(deck), call);
         HelpLog.Card("shop", 8, [O("CARD.A")], false, Deck(deck), call);
-        string wantCall = "\"call\":{\"model\":1700000000,\"pick\":-1,\"bars\":2,\"conf\":0.512,\"take\":[0.1,0.201],\"skip\":0.512,\"margin\":0.15}";
+        string wantCall = "\"call\":{\"model\":1700000000,\"pick\":-1,\"bars\":2,\"conf\":0.512,\"take\":[0.1,0.201],\"skip\":0.512,\"path\":\"model\",\"model_pick\":-1,\"model_bars\":2,\"barred\":[],\"margin\":0.15}";
         Check("call: a card entry records the suggestion; a shop entry does not; no 3-bar skip flag",
             Json(HelpLog.Take()?[0]).Contains(wantCall) && !Json(HelpLog.Take()?[1]).Contains("call") &&
             !Json(HelpLog.Take()?[0]).Contains("\"skip\":true"));
         HelpLog.Reset();
         HelpLog.Card("card", 8, [O("CARD.A"), O("CARD.B")], false, Deck(deck), call with { Rule = PickMarks.SizeSkipRule });
-        Check("call: a suggestion from the deck-size Skip records its rule", Json(HelpLog.Take()?[0]).Contains("\"margin\":0.15,\"rule\":\"size-skip\"}"));
+        Check("call: a suggestion from the deck-size Skip records its rule", Json(HelpLog.Take()?[0]).Contains("\"barred\":[],\"margin\":0.15,\"rule\":\"size-skip\"}"));
         HelpLog.Reset();
         HelpLog.Card("card", 8, [O("CARD.A"), O("CARD.B")], false, Deck(deck), call with { Card = 0, Bars = 1, Rule = PickMarks.LateBarRule });
         Check("call: a card the rising bar dropped to 1 bar records pick, bars and its rule",
@@ -166,6 +166,36 @@ public static class HelpTest
         HelpLog.Restore(callSaved);
         Check("call: kept through Snapshot, Restore and ForUpload", Json(HelpLog.Take()?[0]).Contains(wantCall) &&
             Json(HelpLog.ForUpload(callSaved)?[0]).Contains(wantCall));
+
+        // What chose the suggestion: every call carries path, the model's own pick and bars, and the barred cards with a reason each. A call
+        // missing any of them fails here (a Suggestion with the defaults still writes them: path model, the model's pick is the pick).
+        string[] callKeys = ["path", "model_pick", "model_bars", "barred"];
+        HelpLog.Reset();
+        HelpLog.Card("card", 8, [O("CARD.A"), O("CARD.B")], false, Deck(deck), call);
+        HelpLog.Card("card", 9, [O("CARD.A"), O("CARD.B")], false, Deck(deck), call with
+        {
+            Card = 1, Bars = 2, RulesLed = true, Rule = PickMarks.OwnerRule, Path = PickMarks.PathOwnerRule, ModelCard = -1, ModelBars = 2,
+            Trigger = "relic-pair.RELIC.ICE_CREAM",
+        });
+        HelpLog.Card("card", 10, [O("CARD.A"), O("CARD.B")], false, Deck(deck), call with
+        {
+            Card = 1, Bars = 1, Path = PickMarks.PathBarredFallback, ModelCard = 0, ModelBars = 3, Trigger = "barred.copies",
+            BarredWhy = [(0, "copies"), (2, "unfed")],
+        });
+        JsonArray? paths = HelpLog.Take();
+        Check("call: every call has path, model_pick, model_bars and barred",
+            paths != null && paths.All(e => callKeys.All(k => e?["call"]?[k] != null)));
+        Check("call: the default is path model with the model's own pick and bars and nothing barred, no trigger",
+            Json(paths?[0]?["call"]?["path"]) == "\"model\"" && (int?)paths?[0]?["call"]?["model_pick"] == -1 && Json(paths?[0]?["call"]?["barred"]) == "[]" &&
+            paths?[0]?["call"]?["trigger"] == null);
+        Check("call: an owner-rule call records its path, the rule, the model's pick (Skip, 2 bars) and the relic pairing that triggered it",
+            Json(paths?[1]?["call"]).Contains("\"pick\":1,\"bars\":2,") && Json(paths?[1]?["call"]).Contains("\"path\":\"owner-rule\",\"model_pick\":-1,\"model_bars\":2,") &&
+            Json(paths?[1]?["call"]).Contains("\"rule\":\"owner-rule\",\"trigger\":\"relic-pair.RELIC.ICE_CREAM\"}"));
+        Check("call: a barred fallback records the model's barred pick and bars, each barred index with its reason, and what triggered it",
+            Json(paths?[2]?["call"]).Contains("\"path\":\"barred-fallback\",\"model_pick\":0,\"model_bars\":3,\"barred\":[[0,\"copies\"],[2,\"unfed\"]]") &&
+            Json(paths?[2]?["call"]).Contains("\"trigger\":\"barred.copies\"}"));
+        Check("call: the new keys survive Snapshot, Restore and ForUpload",
+            Json(HelpLog.ForUpload(HelpLog.Snapshot())?[2]?["call"]).Contains("\"barred\":[[0,\"copies\"],[2,\"unfed\"]]"));
 
         // Caps.
         HelpLog.Reset();

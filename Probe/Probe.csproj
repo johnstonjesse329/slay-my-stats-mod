@@ -56,5 +56,6 @@
         <None Include="$(Sts2DataDir)/steam_api64.dll" CopyToOutputDirectory="PreserveNewest" Visible="false"/>
         <None Include="steam_appid.txt" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="shop_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="condjobs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 </Project>

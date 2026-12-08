@@ -106,11 +106,12 @@ public static class CardAdvicePatch
         List<CardReasons> rules = CardJudge.Judge(run, facts);
         // The shop's gold limit on the marks (ShopBudget); a card reward is pick-one and has none.
         if (shopBudget != null) rules = shopBudget(run, facts, rules);
-        IReadOnlySet<int> barred = CardJudge.Barred(facts, run.Deck.Select(c => c.Id), run.Deck, rules, run);
+        IReadOnlyDictionary<int, string> barredWhy = CardJudge.BarredWhy(facts, run.Deck.Select(c => c.Id), run.Deck, rules, run);
+        IReadOnlySet<int> barred = barredWhy.Keys.ToHashSet();
         bool combat = reward && RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is CombatRoom;
         Marked marked = PickMarks.Compose(Picks?.Current, combat, run.Character, run.Ascension, run.Act, run.Floor,
             run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
-            rules, oneKind, barred, CardJudge.SizeSkip(run), combat ? LiveRun.LateStage() : 0);
+            rules, oneKind, barred, CardJudge.SizeSkip(run), combat ? LiveRun.LateStage() : 0, barredWhy);
         List<(string Title, IReadOnlyList<string> Keys)> links = [];
         if (marked.Suggestion is { Card: >= 0 } pick && Picks?.Current is { } model)
         {
