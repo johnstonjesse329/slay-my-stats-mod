@@ -18,7 +18,6 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 /// "call") is fixed when the screen opens and never rebuilt. When a click works the suggestions out again, its marks,
 /// pick, bars and path are compared with the stored ones; if they differ the stored ones stay, the click's go in
 /// "askedDiffers": { marks: [mark or null per option], pick, bars, path }, and an error is logged. When judging fails
-/// A screen opened with the player's suggestions switch off is logged all the same, with "off": true.
 /// at open (an exception, no deck, no data) the entry is still made, with the options and "error": the exception type
 /// or a short reason.
 ///
@@ -114,7 +113,7 @@ public static class HelpLog
     /// <param name="error">Why judging failed at open (an exception type or short reason); the entry then has no marks or call.</param>
     /// <param name="onDiffer">Called with a message when a click's call differs from the stored one.</param>
     public static bool Card(string kind, int floor, IReadOnlyList<HelpOption> options, bool skip,
-        Func<string, int> deckCount, Suggestion? call = null, int party = 1, bool asked = true, string? error = null, bool off = false,
+        Func<string, int> deckCount, Suggestion? call = null, int party = 1, bool asked = true, string? error = null,
         Action<string>? onDiffer = null)
     {
         List<HelpOption> shown = options.Take(MaxOptions).ToList();
@@ -143,7 +142,6 @@ public static class HelpLog
         }
         JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules, ["party"] = party, ["asked"] = asked };
         if (error != null) entry["error"] = Clean(error);
-        if (off) entry["off"] = true;
         if (skip && kind == "card") entry["skip"] = true;
         if (call != null && kind == "card")
         {
