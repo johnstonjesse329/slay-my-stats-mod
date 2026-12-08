@@ -111,8 +111,20 @@ public static class CardJudge
     /// level (a second copy of a <see cref="PickReasons.SecondCopyOk"/> card the rules left a soft 2-bar row excepted), any card in <see cref="PickReasons.NeverSuggested"/>, and a card that wants costly cards when the deck holds none
     /// (<see cref="PickReasons.CostlyCardWords"/>; read from <paramref name="deck"/>, skipped when null), and a card the rules call
     /// unfed, too late, or (a Power) barely fed. Both the game and the
-    /// probe's replay call this.</summary>
+    /// probe's replay call this. A card the rules call "too many copies" (<see cref="CardReasons.ManyCopies"/>: the deck holds
+    /// <see cref="PickReasons.CopyLimit"/> copies of it, 2 unless the advice file's MaxCopies says fewer, at any upgrade level) is barred too,
+    /// a stacking scaler (<see cref="PickReasons.StackingScalers"/>) and a second copy of a <see cref="PickReasons.SecondCopyOk"/> card the
+    /// rules left a soft row excepted (owner, 2026-12-07, four Pagestorm suggested in a run: "seemed excessive").</summary>
     public static IReadOnlySet<int> Barred(IReadOnlyList<CardFacts> offered, IEnumerable<string> deckIds,
+        IReadOnlyList<CardFacts>? deck = null, IReadOnlyList<CardReasons>? rules = null, RunFacts? run = null) =>
+        BarredWhy(offered, deckIds, deck, rules, run).Keys.ToHashSet();
+
+    /// <summary>The reason codes <see cref="BarredWhy"/> gives, as the help log records them.</summary>
+    public const string WhyUnplayable = "unplayable", WhyNever = "never", WhyOwnedPower = "owned-power", WhyNoCostly = "no-costly",
+        WhyUnfed = "unfed", WhyTooLate = "too-late", WhyBarelyFed = "barely-fed", WhyUnmetJob = "unmet-job", WhyCopies = "copies";
+
+    /// <summary><see cref="Barred"/> with the reason code of each barred index (the first rule that barred it).</summary>
+    public static IReadOnlyDictionary<int, string> BarredWhy(IReadOnlyList<CardFacts> offered, IEnumerable<string> deckIds,
         IReadOnlyList<CardFacts>? deck = null, IReadOnlyList<CardReasons>? rules = null, RunFacts? run = null)
     {
         if (run != null) run = JobGate.Effective(run);
@@ -121,7 +133,7 @@ public static class CardJudge
         HashSet<string> never = PickReasons.NeverSuggested;
         int cost = OwnedPowerNoSuggestCost;
         int costlyCards = deck == null ? -1 : CostlyCards(deck);
-        HashSet<int> barred = [];
+        Dictionary<int, string> barred = [];
         for (int i = 0; i < offered.Count; i++)
         {
             CardFacts c = offered[i];
@@ -130,21 +142,27 @@ public static class CardJudge
             bool secondOk = PickReasons.SecondCopyOk.Contains(c.Id) && deckList.Count(d => d == c.Id) == 1 &&
                 rules != null && i < rules.Count && rules[i].Lean;
             // A card the player cannot pay for (Bury, cost 4, at 3 energy): see Unplayable.
-            if (run != null && Unplayable(run, c)) barred.Add(i);
-            else if (never.Contains(c.Id) || (c.Is("Power") && !c.CostsX && c.Cost >= cost && held.Contains(c.Id) && !secondOk)) barred.Add(i);
+            if (run != null && Unplayable(run, c)) barred[i] = WhyUnplayable;
+            else if (never.Contains(c.Id)) barred[i] = WhyNever;
+            else if (c.Is("Power") && !c.CostsX && c.Cost >= cost && held.Contains(c.Id) && !secondOk) barred[i] = WhyOwnedPower;
             // A dead card: it wants costly cards and the deck has none (Danse Macabre, owner 2026-12-05).
-            else if (costlyCards == 0 && PickReasons.CostlyCardNeeds.ContainsKey(c.Id)) barred.Add(i);
+            else if (costlyCards == 0 && PickReasons.CostlyCardNeeds.ContainsKey(c.Id)) barred[i] = WhyNoCostly;
             // A dead card by the rules' own verdict: nothing in the deck feeds it (owner, 2026-12-05, on Spirit of Ash
             // suggested with no Ethereal card held: "Highly speculative. Why?"). <paramref name="rules"/> null skips this.
             // Likewise the rules' red verdict, "Late in run for this": the box cannot lead with a card its own row rejects.
-            else if (rules != null && i < rules.Count && rules[i].State is PickState.Unfed or PickState.TooLate) barred.Add(i);
+            else if (rules != null && i < rules.Count && rules[i].State is PickState.Unfed or PickState.TooLate)
+                barred[i] = rules[i].State == PickState.Unfed ? WhyUnfed : WhyTooLate;
             // A barely fed Power: all it does waits on the deck, and the deck barely makes it (owner, 2026-12-06, on Lullaby
             // suggested at 2 bars with 1 Melody card held: "I don't get 12 block for free, I need the other cards to meet the
             // condition and I don't have but 1"). Barely fed Attacks and Skills still do their own thing and can lead.
-            else if (rules != null && i < rules.Count && rules[i].State == PickState.BarelyFed && c.Is("Power")) barred.Add(i);
+            else if (rules != null && i < rules.Count && rules[i].State == PickState.BarelyFed && c.Is("Power")) barred[i] = WhyBarelyFed;
             // A card whose job the deck does not meet, with no other reason behind it (JobGate): nothing to suggest it for (owner,
             // 2026-12-07, Forgotten Ritual in a deck with no exhaust).
-            else if (run != null && rules != null && i < rules.Count && Unreasoned(rules[i]) && JobGate.UnmetFor(run, c).Count > 0) barred.Add(i);
+            else if (run != null && rules != null && i < rules.Count && Unreasoned(rules[i]) && JobGate.UnmetFor(run, c).Count > 0) barred[i] = WhyUnmetJob;
+            // Too many copies by the rules' own verdict (CardReasons.ManyCopies): never the suggestion, whatever the model rates it.
+            // Stacking scalers (each copy adds more) and a second copy the rules left a soft row for are excepted.
+            else if (rules != null && i < rules.Count && rules[i].ManyCopies && !PickReasons.StackingScalers.Contains(c.Id) && !secondOk)
+                barred[i] = WhyCopies;
         }
         return barred;
     }
@@ -185,6 +203,15 @@ public static class CardJudge
         for (int i = 0; i < judged.Count; i++)
             if (unmet[i].Any(u => u.Need.Key == JobConditions.ExhaustKey) && Unreasoned(judged[i]))
                 judged[i] = new(offered[i].Name, [], [], PickState.FewCostly, PickReasons.FewExhaustLine);
+        // An owner-rule relic pairing the row kept (Ice Cream with Borrowed Time or an energy card, Chemical X with an X-cost card): the
+        // row may lead the suggestion at 2 bars (PickMarks.Compose).
+        for (int i = 0; i < judged.Count; i++)
+        {
+            if (!judged[i].Green) continue;
+            bool grants = perCard[i]?.OnList("energy", offered[i].Id) == true && unmet[i].All(u => u.List != "energy");
+            SynergyItem? pair = PickReasons.PairRelics(run.Relics, offered[i].Id, offered[i].CostsX, grants).FirstOrDefault(r => judged[i].With.Contains(r.Name));
+            if (pair != null) judged[i] = judged[i] with { RelicPair = pair.Id };
+        }
         // Never suggested, whatever the rules above found (PickReasons.NeverSuggested): no mark and no line.
         for (int i = 0; i < judged.Count; i++)
             if (PickReasons.NeverSuggested.Contains(offered[i].Id) || Unplayable(run, offered[i])) judged[i] = new(offered[i].Name, [], []);
@@ -536,7 +563,7 @@ public static class CardJudge
                 solves?.CheapWithAttacks(id, act, attacks, deck.Count) ?? false,
                 card.Is("Power") && deck.Contains(id) && !mythicSecond,
                 xStarved,
-                deck.Count(c => c == id) >= PickReasons.CopiesPlenty,
+                deck.Count(c => c == id) >= PickReasons.CopyLimit(id),
                 table != null && Synergy.NoPayoff(table, item, PickReasons.ShivPayoffs(held), PickReasons.Shiv),
                 PickReasons.LateCommon(card.Rarity == "Common", floor),
                 PickReasons.FreePower(card.Is("Power"), card.Has("Sly"), fed),
@@ -610,6 +637,11 @@ public static class CardJudge
                     otherShots, arrowHelp, deckMultiHit), power: card.Is("Power") && allSides < 0,
                 secondCopyOk: act > PickReasons.SecondCopyWarnUntilAct && deck.Count(c => c == id) == 1, bare: bare,
                     allSidesUnfed: allSides == 0)))), strikes, curses, costly, cards.Count);
+            // A card at its own copy limit (advice file MaxCopies) gets the rules' too-many-copies verdict whatever else marked it: no mark,
+            // the held count as the line, barred. Stacking scalers keep their rule.
+            if (PickReasons.MaxCopies.TryGetValue(id, out int copyCap) && copyCap > 0 && deck.Count(c => c == id) >= copyCap &&
+                !PickReasons.StackingScalers.Contains(id))
+                return new CardReasons(card.Name, [], [], PickState.Plain, bare.Many) { ManyCopies = true };
             // Arrow caps (owner, 2026-12-06: "You CAN take arrow things and when you do you want to rotate them frequently, not
             // have a ton of it. You can't mitigate damage with them so they don't stand on their own like melodies do."):
             // an Arrow card the deck holds enough of gets an unmarked row with the cap line, and the model may only suggest it

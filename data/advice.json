@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "rev": 16,
+  "rev": 17,
   "LateBar": true,
   "UseEnoughNamedLine": false,
   "AllEnemyNeedEnds": true,
@@ -1594,6 +1594,10 @@
     2,
     2
   ],
+  "MaxCopiesNote": "Per-card copy limits below CopiesPlenty (the general rule: with that many held, another copy gets no mark and is barred from the suggestion). Pagestorm 2: measured on the past 2 months of winning runs that held it, they ended with 1 copy in 15 runs and 2 in 2, never more; owner, 2026-12-07 (run 1796701325 took 4: 'seemed excessive').",
+  "MaxCopies": {
+    "CARD.PAGESTORM": 2
+  },
   "RelicPairs": {
     "RELIC.ICE_CREAM": ["CARD.BORROWED_TIME"]
   },

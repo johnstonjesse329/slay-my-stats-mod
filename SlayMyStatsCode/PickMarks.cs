@@ -21,8 +21,16 @@ public sealed record Marked(IReadOnlyList<CardReasons> Cards, bool Skip, int Ove
 /// rules' card at <see cref="PickMarks.RulesBars"/> bars, and the tip gives the rules' reason, not a share of winning runs.</param>
 /// <param name="Rule">Which rule produced the final suggestion when it is not the plain model call: "size-skip" for the
 /// deck-size Skip (<see cref="PickMarks.SizeSkipRule"/>); null otherwise. Recorded in the logged call.</param>
+/// <param name="Path">What chose the suggestion: <see cref="PickMarks.PathModel"/> (the model's own call), <see cref="PickMarks.PathOwnerRule"/>
+/// (a card with an owner-rule relic pairing led) or <see cref="PickMarks.PathBarredFallback"/> (the model's choice was barred, the next one stands).</param>
+/// <param name="ModelCard">The model's own pick before any barring or owner rule (-1 Skip); null when not recorded (read as <paramref name="Card"/>).</param>
+/// <param name="ModelBars">The bars of that model-only suggestion; null when not recorded (read as <paramref name="Bars"/>).</param>
+/// <param name="BarredWhy">The barred offered indexes with a reason code each (<see cref="CardJudge.BarredWhy"/>).</param>
+/// <param name="Trigger">The rule that triggered a path other than the model's: "relic-pair.&lt;relic id&gt;" or "barred.&lt;reason code&gt;"; null otherwise.</param>
 public sealed record Suggestion(int Card, int Bars, double Confidence, IReadOnlyList<double> Take, double Skip, long ModelBuilt,
-    double SkipMargin = 0, double Likely = PickModel.DefaultLikely, bool RulesLed = false, string? Rule = null);
+    double SkipMargin = 0, double Likely = PickModel.DefaultLikely, bool RulesLed = false, string? Rule = null,
+    string Path = PickMarks.PathModel, int? ModelCard = null, int? ModelBars = null,
+    IReadOnlyList<(int Index, string Why)>? BarredWhy = null, string? Trigger = null);
 
 /// <summary>
 /// Draft, for the owner to approve: how the rules and the pick model (<see cref="PickModel"/>) share the marks on one
@@ -49,13 +57,51 @@ public static class PickMarks
     /// second half, 2 in Act 3. From stage 1 on only a sure card (3 bars) or a Skip is suggested: a 2-bar card drops to 1 bar,
     /// except one that fills an open all-enemy need (<see cref="LateBar"/>);
     /// 0, or the "LateBar" switch off in the advice file, leaves everything as it was.</param>
+    /// <param name="barredWhy">The reason code of each barred index (<see cref="CardJudge.BarredWhy"/>), for the help log; null when unknown.</param>
+    /// <param name="given">A model call to use instead of asking the model (the probe replays the call a run recorded); null in the game.</param>
     public static Marked Compose(PickModel? model, bool combatReward, string character, int ascension, int act,
         int floor, IReadOnlyList<(string Id, int Level)> deck, IReadOnlyList<(string Id, int Level)> offered,
-        IReadOnlyList<CardReasons> rules, bool oneKind, IReadOnlySet<int>? barred = null, bool sizeSkip = false, int stage = 0)
+        IReadOnlyList<CardReasons> rules, bool oneKind, IReadOnlySet<int>? barred = null, bool sizeSkip = false, int stage = 0,
+        IReadOnlyDictionary<int, string>? barredWhy = null, PickCall? given = null)
+    {
+        Marked marked = ComposeLate(model, combatReward, character, ascension, act, floor, deck, offered, rules, oneKind, barred,
+            sizeSkip, stage, ownerRule: true, given);
+        if (marked.Suggestion is not { } s) return marked;
+        // What chose the suggestion (help log). The model's own call (model0) is read with the rules' greens put away and nothing barred, no
+        // deck-size Skip and no rising bar, so the rules cannot have touched it. The path is the model's unless the owner rule led, or
+        // barring changed the outcome of the call the rules and the model made without it.
+        Suggestion? model0 = ComposeLate(model, combatReward, character, ascension, act, floor, deck, offered,
+            rules.Select(r => r.Green ? new CardReasons(r.Name, [], []) : r).ToList(), oneKind, null, false, 0, ownerRule: false, given).Suggestion;
+        Suggestion? unbarred = barred is { Count: > 0 } && s.Rule != OwnerRule
+            ? ComposeLate(model, combatReward, character, ascension, act, floor, deck, offered, rules, oneKind, null, sizeSkip, stage,
+                ownerRule: false, given).Suggestion : s;
+        string path = s.Rule == OwnerRule ? PathOwnerRule
+            : unbarred != null && (unbarred.Card != s.Card || unbarred.Bars != s.Bars) ? PathBarredFallback : PathModel;
+        string? trigger = path == PathOwnerRule ? $"relic-pair.{rules[s.Card].RelicPair}"
+            : path == PathBarredFallback && model0 != null && barredWhy != null && barredWhy.TryGetValue(model0.Card, out string? why) ? $"barred.{why}" : null;
+        return marked with
+        {
+            Suggestion = s with
+            {
+                Path = path, ModelCard = model0?.Card ?? s.Card, ModelBars = model0?.Bars ?? s.Bars, Trigger = trigger,
+                BarredWhy = barredWhy?.OrderBy(p => p.Key).Select(p => (p.Key, p.Value)).ToList() ?? [],
+            },
+        };
+    }
+
+    /// <summary>The <see cref="Suggestion.Path"/> values.</summary>
+    public const string PathModel = "model", PathOwnerRule = "owner-rule", PathBarredFallback = "barred-fallback";
+
+    /// <summary>The <see cref="Suggestion.Rule"/> of a card an owner-rule relic pairing put in the lead (<see cref="CardReasons.RelicPair"/>).</summary>
+    public const string OwnerRule = "owner-rule";
+
+    private static Marked ComposeLate(PickModel? model, bool combatReward, string character, int ascension, int act,
+        int floor, IReadOnlyList<(string Id, int Level)> deck, IReadOnlyList<(string Id, int Level)> offered,
+        IReadOnlyList<CardReasons> rules, bool oneKind, IReadOnlySet<int>? barred, bool sizeSkip, int stage, bool ownerRule, PickCall? given)
     {
         int late = LateBar.Effective(stage, act, deck.Count);
         Marked marked = ComposeCore(model, combatReward, character, ascension, act, floor, deck, offered, rules, oneKind, barred,
-            sizeSkip, late);
+            sizeSkip, late, ownerRule, given);
         // The rising bar (owner, 2026-12-07): from late stage 1 on only a sure card (3 bars) or a Skip is ever the suggestion.
         // Every 2-bar card suggestion drops to 1 bar, "No clear pick here.", whatever the rules say about the card, rules-led
         // ones included. Never into a Skip; a 3-bar pick, a Skip suggestion and a 1-bar call are left as they are. The one
@@ -74,7 +120,7 @@ public static class PickMarks
 
     private static Marked ComposeCore(PickModel? model, bool combatReward, string character, int ascension, int act,
         int floor, IReadOnlyList<(string Id, int Level)> deck, IReadOnlyList<(string Id, int Level)> offered,
-        IReadOnlyList<CardReasons> rules, bool oneKind, IReadOnlySet<int>? barred, bool sizeSkip, int late)
+        IReadOnlyList<CardReasons> rules, bool oneKind, IReadOnlySet<int>? barred, bool sizeSkip, int late, bool ownerRule = false, PickCall? given = null)
     {
         if (model == null)
         {
@@ -95,7 +141,7 @@ public static class PickMarks
         Suggestion? suggestion = null;
         if (speaks)
         {
-            PickCall call = model.Call(character, ascension, act, floor, deck, offered);
+            PickCall call = given ?? model.Call(character, ascension, act, floor, deck, offered);
             int sure = call.SurePick >= 0 && barred?.Contains(call.SurePick) != true ? call.SurePick : -1;
             bool lean = sure >= 0 && rules[sure].Lean;
             if (sure >= 0 && !lean && model.GateOn(character, skip: false))
@@ -149,6 +195,24 @@ public static class PickMarks
         bool sizeSkipOn = sizeSkip && speaks && suggestion != null;
         if (sizeSkipOn && !multiOpen && suggestion is { Card: >= 0, Bars: 2 } two && rules[two.Card].State != PickState.Need)
             suggestion = SizeSkipCall(suggestion!);
+        // Owner-rule pairs lead (owner, 2026-12-07, Borrowed Time with Ice Cream: Skip was suggested above a card the rules call a pick): a
+        // card whose green row carries a relic pairing (CardReasons.RelicPair) and is not barred becomes the suggestion at 2 bars when
+        // the model's own suggestion is Skip, or a card below 3 bars with no such pairing. A sure card (3 bars) stands. Of several paired
+        // cards the model rates highest leads. The all-enemy hard rule above keeps its place. The rising bar and the deck-size Skip do not
+        // stop it: it is an owner rule, not a guess.
+        if (ownerRule && speaks && suggestion is { } cur && !multiOpen && !(cur.Card >= 0 && cur.Bars >= 3) &&
+            !(cur.Card >= 0 && rules[cur.Card].RelicPair != null))
+        {
+            int lead = -1;
+            for (int i = 0; i < rules.Count && i < cur.Take.Count; i++)
+                if (rules[i].RelicPair != null && barred?.Contains(i) != true && (lead < 0 || cur.Take[i] > cur.Take[lead])) lead = i;
+            if (lead >= 0)
+            {
+                List<CardReasons> plain = rules.Select((c, i) => c.Green && barred?.Contains(i) == true ? new CardReasons(c.Name, [], []) : c).ToList();
+                return new(oneKind ? PickReasons.OneKind(plain) : plain, false, 0,
+                    cur with { Card = lead, Bars = RulesBars, Confidence = cur.Take[lead], RulesLed = true, Rule = OwnerRule });
+            }
+        }
         if (suggestion is { Bars: <= 1 } or { Card: < 0 } || multiOpen)
         {
             List<CardReasons> plain = rules.Select((c, i) => c.Green && barred?.Contains(i) == true ? new CardReasons(c.Name, [], []) : c).ToList();

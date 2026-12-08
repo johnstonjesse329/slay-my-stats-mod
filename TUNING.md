@@ -11,6 +11,17 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (conditional-job-cards branch, copies and owner-rule pairs, 2026-12-07)
+
+Advice rev 17. No new wording: every line shown already existed.
+
+- Too many copies bars the card from leading. The rules' "too many copies" verdict (held copies of the card at `CopiesPlenty` = 2, any card type, any upgrade level) is now a flag on the row (`CardReasons.ManyCopies`), and `CardJudge.Barred` bars a card that has it, except stacking scalers (`StackingScalers`) and a second copy of a `SecondCopyOk` card the rules left a mark for. Before, the row said "you already have 2" but the pick model could still lead with the card (owner, run 1796701325: 4 Pagestorm suggested, "seemed excessive").
+- Per-card copy limits: `MaxCopies` in `data/advice.json` (read as the lower of its number and `CopiesPlenty`). Pagestorm 2, measured: winning runs of the past 2 months that held it ended with 1 copy in 15 runs and 2 in 2, never more (owner, 2026-12-07). A card at its limit gets the same verdict and line with the held count, whatever else marked it, and is barred.
+- Owner-rule pairs lead. A green row that carries a relic pairing the owner ruled (`RelicFit`: Ice Cream with Borrowed Time, Ice Cream with energy cards; `ChemicalXFit`: Chemical X with X-cost cards) is flagged (`CardReasons.RelicPair`, the relic id). When the model's own suggestion is Skip, or a card below 3 bars with no such pairing, the paired card that is not barred and that the model rates highest becomes the suggestion at 2 bars, rules-led (tip as for any rules-led card: the card first with its reason, no share of winning runs). A model sure pick (3 bars) stands; the all-enemy hard rule keeps its place; the rising bar and the deck-size Skip do not stop it. Before, Borrowed Time with Ice Cream (floor 42) showed Skip above a green row.
+- After barring, the next choice takes the bars of its own score (0.60 is 2 bars, 0.23 is 1), never the barred pick's; every card barred is Skip at 1 bar.
+- Help log, each reward `call`: `path` ("model", "owner-rule", "barred-fallback"), `model_pick` and `model_bars` (the model's own call with no rules, no barring), `barred` (`[[index, reason]]`; reasons copies, unfed, too-late, barely-fed, unplayable, never, owned-power, no-costly, unmet-job) and, for the two other paths, `trigger` ("relic-pair.<relic id>" or "barred.<reason>"). The Probe help test fails when a call lacks a key.
+- Probe `advice` replays the three Pagestorm screens of the run with 1, 2 and 3 held copies, the floor 42 screen with and without Ice Cream, and Chemical X, with the model's recorded calls (`Probe/CondJobsTest.cs`, excerpt of cards in `Probe/condjobs_fixture.json`).
+
 ## Unreleased (conditional-job-cards branch, enabler bar, 2026-12-07)
 
 Advice rev 16. No new wording.

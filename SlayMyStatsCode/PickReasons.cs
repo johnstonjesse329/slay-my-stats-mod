@@ -630,6 +630,15 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
     /// <summary>A rule's own line that the solved-deck line never replaces (<see cref="PickReasons.MelodyShortWords"/>).</summary>
     public bool Keeps { get; init; }
 
+    /// <summary>The rules' "too many copies" verdict (<see cref="PickReasons.CopyLimit"/>: the deck already holds as many copies as the
+    /// card may have): an unmarked row, its line the held count (<see cref="PickReasons.ManyCopiesLine"/>) when there is one. A structured
+    /// flag, so <see cref="CardJudge.Barred"/> never reads the displayed text.</summary>
+    public bool ManyCopies { get; init; }
+
+    /// <summary>The held relic's id when the row is green with an owner-rule relic pairing in it (<see cref="PickReasons.RelicFit"/>,
+    /// <see cref="PickReasons.ChemicalXFit"/>); null otherwise. Such a card may lead the suggestion at 2 bars (<see cref="PickMarks.Compose"/>).</summary>
+    public string? RelicPair { get; init; }
+
     public int Count => With.Count + Solves.Count;
 
     public bool Green => State is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data;
@@ -1452,10 +1461,10 @@ public static class PickReasons
         // Rupture held: a line over any mark, and none from the second copy on (draft rule at <see cref="RuptureCap"/>).
         if (copyCap != null) return copyCap;
         // Wants draw and the deck has little: yellow whatever else marked it, a third copy says nothing.
-        if (littleDraw != null) return manyCopies ? new(name, [], []) : new(name, [], [], PickState.AlwaysGood, littleDraw);
+        if (littleDraw != null) return manyCopies ? new(name, [], []) { ManyCopies = true } : new(name, [], [], PickState.AlwaysGood, littleDraw);
         // A card that is situational in any deck is yellow with its own line; a third copy says nothing.
         if (situationalLine != null)
-            return manyCopies ? new(name, [], []) : new(name, [], [], PickState.AlwaysGood, situationalLine);
+            return manyCopies ? new(name, [], []) { ManyCopies = true } : new(name, [], [], PickState.AlwaysGood, situationalLine);
         // A further copy of a card that is green twice is a soft recommendation with its own line.
         if (plenty != null) return new(name, [], [], PickState.BarelyFed, plenty);
         // A third copy still gets no mark, and a second one stays a soft recommendation unless the card is green twice.
@@ -1536,7 +1545,7 @@ public static class PickReasons
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark (owner,
         // 2026-12-01: "It's definitely not too late for hidden gem. That's a speculative (risk) any time card").
-        if (gamble) return new(name, [], [], manyCopies ? PickState.Plain : PickState.Gamble);
+        if (gamble) return new(name, [], [], manyCopies ? PickState.Plain : PickState.Gamble) { ManyCopies = manyCopies };
         CardReasons found = Decide(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
             forgeEarly, voidForm, users, feedsPayoffs, power, deckSize, bare, allSidesUnfed);
@@ -1572,7 +1581,7 @@ public static class PickReasons
         bool power = false, int deckSize = 0, BareLines? bare = null, bool allSidesUnfed = false)
     {
         // A third copy is never marked (owner, 2026-12-01: "I already have two acrobatics").
-        if (manyCopies) return new(name, [], [], PickState.Plain, bare?.Many);
+        if (manyCopies) return new(name, [], [], PickState.Plain, bare?.Many) { ManyCopies = true };
         // A covered card the deck feeds well is still a candidate (owner, 2026-12-01: Reflex with plenty of discard
         // and one strong draw card held). One that depends on nothing (Demon Form) stays unmarked.
         if (covered && fed < FedSources) return new(name, [], []);
@@ -1778,6 +1787,24 @@ public static class PickReasons
 
     // Draft number, for the owner to approve: with this many copies in the deck, another copy gets no mark.
     public static int CopiesPlenty => Advice.Int("CopiesPlenty");
+
+    /// <summary>Per-card copy limits below the general <see cref="CopiesPlenty"/> (advice file "MaxCopies", card id to the most copies the
+    /// deck should hold). Pagestorm 2: owner, 2026-12-07, four copies suggested in one run ("seemed excessive"); winning runs of the past
+    /// 2 months that held it ended with 1 copy in 15 runs and 2 in 2, never more.</summary>
+    public static Dictionary<string, int> MaxCopies => Advice.Counts("MaxCopies");
+
+    /// <summary>How many held copies make another copy of this card "too many": <see cref="CopiesPlenty"/>, or the card's
+    /// <see cref="MaxCopies"/> when that is lower. An upgraded offer is the same card (the id has no level).</summary>
+    public static int CopyLimit(string id) =>
+        MaxCopies.TryGetValue(id, out int cap) && cap > 0 ? Math.Min(cap, CopiesPlenty) : CopiesPlenty;
+
+    /// <summary>The held relics whose pairing with this card is an owner rule: Chemical X with an X-cost card, a
+    /// <see cref="RelicPairs"/> relic with its card, an <see cref="EnergyCarries"/> relic with a card that grants energy. The names
+    /// <see cref="ChemicalXFit"/> and <see cref="RelicFit"/> add to a row's pairings.</summary>
+    public static IReadOnlyList<SynergyItem> PairRelics(IEnumerable<SynergyItem> relics, string id, bool costsX, bool grantsEnergy) =>
+        relics.Where(r => (r.Id == SolveLists.ChemicalX && costsX) ||
+                (RelicPairs.TryGetValue(r.Id, out string[]? cards) && cards.Contains(id)) ||
+                (grantsEnergy && EnergyCarries.Contains(r.Id))).ToList();
 
     /// <summary>Cards whose Power stacks its amount (PowerStackType.Counter) and keeps paying out every turn, so each copy
     /// adds more: from the game code (2026-12-02), the three that apply PlatingPower (Block at the end of each turn).
