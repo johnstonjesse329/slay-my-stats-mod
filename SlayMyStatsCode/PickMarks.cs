@@ -46,7 +46,8 @@ public static class PickMarks
     /// a 2-bar model pick, or a rules-led pairing-only green, loses to Skip at 2 bars. A model sure pick (3 bars) and a card that
     /// fills a live need keep their place.</param>
     /// <param name="stage">How late in the run the screen is (<see cref="LateBar.Stage"/>): 0 before the middle of Act 2, 1 in its
-    /// second half, 2 in Act 3. From stage 1 on a 2-bar card suggestion has to earn its place with the rules (<see cref="LateBar"/>);
+    /// second half, 2 in Act 3. From stage 1 on only a sure card (3 bars) or a Skip is suggested: a 2-bar card drops to 1 bar,
+    /// except one that fills an open all-enemy need (<see cref="LateBar"/>);
     /// 0, or the "LateBar" switch off in the advice file, leaves everything as it was.</param>
     public static Marked Compose(PickModel? model, bool combatReward, string character, int ascension, int act,
         int floor, IReadOnlyList<(string Id, int Level)> deck, IReadOnlyList<(string Id, int Level)> offered,
@@ -55,10 +56,15 @@ public static class PickMarks
         int late = LateBar.Effective(stage, act, deck.Count);
         Marked marked = ComposeCore(model, combatReward, character, ascension, act, floor, deck, offered, rules, oneKind, barred,
             sizeSkip, late);
-        // The rising bar: a 2-bar card suggestion that the rules do not back at this stage drops to 1 bar, "No clear pick here."
-        // Never into a Skip, and a 3-bar pick or a Skip suggestion is left as it is.
-        if (late > 0 && marked.Suggestion is { Card: >= 0, Bars: 2 } two && two.Card < rules.Count &&
-            !(late == 1 ? rules[two.Card].Green : rules[two.Card].State == PickState.Need))
+        // The rising bar (owner, 2026-12-07): from late stage 1 on only a sure card (3 bars) or a Skip is ever the suggestion.
+        // Every 2-bar card suggestion drops to 1 bar, "No clear pick here.", whatever the rules say about the card, rules-led
+        // ones included. Never into a Skip; a 3-bar pick, a Skip suggestion and a 1-bar call are left as they are. The one
+        // exception is a card that fills an open all-enemy need (RulesLed here only comes from that path): owner hard rule,
+        // "If you don't have at least one AOE card, you're dead".
+        // Why: a replay of 477 OP winning runs showed strong runs took a 2-bar card 35 in 100 times in late Act 2 and 26 in
+        // Act 3 (3-bar: 75 and 60), and the 2-bar cards the old "do the rules back it" test kept were taken less often
+        // (30, 15) than the ones it dropped (45, 43).
+        if (late > 0 && marked.Suggestion is { Card: >= 0, Bars: 2, RulesLed: false } two)
             return marked with { Suggestion = two with { Bars = 1, RulesLed = false, Rule = LateBarRule } };
         return marked;
     }
@@ -160,8 +166,9 @@ public static class PickMarks
                 if (same[i].Green && (!multiOpen || same[i].Solves.Contains(SolveLists.Multi)) &&
                     (led < 0 || suggestion!.Take[i] > suggestion.Take[led]))
                 {
-                    // In Act 3 only a card that fills an open need leads; a pairing-only green no longer does (rising bar).
-                    if (late >= 2 && same[i].State != PickState.Need)
+                    // Rising bar: late in the run the rules no longer take over from a Skip or a 1-bar call. Only the open
+                    // all-enemy need path (multiOpen) leads, and in Act 3 only when the card fills an open need.
+                    if (late > 0 && (!multiOpen || (late >= 2 && same[i].State != PickState.Need)))
                     {
                         lateBlocked = true;
                         continue;

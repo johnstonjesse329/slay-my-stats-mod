@@ -319,7 +319,7 @@ public static class PicksTest
         Check("act tip: the three verdict names are the ruler's",
             Ruler.Ahead == "ahead" && Ruler.Meeting == "meeting" && Ruler.Behind == "behind" && Ruler.ActMin == 3);
 
-        // The rising bar (owner, 2026-12-07): from the second half of Act 2 a 2-bar card suggestion needs the rules behind it.
+        // The rising bar (owner, 2026-12-07): from the second half of Act 2 only a sure card or a Skip is suggested; a 2-bar card drops to 1 bar.
         Check("late bar: stages by act and the place in the act's map rows; unknown rows in Act 2 are stage 0",
             LateBar.Stage(1, 12, 15) == 0 && LateBar.Stage(2, 0, 16) == 0 && LateBar.Stage(2, 7, 16) == 0 &&
             LateBar.Stage(2, 8, 16) == 1 && LateBar.Stage(2, 15, 16) == 1 && LateBar.Stage(3, 0, 16) == 2 && LateBar.Stage(2, 9, 0) == 0);
@@ -334,38 +334,41 @@ public static class PicksTest
             Late(fewScreens, 1, shivDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar", RulesLed: false } &&
             Late(fewScreens, 2, shivDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" } &&
             PickMarks.LateBarRule == "late-bar" && Late(fewScreens, 0, shivDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 2, Rule: null });
-        Check("late bar: a pairing green on the guessed card stays at stage 1 (any green) and drops at stage 2",
-            Late(fewScreens, 1, shivDeck, false, R("A", PickState.PaysOff), Plain("B")).Suggestion is { Card: 0, Bars: 2, Rule: null } &&
+        Check("late bar: a pairing green or a Need green on the guessed card still drops to 1 bar at stages 1 and 2 (the rules no longer hold a 2-bar card)",
+            Late(fewScreens, 1, shivDeck, false, R("A", PickState.PaysOff), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar", RulesLed: false } &&
             Late(fewScreens, 2, shivDeck, false, R("A", PickState.PaysOff), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" } &&
-            Late(fewScreens, 1, shivDeck, false, R("A", PickState.Strong), Plain("B")).Suggestion is { Bars: 2 } &&
-            Late(fewScreens, 2, shivDeck, false, R("A", PickState.Strong), Plain("B")).Suggestion is { Bars: 1 } &&
-            Late(fewScreens, 2, shivDeck, false, R("A", PickState.ThinStrong), Plain("B")).Suggestion is { Bars: 1 });
-        Check("late bar: a Need green on the guessed card stays at both stages; a yellow does not count as green",
-            Late(fewScreens, 1, shivDeck, false, R("A", PickState.Need, "block"), Plain("B")).Suggestion is { Card: 0, Bars: 2, Rule: null } &&
-            Late(fewScreens, 2, shivDeck, false, R("A", PickState.Need, "block"), Plain("B")).Suggestion is { Card: 0, Bars: 2, Rule: null } &&
+            Late(fewScreens, 1, shivDeck, false, R("A", PickState.Strong), Plain("B")).Suggestion is { Bars: 1 } &&
+            Late(fewScreens, 2, shivDeck, false, R("A", PickState.ThinStrong), Plain("B")).Suggestion is { Bars: 1 } &&
+            Late(fewScreens, 1, shivDeck, false, R("A", PickState.Need, "block"), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" } &&
+            Late(fewScreens, 2, shivDeck, false, R("A", PickState.Need, "block"), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" } &&
             Late(fewScreens, 1, shivDeck, false, R("A", PickState.Speculative), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" });
         Check("late bar: a model sure pick (3 bars) is never changed, even with no rules mark",
             Late(on, 1, shivDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 3, Rule: null } &&
             Late(on, 2, shivDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 3, Rule: null } &&
             States(Late(on, 2, shivDeck, false, Plain("A"), Plain("B"))) == "Data,Plain");
-        Check("late bar: a Skip suggestion is never changed (model Skip with no green; with a pairing green at stage 2 Skip stays instead of a rules lead)",
+        Check("late bar: a model Skip stays a Skip, and the rules (pairing or Need green) no longer take over from it",
             Late(fewScreens, 1, plainDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: -1, Bars: 2, Rule: null } &&
             Late(fewScreens, 2, plainDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: -1, Bars: 2, Rule: null } &&
-            Late(fewScreens, 1, plainDeck, false, Plain("A"), R("B", PickState.PaysOff)).Suggestion is { Card: 1, Bars: 2, RulesLed: true } &&
+            Late(fewScreens, 1, plainDeck, false, Plain("A"), R("B", PickState.PaysOff)).Suggestion is { Card: -1, Bars: 2, Rule: null, RulesLed: false } &&
             Late(fewScreens, 2, plainDeck, false, Plain("A"), R("B", PickState.PaysOff)).Suggestion is { Card: -1, Bars: 2, Rule: null, RulesLed: false } &&
-            Late(fewScreens, 2, plainDeck, false, Plain("A"), R("B", PickState.Need, "block")).Suggestion is { Card: 1, Bars: 2, RulesLed: true });
-        Check("late bar: with no clear pick (1 bar) a pairing green leads at stage 1 but not at stage 2 (the 1-bar call stays, rule logged); a Need green leads at both",
-            Late(strictOff, 1, shivDeck, false, Plain("A"), R("B", PickState.PaysOff)).Suggestion is { Card: 1, Bars: 2, RulesLed: true } &&
+            Late(fewScreens, 1, plainDeck, false, Plain("A"), R("B", PickState.Need, "block")).Suggestion is { Card: -1, Bars: 2, RulesLed: false } &&
+            Late(fewScreens, 2, plainDeck, false, Plain("A"), R("B", PickState.Need, "block")).Suggestion is { Card: -1, Bars: 2, RulesLed: false });
+        Check("late bar: with no clear pick (1 bar) a pairing or Need green no longer leads at stages 1 and 2; the 1-bar call stays, rule logged; stage 0 still leads",
+            Late(strictOff, 1, shivDeck, false, Plain("A"), R("B", PickState.PaysOff)).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar", RulesLed: false } &&
             Late(strictOff, 2, shivDeck, false, Plain("A"), R("B", PickState.PaysOff)).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar", RulesLed: false } &&
-            Late(strictOff, 2, shivDeck, false, Plain("A"), R("B", PickState.Need, "block")).Suggestion is { Card: 1, Bars: 2, RulesLed: true } &&
-            Late(strictOff, 2, shivDeck, false, R("A", PickState.PaysOff), R("B", PickState.Need, "block")).Suggestion is { Card: 1, RulesLed: true });
+            Late(strictOff, 1, shivDeck, false, Plain("A"), R("B", PickState.Need, "block")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar", RulesLed: false } &&
+            Late(strictOff, 2, shivDeck, false, Plain("A"), R("B", PickState.Need, "block")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar", RulesLed: false } &&
+            Late(strictOff, 0, shivDeck, false, Plain("A"), R("B", PickState.Need, "block")).Suggestion is { Card: 1, Bars: 2, RulesLed: true });
+        Check("late bar: a card that fills an open all-enemy need still leads at 2 bars at stages 1 and 2 (owner hard rule)",
+            Late(fewScreens, 1, shivDeck, false, Plain("A"), R("B", PickState.Need, SolveLists.Multi)).Suggestion is { Card: 1, Bars: 2, RulesLed: true } &&
+            Late(fewScreens, 2, shivDeck, false, Plain("A"), R("B", PickState.Need, SolveLists.Multi)).Suggestion is { Card: 1, Bars: 2, RulesLed: true });
         Check("late bar: a size-skip Skip stays a size-skip Skip at stages 1 and 2",
             Late(fewScreens, 1, shivDeck, true, Plain("A"), Plain("B")).Suggestion is { Card: -1, Bars: 2, Rule: "size-skip" } &&
             Late(fewScreens, 2, shivDeck, true, Plain("A"), Plain("B")).Suggestion is { Card: -1, Bars: 2, Rule: "size-skip" });
-        Check("late bar: stage 1 with a deck at the size guide behaves as stage 2 (a pairing green no longer holds the guess)",
+        Check("late bar: stage 1 with a deck at the size guide behaves as stage 2 (the same 1 bar)",
             Late(fewScreens, 1, bigDeck, false, R("A", PickState.PaysOff), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" } &&
-            Late(fewScreens, 1, bigDeck, false, R("A", PickState.Need, "block"), Plain("B")).Suggestion is { Card: 0, Bars: 2 } &&
-            Late(fewScreens, 1, shivDeck, false, R("A", PickState.PaysOff), Plain("B")).Suggestion is { Card: 0, Bars: 2 });
+            Late(fewScreens, 1, bigDeck, false, R("A", PickState.Need, "block"), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" } &&
+            Late(fewScreens, 1, shivDeck, false, R("A", PickState.PaysOff), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" });
         CardReasons[][] lateCases =
         [
             [Plain("A"), Plain("B")], [R("A", PickState.PaysOff), Plain("B")], [R("A", PickState.Need, "block"), R("B", PickState.Strong)],
