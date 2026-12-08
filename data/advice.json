@@ -1051,6 +1051,21 @@
     }
   },
   "sets": {
+    "StarterRelics": [
+      "RELIC.BLACK_BLOOD",
+      "RELIC.BOUND_PHYLACTERY",
+      "RELIC.BURNING_BLOOD",
+      "RELIC.CRACKED_CORE",
+      "RELIC.DIVINE_DESTINY",
+      "RELIC.DIVINE_RIGHT",
+      "RELIC.INFUSED_CORE",
+      "RELIC.PHYLACTERY_UNBOUND",
+      "RELIC.RING_OF_THE_DRAKE",
+      "RELIC.RING_OF_THE_SNAKE",
+      "RELIC.SONG_BOW",
+      "RELIC.STORYTELLER",
+      "RELIC.TOUCH_OF_OROBAS"
+    ],
     "EnergyCarries": [
       "RELIC.ICE_CREAM"
     ],

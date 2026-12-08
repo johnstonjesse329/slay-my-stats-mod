@@ -970,6 +970,10 @@ public static class PickReasons
     /// turn 1). With one held, an X-cost card is never short of energy and no card costs too much to play (owner, 2026-12-07:
     /// "Icecream means this card is always" good).</summary>
     public static HashSet<string> EnergyCarries => Advice.Set("EnergyCarries");
+    /// <summary>The relics the game marks RelicRarity.Starter (Models/Relics), upgraded forms included. A starter relic or a Basic
+    /// card never counts as a source for a conditional card (owner, 2026-12-07, Bound Phylactery listed as a source for Unleash:
+    /// "Starter items shouldn't count as a synergy - or not at that threshold anyway").</summary>
+    public static HashSet<string> StarterRelics => Advice.Set("StarterRelics");
     /// <summary>The game's cards that give Strength for one turn only (a TemporaryStrengthPower subclass applies it, see
     /// ITemporaryPower in the decompile: SetupStrikePower, FeedingFrenzyPower, MonologuePower). Their card var is
     /// just "Strength" like Inflame's, so CardFacts cannot tell them apart; they are not permanent Strength makers.</summary>

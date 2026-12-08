@@ -115,7 +115,7 @@ public static class JobGateTest
             JobGate.UnmetFor(JobGate.Effective(RunOf([.. deck, .. loop, F("EXTRA", "Skill", exhaust: true)])), fnp).Count == 0);
 
         // Every requires row, every key: one below its minimum is unmet, at the minimum met (the sources are plain stand-ins).
-        int rowsRun = 0, rowsBad = 0;
+        int rowsRun = 0, rowsBad = 0, starterBad = 0;
         foreach ((string card, Dictionary<string, JobRow> byList) in cond.Rows)
             foreach ((string list, JobRow row) in byList.Where(r => r.Value.Class == JobConditions.Requires))
                 foreach (Requirement need in row.Requires)
@@ -135,10 +135,15 @@ public static class JobGateTest
                     CardFacts candidate = F(card, "Skill", 1, "Uncommon");
                     List<UnmetJob> Unmets(int n) => [.. JobGate.UnmetFor(JobGate.Effective(new("IRONCLAD", 3, 2, 25, 0, [.. deck, .. Sources(n)], [], keyTable, lists, null, null)), candidate)
                         .Where(u => u.List == list && u.Need.Key == need.Key)];
+                    // Starter (Basic) cards never count as sources, however many the deck holds.
+                    int basicUnmet = JobGate.UnmetFor(JobGate.Effective(new("IRONCLAD", 3, 2, 25, 0, [.. deck, .. Sources(min + 2).Select(c => c with { Rarity = "Basic" })], [], keyTable, lists, null, null)), candidate)
+                        .Count(u => u.List == list && u.Need.Key == need.Key);
+                    if (basicUnmet != 1) { starterBad++; Console.WriteLine($"  starter row {card} {list} {need.Key}: basic sources met the need"); }
                     rowsRun++;
                     if (Unmets(min - 1).Count != 1 || Unmets(min).Count != 0) { rowsBad++; Console.WriteLine($"  key row {card} {list} {need.Key}: below={Unmets(min - 1).Count} at={Unmets(min).Count}"); }
                 }
         check($"requirement keys: for all {rowsRun} requires rows, one source below the minimum leaves the job unmet and the minimum meets it", rowsRun >= 70 && rowsBad == 0);
+        check("starter items: Basic cards never meet a requirement, for every requires row (owner, 2026-12-07)", starterBad == 0);
         // Measured bar (enabler-threshold study, 2026-12-07): one enabler is enough; the exhaust, sadness and forge numbers are untouched.
         check("min sources: the default is 1 (measured), the exhaust bar and the sadness (3) and forge (1) keys keep their own numbers",
             JobConditions.MinSources == 1 && exhaustAt == PickReasons.ExhaustSources && cond.Rows.Values.SelectMany(r => r.Values).SelectMany(r => r.Requires)
