@@ -306,9 +306,10 @@ public static class CardJudge
         {
             string id = card.Id;
             SynergyItem item = card.Item;
-            // Permanent Strength makers in the deck (Inflame, Rupture, Demon Form), not the one-turn kind.
+            // Permanent Strength makers held, cards and relics (Inflame, Rupture, Demon Form, Toasty Mittens), not the one-turn kind
+            // (owner, 2026-12-07, Rhythm Strike unmarked in act 3 with Toasty Mittens held: "undervalued here too I think").
             IReadOnlyList<SynergyItem> strengthMakers = table == null ? [] :
-                Synergy.Makers(table, owned, new HashSet<string> { PickReasons.StrengthKey })
+                Synergy.Makers(table, held, new HashSet<string> { PickReasons.StrengthKey })
                     .Where(m => !PickReasons.TemporaryStrength.Contains(m.Id)).ToList();
             bool strengthSolve = strengthMakers.Count > 0 &&
                 PickReasons.MultiHit(card.Is("Attack"), card.CostsX, card.Vars.GetValueOrDefault("HitCount"),
@@ -365,6 +366,9 @@ public static class CardJudge
                 (id == PickReasons.ExpectAFight && expectAttacks >= PickReasons.ExpectCheapAttacks);
             int feedCardsForMark = standsAlone ? -1 : feedCards;
             bool fedPayoff = links is { Wants.Count: > 0 } && feedCards >= PickReasons.FeedersNeeded(cards.Count);
+            // An Attack whose hit count the game calculates (CalculatedHits: Rhythm Strike hits once more per Melody) is multi-hit
+            // for the permanent-Strength rule once the deck feeds it well; unfed it may hit once, so it does not count.
+            bool strengthFed = strengthSolve || (strengthMakers.Count > 0 && card.Is("Attack") && card.HasVar("CalculatedHits") && fedPayoff);
             HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
             int fed = table != null ? Synergy.Feeders(table, item, held, PickReasons.Boost, PickReasons.NotALink) : -1;
             if (allSides >= 0) fed = allSides;
@@ -388,7 +392,7 @@ public static class CardJudge
                         .Concat(with.Where(w => !scaleLink.Names.Contains(w))).Distinct().ToList();
             }
             // A multi-hit solve with no listed link still names the Strength makers it pairs with.
-            IReadOnlyList<string> judgeWith = strengthSolve && with.Count == 0
+            IReadOnlyList<string> judgeWith = strengthFed && with.Count == 0
                 ? strengthMakers.Select(m => m.Name).Distinct().ToList() : with;
             // Cho Chorus held and the card's only pairing: yellow while the deck after the pick has too few Wah/Ki cards.
             string? chorusShort = null;
@@ -414,7 +418,7 @@ public static class CardJudge
                 ? PickReasons.SlyLeanWords(Synergy.MakerCount(table, item, sources, PickReasons.DiscardKey), cards.Count) : null;
             // An X-cost Attack with Chemical X held keeps its pairing green past act 1 (owner's hard rule, see ChemicalXFit).
             CardReasons judged = PickReasons.Detailed(PickReasons.LateActs(act,
-                card.Is("Attack") && !ownJob && !strengthSolve && !(card.CostsX && chemicalX != null),
+                card.Is("Attack") && !ownJob && !strengthFed && !(card.CostsX && chemicalX != null),
                 // Only once the deck holds an all-enemy card: with none, the need stands in every act (owner, 2026-12-06, dead to
                 // the Decimillipede elite in act 2 with none: "If you don't have at least one AOE card, you're dead").
                 (solves?.HoldsMulti(deck) ?? cards.Any(c => c.Is("Attack") && c.AllEnemies)) &&
@@ -492,7 +496,7 @@ public static class CardJudge
                  Synergy.Stacks(table, item, PickReasons.SelfStacking)),
                 card.Is("Power") && deck.Contains(id) && solves?.OnList(SolveLists.SingleStack, id) == false,
                 deck.Count(c => c == id),
-                strengthSolve, PickReasons.SituationalLines.GetValueOrDefault(id),
+                strengthFed, PickReasons.SituationalLines.GetValueOrDefault(id),
                 PickReasons.FetchLittleWords(solves?.OnList(SolveLists.Fetch, id) ?? false, worthFetching, wellBuilt),
                 fewCostly: PickReasons.CostlyWords(id, stampedeAttacks) ?? PickReasons.ExhaustWords(id, exhausters, exhaustOthers) ??
                     PickReasons.StrikeWords(id, nonBasicStrikes) ?? PickReasons.RageWords(id, cheapAttacks) ?? PickReasons.ExpectWords(id, expectAttacks) ??
