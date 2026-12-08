@@ -11,6 +11,13 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (conditional-job-cards branch, enabler bar, 2026-12-07)
+
+Advice rev 16. No new wording.
+
+- `ConditionMinSources` goes from 2 to 1, measured: over 289 recent solo rated winning runs (2026-10-07 on), winners took the gated cards 6 in 100 with no enabler, 24 in 100 with one and 23 in 100 with two. A bar of 2 refused credit on 25 in 100 of winners' picks, a bar of 1 on 3 in 100 (`output/advice-review/enabler-threshold-study.md` in the site repo). Exhaust (`ExhaustSources` 3 / `ExhaustOthers` 2), sadness (3) and forge (1) keep their own numbers.
+- The Fool's starter Foolish Shot makes shots and impale in the synergy table, so Archery and Honing are fed from the first fight (before: Archery and Honing were a pairing, now they fill the need). No row was reclassified: Cho Ready, Archery, Brace, Honing (Aim only boosts Arrow attacks), Ki Hop, Wrest (need an impaled enemy) and Song Path (Cho cards) read as gated in the game code.
+
 ## Unreleased (conditional-job-cards branch, enough-line fixes, 2026-12-07)
 
 Advice rev 15. No shipped wording changes; one draft line added, off.

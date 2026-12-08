@@ -23,7 +23,9 @@ public sealed record KeyDef(string Counter, IReadOnlySet<string> Tags, IReadOnly
 /// Classes: <c>always</c> does the job when played; <c>self</c> has a condition the card meets itself; <c>requires</c> needs deck
 /// cards that supply a key (counted by <see cref="JobGate"/>); <c>unsupported</c> waits on combat state or an enemy, which
 /// nothing counts, so it is not gated; <c>follows</c> (the strong and costly lists) is kept only while the card keeps a job.
-/// The numbers are a draft heuristic for the owner (default <see cref="MinSources"/>, not a measured value). No Godot or game code.
+/// The default number (<see cref="MinSources"/>) is measured: of 289 recent winning runs, winners took these cards 6 in 100 with no enabler,
+/// 24 in 100 with one and 23 in 100 with two (output/advice-review/enabler-threshold-study.md); the per-key numbers (exhaust, sadness, forge) are
+/// owner rules or the existing bars. No Godot or game code.
 /// </summary>
 public sealed class JobConditions
 {
@@ -39,7 +41,8 @@ public sealed class JobConditions
     /// <summary>The requirement key of the exhaust payoffs (the one whose unmet requirement shows <see cref="PickReasons.FewExhaustLine"/>).</summary>
     public const string ExhaustKey = "exhaustSource";
 
-    /// <summary>Usable deck cards a requirement needs when neither the row nor its key says. A draft heuristic for the owner, not a measured number.</summary>
+    /// <summary>Usable deck cards a requirement needs when neither the row nor its key says: 1, from the enabler-threshold study (solo rated wins, 2026-10-07 on;
+/// a bar of 2 refused credit on 25 in 100 of winners' picks, a bar of 1 on 3 in 100).</summary>
     public static int MinSources => Advice.Int("ConditionMinSources");
 
     private readonly Dictionary<string, Dictionary<string, JobRow>> _rows;

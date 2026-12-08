@@ -500,7 +500,7 @@ public static class CardJudge
             string? enoughNamed = null;
             if (pairEnough && Synergy.FewestSupply(links, supply) is { } fewest)
                 enoughNamed = PickReasons.EnoughNamedWords(fewest.Link.Tag, fewest.Count, fewest.Link.Names);
-            if (table != null && NamedTrace != null && links != null && Synergy.FewestSupply(links, supply) is { } traced)
+            if (table != null && NamedTrace != null && links != null && Synergy.FewestSupply(links, supply) is { Count: > 0 } traced)
                 NamedTrace[id] = PickReasons.EnoughNamedWords(traced.Link.Tag, traced.Count, traced.Link.Names);
             BareLines bare = PickReasons.BareWords(deck.Count(c => c == id), solves?.EnergySources(deck, relics) ?? 0, starShort, enoughCount, enoughNamed);
             string? leanLine = table != null && card.Has("Sly") && !PickReasons.Hungry.ContainsKey(id)

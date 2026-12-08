@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "rev": 15,
+  "rev": 16,
   "LateBar": true,
   "UseEnoughNamedLine": false,
   "AllEnemyNeedEnds": true,
@@ -669,7 +669,7 @@
       "CARD.VOLTAIC",
       "CARD.WISP"
     ],
-    "conditionsNote": "DRAFT for the owner (2026-12-07): what each card needs from the deck before a job it is listed for counts. Rows: always (no condition beyond being played), self (conditional, the card meets its own condition), requires (needs a key from requirementKeys, at least its min or ConditionMinSources in numbers, counted over usable deck cards other than the card itself), unsupported (a combat-state or enemy condition that cannot be counted, not gated), follows (strong and costly: kept only while the card keeps a job). Every card on every solves list has a row; the probe fails when one is missing. From the game code (Models/Cards, Models/Powers), 2026-12-07.",
+    "conditionsNote": "DRAFT for the owner (2026-12-07): what each card needs from the deck before a job it is listed for counts. Rows: always (no condition beyond being played), self (conditional, the card meets its own condition), requires (needs a key from requirementKeys, at least its min or ConditionMinSources in numbers (1, measured 2026-12-07: of 289 recent solo rated winning runs, winners took these cards 6 in 100 with no enabler, 24 in 100 with one, 23 in 100 with two; a bar of 2 refused credit on 25 in 100 of winners' picks, a bar of 1 on 3 in 100), counted over usable deck cards other than the card itself), unsupported (a combat-state or enemy condition that cannot be counted, not gated), follows (strong and costly: kept only while the card keeps a job). Every card on every solves list has a row; the probe fails when one is missing. From the game code (Models/Cards, Models/Powers), 2026-12-07.",
     "requirementKeys": {
       "exhaustSource": { "counter": "exhaust" },
       "orb": { "counter": "tags", "tags": ["lightning", "frost", "dark", "plasma"], "kinds": { "lightning": ["lightning"], "frost": ["frost"], "dark": ["dark"], "plasma": ["plasma"] } },
@@ -1445,7 +1445,7 @@
     "PathHints.LastShopLine": "[gold]Gold[/gold] route: last shop in {1} steps for {0} gold, {2} elites (rest sites: {3}), {4}"
   },
   "numbers": {
-    "ConditionMinSources": 2,
+    "ConditionMinSources": 1,
     "OwnedPowerNoSuggestCost": 3,
     "ExhaustSources": 3,
     "ExhaustOthers": 2,

@@ -139,6 +139,11 @@ public static class JobGateTest
                     if (Unmets(min - 1).Count != 1 || Unmets(min).Count != 0) { rowsBad++; Console.WriteLine($"  key row {card} {list} {need.Key}: below={Unmets(min - 1).Count} at={Unmets(min).Count}"); }
                 }
         check($"requirement keys: for all {rowsRun} requires rows, one source below the minimum leaves the job unmet and the minimum meets it", rowsRun >= 70 && rowsBad == 0);
+        // Measured bar (enabler-threshold study, 2026-12-07): one enabler is enough; the exhaust, sadness and forge numbers are untouched.
+        check("min sources: the default is 1 (measured), the exhaust bar and the sadness (3) and forge (1) keys keep their own numbers",
+            JobConditions.MinSources == 1 && exhaustAt == PickReasons.ExhaustSources && cond.Rows.Values.SelectMany(r => r.Values).SelectMany(r => r.Requires)
+                .Where(q => q.Key == "sadness").All(q => q.Min == 3) && cond.Rows.Values.SelectMany(r => r.Values).SelectMany(r => r.Requires)
+                .Where(q => q.Key == "forge").All(q => q.Min == 1));
         check("requirement keys: every key the file defines is used by a row and every counter has code",
             cond.Keys.Keys.All(k => cond.Rows.Values.SelectMany(r => r.Values).Any(r => r.Requires.Any(q => q.Key == k))) &&
             cond.Keys.Values.All(d => JobConditions.Counters.Contains(d.Counter)));
