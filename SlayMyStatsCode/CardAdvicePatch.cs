@@ -142,7 +142,8 @@ public static class CardAdvicePatch
         return new(me.Character.Id.Entry, me.Character.MaxEnergy, state.CurrentActIndex + 1, state.TotalFloor,
             state.AscensionLevel, me.Deck.Cards.Select(Facts).ToList(),
             me.Relics.Select(r => LiveRun.Item(r)).OfType<SynergyItem>().ToList(), LiveRun.Pack?.Synergy, Solves,
-            LiveRun.ActDamage(), LiveRun.RecentDamage(SolveLists.HurtFights), LiveRun.EncounterFought(), PlayEnergy(me));
+            LiveRun.ActDamage(), LiveRun.RecentDamage(SolveLists.HurtFights), LiveRun.EncounterFought(), PlayEnergy(me),
+            PartySize: state.Players.Count);
     }
 
     /// <summary>The energy the player has each turn: the run's maximum with every relic that changes it (Ectoplasm, Bread...; their

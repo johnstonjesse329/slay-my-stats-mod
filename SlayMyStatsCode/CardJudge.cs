@@ -51,7 +51,7 @@ public sealed record CardFacts(SynergyItem Item, string Name, string Type, strin
 public sealed record RunFacts(string Character, int MaxEnergy, int Act, int Floor, int Ascension,
     IReadOnlyList<CardFacts> Deck, IReadOnlyList<SynergyItem> Relics, JsonObject? Table, SolveLists? Lists,
     (double Took, double Winners)? ActDamage, RecentFights? Recent, bool? EncounterFought = null, int PlayEnergy = 0,
-    bool Gated = false, IReadOnlySet<string>? Usable = null);
+    bool Gated = false, IReadOnlySet<string>? Usable = null, int PartySize = 1);
 
 /// <summary>
 /// The one place the card suggestions' rules are wired to a deck and an offer. The game (CardAdvicePatch) and the
@@ -264,6 +264,10 @@ public static class CardJudge
         return new(block, solves.DamageSolved(cards.Select(c => c.Id).ToList(), run.Act));
     }
 
+    /// <summary>Probe only: when set, the draft named "enough" line each offered card would show is written here (card id to line),
+    /// whether or not it is switched on and whether or not the card reached "enough".</summary>
+    internal static Dictionary<string, string?>? NamedTrace;
+
     private static List<CardReasons> JudgeCards(RunFacts run, IReadOnlyList<CardFacts> offered, IReadOnlyList<SolveLists?> perCard)
     {
         // The deck's lists; each offered card is judged against its own (perCard), which also has its unmet jobs off.
@@ -446,7 +450,9 @@ public static class CardJudge
             // An Attack whose hit count the game calculates (CalculatedHits: Rhythm Strike hits once more per Melody) is multi-hit
             // for the permanent-Strength rule once the deck feeds it well; unfed it may hit once, so it does not count.
             bool strengthFed = strengthSolve || (strengthMakers.Count > 0 && card.Is("Attack") && card.HasVar("CalculatedHits") && fedPayoff);
+            // A deck built around a resource (2 payoffs, copies counted) or holding a per-card payoff of it keeps wanting more.
             HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
+            if (table != null) plans.UnionWith(Synergy.PerCardTags(links, owned, PickReasons.PerCardPayoffs));
             int fed = table != null ? Synergy.Feeders(table, item, held, PickReasons.Boost, PickReasons.NotALink) : -1;
             if (allSides >= 0) fed = allSides;
             if (stretched) fed = Math.Max(fed, PickReasons.FedSources);
@@ -490,7 +496,13 @@ public static class CardJudge
             int enoughCount = pairEnough ? supply.Min() : plentyMulti ? deck.Count(solves!.Cards(SolveLists.Multi).Contains) :
                 attackSurplus ? deck.Count(solves!.Cards(SolveLists.Attack).Contains) : 0;
             bool starShort = table != null && Synergy.StarStarved(table, item, held, card.StarCost, SolveLists.StarsPerMaker);
-            BareLines bare = PickReasons.BareWords(deck.Count(c => c == id), solves?.EnergySources(deck, relics) ?? 0, starShort, enoughCount);
+            // What the "enough" count counted: the tag behind the smallest supply and the held cards it feeds (draft named line).
+            string? enoughNamed = null;
+            if (pairEnough && Synergy.FewestSupply(links, supply) is { } fewest)
+                enoughNamed = PickReasons.EnoughNamedWords(fewest.Link.Tag, fewest.Count, fewest.Link.Names);
+            if (table != null && NamedTrace != null && links != null && Synergy.FewestSupply(links, supply) is { } traced)
+                NamedTrace[id] = PickReasons.EnoughNamedWords(traced.Link.Tag, traced.Count, traced.Link.Names);
+            BareLines bare = PickReasons.BareWords(deck.Count(c => c == id), solves?.EnergySources(deck, relics) ?? 0, starShort, enoughCount, enoughNamed);
             string? leanLine = table != null && card.Has("Sly") && !PickReasons.Hungry.ContainsKey(id)
                 ? PickReasons.SlyLeanWords(Synergy.MakerCount(table, item, sources, PickReasons.DiscardKey), cards.Count) : null;
             // An X-cost Attack with Chemical X held keeps its pairing green past act 1 (owner's hard rule, see ChemicalXFit).
@@ -524,7 +536,7 @@ public static class CardJudge
                 table != null && Synergy.NoPayoff(table, item, PickReasons.ShivPayoffs(held), PickReasons.Shiv),
                 PickReasons.LateCommon(card.Rarity == "Common", floor),
                 PickReasons.FreePower(card.Is("Power"), card.Has("Sly"), fed),
-                PickReasons.AllyBlock.Contains(id) ||
+                PickReasons.AllyBlock.Contains(id) || (run.PartySize <= 1 && PickReasons.OthersOnly.Contains(id)) ||
                 table != null && (Synergy.StarStarved(table, item, held, card.StarCost, SolveLists.StarsPerMaker) ||
                     Synergy.FocusEarly(table, item, held, SolveLists.FocusCommitted) ||
                     Synergy.SadnessStarved(table, item, held, SolveLists.SadnessPayoffMakers) ||
@@ -543,7 +555,8 @@ public static class CardJudge
                 PickReasons.DoomWords(AppliesDoom(card), doomCards) ??
                 PickReasons.CurseWords(solves?.OnList(SolveLists.Cleanse, id) ?? false, curseCards) ??
                 PickReasons.FetchWords(solves?.OnList(SolveLists.Fetch, id) ?? false, wellBuilt) ??
-                PickReasons.EngineWords(card.Is("Power") && !deck.Contains(id) && table != null && Synergy.MakesBesides(table, item, _ => false),
+                PickReasons.EngineWords(card.Is("Power") && !deck.Contains(id) && table != null && Synergy.MakesBesides(table, item, _ => false) &&
+                    !Synergy.UniversalOnly(table, item, PickReasons.Boost, PickReasons.UniversalTriggers, PickReasons.NotALink),
                     feedCards, cards.Count) ??
                 SolveLists.OverWinnersWords((solves?.OnList("block", id) ?? false) && !waitsOnDeck,
                     actDamage?.Took, actDamage?.Winners ?? 0) ??

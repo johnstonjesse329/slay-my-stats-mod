@@ -11,6 +11,16 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (conditional-job-cards branch, enough-line fixes, 2026-12-07)
+
+Advice rev 15. No shipped wording changes; one draft line added, off.
+
+- A deck is "built around" a resource (`PlanPayoffs` = 2 payoffs) counting copies: 2 Pagestorm are 2 payoffs for Ethereal. Before, copies counted once, so an Ethereal card was called "enough" while the same screen marked Pagestorm green for Ethereal cards (owner: "WTF even?").
+- Per-card payoffs (`PerCardPayoffs` in `data/advice.json`, each with its game file: Pagestorm, Spirit of Ash, Feel No Pain, Dark Embrace, Rage, Smokestack, Trash to Treasure): with one held, a card giving their tag is never "enough" (owner on Defy with Pagestorm and 2 Defy: "2 cards do what?"). The card then goes through the ordinary judging.
+- DRAFT, off: `EnoughSourcesNamedLine` ("{0} {1} cards already feed {2}", words in `EnoughTagWords`), switched on by `UseEnoughNamedLine`. `EnoughSourcesLine` is unchanged. The Probe prints what the named line would say.
+- An engine Power whose only trigger is one every starter deck has (`UniversalTriggers`: Block, Attacks, Strike cards) no longer says "N of your cards trigger it" (owner on Beacon of Hope: "of course I have block"). Silence only, no new wording.
+- Cards whose whole effect lands on other players (`OthersOnly`: Beacon of Hope, Believe in You, Blaze, Concoct, Coordinate, Enrapture, Fade, Ignition) get no mark and no line at party size 1; the card advice now reads the party size.
+
 ## Unreleased (conditional-job-cards branch, 2026-12-07)
 
 Advice rev 14. No new wording: the only line a gated card can show is the existing "not enough exhaust in your deck to turn it on".
