@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using SlayMyStats.SlayMyStatsCode;
+using Rules = SlayMyStats.SlayMyStatsCode.Advice;
 
 namespace SlayMyStats.Probe;
 
@@ -17,7 +18,7 @@ public static class Replay
 {
     private sealed record Screen(string Run, string Character, int Ascension, int Act, int Floor,
         IReadOnlyList<string> Offered, IReadOnlyList<PickState> States, IReadOnlyList<bool> Picked, bool SkipGood, IReadOnlyList<string> Why,
-        JsonObject State, Marked? Composed = null)
+        JsonObject State, Marked? Composed = null, int Stage = 0)
     {
         public bool Took => Picked.Any(p => p);
         public bool AnyGreen => States.Any(Green);
@@ -32,7 +33,7 @@ public static class Replay
     private static readonly HashSet<string> Rewards = ["monster", "elite", "boss"];
 
     public static int Run(string solvesFile, string synergyFile, string cardDataFile, string packFile, string outFile,
-        IReadOnlyList<string> folders, bool any = false, string? picksFile = null)
+        IReadOnlyList<string> folders, bool any = false, string? picksFile = null, bool lateBarOff = false)
     {
         PickModel? model = null;
         if (picksFile != null && (model = PickStore.Read(File.ReadAllBytes(picksFile))) == null)
@@ -41,6 +42,14 @@ public static class Replay
             return 1;
         }
         SolveLists? lists = Advice.LoadLists(solvesFile);
+        // The rising bar can be switched off for a comparison run: the advice file in use (the solves file given, when it is an advice file) with "LateBar" false.
+        if (lateBarOff)
+        {
+            JsonObject copy = JsonNode.Parse(Rules.Current.Root.ToJsonString())!.AsObject();
+            copy["LateBar"] = false;
+            Rules.Use(AdviceFile.Parse(System.Text.Encoding.UTF8.GetBytes(copy.ToJsonString())));
+        }
+        Console.WriteLine($"Rising bar (LateBar): {(LateBar.Enabled ? "on" : "off")}");
         JsonObject table = JsonNode.Parse(File.ReadAllText(synergyFile))!.AsObject();
         JsonObject cardData = JsonNode.Parse(File.ReadAllText(cardDataFile))!.AsObject();
         using GZipStream zip = new(File.OpenRead(packFile), CompressionMode.Decompress);
@@ -84,7 +93,7 @@ public static class Replay
         Report(screens);
         if (model != null) ReportComposed(screens);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outFile))!);
-        string extra = model == null ? "" : "\tcomposed offer (* taken)\tcomposed green\tcomposed skip\toverridden";
+        string extra = model == null ? "" : "\tcomposed offer (* taken)\tcomposed green\tcomposed skip\toverridden\tsuggested\tbars\tconfidence\tstage\trule";
         File.WriteAllLines(outFile, new[] { "run\trating\tcharacter\tascension\tact\tfloor\tagree\tskip suggested\toffer (* taken)\twhy" + extra }
             .Concat(screens.Select(s => string.Join('\t', s.Run, ratings[s.Run], s.Character, s.Ascension, s.Act, s.Floor,
                 s.Agree ? "yes" : "NO", s.SkipGood ? "yes" : "",
@@ -94,7 +103,8 @@ public static class Replay
                     c.Cards.Any(x => x.Green) ? "yes" : "", c.Skip ? "yes" : "", c.Overridden,
                     c.Suggestion is not { } g ? "" : g.Card < 0 ? "SKIP" : s.Offered[g.Card],
                     c.Suggestion?.Bars.ToString() ?? "",
-                    c.Suggestion?.Confidence.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) ?? "")))));
+                    c.Suggestion?.Confidence.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) ?? "",
+                    s.Stage, c.Suggestion?.Rule ?? "")))));
         File.WriteAllLines(outFile + ".state.jsonl", screens.Select(s =>
         {
             s.State["rating"] = ratings[s.Run];
@@ -213,8 +223,12 @@ public static class Replay
             // With a model, the marks the game would show: the one function the game's card screen calls too.
             IReadOnlySet<int> barred = CardJudge.Barred(offered.Select(c => catalog.Facts(Item(c), 1)).ToList(), deck.Select(c => c.Id),
                 deck.Select(c => catalog.Facts(Item(c), 1)).ToList(), raw);
+            // How far through the act's map rows the floor is, as the game reads it live (LateBar.Stage).
+            int actStart = points.Count(p => p.Act < act), actLength = points.Count(p => p.Act == act);
+            int stage = LateBar.Stage(act, at - 1 - actStart, actLength);
             Marked? composed = model == null ? null : PickMarks.Compose(model, true, character, ascension, act, at,
-                deck.Select(c => (c.Id, c.Level)).ToList(), offered.Select(c => (c.Id, c.Level)).ToList(), raw, oneKind: true, barred);
+                deck.Select(c => (c.Id, c.Level)).ToList(), offered.Select(c => (c.Id, c.Level)).ToList(), raw, oneKind: true, barred,
+                stage: stage);
             // What the rules alone show once a barred card's green is put away (the fallback PickMarks.Compose uses).
             IReadOnlyList<CardReasons> unbarred = PickReasons.OneKind(raw.Select((c, i) =>
                 c.Green && barred.Contains(i) ? new CardReasons(c.Name, [], []) : c).ToList());
@@ -236,7 +250,7 @@ public static class Replay
                     ["rulesStates"] = new JsonArray(unbarred.Select(j => (JsonNode)j.State.ToString()).ToArray()),
                     ["rulesGreen"] = new JsonArray(unbarred.Select(j => (JsonNode)j.Green).ToArray()),
                     ["rulesSkip"] = PickReasons.SkipIsGood(act, unbarred),
-                }, composed));
+                }, composed, stage));
         }
 
         // What is left is the deck the run began with. The log misses a change when a card added later is still
