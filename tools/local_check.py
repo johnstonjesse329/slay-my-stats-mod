@@ -197,16 +197,24 @@ def main():
             if md5(built) != md5(dll):
                 problems.append("installed dll differs from the worktree's build")
 
-    # 5. advice revision
+    # 5. advice revision. A cached file is gzip, as the site serves it; the mod uses the highest rev, and the
+    # cached one on a tie (Advice.Choose). An unreadable file is a problem, never a silent skip.
     try:
-        adv = sorted((user / "cache").glob("advice.*.json"))
-        for a in adv:
-            print(f"advice in use (cached): {a.name} rev {json.loads(a.read_text('utf-8'))['rev']}")
-        if not adv:
-            print("advice cached: none (built-in is used)")
-        print(f"advice built into the worktree: rev {json.loads((wt / 'data' / 'advice.json').read_text('utf-8'))['rev']}")
+        built = json.loads((wt / 'data' / 'advice.json').read_text('utf-8'))['rev']
+        best = None
+        for a in sorted((user / "cache").glob("advice.*.json")):
+            raw = a.read_bytes()
+            rev = json.loads(gzip.decompress(raw) if raw[:2] == b"" else raw.decode("utf-8-sig"))["rev"]
+            print(f"advice cached: {a.name} rev {rev}")
+            best = rev if best is None else max(best, rev)
+        if best is None:
+            print("advice cached: none")
+        print(f"advice built into the worktree: rev {built}")
+        print(f"advice in use: {'cached rev ' + str(best) if best is not None and best >= built else 'built-in rev ' + str(built)}")
+        if best is not None and best >= built:
+            problems.append(f"cached advice rev {best} is used instead of the worktree's rev {built}")
     except Exception as e:
-        print(f"advice revision: unreadable ({type(e).__name__})")
+        problems.append(f"advice revision unreadable ({type(e).__name__})")
 
     if problems:
         print("\nOFF:")
