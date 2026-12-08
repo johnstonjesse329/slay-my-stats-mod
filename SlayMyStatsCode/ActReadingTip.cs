@@ -29,13 +29,14 @@ public static class ActReadingTip
         [$"[cell=4]{name}[/cell]", .. numbers.Select(n => $"[cell][right]{n}[/right][/cell]")];
 
     /// <summary>The block both tips show (DRAFT labels ActReadingActLabel and ActReadingRecentLabel): a 3-column table, header
-    /// "Dmg taken" / "Turns", a "This act" row of bars (a dash in each cell with fewer than <see cref="Ruler.ActMin"/> fights)
+    /// "Dmg taken" / "Turns", a "This act" row of bars (a dash in each cell with no fight read in the act)
     /// and, when <paramref name="read"/> has them, a "Last N fights" row. One function so the two tips are the same markup.</summary>
     /// <param name="barsFor">A verdict to the tip markup of its bars image; null falls back to the verdict word.</param>
     public static string Block(ActRead? read, Func<string, string?> barsFor)
     {
         string Bar(string verdict) => barsFor(verdict) ?? verdict;
-        bool enough = read != null && read.Fights >= Ruler.ActMin;
+        // Bars from the first fight, as the top bar grades the act during a run (Strength.Of reads acts with a minimum of 1).
+        bool enough = read != null && read.Fights >= 1;
         List<string> cells = Header("");
         cells.AddRange(Row(Label("ActReadingActLabel"), enough ? Bar(read!.Held) : Dash, enough ? Bar(read!.Speed) : Dash));
         if (read is { RecentSpeed: { } speed, RecentHeld: { } held })
