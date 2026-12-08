@@ -11,6 +11,15 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## v0.0.13 (2026-12-08)
+
+Advice rev 18. Scoring table: prod's daily model at staging time, bundled.
+
+- Same suggestions as v0.0.13-test.9: everything in the v0.0.13-test.1 block and the "Unreleased" blocks below (they shipped in test.8 and test.9).
+- Card tip: space between the "Dmg taken" and "Turns" columns, without cutting off "Turns".
+- Stale stats: the mod records which snapshot it rates on, retries a failed update, and shows one line when the stats are old because an update failed. With no address in a config file it uses the site's.
+- Workshop change note: General tuning.
+
 ## Unreleased (conditional-job-cards branch, copies and owner-rule pairs, 2026-12-07)
 
 Advice rev 17. No new wording: every line shown already existed.
