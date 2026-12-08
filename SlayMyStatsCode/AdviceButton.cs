@@ -219,6 +219,8 @@ public static class AdviceButton
         NHoverTipSet? tips = NHoverTipSet.CreateAndShow(button, ModTip.Create(active.Title, _words ?? ""));
         if (tips == null) return;
         Control tip = tips.GetNode("textHoverTipContainer").GetChild<Control>(0);
+        ModTip.Spread(tip.GetNode<RichTextLabel>("%Description"), ActReadingTip.ColumnGap);
+        tip.ResetSize();
         Rect2 viewport = button.GetViewportRect();
         float width = Math.Max(tip.Size.X, tip.GetCombinedMinimumSize().X);
         float left = viewport.Position.X + TipScreenMargin;
