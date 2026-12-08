@@ -7,8 +7,20 @@ namespace SlayMyStats.SlayMyStatsCode;
 public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 
 /// <summary>
-/// Each time the player asked for help through the question mark, sent with the run as "help" beside the maps.
-/// An entry is made when a click turns the suggestions on for a screen; turning them off or hovering makes none.
+/// What the suggestions said on each card, shop and grid screen, and each time the player asked for help on the map,
+/// sent with the run as "help". A card, shop or grid entry is made when the screen opens, whether or not the player
+/// clicks the question mark, and nothing is drawn for it; a map entry is made only by a click. Turning the suggestions
+/// off or hovering makes none.
+///
+/// Every card, shop and grid entry carries "asked": false when it was made at screen open and never clicked, true once
+/// the player clicked the question mark on that same screen (same kind, floor and exact options: the click flips the
+/// entry and adds no second one). A missing "asked" reads as true (older mods). The call (the options' marks, "skip" and
+/// "call") is fixed when the screen opens and never rebuilt. When a click works the suggestions out again, its marks,
+/// pick, bars and path are compared with the stored ones; if they differ the stored ones stay, the click's go in
+/// "askedDiffers": { marks: [mark or null per option], pick, bars, path }, and an error is logged. When judging fails
+/// A screen opened with the player's suggestions switch off is logged all the same, with "off": true.
+/// at open (an exception, no deck, no data) the entry is still made, with the options and "error": the exception type
+/// or a short reason.
 ///
 /// A card entry (kind "card" for a card reward, "shop", "grid" for a choose-cards screen) is
 /// { kind, floor, options: [id or { id, upgrade, mark }], skip, taken: [id] }. "skip" is there only on a reward
@@ -42,11 +54,13 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 /// reroll or a shop purchase changes the list and so adds one); one map entry per floor and act. At most
 /// <see cref="MaxEntries"/> in a run. Every entry carries "rules": the advice file the suggestions were read from
 /// (<see cref="Advice.Rules"/>: <c>advice.&lt;hash&gt;.json</c> for a downloaded one, <c>built-in.&lt;rev&gt;</c>); it
-/// is no part of what makes an entry the same as another. No Godot or game code, so the probe can link it.
+/// is no part of what makes an entry the same as another. A long run logs about 25 reward screens, a few shops (one entry
+/// each on opening, one more for each purchase a click is made after), grids and about 50 maps, so <see cref="MaxEntries"/>
+/// is 400. No Godot or game code, so the probe can link it.
 /// </summary>
 public static class HelpLog
 {
-    public const int MaxEntries = 300;
+    public const int MaxEntries = 400;
     public const int MaxOptions = 12;
     private const string Had = "_had";
 
@@ -88,20 +102,26 @@ public static class HelpLog
         return all.Count == 0 ? null : all;
     }
 
-    /// <summary>Notes that help was asked for on a screen of cards. Returns false when it adds nothing (the same
-    /// cards were asked about already on this floor, or the run's entries are full).</summary>
+    /// <summary>Notes a screen of cards: made at screen open (<paramref name="asked"/> false) or by a click on it
+    /// (true, which flips an entry made at open and checks its call against the stored one). Returns false when it
+    /// changes nothing (the same cards were noted already on this floor, or the run's entries are full).</summary>
     /// <param name="kind">"card", "shop" or "grid".</param>
     /// <param name="skip">Skipping was the suggestion; kept for "card" only.</param>
     /// <param name="deckCount">How many of a card the deck holds now.</param>
     /// <param name="call">The suggestion that showed, recorded as "call"; kept for "card" only.</param>
     /// <param name="party">How many players are in the run (1 solo), recorded as "party"; no suggestion changes with it.</param>
+    /// <param name="asked">The player clicked the question mark; false for the entry made at screen open.</param>
+    /// <param name="error">Why judging failed at open (an exception type or short reason); the entry then has no marks or call.</param>
+    /// <param name="onDiffer">Called with a message when a click's call differs from the stored one.</param>
     public static bool Card(string kind, int floor, IReadOnlyList<HelpOption> options, bool skip,
-        Func<string, int> deckCount, Suggestion? call = null, int party = 1)
+        Func<string, int> deckCount, Suggestion? call = null, int party = 1, bool asked = true, string? error = null, bool off = false,
+        Action<string>? onDiffer = null)
     {
-        if (Entries.Count >= MaxEntries) return false;
         List<HelpOption> shown = options.Take(MaxOptions).ToList();
         string key = string.Join("|", shown.Select(o => o.Id));
-        if (Entries.Any(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor && Key(e) == key)) return false;
+        JsonObject? same = Entries.FirstOrDefault(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor && Key(e) == key);
+        if (same != null) return asked && Click(same, kind, shown, call, onDiffer);
+        if (Entries.Count >= MaxEntries) return false;
         Resolve(deckCount);
 
         JsonArray list = [];
@@ -121,7 +141,9 @@ public static class HelpLog
             }
             had[o.Id] = deckCount(o.Id);
         }
-        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules, ["party"] = party };
+        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules, ["party"] = party, ["asked"] = asked };
+        if (error != null) entry["error"] = Clean(error);
+        if (off) entry["off"] = true;
         if (skip && kind == "card") entry["skip"] = true;
         if (call != null && kind == "card")
         {
@@ -141,6 +163,44 @@ public static class HelpLog
         entry[Had] = had;
         Entries.Add(entry);
         return true;
+    }
+
+    /// <summary>The characters a site-safe string may hold; anything else becomes "_" and it is cut to 80.</summary>
+    private static string Clean(string text)
+    {
+        string safe = new(text.Select(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-' ? c : '_').ToArray());
+        return safe.Length > 80 ? safe[..80] : safe;
+    }
+
+    private static JsonNode? CallKeys(JsonObject? call) => call == null ? null : new JsonObject
+    {
+        ["pick"] = call["pick"]?.DeepClone(), ["bars"] = call["bars"]?.DeepClone(), ["path"] = call["path"]?.DeepClone(),
+    };
+
+    /// <summary>A click on a screen already noted: flips "asked" and compares the click's marks and call with the
+    /// stored ones. Returns whether the entry changed.</summary>
+    private static bool Click(JsonObject entry, string kind, List<HelpOption> shown, Suggestion? call, Action<string>? onDiffer)
+    {
+        bool changed = false;
+        if (entry["asked"] is JsonValue v && v.TryGetValue(out bool was) && !was)
+        {
+            entry["asked"] = true;
+            changed = true;
+        }
+        JsonArray storedMarks = new((entry["options"] as JsonArray ?? []).Select(o => (JsonNode?)(o is JsonObject one ? one["mark"]?.DeepClone() : null)).ToArray());
+        JsonArray clickMarks = new(shown.Select(o => o.Mark == null ? null : (JsonNode)o.Mark).ToArray());
+        JsonObject? clickCall = kind == "card" && call != null ? new JsonObject { ["pick"] = call.Card, ["bars"] = call.Bars, ["path"] = call.Path } : null;
+        string stored = $"{storedMarks.ToJsonString()}{CallKeys(entry["call"] as JsonObject)?.ToJsonString()}";
+        string clicked = $"{clickMarks.ToJsonString()}{clickCall?.ToJsonString()}";
+        if (stored != clicked && entry["askedDiffers"] == null)
+        {
+            JsonObject differs = new() { ["marks"] = clickMarks };
+            if (clickCall != null) foreach (var (k, n) in clickCall) differs[k] = n?.DeepClone();
+            entry["askedDiffers"] = differs;
+            onDiffer?.Invoke($"the {kind} call stored at screen open (floor {(int?)entry["floor"]}) {stored} differs from the click's {clicked}");
+            changed = true;
+        }
+        return changed;
     }
 
     /// <summary>Notes that help was asked for on the map. Returns false when this floor of this act has an entry
