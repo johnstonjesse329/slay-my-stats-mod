@@ -187,6 +187,11 @@ public static class ShopScreenTest
         Console.WriteLine($"  -- Borrowed Time, act 3: no relic {btNo.State} green={btNo.Green} '{PickReasons.Words([btNo])}'; Ice Cream {btIce.State} green={btIce.Green} '{PickReasons.Words([btIce])}'");
         Check("relic pair: Borrowed Time with Ice Cream held is green with the pairing line naming the relic; without it, as before",
             btIce.Green && btIce.With.Contains("Ice Cream") && !btNo.With.Contains("Ice Cream"));
+        // Any energy card pairs with Ice Cream; one whose condition the deck does not meet does not; a non-energy card does not.
+        CardReasons Ice(string id) => CardJudge.Judge(Run(deck, act: 3, floor: 42) with { Relics = [ice] }, [_catalog!.Facts(Item(id))])[0];
+        Console.WriteLine($"  -- Ice Cream held: FRIENDSHIP with=[{string.Join(",", Ice("CARD.FRIENDSHIP").With)}] {Ice("CARD.FRIENDSHIP").State}; FORGOTTEN_RITUAL with=[{string.Join(",", Ice("CARD.FORGOTTEN_RITUAL").With)}] {Ice("CARD.FORGOTTEN_RITUAL").State}; REAP with=[{string.Join(",", Ice("CARD.REAP").With)}]");
+        Check("energy carries: an energy card (Friendship) pairs with Ice Cream; Forgotten Ritual with no exhaust does not; Reap does not",
+            Ice("CARD.FRIENDSHIP").With.Contains("Ice Cream") && !Ice("CARD.FORGOTTEN_RITUAL").With.Contains("Ice Cream") && !Ice("CARD.REAP").With.Contains("Ice Cream"));
         Check("j: a 3-cost card at 3 energy is unaffected", jReap.State == jBefore.State && jReap.Detail == jBefore.Detail);
         Check("j: a 4-cost card at 4 energy (a relic) is unaffected", Rate(deck, "CARD.BURY", 4).State == buryBefore.State);
         // An offered energy card on a card reward does not make the card playable.
