@@ -251,7 +251,8 @@ public static class StrengthMarkPatch
 
         IEnumerable<string> acts = strength.Earlier.Append(act).Select(a => ActLine(a.Act, a.Verdict));
         // This act and the last fights as bars, the same block as the card tip's "?" (ActReadingTip.Block).
-        string block = ActReadingTip.Block(LiveRun.ReadOf(act), VerdictTipBars);
+        // LiveRun.ActNow reads the act the player is in, so a new act with no fight yet shows dashes, not the last act's bars.
+        string block = ActReadingTip.Block(LiveRun.ActNow().Read, VerdictTipBars);
         return $"{string.Join("\n", acts)}\n{ComparisonLegend}\n{block}\n[table=3]{string.Concat(cells)}[/table]";
     }
 
