@@ -32,15 +32,42 @@ public sealed class PackStore
     private readonly string _folder;
     private readonly Func<string, byte[]?> _bundled;
     private readonly Action<string> _log;
+    private readonly Action<string> _logError;
     private volatile StatsPack? _current;
+
+    /// <summary>The snapshot is retried this often at most while a session lasts (see <see cref="RetryIfDue"/>).</summary>
+    public static readonly TimeSpan RetryEvery = TimeSpan.FromMinutes(30);
+    public const string HealthFile = "pack.health.json";
+
+    private readonly List<string> _healed = [];
+    private string _lastUpdate = "none", _kind = "none", _error = "";
+    private int _status, _failures, _running;
+    private bool _pending;
+    private DateTimeOffset? _lastAttempt;
+    private string _contentId = "";
+    private string? _etag;
+    private string _source = "none";
+    private long? _built;
+
+    /// <summary>The time, for tests to move.</summary>
+    public Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
+
+    /// <summary>The host of a stats address that isn't the built-in one; set before <see cref="Load"/>.</summary>
+    public string? OverrideHost { get; set; }
+
+    /// <summary>How the snapshot stands after the last load or update attempt.</summary>
+    public SnapshotRecord? Health { get; private set; }
 
     /// <param name="bundled">A file shipped inside the mod, by name (<see cref="PackFile"/> or "synergy.json"),
     /// or null.</param>
-    public PackStore(string cacheFolder, Func<string, byte[]?> bundled, Action<string> log)
+    /// <param name="logError">Where an unhealthy snapshot is reported; the ordinary log by default.</param>
+    public PackStore(string cacheFolder, Func<string, byte[]?> bundled, Action<string> log, Action<string>? logError = null)
     {
         _folder = cacheFolder;
         _bundled = bundled;
         _log = log;
+        _logError = logError ?? log;
+        ReadFailureState();
     }
 
     /// <summary>The newest good snapshot, or null with none. A run holds on to the one it started with.</summary>
@@ -48,20 +75,118 @@ public sealed class PackStore
 
     public StatsPack? Load()
     {
-        PackData? cached = Parse(ReadCached(PackFile), "the downloaded snapshot");
-        PackData? shipped = Parse(_bundled(PackFile), "the shipped snapshot");
+        (PackData? cached, byte[]? cachedBytes) = ReadCachedPack();
+        byte[]? shippedBytes = _bundled(PackFile);
+        PackData? shipped = Parse(shippedBytes, "the shipped snapshot");
         PackData? pack = cached != null && (shipped == null || cached.Built >= shipped.Built) ? cached : shipped;
         _current = pack == null
             ? null
             : new StatsPack(pack, Synergy(pack.Synergy), pack == cached ? "downloaded" : "shipped");
+        _source = _current?.Source ?? "none";
+        _built = pack?.Built;
+        byte[]? chosen = pack == null ? null : pack == cached ? cachedBytes : shippedBytes;
+        _contentId = chosen == null ? "" : Id(chosen);
+        _etag = pack != null && pack == cached ? ReadEtag() : null;
+        Fallbacks.Record("snapshot", _source, _contentId == "" ? "-" : _contentId);
         _log(_current == null
             ? "Stats: no snapshot on this computer."
             : $"Stats: using the {Describe(_current)}.");
         AdviceFile advice = ChooseAdvice(pack?.Advice);
         Advice.Use(advice);
         _log($"Advice: using {advice.Label}.");
+        Assess();
         return _current;
     }
+
+    /// <summary>First 10 hex digits of the SHA-256 of the bytes: the id a file is told apart by.</summary>
+    internal static string Id(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes))[..10].ToLowerInvariant();
+
+    /// <summary>The cached pack and its bytes. A file that is there but unusable is renamed to
+    /// <c>pack.json.gz.bad</c> (the newest one kept), with its ETag, so the next update downloads a clean copy.</summary>
+    private (PackData?, byte[]?) ReadCachedPack()
+    {
+        byte[]? bytes = ReadCached(PackFile);
+        PackData? pack = Parse(bytes, "the downloaded snapshot");
+        if (bytes != null && pack == null)
+        {
+            Quarantine(PackFile, PackFile + ".bad", "pack");
+            File.Delete(Path.Combine(_folder, EtagFile));
+            return (null, null);
+        }
+        return (pack, bytes);
+    }
+
+    /// <summary>Move an unusable cache file aside (never deleted): one <c>.bad</c> per kind, the newest.</summary>
+    private void Quarantine(string name, string badName, string kind)
+    {
+        try
+        {
+            File.Move(Path.Combine(_folder, name), Path.Combine(_folder, badName), overwrite: true);
+            if (!_healed.Contains(kind)) _healed.Add(kind);
+            _logError($"Stats: the downloaded {kind} file {name} was unusable; moved aside as {badName}, using what is shipped.");
+        }
+        catch (Exception e)
+        {
+            _log($"Stats: couldn't move {name} aside ({e.GetType().Name}).");
+        }
+    }
+
+    /// <summary>Work out the health record, keep it in <see cref="Health"/> and <see cref="SnapshotHealth.Latest"/>,
+    /// and say so at error level when it can't be trusted.</summary>
+    private void Assess()
+    {
+        SnapshotRecord record = new(_source, _built, _contentId, _etag, _lastUpdate, _kind, _status, _error, _failures,
+            OverrideHost, _healed.ToList(), Clock().ToUnixTimeSeconds());
+        Health = record;
+        SnapshotHealth.Latest = record;
+        if (SnapshotHealth.Unhealthy(record)) _logError(SnapshotHealth.LogLine(record));
+    }
+
+    /// <summary>The failure state kept across restarts: how many updates in a row failed, and the last reason.</summary>
+    private void ReadFailureState()
+    {
+        try
+        {
+            if (ReadCached(HealthFile) is not { } bytes || JsonNode.Parse(bytes) is not JsonObject o) return;
+            _failures = Math.Clamp(o["failures"]?.GetValue<int>() ?? 0, 0, 1_000_000);
+            if (_failures == 0) return;
+            _lastUpdate = "failed";
+            _kind = Word(o["kind"]?.GetValue<string>());
+            _status = o["status"]?.GetValue<int>() ?? 0;
+            _error = (o["error"]?.GetValue<string>() ?? "").Left(60);
+        }
+        catch (Exception)
+        {
+            // an unreadable record counts as none
+        }
+    }
+
+    private void WriteFailureState()
+    {
+        try
+        {
+            Directory.CreateDirectory(_folder);
+            Write(HealthFile, System.Text.Encoding.UTF8.GetBytes(new JsonObject
+            {
+                ["failures"] = _failures, ["kind"] = _kind, ["status"] = _status, ["error"] = _error
+            }.ToJsonString()));
+        }
+        catch (Exception)
+        {
+            // the count is for the owner's report; never worth failing a launch
+        }
+    }
+
+    private static string Word(string? kind) =>
+        kind is "offline" or "http" or "bad-data" or "override" ? kind : "bad-data";
+
+    /// <summary>Which of the four kinds an update failure is, and the status for "http".</summary>
+    internal static (string Kind, int Status) Classify(Exception e) => e switch
+    {
+        HttpRequestException { StatusCode: { } code } => ("http", (int)code),
+        HttpRequestException or System.Net.Sockets.SocketException or OperationCanceledException => ("offline", 0),
+        _ => ("bad-data", 0)
+    };
 
     /// <summary>The advice file to use: among the usable ones (the one the pack names, older cached ones, the one
     /// built into the mod) the highest revision, the downloaded one on a tie. Never null.</summary>
@@ -69,74 +194,151 @@ public sealed class PackStore
     public AdviceFile ChooseAdvice(string? name)
     {
         List<AdviceFile> candidates = [];
-        if (name != null && AdviceName.IsMatch(name) && ParseAdvice(ReadCached(name), name) is { } named)
+        if (name != null && AdviceName.IsMatch(name) && TryAdvice(name) is { } named)
             candidates.Add(named);
         foreach (string file in CachedAdvices().OrderByDescending(f => f, StringComparer.Ordinal))
         {
             string cachedName = Path.GetFileName(file);
-            if (cachedName != name && ParseAdvice(ReadCached(cachedName), cachedName) is { } older)
+            if (cachedName != name && TryAdvice(cachedName) is { } older)
                 candidates.Add(older);
         }
-        return Advice.Choose(Advice.Builtin, candidates);
+        AdviceFile chosen = Advice.Choose(Advice.Builtin, candidates);
+        Fallbacks.Record("advice",
+            ReferenceEquals(chosen, Advice.Builtin) ? "built-in" : chosen.Label == name ? "pack-named" : "cached-older",
+            $"{chosen.Label}@{chosen.Rev}");
+        return chosen;
+    }
+
+    /// <summary>A cached advice file that is usable; one that is there but isn't is renamed aside.</summary>
+    private AdviceFile? TryAdvice(string name)
+    {
+        byte[]? bytes = ReadCached(name);
+        AdviceFile? file = ParseAdvice(bytes, name);
+        if (bytes != null && file == null) Quarantine(name, "advice.bad", "advice");
+        return file;
+    }
+
+    private JsonObject? TrySynergy(string name)
+    {
+        byte[]? bytes = ReadCached(name);
+        JsonObject? file = ParseSynergy(bytes, name);
+        if (bytes != null && file == null) Quarantine(name, "synergy.bad", "synergy");
+        return file;
+    }
+
+    /// <summary>Whether <see cref="RetryIfDue"/> would try now: the last update failed, none is running, and the
+    /// last attempt was at least <see cref="RetryEvery"/> ago.</summary>
+    public bool RetryDue =>
+        _lastUpdate == "failed" && Volatile.Read(ref _running) == 0 &&
+        (_lastAttempt == null || Clock() - _lastAttempt >= RetryEvery);
+
+    /// <summary>Where <see cref="OnRunStart"/> retries; null (no stats switched on) retries nothing.</summary>
+    public Uri? RetryUrl { get; set; }
+
+    /// <summary>What the game calls when a run starts: <see cref="RetryIfDue"/> with the configured address.</summary>
+    public Task? OnRunStart() => RetryIfDue(RetryUrl, () => new HttpClient());
+
+    /// <summary>Called when a run starts: first takes up a snapshot a retry fetched, then, if due, starts one more
+    /// update in the background (never on the caller's thread). A retry that succeeds is loaded at the next run
+    /// start, so a run keeps the snapshot and advice it began with. Null when nothing was started.</summary>
+    public Task? RetryIfDue(Uri? url, Func<HttpClient> http, TimeSpan? timeout = null)
+    {
+        if (_pending)
+        {
+            _pending = false;
+            Load();
+        }
+        if (url == null || !RetryDue) return null;
+        return Task.Run(async () =>
+        {
+            using HttpClient client = http();
+            await Refresh(url, client, timeout, deferLoad: true);
+        });
     }
 
     /// <summary>Download the snapshot if the site's differs from the cached one, then any synergy file it names
     /// that isn't here yet.</summary>
-    public async Task Refresh(Uri url, HttpClient http, TimeSpan? timeout = null)
+    /// <param name="deferLoad">Keep using the loaded snapshot until <see cref="RetryIfDue"/> next runs.</param>
+    public async Task Refresh(Uri url, HttpClient http, TimeSpan? timeout = null, bool deferLoad = false)
     {
-        TimeSpan limit = timeout ?? TimeSpan.FromSeconds(10);
+        if (Interlocked.Exchange(ref _running, 1) == 1) return;
         try
         {
-            Directory.CreateDirectory(_folder);
-            PackData? cached = Parse(ReadCached(PackFile), "the downloaded snapshot");
-            // Without a good copy the ETag is worthless: the site would answer "not changed" for good.
-            string? etag = cached == null ? null : ReadEtag();
-
-            using (CancellationTokenSource stop = new(limit))
-            using (HttpRequestMessage request = new(HttpMethod.Get, url))
+            _lastAttempt = Clock();
+            bool fresh = false;
+            TimeSpan limit = timeout ?? TimeSpan.FromSeconds(10);
+            try
             {
-                if (etag != null && EntityTagHeaderValue.TryParse(etag, out EntityTagHeaderValue? tag))
-                    request.Headers.IfNoneMatch.Add(tag);
-                using HttpResponseMessage response =
-                    await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stop.Token);
-                if (response.StatusCode == HttpStatusCode.NotModified)
+                Directory.CreateDirectory(_folder);
+                PackData? cached = ReadCachedPack().Item1;
+                // Without a good copy the ETag is worthless: the site would answer "not changed" for good.
+                string? etag = cached == null ? null : ReadEtag();
+
+                using (CancellationTokenSource stop = new(limit))
+                using (HttpRequestMessage request = new(HttpMethod.Get, url))
                 {
-                    _log("Stats: the snapshot hasn't changed.");
+                    if (etag != null && EntityTagHeaderValue.TryParse(etag, out EntityTagHeaderValue? tag))
+                        request.Headers.IfNoneMatch.Add(tag);
+                    using HttpResponseMessage response =
+                        await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stop.Token);
+                    if (response.StatusCode == HttpStatusCode.NotModified)
+                    {
+                        _log("Stats: the snapshot hasn't changed.");
+                    }
+                    else
+                    {
+                        if (response.StatusCode != HttpStatusCode.OK)
+                            throw new HttpRequestException($"the site answered {(int)response.StatusCode}", null, response.StatusCode);
+                        byte[] body = await ReadLimited(response.Content, stop.Token);
+                        cached = Parse(body, "the download") ?? throw new InvalidDataException("the download isn't usable");
+                        // The old ETag goes first, so it is never left beside a newer pack.
+                        File.Delete(Path.Combine(_folder, EtagFile));
+                        Write(PackFile, body);
+                        if (response.Headers.ETag is { } newTag) Write(EtagFile, System.Text.Encoding.UTF8.GetBytes(newTag.ToString()));
+                        fresh = true;
+                        _log($"Stats: downloaded the snapshot built {Date(cached.Built)}.");
+                    }
                 }
-                else
-                {
-                    if (response.StatusCode != HttpStatusCode.OK)
-                        throw new HttpRequestException($"the site answered {(int)response.StatusCode}");
-                    byte[] body = await ReadLimited(response.Content, stop.Token);
-                    cached = Parse(body, "the download") ?? throw new InvalidDataException("the download isn't usable");
-                    // The old ETag goes first, so it is never left beside a newer pack.
-                    File.Delete(Path.Combine(_folder, EtagFile));
-                    Write(PackFile, body);
-                    if (response.Headers.ETag is { } fresh) Write(EtagFile, System.Text.Encoding.UTF8.GetBytes(fresh.ToString()));
-                    _log($"Stats: downloaded the snapshot built {Date(cached.Built)}.");
-                }
+
+                // Its own failures are logged there: a bad advice file never stops the synergy one.
+                if (cached?.Advice is { } adviceName) await FetchAdvice(new Uri(url, adviceName), adviceName, http, limit);
+                if (cached?.Synergy is { } name) await FetchSynergy(new Uri(url, name), name, http, limit);
+                _lastUpdate = "ok";
+                _kind = "none";
+                _status = 0;
+                _error = "";
+                _failures = 0;
             }
+            catch (Exception e)
+            {
+                (string kind, int status) = Classify(e);
+                _lastUpdate = "failed";
+                _kind = OverrideHost != null ? "override" : kind;
+                _status = status;
+                _error = $"{kind}{(status != 0 ? " " + status : "")} {e.GetType().Name} {url.Host}".Left(60);
+                _failures = Math.Min(_failures + 1, 1_000_000);
+                _log($"Stats: couldn't update the snapshot ({(e is OperationCanceledException ? "it took too long" : e.Message)}).");
+            }
+            WriteFailureState();
 
-            // Its own failures are logged there: a bad advice file never stops the synergy one.
-            if (cached?.Advice is { } adviceName) await FetchAdvice(new Uri(url, adviceName), adviceName, http, limit);
-            if (cached?.Synergy is { } name) await FetchSynergy(new Uri(url, name), name, http, limit);
+            if (deferLoad && fresh) _pending = true;
+            if (deferLoad && fresh) Assess();
+            else Load();
         }
-        catch (Exception e)
+        finally
         {
-            _log($"Stats: couldn't update the snapshot ({(e is OperationCanceledException ? "it took too long" : e.Message)}).");
+            Volatile.Write(ref _running, 0);
         }
-
-        Load();
     }
 
     private async Task FetchSynergy(Uri url, string name, HttpClient http, TimeSpan limit)
     {
-        if (!SynergyName.IsMatch(name) || ParseSynergy(ReadCached(name), name) != null) return;
+        if (!SynergyName.IsMatch(name) || TrySynergy(name) != null) return;
         using CancellationTokenSource stop = new(limit);
         using HttpResponseMessage response =
             await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stop.Token);
         if (response.StatusCode != HttpStatusCode.OK)
-            throw new HttpRequestException($"the site answered {(int)response.StatusCode} for {name}");
+            throw new HttpRequestException($"the site answered {(int)response.StatusCode} for {name}", null, response.StatusCode);
         byte[] body = await ReadLimited(response.Content, stop.Token);
         if (ParseSynergy(body, name) == null) throw new InvalidDataException($"{name} isn't usable");
         Write(name, body);
@@ -152,12 +354,12 @@ public sealed class PackStore
     {
         try
         {
-            if (!AdviceName.IsMatch(name) || ParseAdvice(ReadCached(name), name) != null) return;
+            if (!AdviceName.IsMatch(name) || TryAdvice(name) != null) return;
             using CancellationTokenSource stop = new(limit);
             using HttpResponseMessage response =
                 await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stop.Token);
             if (response.StatusCode != HttpStatusCode.OK)
-                throw new HttpRequestException($"the site answered {(int)response.StatusCode}");
+                throw new HttpRequestException($"the site answered {(int)response.StatusCode}", null, response.StatusCode);
             byte[] body = await ReadLimited(response.Content, stop.Token);
             if (ParseAdvice(body, name) == null) throw new InvalidDataException("it isn't usable");
             Write(name, body);
@@ -176,13 +378,30 @@ public sealed class PackStore
     /// describes changes only with game patches.</summary>
     private JsonObject? Synergy(string? name)
     {
-        if (name == null) return null;
+        if (name == null)
+        {
+            Fallbacks.Record("synergy", "none", "-");
+            return null;
+        }
         byte[]? shipped = _bundled("synergy.json");
-        return ParseSynergy(ReadCached(name), name)
-               ?? ParseSynergy(shipped, name)
-               ?? CachedSynergies().Select(f => ParseSynergy(ReadCached(Path.GetFileName(f)), Path.GetFileName(f)))
-                   .FirstOrDefault(s => s != null)
-               ?? ParseSynergy(shipped, null);
+        JsonObject? found;
+        if ((found = TrySynergy(name)) != null) Fallbacks.Record("synergy", "cached", name);
+        else if ((found = ParseSynergy(shipped, name)) != null) Fallbacks.Record("synergy", "bundled", name);
+        else
+        {
+            string? olderName = null;
+            foreach (string file in CachedSynergies())
+            {
+                string cachedName = Path.GetFileName(file);
+                if ((found = TrySynergy(cachedName)) == null) continue;
+                olderName = cachedName;
+                break;
+            }
+            if (olderName != null) Fallbacks.Record("synergy", "cached-older", olderName);
+            else if ((found = ParseSynergy(shipped, null)) != null) Fallbacks.Record("synergy", "bundled-older", $"synergy.json:{Id(shipped!)}");
+            else Fallbacks.Record("synergy", "none", "-");
+        }
+        return found;
     }
 
     private string[] CachedSynergies()
@@ -347,4 +566,9 @@ public sealed class PackStore
 
     private static string Describe(StatsPack pack) =>
         $"{pack.Source} snapshot built {Date(pack.Data.Built)}{(pack.Synergy == null ? ", without synergy data" : "")}";
+}
+
+internal static class TextExtensions
+{
+    internal static string Left(this string text, int max) => text.Length <= max ? text : text[..max];
 }

@@ -20,6 +20,9 @@ namespace SlayMyStats.Probe;
 ///       Self-test of the stats snapshot cache and display settings against a server on this computer. With a
 ///       folder and address, loads and downloads there as the mod does at launch.
 ///
+///   SlayMyStatsProbe snapshot
+///       Self-test of the snapshot health record, the fallback list, the retry schedule and the run health keys. Needs no network.
+///
 ///   SlayMyStatsProbe help
 ///       Self-test of the help log (HelpLog), what the question mark asks are recorded as. Needs no game or Steam.
 ///
@@ -86,6 +89,7 @@ public static class Program
         if (args is ["strength", var sPack, var sRun]) return Stats.Show(sPack, sRun);
 
         if (args is ["stats"]) return await Stats.SelfTest();
+        if (args is ["snapshot"]) return await SnapshotTest.SelfTest();
         if (args is ["pathhints"]) return PathHintsTest.SelfTest();
         if (args is ["shop"]) return ShopTest.SelfTest();
         if (args is ["help"]) return HelpTest.SelfTest();
