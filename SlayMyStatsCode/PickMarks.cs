@@ -245,19 +245,21 @@ public static class PickMarks
         return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion);
     }
 
-    /// <summary>Red outlines (never suggested, late all-enemy) stay on a pick-one screen with no suggestion. The ruling on
-    /// this is pending (2026-12-08); false takes them off there, as the white ones are, with no other change.</summary>
+    /// <summary>Red outlines (never suggested, late all-enemy) stay on a pick-one screen with no suggestion. Red is kept for
+    /// the cards never worth suggesting. The game passes this to
+    /// <see cref="OutlineName"/>; false would take red off there, as the white ones are, and the probe tests both values.</summary>
     public const bool RedOnNoBarRewards = true;
 
-    /// <summary>The help-log colour name of the outline one offered card gets, null for none: "green" (the model's sure pick),
+    /// <summary>The help-log colour name of the outline one offered card gets, null for none (<paramref name="redOnNoBar"/> is the
+    /// red policy; the game passes <see cref="RedOnNoBarRewards"/>): "green" (the model's sure pick),
     /// "red" (never suggested, or late all-enemy; see <see cref="RedOnNoBarRewards"/>) or "yellow" (the rules favour it, drawn
     /// white). With a suggestion only its card glows, and only when sure (<see cref="Glows"/>); the rules' outlines are put
     /// away. With none, a shop or a grid of 2 or more marks the states the rules favour and a pick-one
     /// screen marks none.</summary>
-    public static string? OutlineName(bool neverSuggested, bool lateAllEnemy, PickState state, Suggestion? suggestion, int index, bool pickOne)
+    public static string? OutlineName(bool neverSuggested, bool lateAllEnemy, PickState state, Suggestion? suggestion, int index, bool pickOne, bool redOnNoBar)
     {
         // Red is kept for the cards never worth suggesting.
-        if ((neverSuggested || lateAllEnemy) && (RedOnNoBarRewards || !pickOne || suggestion != null)) return "red";
+        if ((neverSuggested || lateAllEnemy) && (redOnNoBar || !pickOne || suggestion != null)) return "red";
         if (suggestion is not { } s) return RulesMark(state, pickOne);
         return index == s.Card && Glows(s, index) ? "green" : null;
     }
