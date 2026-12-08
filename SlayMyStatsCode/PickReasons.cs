@@ -1425,9 +1425,10 @@ public static class PickReasons
             return new(name, [], [], PickState.TooLate);
         // A card that needs nothing itself and has a single owned card to pay it off is speculative, whatever need or
         // pairing would make it green.
-        // The act 1 early damage need stands on its own: a single owned payoff doesn't make it speculative.
+        // The act 1 early damage need stands on its own: a single owned payoff doesn't make it speculative:
+        // the card's own Block fills it, whatever uses its Melody.
         if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0) && !needs.Contains(SolveLists.Attack) &&
-            !needs.Contains(SolveLists.Multi))
+            !needs.Contains(SolveLists.Multi) && !needs.Any(SolveLists.BlockNeed))
             return new(name, [], [], PickState.BarelyUsed);
         // A card that needs every side (<see cref="AllSidesFeeders"/>) with one side missing is unfed whatever need it would fill,
         // though other sides' cards make a pairing.
