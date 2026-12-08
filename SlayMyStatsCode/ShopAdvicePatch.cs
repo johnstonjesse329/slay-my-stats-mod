@@ -37,7 +37,7 @@ public static class ShopAdvicePatch
                 inventory.CardRemovalEntry == null) return;
             if (noData)
             {
-                CardAdvicePatch.NoteOpen("shop", OnSale, false, noData: "no-data");
+                CardAdvicePatch.NoteOpen("shop", OnSale, false, false, noData: "no-data");
                 return;
             }
             RemovalMark mark = new(__instance, inventory);
