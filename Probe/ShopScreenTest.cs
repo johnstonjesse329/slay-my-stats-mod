@@ -176,6 +176,10 @@ public static class ShopScreenTest
             !CardJudge.Barred([bury], withBt, withBt.Select(x => _catalog!.Facts(Item(x))).ToList(), [i], Run(withBt)).Contains(0));
         CardReasons jReap = Rate(deck, "CARD.REAP");
         CardReasons jBefore = Rate(deck, "CARD.REAP", 99);
+        CardReasons hIce = CardJudge.Judge(Run(deck) with { Relics = [new SynergyItem("RELIC.ICE_CREAM", "ICE_CREAM", true)] }, [bury])[0];
+        Check("h: with Ice Cream held (unspent energy carries over) Bury at 3 energy is judged as before", hIce.State == buryBefore.State);
+        Check("x: Ice Cream held, an X-cost card is never short of energy",
+            Rules.Solves!.XStarved(true, deck, []) && !Rules.Solves!.XStarved(true, deck, ["RELIC.ICE_CREAM"]));
         Check("j: a 3-cost card at 3 energy is unaffected", jReap.State == jBefore.State && jReap.Detail == jBefore.Detail);
         Check("j: a 4-cost card at 4 energy (a relic) is unaffected", Rate(deck, "CARD.BURY", 4).State == buryBefore.State);
         // An offered energy card on a card reward does not make the card playable.

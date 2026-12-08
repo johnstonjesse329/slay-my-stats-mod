@@ -75,6 +75,8 @@ public static class CardJudge
         // An energy card whose condition the deck does not meet gives no energy to pay with (JobGate).
         run = JobGate.Effective(run);
         alsoHeld = alsoHeld?.Select(c => JobGate.Mask(c, JobGate.UnmetFor(run, c).Select(u => u.List))).ToList();
+        // Unspent energy carried over (Ice Cream) pays for any cost a turn later.
+        if (run.Relics.Any(r => PickReasons.EnergyCarries.Contains(r.Id))) return false;
         int cost = card.ToPlay;
         int energy = run.PlayEnergy > 0 ? run.PlayEnergy : run.MaxEnergy;
         if (card.CostsX || cost <= 0 || energy <= 0 || cost <= energy || !PlayableCard(card) || PickReasons.CostFalls.Contains(card.Id)) return false;

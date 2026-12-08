@@ -377,6 +377,7 @@ public sealed class SolveLists
     {
         if (!costsX) return false;
         List<string> held = relics.ToList();
+        if (held.Any(PickReasons.EnergyCarries.Contains)) return false;
         return !held.Contains(ChemicalX) && EnergySources(deck, held) < (XScaling.Contains(card) ? 1 : XEnergySources);
     }
 
@@ -956,6 +957,10 @@ public static class PickReasons
     /// per card played, Midnight, Kingly Kick when drawn: AddThisCombat or TryModifyEnergyCostInCombat in each card's class), so
     /// their printed cost is no proof they cannot be played (<see cref="CardJudge.Unplayable"/>).</summary>
     public static HashSet<string> CostFalls => Advice.Set("CostFalls");
+    /// <summary>Relics that carry unspent energy over to the next turn (Ice Cream: IceCream.cs, ShouldPlayerResetEnergy is false after
+    /// turn 1). With one held, an X-cost card is never short of energy and no card costs too much to play (owner, 2026-12-07:
+    /// "Icecream means this card is always" good).</summary>
+    public static HashSet<string> EnergyCarries => Advice.Set("EnergyCarries");
     /// <summary>The game's cards that give Strength for one turn only (a TemporaryStrengthPower subclass applies it, see
     /// ITemporaryPower in the decompile: SetupStrikePower, FeedingFrenzyPower, MonologuePower). Their card var is
     /// just "Strength" like Inflame's, so CardFacts cannot tell them apart; they are not permanent Strength makers.</summary>
