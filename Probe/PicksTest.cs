@@ -294,28 +294,47 @@ public static class PicksTest
 
         // Act reading in the tip, on screens that are not a sure call (draft wording, awaiting the owner).
         Func<string, string?> vbars = v => $"[{v}]";
-        ActRead Read(string speed, string held, int fights = 5, double sg = 1, double hg = 1) => new(fights, speed, held, sg, hg);
+        ActRead Read(string speed, string held, int fights = 5, double sg = 1, double hg = 1, string? rs = null, string? rh = null) =>
+            new(fights, speed, held, sg, hg, rs, rh);
         List<string> Act(int nBars, bool avail, ActRead? r) => ActReadingTip.Lines(nBars, avail, r, vbars);
-        Check("act tip: the readings line has the bars for speed then HP lost, and nothing else when neither side is behind",
-            Act(2, true, Read("ahead", "meeting")).SequenceEqual(["This act: speed [ahead]  HP lost [meeting]"]) &&
-            Act(0, true, Read("meeting", "ahead")).Count == 1 && Act(1, true, Read("ahead", "ahead")).Count == 1);
-        Check("act tip: speed behind adds the damage line; HP behind adds the Block line",
-            Act(1, true, Read("behind", "meeting")).SequenceEqual(["This act: speed [behind]  HP lost [meeting]", "Fights are running long: damage first."]) &&
-            Act(2, true, Read("ahead", "behind")).SequenceEqual(["This act: speed [ahead]  HP lost [behind]", "Losing more HP than winners: Block first."]));
-        Check("act tip: both behind names the worse one (the lower gap), the speed side on a tie; never more than two lines",
+        const string Hd = "[table=3][cell=4][/cell][cell][right]Dmg taken[/right][/cell][cell][right]Turns[/right][/cell]";
+        string ActRow(string a, string b) => $"[cell=4]This act[/cell][cell][right]{a}[/right][/cell][cell][right]{b}[/right][/cell]";
+        string LastRow(string a, string b) => $"[cell=4]Last 3 fights[/cell][cell][right]{a}[/right][/cell][cell][right]{b}[/right][/cell]";
+        Check("act tip: the block is the top-bar table's header, a This act row (Dmg taken then Turns) and a Last 3 fights row",
+            ActReadingTip.RecentFights == 3 &&
+            ActReadingTip.Block(Read("ahead", "behind", 5, 1, 1, "meeting", "ahead"), vbars) ==
+                Hd + ActRow("[behind]", "[ahead]") + LastRow("[ahead]", "[meeting]") + "[/table]");
+        Check("act tip: no last-3 reading omits that row; too few act fights show dashes in the act row, last row kept",
+            ActReadingTip.Block(Read("ahead", "behind"), vbars) == Hd + ActRow("[behind]", "[ahead]") + "[/table]" &&
+            ActReadingTip.Block(Read("behind", "behind", 2, 1, 1, "ahead", "meeting"), vbars) ==
+                Hd + ActRow("–", "–") + LastRow("[meeting]", "[ahead]") + "[/table]" &&
+            ActReadingTip.Block(null, vbars) == Hd + ActRow("–", "–") + "[/table]");
+        Check("act tip: act Turns behind alone nudges damage; act Dmg taken behind alone nudges Block; both behind names the worse (speed on a tie)",
+            Act(1, true, Read("behind", "meeting"))[1] == "Fights are running long: damage first." &&
+            Act(2, true, Read("ahead", "behind"))[1] == "Losing more HP than winners: Block first." &&
             Act(2, true, Read("behind", "behind", 5, 0.5, 0.9))[1] == "Fights are running long: damage first." &&
             Act(2, true, Read("behind", "behind", 5, 0.9, 0.5))[1] == "Losing more HP than winners: Block first." &&
             Act(2, true, Read("behind", "behind", 5, 0.7, 0.7))[1] == "Fights are running long: damage first." &&
-            Act(2, true, Read("behind", "behind")).Count == 2);
-        Check("act tip: under 3 fights, or an act with no reading yet, says so in one line and never borrows another act",
-            Act(2, true, Read("behind", "behind", 2)).SequenceEqual(["This act: too few fights to read yet."]) &&
-            Act(0, true, null).SequenceEqual(["This act: too few fights to read yet."]) &&
-            Act(2, true, Read("ahead", "ahead", 3)).Count == 1 && Act(2, true, Read("ahead", "ahead", 3))[0].StartsWith("This act: speed"));
+            Act(2, true, Read("ahead", "meeting")).Count == 1 && Act(2, true, Read("behind", "behind")).Count == 2);
+        Check("act tip: the last 3 fights clear a side (no nudge for it), never start one",
+            Act(2, true, Read("behind", "meeting", 5, 1, 1, "meeting", "meeting")).Count == 1 &&
+            Act(2, true, Read("behind", "meeting", 5, 1, 1, "behind", "meeting")).Count == 2 &&
+            Act(2, true, Read("meeting", "meeting", 5, 1, 1, "behind", "behind")).Count == 1 &&
+            Act(2, true, Read("behind", "behind", 5, 0.5, 0.9, "behind", "ahead"))[1] == "Fights are running long: damage first." &&
+            Act(2, true, Read("behind", "behind", 5, 0.5, 0.9, "ahead", "meeting")).Count == 1 &&
+            Act(2, true, Read("behind", "behind", 5, 0.9, 0.5, "meeting", "behind"))[1] == "Losing more HP than winners: Block first.");
+        Check("act tip: act Turns behind + last 3 Turns behind nudges damage; act Dmg taken behind + last 3 Dmg taken level gives none; last 3 clears Dmg taken of two behind sides: damage nudge",
+            Act(2, true, Read("behind", "meeting", 5, 1, 1, "behind", "behind"))[1] == "Fights are running long: damage first." &&
+            Act(2, true, Read("meeting", "behind", 5, 1, 1, "behind", "meeting")).Count == 1 &&
+            Act(2, true, Read("behind", "behind", 5, 0.9, 0.5, "behind", "meeting"))[1] == "Fights are running long: damage first.");
+        Check("act tip: under 3 act fights gives dashes and no nudge, never borrowing another act",
+            Act(2, true, Read("behind", "behind", 2)).Count == 1 && Act(0, true, null).Count == 1 &&
+            Act(0, true, null)[0].Contains("–"));
         Check("act tip: none on a 3-bar screen, and none without a stats file",
             Act(3, true, Read("behind", "behind")).Count == 0 && Act(3, true, null).Count == 0 &&
             Act(2, false, Read("behind", "behind")).Count == 0 && Act(0, false, null).Count == 0);
         Check("act tip: without the bars image the verdict word stands in",
-            ActReadingTip.Lines(2, true, Read("ahead", "behind"), _ => null)[0] == "This act: speed ahead  HP lost behind");
+            ActReadingTip.Lines(2, true, Read("ahead", "behind"), _ => null)[0].Contains("[right]behind[/right]"));
         Check("act tip: the three verdict names are the ruler's",
             Ruler.Ahead == "ahead" && Ruler.Meeting == "meeting" && Ruler.Behind == "behind" && Ruler.ActMin == 3);
 
