@@ -26,6 +26,27 @@ public static class PathHintsTest
 
     private static string Ids(HintResult r) => string.Join(",", r.Elites.Select(e => e.Id).OrderBy(i => i));
 
+    /// <summary>The act 2 map of a real run (Probe/pathhints_map_act2.json), as the game builds the graph: the points,
+    /// the boss, and the first row as the points a player can enter first.</summary>
+    internal static HintGraph RealMap()
+    {
+        using Stream res = typeof(PathHintsTest).Assembly.GetManifestResourceStream("pathhints_map_act2.json")!;
+        System.Text.Json.Nodes.JsonObject map = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(res)!;
+        static string Id(System.Text.Json.Nodes.JsonNode? p) => $"{(int)p![0]!},{(int)p[1]!}";
+        List<HintNode> nodes = [];
+        foreach (System.Text.Json.Nodes.JsonNode? p in map["points"]!.AsArray())
+        {
+            HintKind kind = (string)p![2]! switch
+            {
+                "Elite" => HintKind.Elite, "Monster" => HintKind.Fight, "Unknown" => HintKind.Unknown,
+                "RestSite" => HintKind.Rest, "Shop" => HintKind.Shop, _ => HintKind.Other,
+            };
+            nodes.Add(new HintNode(Id(p), kind, p[3]!.AsArray().Select(Id).ToList()));
+        }
+        nodes.Add(new HintNode(Id(map["boss"]), HintKind.Boss, []));
+        return new HintGraph(nodes, nodes.Where(n => n.Id.StartsWith("1,")).Select(n => n.Id).ToList());
+    }
+
     public static int SelfTest()
     {
         bool ok = true;
@@ -58,11 +79,9 @@ public static class PathHintsTest
             PathHints.Band(59, 100, 8) == HpBand.Risky && PathHints.Band(60, 100, 8) == HpBand.Fine &&
             PathHints.Band(39, 100, 8) == HpBand.Low && PathHints.Band(40, 100, 8) == HpBand.Risky);
         Check("band: no max health is fine", PathHints.Band(0, 0, 0) == HpBand.Fine);
-        EliteHint low = Elite(start, "e0");
-        Check("ease: no rest keeps the band, a rest eases it one step",
-            Elite(Run(null, hp: 30), "e0").Eased == HpBand.Low && Elite(Run(null, hp: 30), "e1").Eased == HpBand.Risky &&
-            Elite(Run(null, hp: 45), "e1").Eased == HpBand.Fine && Elite(Run(null, hp: 45), "e0").Eased == HpBand.Risky &&
-            Elite(Run(null), "e1").Eased == HpBand.Fine && low.Eased == HpBand.Fine);
+        Check("rest free: a path gets there with no rest site first",
+            Elite(start, "e0").RestFree && Elite(start, "e2").RestFree && !Elite(start, "e1").RestFree &&
+            Elite(start, "e1").RestBefore && Elite(start, "e2").RestBefore);
 
         Check("gap: act 1 a multi card closes it, none leaves it",
             !Run(null, act: 1, deck: Whirl).Elites[0].DeckGap && Run(null, act: 1).Elites[0].DeckGap);
@@ -79,9 +98,12 @@ public static class PathHintsTest
         Check("colour: yellow for risky alone", Run(null, hp: 45).Elites.Single(e => e.Id == "e0").Tint == HintTint.Yellow);
         Check("colour: risky stays yellow with a gap", Run(null, hp: 45, act: 1).Elites.Single(e => e.Id == "e0").Tint == HintTint.Yellow);
         Check("colour: red for low", Run(null, hp: 10).Elites.Single(e => e.Id == "e0").Tint == HintTint.Red);
-        Check("colour: a rest eases it (low -> yellow, risky -> none)",
-            Elite(Run(null, hp: 30), "e1").Tint == HintTint.Yellow && Elite(Run(null, hp: 45), "e1").Tint == HintTint.None &&
-            Elite(Run(null, hp: 45, act: 1), "e1").Tint == HintTint.None);
+        Check("colour: an elite with a rest site first on every path is not outlined, whatever the health",
+            Elite(Run(null, hp: 30), "e1").Tint == HintTint.None && Elite(Run(null, hp: 45), "e1").Tint == HintTint.None &&
+            Elite(Run(null, hp: 10), "e1").Tint == HintTint.None);
+        Check("colour: a mixed elite keeps its band colour (no easing)",
+            Elite(Run(null, hp: 30), "e2").Tint == HintTint.Red && Elite(Run(null, hp: 45), "e2").Tint == HintTint.Yellow &&
+            Elite(Run(null, hp: 30), "e0").Tint == HintTint.Red);
 
         string[] Lines(HintResult r) => r.Words.Split('\n');
         Check("words: no elites ahead", Run("e2").Words == PathHints.NoElites && Run("e2").MostElites == 0);
@@ -354,6 +376,71 @@ public static class PathHintsTest
             R(Run("a", graph: forked)) == "a,x,y,b" && Run("a", graph: forked).RestForks == 2 &&
             Run("x", graph: forked).RestForks == 1 && Run("y", graph: forked).RestForks == 0 &&
             Run("a", graph: forked).Words.Contains("Forks to a rest site on the red route: 2"));
+
+        // Outlines: only an elite some path reaches with no rest site before it, in the colour of the health band.
+        static HintGraph Line(params HintNode[] n) => new(n, [n[0].Id]);
+        string Outlined(HintResult r) => string.Join(" ", r.Elites.Where(e => e.Tint != HintTint.None)
+            .OrderBy(e => e.Id).Select(e => $"{e.Id}:{e.Tint}"));
+        HintGraph single = Line(N("a", HintKind.Other, "e"), N("e", HintKind.Elite, "b"), N("b", HintKind.Boss));
+        string One(int hp, int asc) => Outlined(Run(null, hp: hp, asc: asc, graph: single));
+        Check("bounds: 39/100 is red, 40 is yellow (below 40% is low)", One(39, 0) == "e:Red" && One(40, 0) == "e:Yellow");
+        Check("bounds: 49/100 is yellow, 50 is none before Ascension 8", One(49, 7) == "e:Yellow" && One(50, 7) == "");
+        Check("bounds: from Ascension 8, 59 is yellow and 60 none; 7 and 8 differ at 55",
+            One(59, 8) == "e:Yellow" && One(60, 8) == "" && One(55, 7) == "" && One(55, 8) == "e:Yellow");
+        Check("bounds: full health outlines nothing", One(100, 8) == "");
+        HintGraph restAll = Line(N("a", HintKind.Other, "r1", "r2"), N("r1", HintKind.Rest, "e"), N("r2", HintKind.Rest, "e"),
+            N("e", HintKind.Elite, "b"), N("b", HintKind.Boss));
+        Check("outline: a rest site on every path first is none", Outlined(Run(null, hp: 10, graph: restAll)) == "" &&
+            Run(null, hp: 10, graph: restAll).Elites.Single().RestBefore && !Run(null, hp: 10, graph: restAll).Elites.Single().RestFree);
+        HintGraph mixed = Line(N("a", HintKind.Other, "r", "x"), N("r", HintKind.Rest, "e"), N("x", HintKind.Fight, "e"),
+            N("e", HintKind.Elite, "b"), N("b", HintKind.Boss));
+        Check("outline: one path with a rest first and one without keeps the band colour",
+            Outlined(Run(null, hp: 10, graph: mixed)) == "e:Red" && Outlined(Run(null, hp: 45, graph: mixed)) == "e:Yellow");
+        HintGraph noRestBetween = Line(N("a", HintKind.Other, "e1"), N("e1", HintKind.Elite, "e2"), N("e2", HintKind.Elite, "b"),
+            N("b", HintKind.Boss));
+        Check("outline: two elites with no rest between are both outlined",
+            Outlined(Run(null, hp: 10, graph: noRestBetween)) == "e1:Red e2:Red");
+        HintGraph afterRest = Line(N("a", HintKind.Other, "e1"), N("e1", HintKind.Elite, "r"), N("r", HintKind.Rest, "e2"),
+            N("e2", HintKind.Elite, "b"), N("b", HintKind.Boss));
+        Check("outline: an elite after a rest that follows an outlined one is none",
+            Outlined(Run(null, hp: 10, graph: afterRest)) == "e1:Red");
+        Check("outline: standing on the rest site, the elite after it has no rest before it from there, so it is outlined",
+            Outlined(Run("r", hp: 10, graph: afterRest)) == "e2:Red");
+
+        // The act 2 map of a real run (a Probe/ fixture), from the act start, before and after this change.
+        HintGraph real = RealMap();
+        HintResult Real(int hp, int gold = 0) => PathHints.Compute(2, 0, hp, 100, Plain, None, Multi, real, null, gold: gold);
+        string oldLow = "6,3:Yellow 6,6:Red 9,1:Yellow 9,3:Yellow 11,0:Yellow 11,6:Yellow 12,2:Yellow 12,4:Yellow";
+        Console.WriteLine($"info before, 30/100: {oldLow}");
+        Console.WriteLine($"info after,  30/100: {Outlined(Real(30))}");
+        Console.WriteLine($"info before, 45/100: 6,6:Yellow");
+        Console.WriteLine($"info after,  45/100: {Outlined(Real(45))}");
+        Console.WriteLine($"info before, 100/100: (none)");
+        Console.WriteLine($"info after,  100/100: {Outlined(Real(100))}");
+        Check("real map: Low HP outlines exactly the elites with a rest-free path", Outlined(Real(30)) == "11,0:Red 12,2:Red 12,4:Red 6,6:Red 9,1:Red 9,3:Red");
+        Check("real map: Risky HP outlines the same ones in yellow (not 6,3 or 11,6, which have a rest site first on every path)", Outlined(Real(45)) == "11,0:Yellow 12,2:Yellow 12,4:Yellow 6,6:Yellow 9,1:Yellow 9,3:Yellow");
+        Check("real map: Fine HP outlines none", Outlined(Real(100)) == "");
+        Check("real map: the tip's rest count still counts every elite with a rest on some path",
+            Real(30).Elites.Count == 8 && Real(30).Elites.Count(e => e.RestBefore) == 7 &&
+            Real(30).Words.Contains("7 of 8 elites ahead have a rest site before them"));
+        string Way(IReadOnlyList<string> r) => string.Join(">", r);
+        // Values the code gave before this change, worked out by running the unchanged code on the fixture.
+        const string OldRoute = "1,3>2,2>3,2>4,3>5,3>6,3>7,2>8,2>9,3>10,2>11,2>12,2>13,2>14,3";
+        const string OldModerate = "1,4>2,4>3,4>4,3>5,4>6,4>7,4>8,4>9,3>10,2>11,2>12,2>13,2>14,3";
+        const string Routes = "\n[red]Red[/red] route: 3 elites, the most (rest sites: 3), risky\nForks to a rest site on the red route: 0\n[green]Green[/green] route: 2 elites (rest sites: 4), safe";
+        string Gold(int g) => g == 0 ? "" : $"\n[gold]Gold[/gold] route: shop in 3 steps for {g} gold, 0 elites (rest sites: 0), safe";
+        string OldWords(int hp, int g) => (hp == 30 ? "HP 30/100: low for an elite\nNo card that hits all enemies\n7 of 8 elites ahead have a rest site before them"
+            : hp == 45 ? "HP 45/100: risky for an elite\nNo card that hits all enemies\n7 of 8 elites ahead have a rest site before them"
+            : "No card that hits all enemies") + Routes + Gold(g);
+        bool same = true;
+        foreach (int hp in new[] { 30, 45, 100 })
+            foreach (int gold in new[] { 0, 250, 600 })
+            {
+                HintResult r = Real(hp, gold);
+                same &= Way(r.Route) == OldRoute && Way(r.ModerateRoute) == OldModerate && r.Words == OldWords(hp, gold) &&
+                        Way(r.ShopRoute) == (gold == 0 ? "" : "1,4>2,4>3,4");
+            }
+        Check("real map: Words and the red, green and shop routes are what they were, at 3 healths and 3 gold amounts", same);
 
         Console.WriteLine(ok ? "Path hints self-test passed." : "Path hints self-test FAILED.");
         return ok ? 0 : 1;

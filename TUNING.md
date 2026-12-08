@@ -11,6 +11,14 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (map-elite-warnings branch, 2026-12-07)
+
+Advice rev 13.
+
+- Map elite outlines: an elite is outlined only when some path from where the player stands reaches it with no rest site before it, in the colour of the current health band (Low red, Risky yellow, Fine none); no easing for a rest site. An elite with a rest site first on every path is not outlined; an elite behind another elite with no rest between stays outlined; a mix of paths keeps the band colour. Before, an elite with a rest site first on any path was eased one step, so a map at act 2 start showed 8 elites outlined (1 red, 7 yellow), including ones 12 floors away. On that map the outlines are now 6 elites at Low (red) and 6 at Risky (yellow), 0 at Fine. Routes, the dangerous-step rule, shop routes and the tip's words are unchanged (the "elites ahead have a rest site before them" count still counts a rest on any path).
+- Help log: a map entry also records hp, maxHp, band and eliteChecks (per reachable elite: row, col, restFree, restAny, tint), so a warning can be checked against why it was or wasn't drawn.
+- Help log fix: "taken" on a map entry is filled only by a move to one of its options. The act's opening point (visited by the game before the first real move) had been recorded as taken when the map was asked about at the start of an act.
+
 ## Unreleased (fed-multihit-strength branch, 2026-12-07)
 
 Advice rev 12.

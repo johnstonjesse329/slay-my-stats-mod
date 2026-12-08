@@ -43,6 +43,8 @@
         <Compile Include="..\SlayMyStatsCode\Advice.cs" Link="Advice.cs"/>
         <!-- The same built-in advice file the mod carries. -->
         <EmbeddedResource Include="..\data\advice.json" LogicalName="advice.json"/>
+        <!-- An act 2 map of a real run, for the path hints test. -->
+        <EmbeddedResource Include="pathhints_map_act2.json" LogicalName="pathhints_map_act2.json"/>
     </ItemGroup>
 
     <!-- Outside the game nothing is loaded yet, so the probe carries its own copies of the game's Steam libraries. -->
