@@ -241,7 +241,17 @@ public static class LiveRun
         _settings = settings;
         RunManager.Instance.RunStarted += _ =>
         {
+            // A retry that fetched a newer snapshot is taken up here, before the run holds on to one.
+            try
+            {
+                store.OnRunStart();
+            }
+            catch (Exception e)
+            {
+                MainFile.Logger.Error($"Stats: couldn't start the retry: {e.Message}");
+            }
             _pack = store.Current;
+            SnapshotHealth.PinForRun();
             _finishedRecords = null;
             if (MainFile.Uploaders.Count != 0) return;
             EventHooks.Reset();
