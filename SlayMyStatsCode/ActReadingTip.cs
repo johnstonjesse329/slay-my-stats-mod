@@ -24,9 +24,12 @@ public static class ActReadingTip
     /// <summary>The top-bar table's header row: first cell, then "Dmg taken" and "Turns". Shared so both tips line up.</summary>
     public static List<string> Header(string name) => Row(name, "Dmg\u00a0taken", "Turns");
 
+    /// <summary>Space to the left of each number column, in pixels (owner, 2026-12-07: "Dmg Taken is very close to Turns").</summary>
+    public const int ColumnGap = 14;
+
     /// <summary>Give the name column most of the extra width and keep the numbers right-aligned.</summary>
     public static List<string> Row(string name, params string[] numbers) =>
-        [$"[cell=4]{name}[/cell]", .. numbers.Select(n => $"[cell][right]{n}[/right][/cell]")];
+        [$"[cell=4]{name}[/cell]", .. numbers.Select(n => $"[cell padding={ColumnGap},0,0,0][right]{n}[/right][/cell]")];
 
     /// <summary>The block both tips show (DRAFT labels ActReadingActLabel and ActReadingRecentLabel): a 3-column table, header
     /// "Dmg taken" / "Turns", a "This act" row of bars (a dash in each cell with no fight read in the act)
