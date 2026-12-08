@@ -615,7 +615,8 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
 }
 
 /// <summary>The lines of the rows that come back unmarked: each is a reason why or why not. Each is null when it does not apply or its line is missing. See <see cref="PickReasons.BareWords"/>.</summary>
-public sealed record BareLines(string? Many = null, string? X = null, string? Star = null, string? Owned = null, string? Enough = null);
+public sealed record BareLines(string? Many = null, string? X = null, string? Star = null, string? Owned = null, string? Enough = null,
+    string? EnoughNamed = null);
 
 /// <summary>The card suggestions: each offered card's state, and the words of the tip. The rules are code; the
 /// per-card lists, lines and numbers they use are read from the advice file (<see cref="Advice"/>), so a card-level
@@ -982,6 +983,28 @@ public static class PickReasons
     public static string OwnedPowerLine => Advice.Line("OwnedPowerLine");
     public static string EnoughSourcesLine => Advice.Line("EnoughSourcesLine");
 
+    // DRAFT line: the "enough" line
+    // naming the tag counted and the held cards it feeds, {0} the count, {1} the tag in words (<see cref="EnoughTagWords"/>), {2} the
+    // held cards. Not shown unless the file's UseEnoughNamedLine switch is on; the probe prints what it would say.
+    public static string EnoughSourcesNamedLine => Advice.Line("EnoughSourcesNamedLine");
+    public static bool UseEnoughNamedLine => Advice.Flag("UseEnoughNamedLine");
+    /// <summary>DRAFT: the tag as words for <see cref="EnoughSourcesNamedLine"/>, tag to [words]; a tag with no entry has no named line.</summary>
+    public static Dictionary<string, string[]> EnoughTagWords => Advice.Map("EnoughTagWords");
+
+    /// <summary>Held payoffs that trigger once for every card of a tag (card id to [tag, the game file]); a card giving that tag is never
+    /// "enough" while one is held.</summary>
+    public static Dictionary<string, string[]> PerCardPayoffs => Advice.Map("PerCardPayoffs");
+    /// <summary>Triggers every deck has from its starter cards: an engine counting only these says nothing.</summary>
+    public static HashSet<string> UniversalTriggers => Advice.Set("UniversalTriggers");
+    /// <summary>Cards whose whole effect lands on other players (game: TargetType.AnyAlly without the owner, or a power that only gives to
+    /// others): no mark and no line when playing alone (party size 1). <see cref="AllyBlock"/> already has none at any size.</summary>
+    public static HashSet<string> OthersOnly => Advice.Set("OthersOnly");
+
+    /// <summary>The named "enough" line for a tag and the held cards it feeds; null when the tag has no words or nothing is fed.</summary>
+    public static string? EnoughNamedWords(string tag, int count, IReadOnlyList<string> fed) =>
+        EnoughSourcesNamedLine.Length == 0 || fed.Count == 0 || !EnoughTagWords.TryGetValue(tag, out string[]? words) || words.Length == 0
+            ? null : string.Format(EnoughSourcesNamedLine, count, words[0], FetchNames(fed));
+
     private static string? Say(string line, params object[] values) => line.Length == 0 ? null : string.Format(line, values);
 
     /// <summary>The lines for the unmarked rows of one offered card, from the deck's own numbers.</summary>
@@ -989,9 +1012,11 @@ public static class PickReasons
     /// <param name="energySources">The deck's energy sources (<see cref="SolveLists.EnergySources"/>), for the X-cost line.</param>
     /// <param name="starShort">The card is a Star card short of Star makers (not the Focus, Sadness or ally-Block cases, which have no line).</param>
     /// <param name="enoughCount">How many deck cards already do what the card would add (the "enough" line); 0 when unknown.</param>
-    public static BareLines BareWords(int copies, int energySources, bool starShort, int enoughCount) =>
+    /// <param name="enoughNamed">What <see cref="EnoughSourcesNamedLine"/> would say (<see cref="EnoughNamedWords"/>); null when unknown. It
+    /// replaces the shipped line only when <see cref="UseEnoughNamedLine"/> is on.</param>
+    public static BareLines BareWords(int copies, int energySources, bool starShort, int enoughCount, string? enoughNamed = null) =>
         new(Say(ManyCopiesLine, copies), Say(XStarvedLine, energySources), starShort ? Say(StarStarvedLine) : null,
-            Say(OwnedPowerLine), Say(EnoughSourcesLine, enoughCount));
+            Say(OwnedPowerLine), UseEnoughNamedLine && enoughNamed != null ? enoughNamed : Say(EnoughSourcesLine, enoughCount), enoughNamed);
 
     /// <summary>The line of a card that is at least a yellow pick in this deck; null when it is not one.</summary>
     /// <param name="costly">Deck cards costing <see cref="FreePlayCost"/> or more, X-cost ones aside.</param>
