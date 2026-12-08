@@ -56,15 +56,18 @@ internal static class RunCheckpoint
         }
     }
 
-    internal static string? FightStarted(IRunState state, string encounter)
+    /// <param name="retry">The same fight (act, floor, map point, room, encounter) as the last one the checkpoint saw
+    /// start: the player quit mid-fight and continued, so the game replays it from the start.</param>
+    internal static string? FightStarted(IRunState state, string encounter, out bool retry)
     {
+        retry = false;
         try
         {
             EnsureLoaded();
             var coord = state.CurrentMapCoord;
             string key = $"{state.CurrentActIndex}:{state.TotalFloor}:{coord?.row}:{coord?.col}:{state.CurrentRoomCount}:{encounter}";
-            // The same fight starting again is a retry after a quit: the attempt that never ended goes.
-            if (_lastFight == key) EventLog.DropLastFight();
+            // The same fight starting again is a retry after a quit: the caller keeps the earlier attempt, marked.
+            retry = _lastFight == key;
             _lastFight = key;
             if (state is RunState live && coord != null) MapLog.Visit(live);
             return key;
