@@ -214,7 +214,7 @@ public static class CardAdvicePatch
         }
     }
 
-    private static void Note(string kind, List<CardModel> cards, Judged? judged, bool asked, string? error, bool off = false)
+    private static void Note(string kind, List<CardModel> cards, Judged? judged, bool asked, string? error)
     {
         if (DeckCounts() is not { } deck || RunManager.Instance.DebugOnlyGetState() is not { } state) return;
         RunCheckpoint.EnsureLoaded();
@@ -222,7 +222,7 @@ public static class CardAdvicePatch
             .Select((c, i) => new HelpOption(c.Id.ToString(), c.CurrentUpgradeLevel, judged == null ? null : Shown(judged, i).Name))
             .ToList();
         if (HelpLog.Card(kind, state.TotalFloor, options, judged?.Skip ?? false, deck, judged?.Suggestion, state.Players.Count,
-                asked, error, off, msg => MainFile.Logger.Error($"Help log: {msg}")))
+                asked, error, msg => MainFile.Logger.Error($"Help log: {msg}")))
             RunCheckpoint.Save();
     }
 
@@ -235,7 +235,7 @@ public static class CardAdvicePatch
     {
         try
         {
-            // Logged with the switch off too (owner, 2026-12-08: "always log it"), marked "off".
+            if (SwitchedOff) return;
             List<CardModel> offered = cards();
             if (offered.Count == 0) return;
             Judged? judged = null;
@@ -253,7 +253,7 @@ public static class CardAdvicePatch
                     MainFile.Logger.Error($"Help log couldn't judge the {kind} screen at open: {e}");
                 }
             }
-            Note(kind, offered, judged, asked: false, error, off: SwitchedOff);
+            Note(kind, offered, judged, asked: false, error);
         }
         catch (Exception e)
         {

@@ -244,12 +244,6 @@ public static class HelpTest
         string flipped = Json(HelpLog.Take()?[0]);
         Check("click: asked is true, no askedDiffers, no alarm", flipped.Contains("\"asked\":true") && !flipped.Contains("askedDiffers") && alarms.Count == 0);
         Check("click: a second click changes nothing", !HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B", 0, "green")], false, Deck(deck), open, 1, onDiffer: alarms.Add));
-        // The player's suggestions switch off: still logged, marked "off" (owner, 2026-12-08: "always log it").
-        HelpLog.Reset();
-        HelpLog.Card("card", 5, [O("CARD.C")], false, Deck(deck), open, 1, asked: false, off: true);
-        string offEntry = Json(HelpLog.ForUpload(HelpLog.Snapshot())?[0]);
-        Check("off: logged with the switch off, marked off", offEntry.Contains("\"off\":true") && offEntry.Contains("\"asked\":false"));
-        HelpLog.Reset();
 
         HelpLog.Reset();
         HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B", 0, "green")], false, Deck(deck), open, 1, asked: false);
