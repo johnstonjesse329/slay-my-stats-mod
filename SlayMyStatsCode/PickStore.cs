@@ -66,6 +66,8 @@ public sealed class PickStore
         PickModel? shipped = Parse(_bundled(PicksFile), "the shipped model");
         PickModel? model = cached != null && (shipped == null || cached.Built >= shipped.Built) ? cached : shipped;
         _current = model;
+        Fallbacks.Record("picks", model == null ? "none" : model == cached ? "downloaded" : "shipped",
+            model == null ? "-" : $"built:{model.Built}");
         _log(model == null
             ? "Picks: no pick model on this computer."
             : $"Picks: using the {(model == cached ? "downloaded" : "shipped")} model built {Date(model.Built)}.");

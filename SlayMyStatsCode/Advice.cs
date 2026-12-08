@@ -149,8 +149,14 @@ public static class Advice
     /// <summary>A wording ("lines"); may hold {0} placeholders.</summary>
     public static string Line(string name) => Read("lines", name, n => n.GetValue<string>(), "");
 
+    /// <summary>A top-level text value; empty when the file has none.</summary>
+    public static string Text(string name) => Read(null, name, n => n.GetValue<string>(), "");
+
     /// <summary>A number ("numbers").</summary>
     public static double Number(string name) => Read("numbers", name, n => n.GetValue<double>(), 0.0);
+
+    /// <summary>A top-level on/off switch (true or false); false when the file has none.</summary>
+    public static bool Flag(string name) => Read(null, name, n => n.GetValue<bool>(), false);
 
     /// <summary>A whole number ("numbers").</summary>
     public static int Int(string name) => (int)Math.Round(Number(name));

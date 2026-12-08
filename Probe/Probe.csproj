@@ -23,6 +23,7 @@
         <Compile Include="..\SlayMyStatsCode\ConfigEditor.cs" Link="ConfigEditor.cs"/>
         <Compile Include="..\SlayMyStatsCode\DisplaySettings.cs" Link="DisplaySettings.cs"/>
         <Compile Include="..\SlayMyStatsCode\PackData.cs" Link="PackData.cs"/>
+        <Compile Include="..\SlayMyStatsCode\SnapshotHealth.cs" Link="SnapshotHealth.cs"/>
         <Compile Include="..\SlayMyStatsCode\PackStore.cs" Link="PackStore.cs"/>
         <Compile Include="..\SlayMyStatsCode\Ruler.cs" Link="Ruler.cs"/>
         <Compile Include="..\SlayMyStatsCode\Rates.cs" Link="Rates.cs"/>
@@ -32,15 +33,22 @@
         <Compile Include="..\SlayMyStatsCode\PickReasons.cs" Link="PickReasons.cs"/>
         <Compile Include="..\SlayMyStatsCode\PathHints.cs" Link="PathHints.cs"/>
         <Compile Include="..\SlayMyStatsCode\ShopRules.cs" Link="ShopRules.cs"/>
+        <Compile Include="..\SlayMyStatsCode\ShopBudget.cs" Link="ShopBudget.cs"/>
         <Compile Include="..\SlayMyStatsCode\CardJudge.cs" Link="CardJudge.cs"/>
+        <Compile Include="..\SlayMyStatsCode\JobConditions.cs" Link="JobConditions.cs"/>
+        <Compile Include="..\SlayMyStatsCode\JobGate.cs" Link="JobGate.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickModel.cs" Link="PickModel.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickStore.cs" Link="PickStore.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickMarks.cs" Link="PickMarks.cs"/>
+        <Compile Include="..\SlayMyStatsCode\LateBar.cs" Link="LateBar.cs"/>
+        <Compile Include="..\SlayMyStatsCode\ActReadingTip.cs" Link="ActReadingTip.cs"/>
         <Compile Include="..\SlayMyStatsCode\SuggestionWords.cs" Link="SuggestionWords.cs"/>
         <Compile Include="..\SlayMyStatsCode\HelpLog.cs" Link="HelpLog.cs"/>
         <Compile Include="..\SlayMyStatsCode\Advice.cs" Link="Advice.cs"/>
         <!-- The same built-in advice file the mod carries. -->
         <EmbeddedResource Include="..\data\advice.json" LogicalName="advice.json"/>
+        <!-- An act 2 map of a real run, for the path hints test. -->
+        <EmbeddedResource Include="pathhints_map_act2.json" LogicalName="pathhints_map_act2.json"/>
     </ItemGroup>
 
     <!-- Outside the game nothing is loaded yet, so the probe carries its own copies of the game's Steam libraries. -->
@@ -50,5 +58,7 @@
         </Reference>
         <None Include="$(Sts2DataDir)/steam_api64.dll" CopyToOutputDirectory="PreserveNewest" Visible="false"/>
         <None Include="steam_appid.txt" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="shop_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="condjobs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 </Project>

@@ -85,17 +85,50 @@ public static class EventLog
         _turn = 0;
     }
 
-    internal static void DropLastFight()
+    /// <summary>Starts the next fight's events. When <paramref name="retry"/> says this room's fight is starting
+    /// again (the player quit mid-fight and continued, which replays it from its start with the same seed), the
+    /// attempt before it stays in the log and is closed with a <c>restart</c> event that carries the turn and HP
+    /// it reached, so a reader can skip it. Returns the attempt number the new fight0 should carry: 1 for a first
+    /// try (written without the field), 2, 3... for a retry.</summary>
+    internal static int BeginFight(bool retry)
     {
-        if (_fight < 0) return;
-        int start = Entries.FindLastIndex(e => e.Fight == _fight && e.Kind == "fight0");
-        if (start < 0) return;
-        if (start < _saved) _rewrite = true;
-        RunHealth.Note("resume-dropped-fight", $"fight {_fight} was recorded before the save and again after; kept once");
-        Entries.RemoveRange(start, Entries.Count - start);
-        _fight--;
-        _truncated = false;
+        int attempt = 1;
+        int start = retry && _fight >= 0 ? Entries.FindLastIndex(e => e.Fight == _fight && e.Kind == "fight0") : -1;
+        if (start >= 0)
+        {
+            int turn = 0, hp = (int?)Entries[start].Args["hp"] ?? 0;
+            bool ended = false;
+            Dictionary<int, int> playerHp = [];
+            for (int i = start; i < Entries.Count; i++)
+            {
+                Entry e = Entries[i];
+                if (e.Fight != _fight) continue;
+                turn = Math.Max(turn, e.Turn);
+                if (e.Kind == "fight1") ended = true;
+                // the log has no per-player HP total, so the last hp event of each player seat is summed
+                if (e.Kind == "hp" && (string?)e.Args["c"] == "P") playerHp[(int?)e.Args["targetSlot"] ?? 0] = (int?)e.Args["hp"] ?? 0;
+            }
+            if (playerHp.Count > 0) hp = playerHp.Values.Sum();
+            int previous = (int?)Entries[start].Args["attempt"] ?? 1;
+            attempt = previous + 1;
+            RunHealth.Note("fight-restarted", $"fight {_fight} was started again (attempt {attempt}); the earlier attempt stays, marked abandoned");
+            Add("restart", new JsonObject
+            {
+                ["attempt"] = previous,
+                ["next"] = attempt,
+                ["turn"] = turn,
+                ["hp"] = hp,
+                ["ended"] = ended,
+                ["abandoned"] = true
+            });
+        }
+        NewFight();
+        return attempt;
     }
+
+    /// <summary>The fights a <c>restart</c> event closed: attempts the player threw away by quitting.</summary>
+    private static HashSet<int> AbandonedFights() =>
+        Entries.Where(e => e.Kind == "restart").Select(e => e.Fight).ToHashSet();
 
     /// <param name="inFile">The checkpoint's log file already holds these entries; when false (a checkpoint
     /// from before the log had its own file) the next save writes it whole.</param>
@@ -160,8 +193,10 @@ public static class EventLog
         Dictionary<(int Fight, int Turn), (int Cards, int Energy, int Block, int Draws)> turns = [];
         Dictionary<(int Fight, int Turn), int> turnDamage = [];
         Dictionary<int, (string Card, int Damage)> cardActions = [];
+        HashSet<int> abandoned = AbandonedFights();
         foreach (Entry e in Entries)
         {
+            if (abandoned.Contains(e.Fight)) continue;      // an attempt the player quit and replayed
             JsonObject a = e.Args;
             switch (e.Kind)
             {
@@ -243,10 +278,12 @@ public static class EventLog
         long previous = 0;
         bool open = false, started = false;
         int fight = -1;
+        HashSet<int> abandoned = AbandonedFights();
         foreach (Entry e in Entries)
         {
             if (e.Seq <= previous) RunHealth.Note("seq-order", $"event {e.Seq} follows {previous}");
             previous = e.Seq;
+            if (abandoned.Contains(e.Fight)) continue;      // closed by a restart: unfinished by design
             switch (e.Kind)
             {
                 case "fight0":

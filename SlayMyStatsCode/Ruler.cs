@@ -134,6 +134,9 @@ public static class Ruler
         return fights;
     }
 
+    /// <summary>Whether <paramref name="fights"/> include the encounter <paramref name="encounter"/> (a model id).</summary>
+    public static bool Fought(IEnumerable<Fight> fights, string encounter) => fights.Any(f => f.Encounter == encounter);
+
     public static int Tier(int ascension) => ascension >= Tough ? 1 : 0;
 
     /// <summary>The damage and turns of the last <paramref name="last"/> fights that can be read, and what winners
@@ -244,6 +247,14 @@ public static class Ruler
     }
 
     public static string Lacking(double pace, double each) => pace < each ? "damage" : "block";
+
+    /// <summary>The speed and held verdicts of <see cref="Recent"/> fights against <paramref name="cut"/>, read with the same
+    /// formula as an act's totals (<see cref="Total"/>).</summary>
+    public static (string Speed, string Held) MarkRecent(RecentFights recent, Cut cut)
+    {
+        Totals t = Total(recent.Turns, recent.WinTurns, recent.Took, recent.Winners);
+        return (Mark(t.Pace, cut.Pace), Mark(t.Guard, cut.Guard));
+    }
 
     private static Totals Total(double turns, double winTurns, double taken, double winTaken) =>
         new(turns, winTurns, taken, winTaken, winTurns / turns, (winTaken + 1) / (taken + 1));

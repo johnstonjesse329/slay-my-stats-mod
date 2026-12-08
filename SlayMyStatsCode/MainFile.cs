@@ -41,10 +41,12 @@ public partial class MainFile : Node
             try
             {
                 harmony.CreateClassProcessor(type).Patch();
+                Capabilities.Result(type, applied: true);
             }
             catch (Exception e)
             {
                 Logger.Error($"Patch {type.Name} did not apply: {e}");
+                Capabilities.Result(type, applied: false);
             }
         }
 
@@ -122,7 +124,15 @@ public partial class MainFile : Node
         Action<string> log = message => Logger.Info(message);
         DisplaySettings Settings() => DisplaySettings.Read(userDir, log);
 
-        PackStore store = new(Path.Combine(userDir, "cache"), Bundled, log);
+        PackStore store = new(Path.Combine(userDir, "cache"), Bundled, log, message => Logger.Error(message));
+        Uri? statsUrl = ModConfig.StatsUrl(userDir, modDir);
+        // A test address left in the player's config once kept the snapshot a week stale: say so, host only.
+        if (statsUrl != null && !SnapshotHealth.IsDefault(statsUrl))
+        {
+            store.OverrideHost = statsUrl.Host;
+            Logger.Error($"Stats: the snapshot address is not the built-in one; using host {statsUrl.Host}.");
+        }
+        store.RetryUrl = statsUrl;
         store.Load();
         // store.Load picked the advice file (downloaded or built in); CardAdvicePatch.Solves reads it from there.
         if (CardAdvicePatch.Solves == null) log("Advice: no usable solves in the advice file; card suggestions only show synergy.");
@@ -130,7 +140,7 @@ public partial class MainFile : Node
         picks.Load();
         CardAdvicePatch.Picks = picks;
         LiveRun.Watch(store, Settings);
-        if (Settings().Any && ModConfig.StatsUrl(userDir, modDir) is { } url)
+        if (Settings().Any && statsUrl is { } url)
         {
             _ = Task.Run(() => store.Refresh(url, new System.Net.Http.HttpClient()));
             _ = Task.Run(() => picks.Refresh(new Uri(url, PickStore.PicksFile), new System.Net.Http.HttpClient()));
