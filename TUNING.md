@@ -272,3 +272,4 @@ Advice rev 2. Scoring table: built 1796256000 (374 winning runs), bundled.
 - Ki Chant with Cho Chorus held is yellow until enough Wah/Ki cards
 
 - 2026-12-07: Ice Cream (unspent energy carries over, IceCream.cs) held: an X-cost card is never short of energy and no card is too costly to play (set EnergyCarries). Owner, on an X-cost row: "Icecream means this card is always" good.
+- 2026-12-07: relic pairs (RelicPairs): Ice Cream held makes Borrowed Time a green pairing pick ("synergizes with Ice Cream"); the energy carries over to the next turn, when the extra cost is gone.

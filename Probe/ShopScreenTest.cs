@@ -180,6 +180,13 @@ public static class ShopScreenTest
         Check("h: with Ice Cream held (unspent energy carries over) Bury at 3 energy is judged as before", hIce.State == buryBefore.State);
         Check("x: Ice Cream held, an X-cost card is never short of energy",
             Rules.Solves!.XStarved(true, deck, []) && !Rules.Solves!.XStarved(true, deck, ["RELIC.ICE_CREAM"]));
+        SynergyItem ice = new("RELIC.ICE_CREAM", "Ice Cream", true);
+        CardFacts borrowed = _catalog!.Facts(Item("CARD.BORROWED_TIME"));
+        CardReasons btIce = CardJudge.Judge(Run(deck, act: 3, floor: 42) with { Relics = [ice] }, [borrowed])[0];
+        CardReasons btNo = CardJudge.Judge(Run(deck, act: 3, floor: 42), [borrowed])[0];
+        Console.WriteLine($"  -- Borrowed Time, act 3: no relic {btNo.State} green={btNo.Green} '{PickReasons.Words([btNo])}'; Ice Cream {btIce.State} green={btIce.Green} '{PickReasons.Words([btIce])}'");
+        Check("relic pair: Borrowed Time with Ice Cream held is green with the pairing line naming the relic; without it, as before",
+            btIce.Green && btIce.With.Contains("Ice Cream") && !btNo.With.Contains("Ice Cream"));
         Check("j: a 3-cost card at 3 energy is unaffected", jReap.State == jBefore.State && jReap.Detail == jBefore.Detail);
         Check("j: a 4-cost card at 4 energy (a relic) is unaffected", Rate(deck, "CARD.BURY", 4).State == buryBefore.State);
         // An offered energy card on a card reward does not make the card playable.

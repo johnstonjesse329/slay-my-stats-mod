@@ -1978,6 +1978,22 @@ public static class PickReasons
     public static IReadOnlyList<string> ChemicalXFit(IReadOnlyList<string> with, string? chemicalX, bool costsX) =>
         chemicalX == null || !costsX || with.Contains(chemicalX) ? with : [chemicalX, .. with];
 
+    /// <summary>Held relics that make a named card a pick by themselves, relic id to card ids (advice file "RelicPairs"). Ice Cream
+    /// with Borrowed Time: the energy it gives carries over to the next turn, when its "cards cost 1 more" is gone (IceCream.cs,
+    /// BorrowedTime.cs; owner, 2026-12-07, Borrowed Time offered with Ice Cream held and Skip suggested: "Icecream means this card is
+    /// always" good).</summary>
+    public static Dictionary<string, string[]> RelicPairs => Advice.Map("RelicPairs");
+
+    /// <summary>The pairings with each held <see cref="RelicPairs"/> relic of this card added, named first, as
+    /// <see cref="ChemicalXFit"/> does for X-cost cards.</summary>
+    public static IReadOnlyList<string> RelicFit(IReadOnlyList<string> with, IEnumerable<SynergyItem> relics, string id)
+    {
+        foreach (SynergyItem relic in relics)
+            if (RelicPairs.TryGetValue(relic.Id, out string[]? cards) && cards.Contains(id) && !with.Contains(relic.Name))
+                with = [relic.Name, .. with];
+        return with;
+    }
+
     /// <summary>The Power that makes a played Skill Sly, so a later discard plays it for free.</summary>
     public const string MasterPlanner = "CARD.MASTER_PLANNER";
 

@@ -1594,6 +1594,9 @@
     2,
     2
   ],
+  "RelicPairs": {
+    "RELIC.ICE_CREAM": ["CARD.BORROWED_TIME"]
+  },
   "PerCardPayoffs": {
     "CARD.PAGESTORM": ["ethereal", "Models/Powers/PagestormPower.cs AfterCardDrawn: every Ethereal card drawn draws more"],
     "CARD.SPIRIT_OF_ASH": ["ethereal", "Models/Powers/SpiritOfAshPower.cs BeforeCardPlayed: every Ethereal card played gives Block"],
