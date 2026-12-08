@@ -84,9 +84,10 @@ public static class CardAdvicePatch
     /// <summary>What the suggestions say about some offered cards, in the order given, and the act (1 to 3).</summary>
     /// <param name="Links">The deck cards the suggested card links to, titled, with the keys they share
     /// (<see cref="PickModel.Links"/>); empty for Skip or when there is no suggestion.</param>
+    /// <param name="Reward">A card reward screen (kind "card"), not a shop or grid; with no suggestion it gets no outlines from the rules (see <see cref="Shown"/>).</param>
     internal sealed record Judged(int Act, IReadOnlyList<(CardModel Card, CardReasons Reasons)> Cards, bool Skip,
         Suggestion? Suggestion = null, IReadOnlyList<(string Title, IReadOnlyList<string> Keys)>? Links = null,
-        IReadOnlySet<int>? Barred = null, bool Sacrifice = false, IReadOnlyList<string>? ActLines = null)
+        IReadOnlySet<int>? Barred = null, bool Sacrifice = false, IReadOnlyList<string>? ActLines = null, bool Reward = false)
     {
         /// <summary>The tip's words: led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>),
         /// else the rules' words for each card.</summary>
@@ -139,7 +140,7 @@ public static class CardAdvicePatch
             (bool available, ActRead? read) = LiveRun.ActNow();
             actLines = ActReadingTip.Lines(marked.Suggestion?.Bars ?? 0, available, read, StrengthMarkPatch.VerdictTipBars);
         }
-        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred, sacrifice, actLines);
+        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred, sacrifice, actLines, reward);
     }
 
     /// <summary>The run as the rules read it now; null outside a run.</summary>
@@ -174,21 +175,14 @@ public static class CardAdvicePatch
     /// <summary>Whether the deck's block is covered, the block half of <see cref="CardJudge.Solved"/>.</summary>
     internal static bool BlockCovered() => Run() is { } run && CardJudge.Solved(run).Block;
 
-    /// <summary>With no suggestion on the screen (the shop, other card picks, no model) the rules still use the one scale
+    /// <summary>With no suggestion on a shop or grid (other card picks, no model) the rules still use the one scale
     /// (owner, 2026-12-06): a card they favour gets the "some confidence" white, never the sure green, and their softer
-    /// verdicts and "late in run" get no outline, only their line in the tip.</summary>
-    private static Color? Outline(PickState state) => state switch
-    {
-        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data => Guess,
-        _ => null,
-    };
+    /// verdicts and "late in run" get no outline, only their line in the tip. A card reward screen with no suggestion
+    /// gets none of these (owner, 2026-12-08: "No bars, no highlighting for sure"); see <see cref="PickMarks.RulesMark"/>.</summary>
+    private static Color? Outline(PickState state, bool reward) => PickMarks.RulesMark(state, reward) != null ? Guess : null;
 
     /// <summary>The outline's colour by name, as the help log keeps it; null where no outline is drawn.</summary>
-    private static string? Mark(PickState state) => state switch
-    {
-        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data => "yellow",
-        _ => null,
-    };
+    private static string? Mark(PickState state, bool reward) => PickMarks.RulesMark(state, reward);
 
     /// <summary>How many of a card the local player's deck holds, as the help log asks it; null outside a run.</summary>
     internal static Func<string, int>? DeckCounts()
@@ -288,7 +282,8 @@ public static class CardAdvicePatch
     }
 
     /// <summary>The "some confidence" colour for the rules' outlines where no suggestion is made (the shop, other card picks):
-    /// white, because the game's gold highlight disappears on the Fool's gold card frames (owner, 2026-12-05).</summary>
+    /// white, because the game's gold highlight disappears on the Fool's gold card frames (owner, 2026-12-05). Not drawn on a
+    /// card reward screen with no suggestion (owner, 2026-12-08: "No bars, no highlighting for sure").</summary>
     internal static readonly Color Guess = new(1f, 1f, 1f, NCardHighlight.gold.A);
 
     /// <summary>The Skip button's colour: green only for a sure Skip (3 bars, which no rule gives today), none otherwise.
@@ -301,7 +296,8 @@ public static class CardAdvicePatch
     /// card glows, green when the model is sure (3 bars). A best guess (2 bars) and a 1-bar guess
     /// glow nothing, card or Skip (owner, 2026-12-07: players read any glow as "the right call"; 2026-12-05, on Danse Macabre lit as a first pick: "why tf is this highlighted?"); the tip and its bars say how sure. The rules' red "too late"
     /// stays on other cards and their other outlines are put away, so one card stands out. Without a suggestion the
-    /// rules' outlines show as before.</summary>
+    /// rules' white outlines show on a shop or grid as before, but not on a card reward screen (<see cref="Judged.Reward"/>;
+    /// owner, 2026-12-08: "No bars, no highlighting for sure"); the red outline stays everywhere.</summary>
     internal static (Color? Colour, string? Name) Shown(Judged judged, int index)
     {
         // Red is kept for the cards never worth suggesting (owner, 2026-12-06: "Red reserved for straight up dumb shit unless
@@ -309,7 +305,7 @@ public static class CardAdvicePatch
         if (PickReasons.NeverSuggested.Contains(judged.Cards[index].Card.Id.ToString()) ||
             PickReasons.LateAllEnemy(judged.Cards[index].Reasons)) return (NCardHighlight.red, "red");
         PickState state = judged.Cards[index].Reasons.State;
-        if (judged.Suggestion is not { } s) return (Outline(state), Mark(state));
+        if (judged.Suggestion is not { } s) return (Outline(state, judged.Reward), Mark(state, judged.Reward));
         // Only the sure pick glows; a best guess (2 bars) or no clear pick shows in the tip alone.
         if (index == s.Card)
             return PickMarks.Glows(s, index) ? (new Color(StsColors.green, NCardHighlight.gold.A), "green") : (null, null);

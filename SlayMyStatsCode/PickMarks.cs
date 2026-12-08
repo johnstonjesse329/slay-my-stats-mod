@@ -251,6 +251,12 @@ public static class PickMarks
     }
 
     /// <summary>Whether the suggested card glows on a reward screen: only the model's sure pick (3 bars, green). A best guess
+    /// <summary>The help-log colour name of the rules' own outline for a card when no suggestion is on the screen, null for none.
+    /// A card reward screen (<paramref name="reward"/>) gets none (owner, 2026-12-08: "No bars, no highlighting for sure");
+    /// shops and grids mark the states the rules favour (owner, 2026-12-05). The red outline is decided apart from this.</summary>
+    public static string? RulesMark(PickState state, bool reward) => !reward && state is
+        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data ? "yellow" : null;
+
     /// (2 bars) and "no clear pick" glow nothing (owner, 2026-12-07: players read any confidence as "the right call").</summary>
     public static bool Glows(Suggestion suggestion, int index) => index == suggestion.Card && suggestion.Bars >= 3;
 

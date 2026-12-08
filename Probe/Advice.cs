@@ -2176,6 +2176,14 @@ public static class Advice
         ok &= CondJobsTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
+        // A card reward screen with no suggestion draws no rules outline (owner, 2026-12-08: "No bars, no highlighting for
+        // sure"); a shop or grid keeps the white one. Shown reads this helper.
+        foreach (PickState st in new[] { PickState.Strong, PickState.PaysOff, PickState.Need })
+        {
+            Check($"reward, no suggestion: {st} gets no outline and no logged mark", PickMarks.RulesMark(st, reward: true) == null);
+            Check($"shop/grid, no suggestion: {st} keeps the white outline mark", PickMarks.RulesMark(st, reward: false) == "yellow");
+        }
+
         return ok ? 0 : 1;
     }
 }

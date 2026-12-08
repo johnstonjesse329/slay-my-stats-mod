@@ -17,6 +17,7 @@ public static class AdviceIdentity
     public static readonly IReadOnlyList<(int Rev, string Build)> History =
     [
         (18, "3d17a75479de"),
+        (19, "56da5966f05a"),
     ];
 
     /// <summary>The fingerprint of the advice code and rules in this build (the newest history entry).</summary>
