@@ -273,3 +273,4 @@ Advice rev 2. Scoring table: built 1796256000 (374 winning runs), bundled.
 
 - 2026-12-07: Ice Cream (unspent energy carries over, IceCream.cs) held: an X-cost card is never short of energy and no card is too costly to play (set EnergyCarries). Owner, on an X-cost row: "Icecream means this card is always" good.
 - 2026-12-07: relic pairs (RelicPairs): Ice Cream held makes Borrowed Time a green pairing pick ("synergizes with Ice Cream"); the energy carries over to the next turn, when the extra cost is gone.
+- 2026-12-07: every energy card whose condition the deck meets pairs with a held energy-carrying relic (Ice Cream), owner: "anything that grants energy likes icecream since it makes energy carry between turns".

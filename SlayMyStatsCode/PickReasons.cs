@@ -1986,10 +1986,15 @@ public static class PickReasons
 
     /// <summary>The pairings with each held <see cref="RelicPairs"/> relic of this card added, named first, as
     /// <see cref="ChemicalXFit"/> does for X-cost cards.</summary>
-    public static IReadOnlyList<string> RelicFit(IReadOnlyList<string> with, IEnumerable<SynergyItem> relics, string id)
+    /// <param name="grantsEnergy">The card is on the energy list and the deck meets its condition: it pairs with every held
+    /// <see cref="EnergyCarries"/> relic (owner, 2026-12-07: "anything that grants energy likes icecream since it makes energy carry
+    /// between turns").</param>
+    public static IReadOnlyList<string> RelicFit(IReadOnlyList<string> with, IEnumerable<SynergyItem> relics, string id,
+        bool grantsEnergy = false)
     {
         foreach (SynergyItem relic in relics)
-            if (RelicPairs.TryGetValue(relic.Id, out string[]? cards) && cards.Contains(id) && !with.Contains(relic.Name))
+            if (((RelicPairs.TryGetValue(relic.Id, out string[]? cards) && cards.Contains(id)) ||
+                 (grantsEnergy && EnergyCarries.Contains(relic.Id))) && !with.Contains(relic.Name))
                 with = [relic.Name, .. with];
         return with;
     }

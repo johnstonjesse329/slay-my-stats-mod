@@ -435,7 +435,8 @@ public static class CardJudge
             with = PickReasons.RingFit(with, ring, card.Is("Power"), card.CostsX, card.Cost, unfed);
             with = PickReasons.PlannerFit(with, planner, card.Is("Skill"), card.CostsX, card.Cost);
             with = PickReasons.ChemicalXFit(with, chemicalX, card.CostsX);
-            with = PickReasons.RelicFit(with, run.Relics, id);
+            with = PickReasons.RelicFit(with, run.Relics, id, solves?.OnList("energy", id) == true &&
+                !JobGate.UnmetFor(run, card).Any(u => u.List == "energy"));
             // An Attack that needs what the deck makes (a Wants link) and is fed by enough deck cards is a payoff the
             // surplus rule leaves alone (owner, 2026-12-02: Ashen Strike with Stoke, Thrash, Forgotten Ritual and 2 Tremble).
             // A card that draws or gains energy does its job with nothing feeding it, so few feeders never take its mark
