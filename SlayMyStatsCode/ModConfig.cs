@@ -55,14 +55,16 @@ public sealed class ModConfig
         Layered("debug", false, userFolder, modFolder);
 
     /// <summary>
-    /// Where the in-game stats snapshot is downloaded from (see PackStore); null if no config file names one. The
+    /// Where the in-game stats snapshot is downloaded from (see PackStore); the built-in address if no config file names a usable one. The
     /// player's file wins over the shipped one, and "enabled": false, which stops uploads, doesn't affect it.
     /// </summary>
     public static Uri? StatsUrl(string userFolder, string modFolder) =>
         Uri.TryCreate(Layered("statsUrl", "", userFolder, modFolder), UriKind.Absolute, out Uri? url) &&
         url.Scheme is "https" or "http"
             ? url
-            : null;
+            // No file names one, or names something unusable: the built-in address, so a missing key can never switch updates off
+            // (2026-12-07: a local install with no "statsUrl" in either file never refreshed).
+            : new Uri(SnapshotHealth.DefaultStatsUrl);
 
     /// <summary>The same leniency UploadSettings reads the player's file with.</summary>
     private static readonly JsonDocumentOptions Lenient = new()
