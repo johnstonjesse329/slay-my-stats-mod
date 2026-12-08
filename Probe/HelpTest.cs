@@ -91,6 +91,33 @@ public static class HelpTest
         HelpLog.Resolve(Deck(deck));
         Check("shop: nothing bought is [], not SKIP", Json(HelpLog.Take()?[1]).Contains("\"taken\":[]"));
 
+        // The elite checks: health, band and one row per reachable elite are recorded when given, and left out when not.
+        HelpLog.Reset();
+        HelpLog.Map(16, 1, [(1, 4)], null, null, [(6, 3, "yellow")], null, 45, 100, "risky",
+            [(6, 3, true, false, "yellow"), (9, 1, false, true, "none")]);
+        string checks = Json(HelpLog.Take());
+        Check("map: health, band and the elite checks are noted",
+            checks.Contains("\"warned\":[[6,3,\"yellow\"]],\"hp\":45,\"maxHp\":100,\"band\":\"risky\"," +
+                            "\"eliteChecks\":[[6,3,true,false,\"yellow\"],[9,1,false,true,\"none\"]]"));
+        Check("map: one check row per elite, outlined or not",
+            (HelpLog.Take()?[0]?["eliteChecks"] as System.Text.Json.Nodes.JsonArray)?.Count == 2);
+        HelpLog.Reset();
+        HelpLog.Map(16, 1, [(1, 4)], null, null, []);
+        Check("map: without them the keys are absent",
+            !Json(HelpLog.Take()).Contains("eliteChecks") && !Json(HelpLog.Take()).Contains("\"hp\""));
+
+        // A move to a point that is not one of the options (the act's opening point, visited before the first real
+        // move) fills nothing; the real move after it does.
+        HelpLog.Reset();
+        HelpLog.Map(16, 1, [(1, 0), (1, 4), (1, 6), (1, 3)], null, null, []);
+        Check("moved: the act's opening point is not an answer", !HelpLog.Moved(1, 0, 3) &&
+            !Json(HelpLog.Take()?[0]).Contains("taken"));
+        Check("moved: the real move after it is", HelpLog.Moved(1, 1, 4) &&
+            Json(HelpLog.Take()?[0]).Contains("\"taken\":[1,4]"));
+        HelpLog.Reset();
+        HelpLog.Map(5, 0, [(5, 2), (5, 4)], null, null, []);
+        Check("moved: a point that is no option fills nothing", !HelpLog.Moved(0, 7, 7) && HelpLog.Moved(0, 5, 4));
+
         // Map: once per floor and act.
         HelpLog.Reset();
         Check("map: first ask is added",
