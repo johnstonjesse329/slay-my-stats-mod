@@ -16,10 +16,14 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// <param name="Keywords">The game's CardKeyword names the card has now (Exhaust, Ethereal, Sly, ...).</param>
 /// <param name="Vars">The card's DynamicVars by name, as the integer the game's IntValue gives.</param>
 /// <param name="Level">The card's upgrade level (CurrentUpgradeLevel); the pick model reads it. The probe leaves it 0.</param>
+/// <param name="PlayCost">The cost to play it now with its upgrade but no combat modifiers (EnergyCost.GetWithModifiers(None));
+/// negative when unknown, then <paramref name="Cost"/> stands in. <see cref="CardJudge.Unplayable"/> reads it.</param>
 public sealed record CardFacts(SynergyItem Item, string Name, string Type, string Rarity, bool CostsX, int Cost,
     int StarCost, bool GainsBlock, bool SelfTarget, bool AllEnemies, IReadOnlySet<string> Keywords,
-    IReadOnlyDictionary<string, int> Vars, int Level = 0)
+    IReadOnlyDictionary<string, int> Vars, int Level = 0, int PlayCost = -1)
 {
+    /// <summary>What it costs to play: <see cref="PlayCost"/> when known, else <see cref="Cost"/>.</summary>
+    public int ToPlay => PlayCost >= 0 ? PlayCost : Cost;
     public string Id => Item.Id;
     public bool Is(string type) => Type == type;
     public bool Has(string keyword) => Keywords.Contains(keyword);
@@ -38,12 +42,15 @@ public sealed record CardFacts(SynergyItem Item, string Name, string Type, strin
 /// <param name="ActDamage">This act's damage taken and what winners took on the same fights (the top-bar panel's
 /// "Act total" row); null when there is no reading.</param>
 /// <param name="Recent">The last fights against what winners took on them; null with too few.</param>
+/// <param name="PlayEnergy">The energy the player has each turn as the game gives it, relics that change the maximum included;
+/// 0 when unknown, then <paramref name="MaxEnergy"/> stands in (<see cref="CardJudge.Unplayable"/>). The other rules keep
+/// reading <paramref name="MaxEnergy"/>, which already adds the energy relics by their list.</param>
 /// <param name="EncounterFought">Whether the encounter the all-enemy need runs until (advice "AllEnemyUntilEncounter", the
 /// Decimillipede elite) has been fought (<see cref="Ruler.Fought"/>); null when unknown, and the need then reads as it
 /// always did (<see cref="PickReasons.AllEnemyNeedClosed"/>).</param>
 public sealed record RunFacts(string Character, int MaxEnergy, int Act, int Floor, int Ascension,
     IReadOnlyList<CardFacts> Deck, IReadOnlyList<SynergyItem> Relics, JsonObject? Table, SolveLists? Lists,
-    (double Took, double Winners)? ActDamage, RecentFights? Recent, bool? EncounterFought = null);
+    (double Took, double Winners)? ActDamage, RecentFights? Recent, bool? EncounterFought = null, int PlayEnergy = 0);
 
 /// <summary>
 /// The one place the card suggestions' rules are wired to a deck and an offer. The game (CardAdvicePatch) and the
@@ -56,6 +63,43 @@ public static class CardJudge
     /// that know when it might make sense."</summary>
     public static int OwnedPowerNoSuggestCost => Advice.Int("OwnedPowerNoSuggestCost");
 
+    /// <summary>Whether a card cannot be played with the energy the player has (owner, 2026-12-07, Bury, cost 4, marked "strong pick for
+    /// early damage" at 3 energy: "Impossible to play without energy"). True when its cost (upgraded cost if offered upgraded) is
+    /// more than <see cref="RunFacts.PlayEnergy"/> and the deck holds no energy gain that pays the difference in one turn
+    /// (<see cref="EnergyGain"/>). X-cost and 0-cost cards, and cards whose cost falls in combat (the advice file's CostFalls), are
+    /// never unplayable. Cards in <paramref name="alsoHeld"/> count as in the deck (a shop: the offered energy card bought too).
+    /// An offered energy card never counts here for a card reward, as it is pick-one.</summary>
+    public static bool Unplayable(RunFacts run, CardFacts card, IReadOnlyList<CardFacts>? alsoHeld = null)
+    {
+        int cost = card.ToPlay;
+        int energy = run.PlayEnergy > 0 ? run.PlayEnergy : run.MaxEnergy;
+        if (card.CostsX || cost <= 0 || energy <= 0 || cost <= energy || !PlayableCard(card) || PickReasons.CostFalls.Contains(card.Id)) return false;
+        foreach (CardFacts held in alsoHeld == null ? run.Deck : run.Deck.Concat(alsoHeld))
+        {
+            int gain = EnergyGain(held, run.Lists);
+            if (gain <= 0) continue;
+            // A Power pays for itself the turn before; any other card costs its own energy to play first.
+            int own = held.Is("Power") || held.CostsX ? 0 : Math.Max(0, held.ToPlay);
+            // "Cards cost N more this turn" (Borrowed Time's ExtraCost var, BorrowedTimePower.cs:20-23) raises the card's cost.
+            int extra = held.Vars.GetValueOrDefault("ExtraCost");
+            if (cost + extra <= energy + gain - own) return false;
+        }
+        return true;
+    }
+
+    private static bool PlayableCard(CardFacts card) => card.Is("Attack") || card.Is("Skill") || card.Is("Power");
+
+    /// <summary>The energy a card gives in one turn for <see cref="Unplayable"/>: its Energy var (a discount card's is what it takes
+    /// off, so it gives none), or 1 for a card on the advice file's energy list with no such var (its own gain is not a number
+    /// the card data holds, so the least it can give); 0 for any other card.</summary>
+    public static int EnergyGain(CardFacts c, SolveLists? solves)
+    {
+        if (solves?.OnList(SolveLists.Discount, c.Id) == true) return 0;
+        int gain = c.Vars.GetValueOrDefault("Energy");
+        if (gain > 0) return gain;
+        return solves?.OnList("energy", c.Id) == true ? 1 : 0;
+    }
+
     /// <summary>The indexes of the offered cards that can never be the suggestion: a Power costing
     /// <see cref="OwnedPowerNoSuggestCost"/> or more (not X) when the deck already holds the same card at any upgrade
     /// level (a second copy of a <see cref="PickReasons.SecondCopyOk"/> card the rules left a soft 2-bar row excepted), any card in <see cref="PickReasons.NeverSuggested"/>, and a card that wants costly cards when the deck holds none
@@ -63,7 +107,7 @@ public static class CardJudge
     /// unfed, too late, or (a Power) barely fed. Both the game and the
     /// probe's replay call this.</summary>
     public static IReadOnlySet<int> Barred(IReadOnlyList<CardFacts> offered, IEnumerable<string> deckIds,
-        IReadOnlyList<CardFacts>? deck = null, IReadOnlyList<CardReasons>? rules = null)
+        IReadOnlyList<CardFacts>? deck = null, IReadOnlyList<CardReasons>? rules = null, RunFacts? run = null)
     {
         List<string> deckList = deckIds.ToList();
         HashSet<string> held = deckList.ToHashSet();
@@ -78,7 +122,9 @@ public static class CardJudge
             // source) is not barred; a third copy still is.
             bool secondOk = PickReasons.SecondCopyOk.Contains(c.Id) && deckList.Count(d => d == c.Id) == 1 &&
                 rules != null && i < rules.Count && rules[i].Lean;
-            if (never.Contains(c.Id) || (c.Is("Power") && !c.CostsX && c.Cost >= cost && held.Contains(c.Id) && !secondOk)) barred.Add(i);
+            // A card the player cannot pay for (Bury, cost 4, at 3 energy): see Unplayable.
+            if (run != null && Unplayable(run, c)) barred.Add(i);
+            else if (never.Contains(c.Id) || (c.Is("Power") && !c.CostsX && c.Cost >= cost && held.Contains(c.Id) && !secondOk)) barred.Add(i);
             // A dead card: it wants costly cards and the deck has none (Danse Macabre, owner 2026-12-05).
             else if (costlyCards == 0 && PickReasons.CostlyCardNeeds.ContainsKey(c.Id)) barred.Add(i);
             // A dead card by the rules' own verdict: nothing in the deck feeds it (owner, 2026-12-05, on Spirit of Ash
@@ -119,7 +165,7 @@ public static class CardJudge
         List<CardReasons> judged = Marked(run, offered);
         // Never suggested, whatever the rules above found (PickReasons.NeverSuggested): no mark and no line.
         for (int i = 0; i < judged.Count; i++)
-            if (PickReasons.NeverSuggested.Contains(offered[i].Id)) judged[i] = new(offered[i].Name, [], []);
+            if (PickReasons.NeverSuggested.Contains(offered[i].Id) || Unplayable(run, offered[i])) judged[i] = new(offered[i].Name, [], []);
         return judged;
     }
 
@@ -335,10 +381,13 @@ public static class CardJudge
             bool stretched = choKi && SolveLists.GivesStretch(deck, relics);
             // Cho Chorus's own Block fills no Block need either (owner, 2026-12-03).
             // Deep Stretch with enough Stretch held adds no Block need either (owner, 2026-12-07).
+            bool cutsDamage = solves?.OnList(SolveLists.Weaken, id) == true;
             bool stretchEnough = PickReasons.StretchSurplus.Contains(id) && SolveLists.StretchEnough(deck, relics);
             if ((choKi && !stretched) || id == SolveLists.ChoChorus || stretchEnough) { }
-            else if (SolveLists.NeedsMoreBlock(card.GainsBlock, blockCards)) needs = [.. needs, SolveLists.FewBlock];
-            else if (card.GainsBlock && SolveLists.WeakBlock(recent)) needs = [.. needs, SolveLists.HurtKey(recent!)];
+            // A card that cuts enemy damage (Weak or Strength loss, the weaken list) can fill an open Block need too; it never
+            // counts toward the deck's Block cards above (blockCards), so it does not close the need for the next one.
+            else if (SolveLists.NeedsMoreBlock(card.GainsBlock || cutsDamage, blockCards)) needs = [.. needs, SolveLists.FewBlock];
+            else if ((card.GainsBlock || cutsDamage) && SolveLists.WeakBlock(recent)) needs = [.. needs, SolveLists.HurtKey(recent!)];
             // Damage taken over fights that ran long asks for damage, not Block.
             if (SolveLists.WeakDamage(recent) && solves?.OnList(SolveLists.DamageList, id) == true)
                 needs = [.. needs, SolveLists.SlowKey(recent!)];

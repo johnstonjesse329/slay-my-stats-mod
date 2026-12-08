@@ -226,7 +226,8 @@ public static class Replay
             List<CardReasons> judged = PickReasons.OneKind(raw);
             // With a model, the marks the game would show: the one function the game's card screen calls too.
             IReadOnlySet<int> barred = CardJudge.Barred(offered.Select(c => catalog.Facts(Item(c), 1)).ToList(), deck.Select(c => c.Id),
-                deck.Select(c => catalog.Facts(Item(c), 1)).ToList(), raw);
+                deck.Select(c => catalog.Facts(Item(c), 1)).ToList(), raw,
+                Advice.Run(lists, table, catalog, character, have, act, ascension, at, recent, actDamage, encounterFought));
             // How far through the act's map rows the floor is, as the game reads it live (LateBar.Stage).
             int actStart = points.Count(p => p.Act < act), actLength = points.Count(p => p.Act == act);
             int stage = LateBar.Stage(act, at - 1 - actStart, actLength);

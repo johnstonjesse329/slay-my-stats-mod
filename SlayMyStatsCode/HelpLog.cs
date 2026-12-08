@@ -85,8 +85,9 @@ public static class HelpLog
     /// <param name="skip">Skipping was the suggestion; kept for "card" only.</param>
     /// <param name="deckCount">How many of a card the deck holds now.</param>
     /// <param name="call">The suggestion that showed, recorded as "call"; kept for "card" only.</param>
+    /// <param name="party">How many players are in the run (1 solo), recorded as "party"; no suggestion changes with it.</param>
     public static bool Card(string kind, int floor, IReadOnlyList<HelpOption> options, bool skip,
-        Func<string, int> deckCount, Suggestion? call = null)
+        Func<string, int> deckCount, Suggestion? call = null, int party = 1)
     {
         if (Entries.Count >= MaxEntries) return false;
         List<HelpOption> shown = options.Take(MaxOptions).ToList();
@@ -111,7 +112,7 @@ public static class HelpLog
             }
             had[o.Id] = deckCount(o.Id);
         }
-        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules };
+        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules, ["party"] = party };
         if (skip && kind == "card") entry["skip"] = true;
         if (call != null && kind == "card")
         {

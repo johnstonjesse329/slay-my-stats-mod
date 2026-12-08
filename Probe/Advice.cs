@@ -92,7 +92,7 @@ public static class Advice
         return CardJudge.Judge(run, offered.Select(o => catalog.Facts(o.Card, o.Cost)).ToList());
     }
 
-    private static RunFacts Run(SolveLists? lists, JsonObject table, CardCatalog catalog, string character,
+    internal static RunFacts Run(SolveLists? lists, JsonObject table, CardCatalog catalog, string character,
         List<SynergyItem> have, int act, int ascension, int floor, RecentFights? recent = null,
         (double Took, double Winners)? actDamage = null, bool? encounterFought = null) => new(character, 3, act, floor, ascension,
         have.Where(i => !i.Relic).Select(i => catalog.Facts(i)).ToList(), have.Where(i => i.Relic).ToList(), table,

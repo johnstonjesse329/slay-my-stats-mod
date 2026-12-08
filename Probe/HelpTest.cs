@@ -38,9 +38,16 @@ public static class HelpTest
         JsonArray? sent = HelpLog.Take();
         string first = Json(sent);
         Check("card: option shape and skip flag",
-            first == """[{"kind":"card","floor":12,"options":["CARD.A",{"id":"CARD.B","upgrade":1,"mark":"green"},{"id":"CARD.C","mark":"yellow"}],"rules":"RULES","skip":true}]""".Replace("RULES", rules));
+            first == """[{"kind":"card","floor":12,"options":["CARD.A",{"id":"CARD.B","upgrade":1,"mark":"green"},{"id":"CARD.C","mark":"yellow"}],"rules":"RULES","party":1,"skip":true}]""".Replace("RULES", rules));
         Check("card: _had is kept in the checkpoint form and stripped from the upload",
             Json(HelpLog.Snapshot()).Contains("_had") && !first.Contains("_had"));
+
+        // Party size: recorded as given, one by default; no suggestion changes with it.
+        HelpLog.Reset();
+        HelpLog.Card("shop", 7, [O("CARD.A")], false, Deck(deck), null, 3);
+        Check("party: the party size is in the entry", Json(HelpLog.Take()?[0]).Contains("\"party\":3"));
+        HelpLog.Reset();
+        HelpLog.Card("card", 12, [O("CARD.A"), O("CARD.B", 1, "green"), O("CARD.C", 0, "yellow")], true, Deck(deck));
 
         // Dedupe.
         Check("card: same options on the same floor add nothing",
@@ -80,7 +87,7 @@ public static class HelpTest
         deck["CARD.A"] = 2;
         Check("shop: asking again after a purchase is a new entry", HelpLog.Card("shop", 20, [O("CARD.B")], false, Deck(deck)));
         Check("shop: a card bought is taken, skip is never sent",
-            Json(HelpLog.Take()?[0]) == """{"kind":"shop","floor":20,"options":["CARD.A","CARD.B"],"rules":"RULES","taken":["CARD.A"]}""".Replace("RULES", rules));
+            Json(HelpLog.Take()?[0]) == """{"kind":"shop","floor":20,"options":["CARD.A","CARD.B"],"rules":"RULES","party":1,"taken":["CARD.A"]}""".Replace("RULES", rules));
         HelpLog.Resolve(Deck(deck));
         Check("shop: nothing bought is [], not SKIP", Json(HelpLog.Take()?[1]).Contains("\"taken\":[]"));
 

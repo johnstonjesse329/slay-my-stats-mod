@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "rev": 12,
+  "rev": 13,
   "LateBar": true,
   "AllEnemyNeedEnds": true,
   "AllEnemyUntilEncounter": "ENCOUNTER.DECIMILLIPEDE_ELITE",
@@ -457,6 +457,36 @@
       "CARD.HAND_OF_GREED",
       "CARD.THE_HUNT"
     ],
+    "weaken": [
+      "CARD.COMET",
+      "CARD.CRUSH_UNDER",
+      "CARD.DARK_SHACKLES",
+      "CARD.DEATHBRINGER",
+      "CARD.DEFY",
+      "CARD.DYING_STAR",
+      "CARD.ENFEEBLING_TOUCH",
+      "CARD.FALLING_STAR",
+      "CARD.GAMMA_BLAST",
+      "CARD.GO_FOR_THE_EYES",
+      "CARD.HAZE",
+      "CARD.HOBBLING_SHOT",
+      "CARD.KNOW_THY_PLACE",
+      "CARD.LEG_SWEEP",
+      "CARD.MALAISE",
+      "CARD.MANGLE",
+      "CARD.METEOR_SHOWER",
+      "CARD.NEUTRALIZE",
+      "CARD.NULL",
+      "CARD.PIERCING_WAIL",
+      "CARD.PUTREFY",
+      "CARD.RESONANCE",
+      "CARD.SHARED_FATE",
+      "CARD.SHOCKWAVE",
+      "CARD.SUCKER_PUNCH",
+      "CARD.SUPPRESS",
+      "CARD.UPPERCUT",
+      "CARD.VITRIOL"
+    ],
     "cleanse": [
       "CARD.BRAND",
       "CARD.BURNING_PACT",
@@ -640,6 +670,12 @@
     ]
   },
   "sets": {
+    "CostFalls": [
+      "CARD.BANSHEES_CRY",
+      "CARD.CODA",
+      "CARD.MIDNIGHT",
+      "CARD.KINGLY_KICK"
+    ],
     "NotALink": [
       "attacks",
       "power:Vigor",

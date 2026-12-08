@@ -11,6 +11,16 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (shop-advice-gaps branch, 2026-12-07)
+
+Advice rev 13. No new wording: every line shown is an existing one.
+
+- New job "cuts enemy damage" (`solves.weaken` in `data/advice.json`, 28 cards, read from the game code: Weak applied to enemies, or enemy Strength loss). It can fill an open Block need (the existing "short on Block cards" line) but never counts as a Block card, so it does not close that need for the next card. Trigger: Enfeebling Touch not marked in a shop with a Block-short deck (owner's screen).
+- Shop screens read each card's real cost (`MerchantEntry.Cost`, sale already taken off) and the player's gold: the marked buys, cards and the removal line, are the affordable combination with the highest benefit (need 3, strong 2, pairing 1, removal 2; ties to the lower cost). A sale alone never marks a card. A card the player cannot pay for gets no mark and no line.
+- Two offered cards that link are a pair: when one is marked on its own merits and both fit the gold, the other gets the existing "synergizes with" mark. Card rewards (pick one) are unchanged.
+- A card that costs more energy than the player has each turn (relics included) gets no mark and can never be the suggestion, unless the deck already holds energy that pays the difference in one turn (Borrowed Time's extra cost counted); X-cost, 0-cost and cards whose cost falls in combat (`sets.CostFalls`) are exempt. Owner on Bury (cost 4, 3 energy), marked "strong pick for early damage": "Impossible to play without energy". In a shop an offered energy card marked on its own merits makes it playable.
+- The help log entry of each suggestion screen now records the party size (`party`). No score changes with it.
+
 ## Unreleased (fed-multihit-strength branch, 2026-12-07)
 
 Advice rev 12.

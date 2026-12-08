@@ -91,6 +91,12 @@ public sealed class SolveLists
     /// or onto the top of the draw pile (the advice file's "solves" part). Not a need list.</summary>
     public const string Fetch = "fetch";
 
+    /// <summary>The "weaken" list: cards whose game code cuts what enemies deal, by Weak on enemies (WeakPower applied to the
+    /// target or to every enemy) or by enemy Strength loss (a Strength-down power or a negative StrengthPower on enemies), the
+    /// advice file's "solves" part. It can fill an open Block need (<see cref="CardJudge"/>) but is never a Block card: it does
+    /// not count toward the deck's Block count, and it only helps while the enemy attacks. Not a need list.</summary>
+    public const string Weaken = "weaken";
+
     /// <summary>The "cleanse" list: cards whose game code exhausts a card the player picks (the advice file's "solves" part). Not a need list.</summary>
     public const string Cleanse = "cleanse";
 
@@ -402,6 +408,7 @@ public sealed class SolveLists
             cards[AttackCount] = root.TryGetProperty(AttackCount, out JsonElement count) ? Ids(count) : [];
             cards[Kill] = root.TryGetProperty(Kill, out JsonElement kill) ? Ids(kill) : [];
             cards[Fetch] = root.TryGetProperty(Fetch, out JsonElement fetch) ? Ids(fetch) : [];
+            cards[Weaken] = root.TryGetProperty(Weaken, out JsonElement weaken) ? Ids(weaken) : [];
             cards[Cleanse] = root.TryGetProperty(Cleanse, out JsonElement cleanse) ? Ids(cleanse) : [];
             cards[SingleStack] = root.TryGetProperty(SingleStack, out JsonElement single) ? Ids(single) : [];
             foreach (string gap in RelicGaps) relics[gap] = Ids(root.GetProperty("relics").GetProperty(gap));
@@ -453,7 +460,7 @@ public sealed class SolveLists
     public static bool DrawCovered(IEnumerable<string> relics) => relics.Contains(UnceasingTop);
 
     /// <summary>True when the card is on a need list (energy too), whether or not that need is open.</summary>
-    public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount or Kill or Fetch or Cleanse or SingleStack) && list.Value.Contains(card));
+    public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount or Kill or Fetch or Cleanse or SingleStack or Weaken) && list.Value.Contains(card));
 
     /// <summary>The needs this card would fill for this deck in this act.</summary>
     /// <param name="character">"REGENT" or "CHARACTER.REGENT". Stars are only the Regent's.</param>
@@ -907,6 +914,11 @@ public static class PickReasons
     /// kills you when attack damage gets through (TheGambitPower); Panic Button stops all Block from cards for 2 turns
     /// (NoBlockPower; it is the only card that applies it). Applied last, in <see cref="CardJudge.Judge"/>.</summary>
     public static HashSet<string> NeverSuggested => Advice.Set("NeverSuggested");
+
+    /// <summary>Cards that cost more than 3 on the card but get cheaper in combat (Banshee's Cry per Ethereal card exhausted, Coda
+    /// per card played, Midnight, Kingly Kick when drawn: AddThisCombat or TryModifyEnergyCostInCombat in each card's class), so
+    /// their printed cost is no proof they cannot be played (<see cref="CardJudge.Unplayable"/>).</summary>
+    public static HashSet<string> CostFalls => Advice.Set("CostFalls");
     /// <summary>The game's cards that give Strength for one turn only (a TemporaryStrengthPower subclass applies it, see
     /// ITemporaryPower in the decompile: SetupStrikePower, FeedingFrenzyPower, MonologuePower). Their card var is
     /// just "Strength" like Inflame's, so CardFacts cannot tell them apart; they are not permanent Strength makers.</summary>
