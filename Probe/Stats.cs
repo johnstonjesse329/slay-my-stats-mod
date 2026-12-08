@@ -457,7 +457,10 @@ public static class Stats
         Check("the player's statsUrl and debug win, trailing comma and all",
             ModConfig.StatsUrl(user, mod)?.Port == 9 && ModConfig.DebugEnabled(user, mod));
         File.WriteAllText(config, "{\"statsUrl\": \"file:///c:/x\"}");
-        Check("only web addresses", ModConfig.StatsUrl(user, mod) == null);
+        Check("only web addresses: anything else falls back to the built-in address", ModConfig.StatsUrl(user, mod)?.ToString() == SnapshotHealth.DefaultStatsUrl);
+        File.WriteAllText(config, "{}");
+        File.WriteAllText(Path.Combine(mod, ModConfig.FileName), "{\"enabled\": false}");
+        Check("no statsUrl in either file: the built-in address, never none", ModConfig.StatsUrl(user, mod)?.ToString() == SnapshotHealth.DefaultStatsUrl);
 
         Directory.Delete(root, recursive: true);
         if (!ok) log.ForEach(Console.WriteLine);
