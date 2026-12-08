@@ -23,6 +23,7 @@
         <Compile Include="..\SlayMyStatsCode\ConfigEditor.cs" Link="ConfigEditor.cs"/>
         <Compile Include="..\SlayMyStatsCode\DisplaySettings.cs" Link="DisplaySettings.cs"/>
         <Compile Include="..\SlayMyStatsCode\PackData.cs" Link="PackData.cs"/>
+        <Compile Include="..\SlayMyStatsCode\SnapshotHealth.cs" Link="SnapshotHealth.cs"/>
         <Compile Include="..\SlayMyStatsCode\PackStore.cs" Link="PackStore.cs"/>
         <Compile Include="..\SlayMyStatsCode\Ruler.cs" Link="Ruler.cs"/>
         <Compile Include="..\SlayMyStatsCode\Rates.cs" Link="Rates.cs"/>

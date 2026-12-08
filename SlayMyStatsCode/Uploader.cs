@@ -102,6 +102,8 @@ public sealed class Uploader
             JsonObject note = new() { ["version"] = _modVersion, ["mods"] = mods.DeepClone() };
             if (maps != null) note["maps"] = maps.DeepClone();
             if (HelpLog.ForUpload(help) is { } asked) note["help"] = asked;
+            // Which stats snapshot the run was rated with, and whether it could be trusted (docs/snapshot-health.md).
+            if (SnapshotHealth.RunJson() is { } health) note["health"] = health;
             run["slay_my_stats_mod"] = note;
         }
         // What the deck actually did, when this session watched the run. Runs
