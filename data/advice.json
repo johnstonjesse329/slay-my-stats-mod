@@ -2,6 +2,8 @@
   "v": 1,
   "rev": 9,
   "LateBar": true,
+  "AllEnemyNeedEnds": true,
+  "AllEnemyUntilEncounter": "ENCOUNTER.DECIMILLIPEDE_ELITE",
   "draftLines": "DRAFT wording awaiting the owner (2026-12-07): the lines named ActReadingLine, ActReadingFewLine, ActRunningLongLine, ActMoreHpLostLine",
   "solves": {
     "v": 2,

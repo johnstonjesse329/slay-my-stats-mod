@@ -38,9 +38,12 @@ public sealed record CardFacts(SynergyItem Item, string Name, string Type, strin
 /// <param name="ActDamage">This act's damage taken and what winners took on the same fights (the top-bar panel's
 /// "Act total" row); null when there is no reading.</param>
 /// <param name="Recent">The last fights against what winners took on them; null with too few.</param>
+/// <param name="EncounterFought">Whether the encounter the all-enemy need runs until (advice "AllEnemyUntilEncounter", the
+/// Decimillipede elite) has been fought (<see cref="Ruler.Fought"/>); null when unknown, and the need then reads as it
+/// always did (<see cref="PickReasons.AllEnemyNeedClosed"/>).</param>
 public sealed record RunFacts(string Character, int MaxEnergy, int Act, int Floor, int Ascension,
     IReadOnlyList<CardFacts> Deck, IReadOnlyList<SynergyItem> Relics, JsonObject? Table, SolveLists? Lists,
-    (double Took, double Winners)? ActDamage, RecentFights? Recent);
+    (double Took, double Winners)? ActDamage, RecentFights? Recent, bool? EncounterFought = null);
 
 /// <summary>
 /// The one place the card suggestions' rules are wired to a deck and an offer. The game (CardAdvicePatch) and the
@@ -312,6 +315,9 @@ public static class CardJudge
                     PickReasons.GrowsPerHpLoss(card.Is("Attack"), card.HasVar("CalculatedHits"), card.HasVar("Repeat")));
             IReadOnlyList<string> needs = solves?.Solved(character, id, act, deck, relics,
                 table != null && Synergy.StarShort(table, held), addedAttacks) ?? [];
+            // Past the Decimillipede fight (and in Act 3) the open all-enemy need is no reason to take a card
+            // (PickReasons.AllEnemyNeedClosed); any other reason the card has stays.
+            if (PickReasons.AllEnemyNeedClosed(act, run.EncounterFought)) needs = needs.Where(n => n != SolveLists.Multi).ToList();
             // An X-cost card that scales with a stat is judged by the deck's makers of that stat as well as by energy
             // (PickReasons.XStatVerdict): the better of the two paths.
             IReadOnlySet<string>? statKeys = card.CostsX && table != null ? PickReasons.XStatKeys(id) : null;

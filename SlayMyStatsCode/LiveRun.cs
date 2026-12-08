@@ -76,6 +76,11 @@ public static class LiveRun
         return (true, new ActRead(a.Fights, a.Speed, a.Held, Gap(a.Pace, cut.Pace), Gap(a.Guard, cut.Guard)));
     }
 
+    /// <summary>Whether the Decimillipede elite (advice "AllEnemyUntilEncounter") has been fought, the fact behind
+    /// <see cref="PickReasons.AllEnemyNeedClosed"/>; null outside a run.</summary>
+    internal static bool? EncounterFought() =>
+        Record() is { } run ? Ruler.Fought(Ruler.RunFights(run), PickReasons.AllEnemyUntilEncounter) : null;
+
     /// <summary>How far through the act the player is, as <see cref="LateBar.Stage"/> reads it: the act's rows in the history
     /// so far against the act's map rows. 0 (no rising bar) when the map or history can't be read.</summary>
     internal static int LateStage()

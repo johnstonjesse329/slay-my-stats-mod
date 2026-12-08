@@ -86,17 +86,17 @@ public static class Advice
     /// the catalog. The character's max energy is 3 for every playable character.</summary>
     public static List<CardReasons> Judge(SolveLists? lists, JsonObject table, CardCatalog catalog, string character,
         List<SynergyItem> have, IReadOnlyList<(SynergyItem Card, int Cost)> offered, int act, int ascension, int floor,
-        RecentFights? recent = null, (double Took, double Winners)? actDamage = null)
+        RecentFights? recent = null, (double Took, double Winners)? actDamage = null, bool? encounterFought = null)
     {
-        RunFacts run = Run(lists, table, catalog, character, have, act, ascension, floor, recent, actDamage);
+        RunFacts run = Run(lists, table, catalog, character, have, act, ascension, floor, recent, actDamage, encounterFought);
         return CardJudge.Judge(run, offered.Select(o => catalog.Facts(o.Card, o.Cost)).ToList());
     }
 
     private static RunFacts Run(SolveLists? lists, JsonObject table, CardCatalog catalog, string character,
         List<SynergyItem> have, int act, int ascension, int floor, RecentFights? recent = null,
-        (double Took, double Winners)? actDamage = null) => new(character, 3, act, floor, ascension,
+        (double Took, double Winners)? actDamage = null, bool? encounterFought = null) => new(character, 3, act, floor, ascension,
         have.Where(i => !i.Relic).Select(i => catalog.Facts(i)).ToList(), have.Where(i => i.Relic).ToList(), table,
-        lists, actDamage, recent);
+        lists, actDamage, recent, encounterFought);
 
     public static int SelfTest()
     {
@@ -177,6 +177,33 @@ public static class Advice
             Solved("CLAP") == "multi" && Solved("CLAP", deck: ["WHIRL"]) == "" &&
             Solved("CLAP", 2, deck: ["WHIRL"]) == "multi" && Solved("CLAP", 2, deck: ["WHIRL", "CLAP"]) == "" &&
             Solved("CLAP", 3, deck: ["CLAP"]) == "multi" && Solved("CLAP", 3, deck: Many("CLAP", 2)) == "");
+        // The open all-enemy need counts until the Decimillipede elite is fought (owner, 2026-12-07), never in Act 3.
+        const string deci = "ENCOUNTER.DECIMILLIPEDE_ELITE";
+        CardFacts clap = new(new SynergyItem("CLAP", "CLAP"), "CLAP", "Attack", "Common", false, 1, -1, false, false, true, new HashSet<string>(), new Dictionary<string, int>());
+        CardReasons Aoe(int act, bool? fought, bool blocks = false) => CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, act, 10, 0, [], [], null, lists, null, null, fought), [blocks ? clap with { GainsBlock = true } : clap])[0];
+        bool NeedMulti(CardReasons c) => c.State == PickState.Need && c.Solves.Contains(SolveLists.Multi);
+        Check("all-enemy need until Decimillipede: counts in act 1, in act 2 before it (another elite fought is not the fact), and with an unknown fact",
+            deci == PickReasons.AllEnemyUntilEncounter && Aoe(1, false).State == Aoe(1, null).State && Aoe(1, true).State == Aoe(1, null).State && Aoe(1, null).State is PickState.Need or PickState.SoftNeed && NeedMulti(Aoe(2, false)) &&
+            NeedMulti(Aoe(2, null)) && NeedMulti(Aoe(3, null)));
+        Check("all-enemy need until Decimillipede: off once it is fought in act 2, and off in act 3 (green gone, not just softened)",
+            !PickReasons.AllEnemyNeedClosed(1, true) && PickReasons.AllEnemyNeedClosed(2, true) && PickReasons.AllEnemyNeedClosed(3, false) &&
+            !PickReasons.AllEnemyNeedClosed(2, false) && !PickReasons.AllEnemyNeedClosed(2, null) && !PickReasons.AllEnemyNeedClosed(3, null) &&
+            !Aoe(2, true).Green && !Aoe(3, false).Green && !Aoe(2, true).Solves.Contains(SolveLists.Multi) && !Aoe(3, false).Solves.Contains(SolveLists.Multi));
+        Check("all-enemy need until Decimillipede: a card with another reason keeps it when the need goes",
+            Aoe(2, true, true).Solves.Contains(SolveLists.FewBlock) && !Aoe(2, true, true).Solves.Contains(SolveLists.Multi) &&
+            Aoe(2, false, true).Solves.Contains(SolveLists.FewBlock) && Aoe(2, false, true).Solves.Contains(SolveLists.Multi));
+        AdviceFile? keepFile = Rules.Current;
+        try
+        {
+            Rules.Use(AdviceFile.Parse(Encoding.UTF8.GetBytes(Rules.Builtin.Root.ToJsonString().Replace("\"AllEnemyNeedEnds\":true", "\"AllEnemyNeedEnds\":false")))!);
+            Check("all-enemy need until Decimillipede: switched off in the advice file it is today's behaviour in every act",
+                !PickReasons.AllEnemyNeedClosed(2, true) && !PickReasons.AllEnemyNeedClosed(3, true) && NeedMulti(Aoe(2, true)) && NeedMulti(Aoe(3, true)));
+        }
+        finally
+        {
+            Rules.Use(keepFile);
+        }
         Check("multi: soft in act 1 below Ascension 8 only, and a file without the list still loads",
             SolveLists.Soft("multi", 1, 0) && SolveLists.Soft("multi", 1, 7) && !SolveLists.Soft("multi", 1, 8) &&
             !SolveLists.Soft("multi", 2, 0) && !SolveLists.Soft("damage", 1, 0) &&

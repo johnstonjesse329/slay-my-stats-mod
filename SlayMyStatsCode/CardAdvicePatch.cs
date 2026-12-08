@@ -139,7 +139,7 @@ public static class CardAdvicePatch
         return new(me.Character.Id.Entry, me.Character.MaxEnergy, state.CurrentActIndex + 1, state.TotalFloor,
             state.AscensionLevel, me.Deck.Cards.Select(Facts).ToList(),
             me.Relics.Select(r => LiveRun.Item(r)).OfType<SynergyItem>().ToList(), LiveRun.Pack?.Synergy, Solves,
-            LiveRun.ActDamage(), LiveRun.RecentDamage(SolveLists.HurtFights));
+            LiveRun.ActDamage(), LiveRun.RecentDamage(SolveLists.HurtFights), LiveRun.EncounterFought());
     }
 
     /// <summary>Whether the deck's block is covered, the block half of <see cref="CardJudge.Solved"/>.</summary>

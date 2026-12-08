@@ -1755,6 +1755,15 @@ public static class PickReasons
     /// example as I think the data backs that too." Winning runs took a card marked for the all-enemy need 8 of 107 times in
     /// act 2 and 2 of 58 in act 3; an unmarked all-enemy card 18 and 6 in 100.</summary>
     public static int AllEnemyIffyAct => Advice.Int("AllEnemyIffyAct");
+    /// <summary>Owner, 2026-12-07: "Take it before the first elite in act 2 ideally or before decimillipede at the latest. After
+    /// that, don't bother. You're fine or already dead." and "I said before the decimillipede if possible." (On 477 OP winning
+    /// runs a card suggested only for the open all-enemy need was taken 19 in 100 in late Act 2 and 4 in 100 in Act 3.) True once
+    /// the open all-enemy need no longer counts: the encounter in advice "AllEnemyUntilEncounter" (Decimillipede elite) is behind
+    /// the player, or it is Act 3. Another Act 2 elite does not end it. An unknown fact (null), or "AllEnemyNeedEnds"
+    /// false in the advice file, leaves the need as it was. The red "too late" for an all-enemy-only card (<see cref="LateActs"/>) is separate.</summary>
+    public static bool AllEnemyNeedClosed(int act, bool? encounterFought) =>
+        Advice.Flag("AllEnemyNeedEnds") && encounterFought is { } done && (act >= 3 || (act == 2 && done));
+    public static string AllEnemyUntilEncounter => Advice.Text("AllEnemyUntilEncounter");
     public static int AllEnemyLateAct => Advice.Int("AllEnemyLateAct");
     /// <summary>The too-late verdict <see cref="LateActs"/> gives an all-enemy Attack: one of the two things outlined red.</summary>
     public static bool LateAllEnemy(CardReasons found) => found.State == PickState.TooLate && found.Solves.Contains(SolveLists.Multi);
