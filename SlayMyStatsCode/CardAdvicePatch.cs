@@ -60,7 +60,7 @@ public static class CardAdvicePatch
                     noData: Solves == null && LiveRun.Pack?.Synergy == null ? "no-data" : "no-run");
                 return;
             }
-            Offer(__instance, "card", null, () => cards, RewardPainter(__instance), pickOne: true);
+            Offer(__instance, "card", null, () => cards, pickOne: true, RewardPainter(__instance));
         }
         catch (Exception e)
         {
@@ -88,8 +88,8 @@ public static class CardAdvicePatch
     /// outlines from the rules (owner, 2026-12-08: "No bars, no highlighting for sure"); the red outline is governed by
     /// <see cref="PickMarks.RedOnNoBarRewards"/>. A shop or a grid that takes 2 or more keeps its white outlines.</param>
     internal sealed record Judged(int Act, IReadOnlyList<(CardModel Card, CardReasons Reasons)> Cards, bool Skip,
-        Suggestion? Suggestion = null, IReadOnlyList<(string Title, IReadOnlyList<string> Keys)>? Links = null,
-        IReadOnlySet<int>? Barred = null, bool Sacrifice = false, IReadOnlyList<string>? ActLines = null, bool PickOne = false)
+        Suggestion? Suggestion, IReadOnlyList<(string Title, IReadOnlyList<string> Keys)>? Links,
+        IReadOnlySet<int>? Barred, bool Sacrifice, IReadOnlyList<string>? ActLines, bool PickOne)
     {
         /// <summary>The tip's words: led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>),
         /// else the rules' words for each card.</summary>
@@ -110,7 +110,7 @@ public static class CardAdvicePatch
     /// on the screen (<see cref="PickReasons.OneKind"/>). The rules' answer and the pick model's are put together by
     /// <see cref="PickMarks.Compose"/>, as in the probe's replay; the model only reads a card reward after a fight.
     /// <paramref name="pickOne"/> is whether the screen takes one card, which decides the rules' outlines (<see cref="PickMarks.OutlineName"/>).</summary>
-    private static Judged? Judge(List<CardModel> cards, bool oneKind, bool reward, bool pickOne, Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null)
+    private static Judged? Judge(List<CardModel> cards, bool oneKind, bool reward, bool pickOne, Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget)
     {
         if (Run() is not { } run) return null;
         List<CardFacts> facts = cards.Select(Facts).ToList();
@@ -194,7 +194,7 @@ public static class CardAdvicePatch
     {
         try
         {
-            Note(kind, judged.Cards.Select(c => c.Card).ToList(), judged, asked: true, error: null);
+            Note(kind, judged.Cards.Select(c => c.Card).ToList(), judged, judged.PickOne, asked: true, error: null);
         }
         catch (Exception e)
         {
@@ -202,7 +202,7 @@ public static class CardAdvicePatch
         }
     }
 
-    private static void Note(string kind, List<CardModel> cards, Judged? judged, bool asked, string? error)
+    private static void Note(string kind, List<CardModel> cards, Judged? judged, bool pickOne, bool asked, string? error)
     {
         if (DeckCounts() is not { } deck || RunManager.Instance.DebugOnlyGetState() is not { } state) return;
         RunCheckpoint.EnsureLoaded();
@@ -210,7 +210,7 @@ public static class CardAdvicePatch
             .Select((c, i) => new HelpOption(c.Id.ToString(), c.CurrentUpgradeLevel, judged == null ? null : Shown(judged, i).Name))
             .ToList();
         if (HelpLog.Card(kind, state.TotalFloor, options, judged?.Skip ?? false, deck, judged?.Suggestion, state.Players.Count,
-                asked, error, msg => MainFile.Logger.Error($"Help log: {msg}")))
+                asked, error, msg => MainFile.Logger.Error($"Help log: {msg}"), pickOne))
             RunCheckpoint.Save();
     }
 
@@ -241,7 +241,7 @@ public static class CardAdvicePatch
                     MainFile.Logger.Error($"Help log couldn't judge the {kind} screen at open: {e}");
                 }
             }
-            Note(kind, offered, judged, asked: false, error);
+            Note(kind, offered, judged, pickOne, asked: false, error);
         }
         catch (Exception e)
         {
@@ -296,7 +296,8 @@ public static class CardAdvicePatch
     {
         // The decision is PickMarks.OutlineName (tested in the probe); this only turns its name into a colour.
         string? name = PickMarks.OutlineName(PickReasons.NeverSuggested.Contains(judged.Cards[index].Card.Id.ToString()),
-            PickReasons.LateAllEnemy(judged.Cards[index].Reasons), judged.Cards[index].Reasons.State, judged.Suggestion, index, judged.PickOne);
+            PickReasons.LateAllEnemy(judged.Cards[index].Reasons), judged.Cards[index].Reasons.State, judged.Suggestion, index, judged.PickOne,
+            PickMarks.RedOnNoBarRewards);
         return name switch
         {
             "red" => (NCardHighlight.red, name),
@@ -352,9 +353,9 @@ public static class CardAdvicePatch
     /// <param name="paintExtra">Draws the extra's mark: true after <paramref name="extra"/> gave words, false to take it away.</param>
     /// <param name="shopBudget">The shop's gold limit on the marks (<see cref="ShopBudget"/>), applied to the rules' answer; null elsewhere.</param>
     /// <param name="pickOne">The screen takes one card: true for a card reward and for a grid with a maximum pick of 1.</param>
-    internal static void Offer(Control screen, string kind, Func<bool>? live, Func<List<CardModel>> cards,
+    internal static void Offer(Control screen, string kind, Func<bool>? live, Func<List<CardModel>> cards, bool pickOne,
         Action<Judged?>? paint = null, Func<string?>? extra = null, Action<bool>? paintExtra = null,
-        Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null, bool pickOne = false)
+        Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null)
     {
         // The call is logged now, at screen open; a click only flips it to asked (HelpLog).
         NoteOpen(kind, cards, reward: kind == "card", pickOne, shopBudget);

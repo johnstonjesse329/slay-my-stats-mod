@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Godot;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
@@ -21,6 +22,18 @@ public static class CardGridAdvicePatch
 {
     /// <summary>Draws the outlines again for a grid after a pick; only while the suggestions are shown.</summary>
     private static readonly ConditionalWeakTable<NSimpleCardSelectScreen, Action> Redraw = new();
+
+    /// <summary>The screen's selection rules (its private "_prefs"). Throws, and the caller logs it, when the game's field is
+    /// renamed or retyped; it never reads as "pick 0".</summary>
+    private static CardSelectorPrefs Prefs(NSimpleCardSelectScreen screen)
+    {
+        try { return AccessTools.FieldRefAccess<NSimpleCardSelectScreen, CardSelectorPrefs>("_prefs")(screen); }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Advice: can't read the card grid's selection rules (_prefs); its outlines are off: {e}");
+            throw;
+        }
+    }
 
     [HarmonyPostfix]
     public static void Postfix(NSimpleCardSelectScreen __instance)
@@ -53,8 +66,9 @@ public static class CardGridAdvicePatch
             }
             Redraw.AddOrUpdate(__instance, () => { if (shown != null) Paint(shown); });
             // A grid that takes one card (Brain Leech's Share Knowledge) is a pick-one like a card reward; a bigger pick keeps its outlines.
-            bool pickOne = screen.Field("_prefs").Property("MaxSelect").GetValue<int>() == 1;
-            CardAdvicePatch.Offer(__instance, "grid", () => prompt.Visible, () => cards, Paint, pickOne: pickOne);
+            // Read as the field itself, so a renamed field or property stops the build or throws here (logged below) and never reads as 0.
+            bool pickOne = Prefs(__instance).MaxSelect == 1;
+            CardAdvicePatch.Offer(__instance, "grid", () => prompt.Visible, () => cards, pickOne, Paint);
         }
         catch (Exception e)
         {

@@ -23,7 +23,7 @@ Advice rev 18. Scoring table: prod's daily model at staging time, bundled.
 ## Unreleased (reward-nobars branch, 2026-12-08)
 
 - Owner, 2026-12-08: "No bars, no highlighting for sure" on a reward screen. A card reward with no suggestion (an event or other non-combat reward, which gets no model call) no longer paints the rules' white outlines, and a grid that takes one card (Brain Leech's Share Knowledge) is treated the same. Shops and grids that take 2 or more (Room Full of Cheese, Sealed Deck, Blitz Neow, Sea Glass) keep their white outlines (owner, 2026-12-05). The tip's text lines are unchanged.
-- Red outlines (never suggested, late all-enemy) stay on those screens for now; `PickMarks.RedOnNoBarRewards` (true) is the one switch for the owner's pending ruling.
+- Red outlines (never suggested, late all-enemy) stay on those screens. Owner ruling, 2026-12-08: "Red stands for hell no like green should mean strong yes." `PickMarks.RedOnNoBarRewards` stays true; it is passed to `PickMarks.OutlineName` as a parameter and the probe tests both values.
 - Help log: reward and pick-one grid entries with no suggestion log `mark` null where advice rev 18 logged "yellow". Advice rev 19.
 - The outline decision is `PickMarks.OutlineName`, tested by the Probe `advice` self-test (every state, with and without a suggestion, pick-one or not, red cases).
 

@@ -106,40 +106,52 @@ public static class Advice
         lists, actDamage, recent, encounterFought);
 
     /// <summary>The outline-name decision (<see cref="PickMarks.OutlineName"/>, which the game's Shown only maps to colours):
-    /// every state, with and without a suggestion, pick-one or not, and the red cases (owner, 2026-12-08: "No bars, no
-    /// highlighting for sure" on a pick-one screen).</summary>
+    /// every state, the bar levels the player sees (no suggestion, 1, 2, 3 bars, Skip), pick-one or not, red with each red
+    /// policy, and red against a 3-bar green (owner, 2026-12-08: "No bars, no highlighting for sure" on a pick-one screen).
+    /// The tests pass the red policy in, so flipping <see cref="PickMarks.RedOnNoBarRewards"/> never breaks them.</summary>
     private static bool OutlineNameTest(Action<string, bool> check)
     {
         bool ok = true;
         void C(string what, bool passed) { check(what, passed); ok &= passed; }
         Suggestion Sug(int card, int bars) => new(card, bars, 0.5, [], 0.1, 0);
         static bool Favoured(PickState st) => st is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data;
+        string? Name(PickState st, Suggestion? sug, int index, bool pickOne, bool red, bool never = false, bool late = false) =>
+            PickMarks.OutlineName(never, late, st, sug, index, pickOne, red);
         foreach (PickState st in Enum.GetValues<PickState>())
-        {
-            string? shop = PickMarks.OutlineName(false, false, st, null, 0, pickOne: false);
-            string? pick = PickMarks.OutlineName(false, false, st, null, 0, pickOne: true);
-            C($"outline {st}: shop or grid of 2+, no suggestion: {(Favoured(st) ? "white (yellow)" : "none")}", shop == (Favoured(st) ? "yellow" : null));
-            C($"outline {st}: pick-one, no suggestion: no outline and no logged mark", pick == null);
-            foreach (bool pickOne in new[] { false, true })
-                foreach (int bars in new[] { 1, 2, 3 })
+            foreach (bool red in new[] { true, false })
+            {
+                C($"outline {st}, red policy {red}: shop or grid of 2+, no suggestion: {(Favoured(st) ? "white (yellow)" : "none")}",
+                    Name(st, null, 0, false, red) == (Favoured(st) ? "yellow" : null));
+                C($"outline {st}, red policy {red}: pick-one, no suggestion: no outline and no logged mark", Name(st, null, 0, true, red) == null);
+                foreach (bool pickOne in new[] { false, true })
                 {
-                    string? suggested = PickMarks.OutlineName(false, false, st, Sug(1, bars), 1, pickOne);
-                    string? other = PickMarks.OutlineName(false, false, st, Sug(1, bars), 0, pickOne);
-                    C($"outline {st}: suggestion {bars} bars, pickOne={pickOne}: the suggested card {(bars == 3 ? "is green" : "glows nothing")}, another card none",
-                        suggested == (bars == 3 ? "green" : null) && other == null);
+                    foreach (int bars in new[] { 1, 2, 3 })
+                        C($"outline {st}, red policy {red}, pickOne={pickOne}: suggestion of {bars} bars: the suggested card {(bars == 3 ? "is green" : "glows nothing")}, another card none",
+                            Name(st, Sug(1, bars), 1, pickOne, red) == (bars == 3 ? "green" : null) && Name(st, Sug(1, bars), 0, pickOne, red) == null);
+                    C($"outline {st}, red policy {red}, pickOne={pickOne}: Skip suggested at 1, 2 or 3 bars glows no card",
+                        new[] { 1, 2, 3 }.All(bars => Name(st, Sug(-1, bars), 0, pickOne, red) == null && Name(st, Sug(-1, bars), 1, pickOne, red) == null));
                 }
-        }
+            }
         foreach (bool pickOne in new[] { false, true })
             foreach (PickState st in Enum.GetValues<PickState>())
             {
-                C($"outline red {st}, pickOne={pickOne}: never suggested is red with or without a suggestion",
-                    PickMarks.OutlineName(true, false, st, null, 0, pickOne) == "red" && PickMarks.OutlineName(true, false, st, Sug(1, 3), 0, pickOne) == "red");
-                C($"outline red {st}, pickOne={pickOne}: late all-enemy is red", PickMarks.OutlineName(false, true, st, null, 0, pickOne) == "red");
+                // With the red policy on, red shows everywhere; off, it goes only from a pick-one screen with no suggestion.
+                C($"outline red {st}, pickOne={pickOne}: policy on, never suggested and late all-enemy are red with or without a suggestion",
+                    Name(st, null, 0, pickOne, true, never: true) == "red" && Name(st, Sug(1, 3), 0, pickOne, true, never: true) == "red" &&
+                    Name(st, null, 0, pickOne, true, late: true) == "red");
+                C($"outline red {st}, pickOne={pickOne}: policy off, red {(pickOne ? "goes with no suggestion but stays under one" : "stays")}",
+                    Name(st, Sug(1, 3), 0, pickOne, false, never: true) == "red" &&
+                    Name(st, null, 0, pickOne, false, never: true) == (pickOne ? null : "red") &&
+                    Name(st, null, 0, pickOne, false, late: true) == (pickOne ? null : "red"));
+                // Red against a sure green: another card's red does not take the green, the suggested card's own red wins.
+                C($"outline red {st}, pickOne={pickOne}: 3-bar green on card 1 stays green when card 0 is red, and red wins on the same card",
+                    Name(st, Sug(1, 3), 1, pickOne, true) == "green" && Name(st, Sug(1, 3), 0, pickOne, true, never: true) == "red" &&
+                    Name(st, Sug(1, 3), 1, pickOne, true, never: true) == "red" && Name(st, Sug(1, 3), 1, pickOne, true, late: true) == "red");
             }
-        C("outline red: still on a no-bar pick-one screen while RedOnNoBarRewards is on", !PickMarks.RedOnNoBarRewards || PickMarks.OutlineName(true, false, PickState.Plain, null, 0, true) == "red");
+        C("outline: the game's red policy is the constant, so the tests above hold for either value",
+            PickMarks.OutlineName(true, false, PickState.Plain, null, 0, true, PickMarks.RedOnNoBarRewards) == (PickMarks.RedOnNoBarRewards ? "red" : null));
         C("outline: dropping the pick-one flag would fail (a favoured card on a pick-one screen is yellow without it, none with it)",
-            PickMarks.OutlineName(false, false, PickState.Strong, null, 0, pickOne: false) == "yellow" &&
-            PickMarks.OutlineName(false, false, PickState.Strong, null, 0, pickOne: true) == null);
+            Name(PickState.Strong, null, 0, false, true) == "yellow" && Name(PickState.Strong, null, 0, true, true) == null);
         return ok;
     }
 
@@ -2215,7 +2227,6 @@ public static class Advice
         ok &= PicksTest.SelfTest(Check);
         ok &= OutlineNameTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
-
         return ok ? 0 : 1;
     }
 }
