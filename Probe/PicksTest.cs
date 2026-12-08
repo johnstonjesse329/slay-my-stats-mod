@@ -297,9 +297,9 @@ public static class PicksTest
         ActRead Read(string speed, string held, int fights = 5, double sg = 1, double hg = 1, string? rs = null, string? rh = null) =>
             new(fights, speed, held, sg, hg, rs, rh);
         List<string> Act(int nBars, bool avail, ActRead? r) => ActReadingTip.Lines(nBars, avail, r, vbars);
-        const string Hd = "[table=3][cell=4][/cell][cell][right]Dmg taken[/right][/cell][cell][right]Turns[/right][/cell]";
-        string ActRow(string a, string b) => $"[cell=4]This act[/cell][cell][right]{a}[/right][/cell][cell][right]{b}[/right][/cell]";
-        string LastRow(string a, string b) => $"[cell=4]Last 3 fights[/cell][cell][right]{a}[/right][/cell][cell][right]{b}[/right][/cell]";
+        const string Hd = "[table=3][cell=4][/cell][cell padding=14,0,0,0][right]Dmg taken[/right][/cell][cell padding=14,0,0,0][right]Turns[/right][/cell]";
+        string ActRow(string a, string b) => $"[cell=4]This act[/cell][cell padding=14,0,0,0][right]{a}[/right][/cell][cell padding=14,0,0,0][right]{b}[/right][/cell]";
+        string LastRow(string a, string b) => $"[cell=4]Last 3 fights[/cell][cell padding=14,0,0,0][right]{a}[/right][/cell][cell padding=14,0,0,0][right]{b}[/right][/cell]";
         Check("act tip: the block is the top-bar table's header, a This act row (Dmg taken then Turns) and a Last 3 fights row",
             ActReadingTip.RecentFights == 3 &&
             ActReadingTip.Block(Read("ahead", "behind", 5, 1, 1, "meeting", "ahead"), vbars) ==

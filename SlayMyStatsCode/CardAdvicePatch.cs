@@ -92,22 +92,26 @@ public static class CardAdvicePatch
     private static CardFacts Facts(CardModel c) => new(LiveRun.Item(c)!, c.Title, c.Type.ToString(), c.Rarity.ToString(),
         c.EnergyCost.CostsX, c.EnergyCost.Canonical, c.BaseStarCost, c.GainsBlock, c.TargetType == TargetType.Self,
         c.TargetType == TargetType.AllEnemies, c.Keywords.Select(k => k.ToString()).ToHashSet(),
-        c.DynamicVars.ToDictionary(v => v.Key, v => v.Value.IntValue), c.CurrentUpgradeLevel);
+        c.DynamicVars.ToDictionary(v => v.Key, v => v.Value.IntValue), c.CurrentUpgradeLevel,
+        c.EnergyCost.GetWithModifiers(CostModifiers.None));
 
     /// <summary>These cards against the deck and relics as they are now; null outside a run. The rules live in
     /// <see cref="CardJudge"/>, shared with the probe's replay. <paramref name="oneKind"/> keeps one kind of mark
     /// on the screen (<see cref="PickReasons.OneKind"/>). The rules' answer and the pick model's are put together by
     /// <see cref="PickMarks.Compose"/>, as in the probe's replay; the model only reads a card reward after a fight.</summary>
-    private static Judged? Judge(List<CardModel> cards, bool oneKind, bool reward)
+    private static Judged? Judge(List<CardModel> cards, bool oneKind, bool reward, Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null)
     {
         if (Run() is not { } run) return null;
         List<CardFacts> facts = cards.Select(Facts).ToList();
         List<CardReasons> rules = CardJudge.Judge(run, facts);
-        IReadOnlySet<int> barred = CardJudge.Barred(facts, run.Deck.Select(c => c.Id), run.Deck, rules);
+        // The shop's gold limit on the marks (ShopBudget); a card reward is pick-one and has none.
+        if (shopBudget != null) rules = shopBudget(run, facts, rules);
+        IReadOnlyDictionary<int, string> barredWhy = CardJudge.BarredWhy(facts, run.Deck.Select(c => c.Id), run.Deck, rules, run);
+        IReadOnlySet<int> barred = barredWhy.Keys.ToHashSet();
         bool combat = reward && RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is CombatRoom;
         Marked marked = PickMarks.Compose(Picks?.Current, combat, run.Character, run.Ascension, run.Act, run.Floor,
             run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
-            rules, oneKind, barred, CardJudge.SizeSkip(run), combat ? LiveRun.LateStage() : 0);
+            rules, oneKind, barred, CardJudge.SizeSkip(run), combat ? LiveRun.LateStage() : 0, barredWhy);
         List<(string Title, IReadOnlyList<string> Keys)> links = [];
         if (marked.Suggestion is { Card: >= 0 } pick && Picks?.Current is { } model)
         {
@@ -139,7 +143,25 @@ public static class CardAdvicePatch
         return new(me.Character.Id.Entry, me.Character.MaxEnergy, state.CurrentActIndex + 1, state.TotalFloor,
             state.AscensionLevel, me.Deck.Cards.Select(Facts).ToList(),
             me.Relics.Select(r => LiveRun.Item(r)).OfType<SynergyItem>().ToList(), LiveRun.Pack?.Synergy, Solves,
-            LiveRun.ActDamage(), LiveRun.RecentDamage(SolveLists.HurtFights), LiveRun.EncounterFought());
+            LiveRun.ActDamage(), LiveRun.RecentDamage(SolveLists.HurtFights), LiveRun.EncounterFought(), PlayEnergy(me),
+            PartySize: state.Players.Count);
+    }
+
+    /// <summary>The energy the player has each turn: the run's maximum with every relic that changes it (Ectoplasm, Bread...; their
+    /// ModifyMaxEnergy). A relic that only acts in combat (Bread's turn-one rule) is read as it acts later turns.</summary>
+    private static int PlayEnergy(MegaCrit.Sts2.Core.Entities.Players.Player me)
+    {
+        try
+        {
+            decimal energy = me.MaxEnergy;
+            foreach (var relic in me.Relics) energy = relic.ModifyMaxEnergy(me, energy);
+            return (int)energy;
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Advice: couldn't read the player's energy: {e}");
+            return 0;
+        }
     }
 
     /// <summary>Whether the deck's block is covered, the block half of <see cref="CardJudge.Solved"/>.</summary>
@@ -181,7 +203,7 @@ public static class CardAdvicePatch
             List<HelpOption> options = judged.Cards
                 .Select((c, i) => new HelpOption(c.Card.Id.ToString(), c.Card.CurrentUpgradeLevel, Shown(judged, i).Name))
                 .ToList();
-            if (HelpLog.Card(kind, state.TotalFloor, options, judged.Skip, deck, judged.Suggestion)) RunCheckpoint.Save();
+            if (HelpLog.Card(kind, state.TotalFloor, options, judged.Skip, deck, judged.Suggestion, state.Players.Count)) RunCheckpoint.Save();
         }
         catch (Exception e)
         {
@@ -288,8 +310,10 @@ public static class CardAdvicePatch
     /// <param name="extra">Asked on each click for more words, put on their own line after the card words (the shop's
     /// card removal); null for none. When the cards have nothing to say, only these words show.</param>
     /// <param name="paintExtra">Draws the extra's mark: true after <paramref name="extra"/> gave words, false to take it away.</param>
+    /// <param name="shopBudget">The shop's gold limit on the marks (<see cref="ShopBudget"/>), applied to the rules' answer; null elsewhere.</param>
     internal static void Offer(Control screen, string kind, Func<bool>? live, Func<List<CardModel>> cards,
-        Action<Judged?>? paint = null, Func<string?>? extra = null, Action<bool>? paintExtra = null)
+        Action<Judged?>? paint = null, Func<string?>? extra = null, Action<bool>? paintExtra = null,
+        Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null)
     {
         string? words = null;
         AdviceButton.Offer(screen, PickReasons.TipTitle,
@@ -299,7 +323,7 @@ public static class CardAdvicePatch
                 // A second click puts the words away again.
                 bool putAway = words != null;
                 List<CardModel> offered = putAway ? [] : cards();
-                Judged? judged = putAway || offered.Count == 0 ? null : Judge(offered, oneKind: kind != "shop", reward: kind == "card");
+                Judged? judged = putAway || offered.Count == 0 ? null : Judge(offered, oneKind: kind != "shop", reward: kind == "card", shopBudget);
                 string? more = putAway ? null : extra?.Invoke();
                 string? cardWords = judged?.Words;
                 if (cardWords == PickReasons.Nothing && more != null) cardWords = null;

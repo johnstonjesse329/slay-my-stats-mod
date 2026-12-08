@@ -16,10 +16,14 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// <param name="Keywords">The game's CardKeyword names the card has now (Exhaust, Ethereal, Sly, ...).</param>
 /// <param name="Vars">The card's DynamicVars by name, as the integer the game's IntValue gives.</param>
 /// <param name="Level">The card's upgrade level (CurrentUpgradeLevel); the pick model reads it. The probe leaves it 0.</param>
+/// <param name="PlayCost">The cost to play it now with its upgrade but no combat modifiers (EnergyCost.GetWithModifiers(None));
+/// negative when unknown, then <paramref name="Cost"/> stands in. <see cref="CardJudge.Unplayable"/> reads it.</param>
 public sealed record CardFacts(SynergyItem Item, string Name, string Type, string Rarity, bool CostsX, int Cost,
     int StarCost, bool GainsBlock, bool SelfTarget, bool AllEnemies, IReadOnlySet<string> Keywords,
-    IReadOnlyDictionary<string, int> Vars, int Level = 0)
+    IReadOnlyDictionary<string, int> Vars, int Level = 0, int PlayCost = -1)
 {
+    /// <summary>What it costs to play: <see cref="PlayCost"/> when known, else <see cref="Cost"/>.</summary>
+    public int ToPlay => PlayCost >= 0 ? PlayCost : Cost;
     public string Id => Item.Id;
     public bool Is(string type) => Type == type;
     public bool Has(string keyword) => Keywords.Contains(keyword);
@@ -38,12 +42,16 @@ public sealed record CardFacts(SynergyItem Item, string Name, string Type, strin
 /// <param name="ActDamage">This act's damage taken and what winners took on the same fights (the top-bar panel's
 /// "Act total" row); null when there is no reading.</param>
 /// <param name="Recent">The last fights against what winners took on them; null with too few.</param>
+/// <param name="PlayEnergy">The energy the player has each turn as the game gives it, relics that change the maximum included;
+/// 0 when unknown, then <paramref name="MaxEnergy"/> stands in (<see cref="CardJudge.Unplayable"/>). The other rules keep
+/// reading <paramref name="MaxEnergy"/>, which already adds the energy relics by their list.</param>
 /// <param name="EncounterFought">Whether the encounter the all-enemy need runs until (advice "AllEnemyUntilEncounter", the
 /// Decimillipede elite) has been fought (<see cref="Ruler.Fought"/>); null when unknown, and the need then reads as it
 /// always did (<see cref="PickReasons.AllEnemyNeedClosed"/>).</param>
 public sealed record RunFacts(string Character, int MaxEnergy, int Act, int Floor, int Ascension,
     IReadOnlyList<CardFacts> Deck, IReadOnlyList<SynergyItem> Relics, JsonObject? Table, SolveLists? Lists,
-    (double Took, double Winners)? ActDamage, RecentFights? Recent, bool? EncounterFought = null);
+    (double Took, double Winners)? ActDamage, RecentFights? Recent, bool? EncounterFought = null, int PlayEnergy = 0,
+    bool Gated = false, IReadOnlySet<string>? Usable = null, int PartySize = 1);
 
 /// <summary>
 /// The one place the card suggestions' rules are wired to a deck and an offer. The game (CardAdvicePatch) and the
@@ -56,21 +64,76 @@ public static class CardJudge
     /// that know when it might make sense."</summary>
     public static int OwnedPowerNoSuggestCost => Advice.Int("OwnedPowerNoSuggestCost");
 
+    /// <summary>Whether a card cannot be played with the energy the player has (owner, 2026-12-07, Bury, cost 4, marked "strong pick for
+    /// early damage" at 3 energy: "Impossible to play without energy"). True when its cost (upgraded cost if offered upgraded) is
+    /// more than <see cref="RunFacts.PlayEnergy"/> and the deck holds no energy gain that pays the difference in one turn
+    /// (<see cref="EnergyGain"/>). X-cost and 0-cost cards, and cards whose cost falls in combat (the advice file's CostFalls), are
+    /// never unplayable. Cards in <paramref name="alsoHeld"/> count as in the deck (a shop: the offered energy card bought too).
+    /// An offered energy card never counts here for a card reward, as it is pick-one.</summary>
+    public static bool Unplayable(RunFacts run, CardFacts card, IReadOnlyList<CardFacts>? alsoHeld = null)
+    {
+        // An energy card whose condition the deck does not meet gives no energy to pay with (JobGate).
+        run = JobGate.Effective(run);
+        alsoHeld = alsoHeld?.Select(c => JobGate.Mask(c, JobGate.UnmetFor(run, c).Select(u => u.List))).ToList();
+        // Unspent energy carried over (Ice Cream) pays for any cost a turn later.
+        if (run.Relics.Any(r => PickReasons.EnergyCarries.Contains(r.Id))) return false;
+        int cost = card.ToPlay;
+        int energy = run.PlayEnergy > 0 ? run.PlayEnergy : run.MaxEnergy;
+        if (card.CostsX || cost <= 0 || energy <= 0 || cost <= energy || !PlayableCard(card) || PickReasons.CostFalls.Contains(card.Id)) return false;
+        foreach (CardFacts held in alsoHeld == null ? run.Deck : run.Deck.Concat(alsoHeld))
+        {
+            int gain = EnergyGain(held, run.Lists);
+            if (gain <= 0) continue;
+            // A Power pays for itself the turn before; any other card costs its own energy to play first.
+            int own = held.Is("Power") || held.CostsX ? 0 : Math.Max(0, held.ToPlay);
+            // "Cards cost N more this turn" (Borrowed Time's ExtraCost var, BorrowedTimePower.cs:20-23) raises the card's cost.
+            int extra = held.Vars.GetValueOrDefault("ExtraCost");
+            if (cost + extra <= energy + gain - own) return false;
+        }
+        return true;
+    }
+
+    private static bool PlayableCard(CardFacts card) => card.Is("Attack") || card.Is("Skill") || card.Is("Power");
+
+    /// <summary>The energy a card gives in one turn for <see cref="Unplayable"/>: its Energy var (a discount card's is what it takes
+    /// off, so it gives none), or 1 for a card on the advice file's energy list with no such var (its own gain is not a number
+    /// the card data holds, so the least it can give); 0 for any other card.</summary>
+    public static int EnergyGain(CardFacts c, SolveLists? solves)
+    {
+        if (solves?.OnList(SolveLists.Discount, c.Id) == true) return 0;
+        int gain = c.Vars.GetValueOrDefault("Energy");
+        if (gain > 0) return gain;
+        return solves?.OnList("energy", c.Id) == true ? 1 : 0;
+    }
+
     /// <summary>The indexes of the offered cards that can never be the suggestion: a Power costing
     /// <see cref="OwnedPowerNoSuggestCost"/> or more (not X) when the deck already holds the same card at any upgrade
     /// level (a second copy of a <see cref="PickReasons.SecondCopyOk"/> card the rules left a soft 2-bar row excepted), any card in <see cref="PickReasons.NeverSuggested"/>, and a card that wants costly cards when the deck holds none
     /// (<see cref="PickReasons.CostlyCardWords"/>; read from <paramref name="deck"/>, skipped when null), and a card the rules call
     /// unfed, too late, or (a Power) barely fed. Both the game and the
-    /// probe's replay call this.</summary>
+    /// probe's replay call this. A card the rules call "too many copies" (<see cref="CardReasons.ManyCopies"/>: the deck holds
+    /// <see cref="PickReasons.CopyLimit"/> copies of it, 2 unless the advice file's MaxCopies says fewer, at any upgrade level) is barred too,
+    /// a stacking scaler (<see cref="PickReasons.StackingScalers"/>) and a second copy of a <see cref="PickReasons.SecondCopyOk"/> card the
+    /// rules left a soft row excepted (owner, 2026-12-07, four Pagestorm suggested in a run: "seemed excessive").</summary>
     public static IReadOnlySet<int> Barred(IReadOnlyList<CardFacts> offered, IEnumerable<string> deckIds,
-        IReadOnlyList<CardFacts>? deck = null, IReadOnlyList<CardReasons>? rules = null)
+        IReadOnlyList<CardFacts>? deck = null, IReadOnlyList<CardReasons>? rules = null, RunFacts? run = null) =>
+        BarredWhy(offered, deckIds, deck, rules, run).Keys.ToHashSet();
+
+    /// <summary>The reason codes <see cref="BarredWhy"/> gives, as the help log records them.</summary>
+    public const string WhyUnplayable = "unplayable", WhyNever = "never", WhyOwnedPower = "owned-power", WhyNoCostly = "no-costly",
+        WhyUnfed = "unfed", WhyTooLate = "too-late", WhyBarelyFed = "barely-fed", WhyUnmetJob = "unmet-job", WhyCopies = "copies";
+
+    /// <summary><see cref="Barred"/> with the reason code of each barred index (the first rule that barred it).</summary>
+    public static IReadOnlyDictionary<int, string> BarredWhy(IReadOnlyList<CardFacts> offered, IEnumerable<string> deckIds,
+        IReadOnlyList<CardFacts>? deck = null, IReadOnlyList<CardReasons>? rules = null, RunFacts? run = null)
     {
+        if (run != null) run = JobGate.Effective(run);
         List<string> deckList = deckIds.ToList();
         HashSet<string> held = deckList.ToHashSet();
         HashSet<string> never = PickReasons.NeverSuggested;
         int cost = OwnedPowerNoSuggestCost;
         int costlyCards = deck == null ? -1 : CostlyCards(deck);
-        HashSet<int> barred = [];
+        Dictionary<int, string> barred = [];
         for (int i = 0; i < offered.Count; i++)
         {
             CardFacts c = offered[i];
@@ -78,17 +141,28 @@ public static class CardJudge
             // source) is not barred; a third copy still is.
             bool secondOk = PickReasons.SecondCopyOk.Contains(c.Id) && deckList.Count(d => d == c.Id) == 1 &&
                 rules != null && i < rules.Count && rules[i].Lean;
-            if (never.Contains(c.Id) || (c.Is("Power") && !c.CostsX && c.Cost >= cost && held.Contains(c.Id) && !secondOk)) barred.Add(i);
+            // A card the player cannot pay for (Bury, cost 4, at 3 energy): see Unplayable.
+            if (run != null && Unplayable(run, c)) barred[i] = WhyUnplayable;
+            else if (never.Contains(c.Id)) barred[i] = WhyNever;
+            else if (c.Is("Power") && !c.CostsX && c.Cost >= cost && held.Contains(c.Id) && !secondOk) barred[i] = WhyOwnedPower;
             // A dead card: it wants costly cards and the deck has none (Danse Macabre, owner 2026-12-05).
-            else if (costlyCards == 0 && PickReasons.CostlyCardNeeds.ContainsKey(c.Id)) barred.Add(i);
+            else if (costlyCards == 0 && PickReasons.CostlyCardNeeds.ContainsKey(c.Id)) barred[i] = WhyNoCostly;
             // A dead card by the rules' own verdict: nothing in the deck feeds it (owner, 2026-12-05, on Spirit of Ash
             // suggested with no Ethereal card held: "Highly speculative. Why?"). <paramref name="rules"/> null skips this.
             // Likewise the rules' red verdict, "Late in run for this": the box cannot lead with a card its own row rejects.
-            else if (rules != null && i < rules.Count && rules[i].State is PickState.Unfed or PickState.TooLate) barred.Add(i);
+            else if (rules != null && i < rules.Count && rules[i].State is PickState.Unfed or PickState.TooLate)
+                barred[i] = rules[i].State == PickState.Unfed ? WhyUnfed : WhyTooLate;
             // A barely fed Power: all it does waits on the deck, and the deck barely makes it (owner, 2026-12-06, on Lullaby
             // suggested at 2 bars with 1 Melody card held: "I don't get 12 block for free, I need the other cards to meet the
             // condition and I don't have but 1"). Barely fed Attacks and Skills still do their own thing and can lead.
-            else if (rules != null && i < rules.Count && rules[i].State == PickState.BarelyFed && c.Is("Power")) barred.Add(i);
+            else if (rules != null && i < rules.Count && rules[i].State == PickState.BarelyFed && c.Is("Power")) barred[i] = WhyBarelyFed;
+            // A card whose job the deck does not meet, with no other reason behind it (JobGate): nothing to suggest it for (owner,
+            // 2026-12-07, Forgotten Ritual in a deck with no exhaust).
+            else if (run != null && rules != null && i < rules.Count && Unreasoned(rules[i]) && JobGate.UnmetFor(run, c).Count > 0) barred[i] = WhyUnmetJob;
+            // Too many copies by the rules' own verdict (CardReasons.ManyCopies): never the suggestion, whatever the model rates it.
+            // Stacking scalers (each copy adds more) and a second copy the rules left a soft row for are excepted.
+            else if (rules != null && i < rules.Count && rules[i].ManyCopies && !PickReasons.StackingScalers.Contains(c.Id) && !secondOk)
+                barred[i] = WhyCopies;
         }
         return barred;
     }
@@ -100,6 +174,7 @@ public static class CardJudge
     /// fights (null, or no winners' turns or damage to compare), a signal is unknown and the rule is off.</summary>
     public static bool SizeSkip(RunFacts run)
     {
+        run = JobGate.Effective(run);
         int cap = PickReasons.SkipDeckSize(run.Act);
         if (cap <= 0 || run.Deck.Count < cap) return false;
         if (run.Lists is not { } solves || run.Recent is not { WinTurns: > 0, Winners: > 0 } recent) return false;
@@ -116,16 +191,41 @@ public static class CardJudge
     /// A card in <see cref="PickReasons.NeverSuggested"/> gets no mark at all.</summary>
     public static List<CardReasons> Judge(RunFacts run, IReadOnlyList<CardFacts> offered)
     {
-        List<CardReasons> judged = Marked(run, offered);
+        // Jobs the deck does not meet (JobGate): off the lists the rules read, for the deck's cards and for each offered card, whose
+        // own facts lose what the job came from too. The rules below see an ordinary run.
+        run = JobGate.Effective(run);
+        List<IReadOnlyList<UnmetJob>> unmet = offered.Select(c => JobGate.UnmetFor(run, c)).ToList();
+        List<CardFacts> seen = offered.Select((c, i) => JobGate.Mask(c, unmet[i].Select(u => u.List))).ToList();
+        List<SolveLists?> perCard = unmet.Select((u, i) => run.Lists?.WithoutPairs(u.Select(x => (offered[i].Id, x.List)).ToList())).ToList();
+        List<CardReasons> judged = Marked(run, seen, perCard);
+        // The exhaust payoffs' approved line, for a card the deck has no exhaust for and nothing else marks (same meaning as
+        // PickReasons.ExhaustWords): not for any other unmet requirement, which says nothing.
+        for (int i = 0; i < judged.Count; i++)
+            if (unmet[i].Any(u => u.Need.Key == JobConditions.ExhaustKey) && Unreasoned(judged[i]))
+                judged[i] = new(offered[i].Name, [], [], PickState.FewCostly, PickReasons.FewExhaustLine);
+        // An owner-rule relic pairing the row kept (Ice Cream with Borrowed Time or an energy card, Chemical X with an X-cost card): the
+        // row may lead the suggestion at 2 bars (PickMarks.Compose).
+        for (int i = 0; i < judged.Count; i++)
+        {
+            if (!judged[i].Green) continue;
+            bool grants = perCard[i]?.OnList("energy", offered[i].Id) == true && unmet[i].All(u => u.List != "energy");
+            SynergyItem? pair = PickReasons.PairRelics(run.Relics, offered[i].Id, offered[i].CostsX, grants).FirstOrDefault(r => judged[i].With.Contains(r.Name));
+            if (pair != null) judged[i] = judged[i] with { RelicPair = pair.Id };
+        }
         // Never suggested, whatever the rules above found (PickReasons.NeverSuggested): no mark and no line.
         for (int i = 0; i < judged.Count; i++)
-            if (PickReasons.NeverSuggested.Contains(offered[i].Id)) judged[i] = new(offered[i].Name, [], []);
+            if (PickReasons.NeverSuggested.Contains(offered[i].Id) || Unplayable(run, offered[i])) judged[i] = new(offered[i].Name, [], []);
         return judged;
     }
 
-    private static List<CardReasons> Marked(RunFacts run, IReadOnlyList<CardFacts> offered)
+    /// <summary>A rules row that is not green and has no reason of its own to stand on (nothing said, too late, unfed, a guess at a link,
+    /// or a "too little" line): what a card with an unmet job comes down to.</summary>
+    private static bool Unreasoned(CardReasons row) =>
+        !row.Green && row.State is PickState.Plain or PickState.TooLate or PickState.Speculative or PickState.Unfed or PickState.FewCostly;
+
+    private static List<CardReasons> Marked(RunFacts run, IReadOnlyList<CardFacts> offered, IReadOnlyList<SolveLists?> perCard)
     {
-        List<CardReasons> judged = JudgeCards(run, offered);
+        List<CardReasons> judged = JudgeCards(run, offered, perCard);
         if (!SolvedRuleOn || !Solved(run).Both) return judged;
         for (int i = 0; i < judged.Count; i++)
         {
@@ -137,7 +237,7 @@ public static class CardJudge
             // A card-specific warning (Thrash eating scaling Attacks, Rupture copies, Rage short of cheap Attacks) says more
             // than the solved line, so it stays (owner, 2026-12-02).
             if (KeepsOwnWarning(judged[i].Detail) || PickReasons.CostlyCardWords(card.Id, CostlyCards(run.Deck)) != null) continue;
-            string? adds = AddsEnergyOrDraw(card, run.Lists);
+            string? adds = AddsEnergyOrDraw(card, perCard[i]);
             judged[i] = adds == null
                 ? new(card.Name, [], [], PickState.FewCostly, PickReasons.SolvedOnlyLine)
                 : new(card.Name, [], [], PickState.Strong,
@@ -183,6 +283,7 @@ public static class CardJudge
 
     public static SolvedState Solved(RunFacts run)
     {
+        run = JobGate.Effective(run);
         JsonObject? table = run.Table;
         SolveLists? solves = run.Lists;
         IReadOnlyList<CardFacts> cards = run.Deck;
@@ -192,9 +293,14 @@ public static class CardJudge
         return new(block, solves.DamageSolved(cards.Select(c => c.Id).ToList(), run.Act));
     }
 
-    private static List<CardReasons> JudgeCards(RunFacts run, IReadOnlyList<CardFacts> offered)
+    /// <summary>Probe only: when set, the draft named "enough" line each offered card would show is written here (card id to line),
+    /// whether or not it is switched on and whether or not the card reached "enough".</summary>
+    internal static Dictionary<string, string?>? NamedTrace;
+
+    private static List<CardReasons> JudgeCards(RunFacts run, IReadOnlyList<CardFacts> offered, IReadOnlyList<SolveLists?> perCard)
     {
-        SolveLists? solves = run.Lists;
+        // The deck's lists; each offered card is judged against its own (perCard), which also has its unmet jobs off.
+        SolveLists? deckSolves = run.Lists;
         IReadOnlyList<CardFacts> cards = run.Deck;
         List<string> deck = cards.Select(c => c.Id).ToList();
         List<string> relics = run.Relics.Select(r => r.Id).ToList();
@@ -246,9 +352,9 @@ public static class CardJudge
         // Energy per turn: the character's max energy, +1 per held relic on the energy list (the game gives each an
         // EnergyVar of 1), and the Energy var of every deck card, now or next turn (Delay), averaged over a 5-card hand.
         double energyPerTurn = PickReasons.EnergyPerTurn(run.MaxEnergy,
-            run.Relics.Count(r => solves?.OnRelicList("energy", r.Id) ?? false),
+            run.Relics.Count(r => deckSolves?.OnRelicList("energy", r.Id) ?? false),
             // A discount card's Energy var is the amount it takes off (Expect a Fight: 1 less), not energy gained.
-            cards.Select(c => solves?.OnList(SolveLists.Discount, c.Id) == true ? 0 : c.Vars.GetValueOrDefault("Energy")),
+            cards.Select(c => deckSolves?.OnList(SolveLists.Discount, c.Id) == true ? 0 : c.Vars.GetValueOrDefault("Energy")),
             cards.Count);
         // Cards worth fetching: non-Basic payoffs that do not Exhaust and are not Powers (a played Power leaves combat,
         // so no fetch card brings it back), each card once by name.
@@ -263,9 +369,9 @@ public static class CardJudge
         // Scaling Attacks Thrash could exhaust: a synergy payoff (it needs what the deck gives) or on the solves damage list.
         List<string> scalingAttacks = cards.Where(c => c.Is("Attack") &&
                 ((table != null && Synergy.IsPayoff(table, c.Item, PickReasons.Boost, PickReasons.NotALink)) ||
-                 (solves?.OnList(SolveLists.Gaps[0], c.Id) ?? false)))
+                 (deckSolves?.OnList(SolveLists.Gaps[0], c.Id) ?? false)))
             .GroupBy(c => c.Id).Select(g => g.First().Name).ToList();
-        int drawCards = cards.Count(c => c.HasVar("Cards") || (solves?.OnList("draw", c.Id) ?? false));
+        int drawCards = cards.Count(c => c.HasVar("Cards") || (deckSolves?.OnList("draw", c.Id) ?? false));
         List<string> worthFetching = table == null ? [] : cards
             .Where(c => PickReasons.WorthFetching(c.Rarity == "Basic", c.Has("Exhaust"),
                 Synergy.IsPayoff(table, c.Item, PickReasons.Boost, PickReasons.NotALink), c.Is("Power")))
@@ -300,10 +406,11 @@ public static class CardJudge
         bool deckMultiHit = cards.Any(c => PickReasons.MultiHit(c.Is("Attack"), c.CostsX, c.Vars.GetValueOrDefault("HitCount"),
             PickReasons.GrowsPerHpLoss(c.Is("Attack"), c.HasVar("CalculatedHits"), c.HasVar("Repeat"))));
         // The deck's open deficits, for the Melody nudges: Block, and damage (not solved, all-enemy cards included).
-        bool deckBlockOpen = BlockOpen(run, solves);
-        bool deckDamageOpen = solves == null || !solves.DamageSolved(deck, act);
-        return offered.Select(card =>
+        bool deckBlockOpen = BlockOpen(run, deckSolves);
+        bool deckDamageOpen = deckSolves == null || !deckSolves.DamageSolved(deck, act);
+        return offered.Select((card, offeredIndex) =>
         {
+            SolveLists? solves = perCard[offeredIndex];
             string id = card.Id;
             SynergyItem item = card.Item;
             // Permanent Strength makers held, cards and relics (Inflame, Rupture, Demon Form, Toasty Mittens), not the one-turn kind
@@ -335,10 +442,13 @@ public static class CardJudge
             bool stretched = choKi && SolveLists.GivesStretch(deck, relics);
             // Cho Chorus's own Block fills no Block need either (owner, 2026-12-03).
             // Deep Stretch with enough Stretch held adds no Block need either (owner, 2026-12-07).
+            bool cutsDamage = solves?.OnList(SolveLists.Weaken, id) == true;
             bool stretchEnough = PickReasons.StretchSurplus.Contains(id) && SolveLists.StretchEnough(deck, relics);
             if ((choKi && !stretched) || id == SolveLists.ChoChorus || stretchEnough) { }
-            else if (SolveLists.NeedsMoreBlock(card.GainsBlock, blockCards)) needs = [.. needs, SolveLists.FewBlock];
-            else if (card.GainsBlock && SolveLists.WeakBlock(recent)) needs = [.. needs, SolveLists.HurtKey(recent!)];
+            // A card that cuts enemy damage (Weak or Strength loss, the weaken list) can fill an open Block need too; it never
+            // counts toward the deck's Block cards above (blockCards), so it does not close the need for the next one.
+            else if (SolveLists.NeedsMoreBlock(card.GainsBlock || cutsDamage, blockCards)) needs = [.. needs, SolveLists.FewBlock];
+            else if ((card.GainsBlock || cutsDamage) && SolveLists.WeakBlock(recent)) needs = [.. needs, SolveLists.HurtKey(recent!)];
             // Damage taken over fights that ran long asks for damage, not Block.
             if (SolveLists.WeakDamage(recent) && solves?.OnList(SolveLists.DamageList, id) == true)
                 needs = [.. needs, SolveLists.SlowKey(recent!)];
@@ -352,6 +462,8 @@ public static class CardJudge
             with = PickReasons.RingFit(with, ring, card.Is("Power"), card.CostsX, card.Cost, unfed);
             with = PickReasons.PlannerFit(with, planner, card.Is("Skill"), card.CostsX, card.Cost);
             with = PickReasons.ChemicalXFit(with, chemicalX, card.CostsX);
+            with = PickReasons.RelicFit(with, run.Relics, id, solves?.OnList("energy", id) == true &&
+                !JobGate.UnmetFor(run, card).Any(u => u.List == "energy"));
             // An Attack that needs what the deck makes (a Wants link) and is fed by enough deck cards is a payoff the
             // surplus rule leaves alone (owner, 2026-12-02: Ashen Strike with Stoke, Thrash, Forgotten Ritual and 2 Tremble).
             // A card that draws or gains energy does its job with nothing feeding it, so few feeders never take its mark
@@ -369,7 +481,9 @@ public static class CardJudge
             // An Attack whose hit count the game calculates (CalculatedHits: Rhythm Strike hits once more per Melody) is multi-hit
             // for the permanent-Strength rule once the deck feeds it well; unfed it may hit once, so it does not count.
             bool strengthFed = strengthSolve || (strengthMakers.Count > 0 && card.Is("Attack") && card.HasVar("CalculatedHits") && fedPayoff);
+            // A deck built around a resource (2 payoffs, copies counted) or holding a per-card payoff of it keeps wanting more.
             HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
+            if (table != null) plans.UnionWith(Synergy.PerCardTags(links, owned, PickReasons.PerCardPayoffs));
             int fed = table != null ? Synergy.Feeders(table, item, held, PickReasons.Boost, PickReasons.NotALink) : -1;
             if (allSides >= 0) fed = allSides;
             if (stretched) fed = Math.Max(fed, PickReasons.FedSources);
@@ -413,7 +527,13 @@ public static class CardJudge
             int enoughCount = pairEnough ? supply.Min() : plentyMulti ? deck.Count(solves!.Cards(SolveLists.Multi).Contains) :
                 attackSurplus ? deck.Count(solves!.Cards(SolveLists.Attack).Contains) : 0;
             bool starShort = table != null && Synergy.StarStarved(table, item, held, card.StarCost, SolveLists.StarsPerMaker);
-            BareLines bare = PickReasons.BareWords(deck.Count(c => c == id), solves?.EnergySources(deck, relics) ?? 0, starShort, enoughCount);
+            // What the "enough" count counted: the tag behind the smallest supply and the held cards it feeds (draft named line).
+            string? enoughNamed = null;
+            if (pairEnough && Synergy.FewestSupply(links, supply) is { } fewest)
+                enoughNamed = PickReasons.EnoughNamedWords(fewest.Link.Tag, fewest.Count, fewest.Link.Names);
+            if (table != null && NamedTrace != null && links != null && Synergy.FewestSupply(links, supply) is { Count: > 0 } traced)
+                NamedTrace[id] = PickReasons.EnoughNamedWords(traced.Link.Tag, traced.Count, traced.Link.Names);
+            BareLines bare = PickReasons.BareWords(deck.Count(c => c == id), solves?.EnergySources(deck, relics) ?? 0, starShort, enoughCount, enoughNamed);
             string? leanLine = table != null && card.Has("Sly") && !PickReasons.Hungry.ContainsKey(id)
                 ? PickReasons.SlyLeanWords(Synergy.MakerCount(table, item, sources, PickReasons.DiscardKey), cards.Count) : null;
             // An X-cost Attack with Chemical X held keeps its pairing green past act 1 (owner's hard rule, see ChemicalXFit).
@@ -443,11 +563,11 @@ public static class CardJudge
                 solves?.CheapWithAttacks(id, act, attacks, deck.Count) ?? false,
                 card.Is("Power") && deck.Contains(id) && !mythicSecond,
                 xStarved,
-                deck.Count(c => c == id) >= PickReasons.CopiesPlenty,
+                deck.Count(c => c == id) >= PickReasons.CopyLimit(id),
                 table != null && Synergy.NoPayoff(table, item, PickReasons.ShivPayoffs(held), PickReasons.Shiv),
                 PickReasons.LateCommon(card.Rarity == "Common", floor),
                 PickReasons.FreePower(card.Is("Power"), card.Has("Sly"), fed),
-                PickReasons.AllyBlock.Contains(id) ||
+                PickReasons.AllyBlock.Contains(id) || (run.PartySize <= 1 && PickReasons.OthersOnly.Contains(id)) ||
                 table != null && (Synergy.StarStarved(table, item, held, card.StarCost, SolveLists.StarsPerMaker) ||
                     Synergy.FocusEarly(table, item, held, SolveLists.FocusCommitted) ||
                     Synergy.SadnessStarved(table, item, held, SolveLists.SadnessPayoffMakers) ||
@@ -466,7 +586,8 @@ public static class CardJudge
                 PickReasons.DoomWords(AppliesDoom(card), doomCards) ??
                 PickReasons.CurseWords(solves?.OnList(SolveLists.Cleanse, id) ?? false, curseCards) ??
                 PickReasons.FetchWords(solves?.OnList(SolveLists.Fetch, id) ?? false, wellBuilt) ??
-                PickReasons.EngineWords(card.Is("Power") && !deck.Contains(id) && table != null && Synergy.MakesBesides(table, item, _ => false),
+                PickReasons.EngineWords(card.Is("Power") && !deck.Contains(id) && table != null && Synergy.MakesBesides(table, item, _ => false) &&
+                    !Synergy.UniversalOnly(table, item, PickReasons.Boost, PickReasons.UniversalTriggers, PickReasons.NotALink),
                     feedCards, cards.Count) ??
                 SolveLists.OverWinnersWords((solves?.OnList("block", id) ?? false) && !waitsOnDeck,
                     actDamage?.Took, actDamage?.Winners ?? 0) ??
@@ -516,6 +637,11 @@ public static class CardJudge
                     otherShots, arrowHelp, deckMultiHit), power: card.Is("Power") && allSides < 0,
                 secondCopyOk: act > PickReasons.SecondCopyWarnUntilAct && deck.Count(c => c == id) == 1, bare: bare,
                     allSidesUnfed: allSides == 0)))), strikes, curses, costly, cards.Count);
+            // A card at its own copy limit (advice file MaxCopies) gets the rules' too-many-copies verdict whatever else marked it: no mark,
+            // the held count as the line, barred. Stacking scalers keep their rule.
+            if (PickReasons.MaxCopies.TryGetValue(id, out int copyCap) && copyCap > 0 && deck.Count(c => c == id) >= copyCap &&
+                !PickReasons.StackingScalers.Contains(id))
+                return new CardReasons(card.Name, [], [], PickState.Plain, bare.Many) { ManyCopies = true };
             // Arrow caps (owner, 2026-12-06: "You CAN take arrow things and when you do you want to rotate them frequently, not
             // have a ton of it. You can't mitigate damage with them so they don't stand on their own like melodies do."):
             // an Arrow card the deck holds enough of gets an unmarked row with the cap line, and the model may only suggest it

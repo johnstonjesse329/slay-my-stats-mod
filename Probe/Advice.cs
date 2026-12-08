@@ -62,11 +62,18 @@ public static class Advice
         }
         List<SynergyItem> have = owned.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Item).ToList();
         if (Environment.GetEnvironmentVariable("SMST_NO_SOLVED") == "1") CardJudge.SolvedRuleOn = false;
+        // SMST_PARTY gives the party size (default 1); the draft named "enough" line is printed for every offered card.
+        int party = int.TryParse(Environment.GetEnvironmentVariable("SMST_PARTY"), out int partyEnv) ? partyEnv : 1;
+        CardJudge.NamedTrace = [];
         List<CardReasons> judged = Judge(lists, table, new CardCatalog(cardData), character, have,
             offered.Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(text => (Item(text), text.Contains('@') ? int.Parse(text.Split('@')[1]) : 1)).ToList(),
-            act, ascension, floor, recent);
-        foreach (CardReasons card in judged) Console.WriteLine($"{card.Name}: {card.State}");
+            act, ascension, floor, recent, party: party);
+        foreach (CardReasons card in judged)
+            Console.WriteLine($"{card.Name}: {card.State}, bars {card.Count}, line: {card.Detail ?? "(none)"}" +
+                (CardJudge.NamedTrace.TryGetValue("CARD." + card.Name.ToUpperInvariant().Replace(' ', '_'), out string? named) && named != null
+                    ? $"  | draft named line: {named}" : ""));
+        CardJudge.NamedTrace = null;
         Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
         if (CardJudge.Solved(Run(lists, table, new CardCatalog(cardData), character, have, act, ascension, floor, recent)) is var sol)
             Console.WriteLine($"solved: block {sol.Block}, damage {sol.Damage}");
@@ -86,13 +93,13 @@ public static class Advice
     /// the catalog. The character's max energy is 3 for every playable character.</summary>
     public static List<CardReasons> Judge(SolveLists? lists, JsonObject table, CardCatalog catalog, string character,
         List<SynergyItem> have, IReadOnlyList<(SynergyItem Card, int Cost)> offered, int act, int ascension, int floor,
-        RecentFights? recent = null, (double Took, double Winners)? actDamage = null, bool? encounterFought = null)
+        RecentFights? recent = null, (double Took, double Winners)? actDamage = null, bool? encounterFought = null, int party = 1)
     {
-        RunFacts run = Run(lists, table, catalog, character, have, act, ascension, floor, recent, actDamage, encounterFought);
+        RunFacts run = Run(lists, table, catalog, character, have, act, ascension, floor, recent, actDamage, encounterFought) with { PartySize = party };
         return CardJudge.Judge(run, offered.Select(o => catalog.Facts(o.Card, o.Cost)).ToList());
     }
 
-    private static RunFacts Run(SolveLists? lists, JsonObject table, CardCatalog catalog, string character,
+    internal static RunFacts Run(SolveLists? lists, JsonObject table, CardCatalog catalog, string character,
         List<SynergyItem> have, int act, int ascension, int floor, RecentFights? recent = null,
         (double Took, double Winners)? actDamage = null, bool? encounterFought = null) => new(character, 3, act, floor, ascension,
         have.Where(i => !i.Relic).Select(i => catalog.Facts(i)).ToList(), have.Where(i => i.Relic).ToList(), table,
@@ -2056,6 +2063,75 @@ public static class Advice
             thirdBlk is { State: PickState.Plain, Detail: "you already have 2" } && ownedPow is { State: PickState.Plain, Detail: "you already have this Power" } &&
             xShort is { State: PickState.Plain, Detail: "X cost: only 2 energy sources in your deck" } &&
             xNone is { State: PickState.Plain, Detail: "X cost: only 0 energy sources in your deck" });
+        // Owner, 2026-12-07 (Necrobinder, multiplayer): "2 cards do what?" and "WTF even?" on the "enough" line, "beacon of course I have block".
+        CardCatalog enCatalog = new(JsonNode.Parse("""
+            {"CARD.PAGESTORM":{"type":"Power","rarity":"Rare","energy":1,"keywords":[],"vars":{}},
+             "CARD.BEACON_OF_HOPE":{"type":"Power","rarity":"Rare","energy":2,"keywords":[],"vars":{}},
+             "CARD.ENGINE":{"type":"Power","rarity":"Rare","energy":1,"keywords":[],"vars":{}},
+             "CARD.LIFT":{"type":"Skill","rarity":"Uncommon","energy":1,"keywords":[],"vars":{"Block":11}},
+             "CARD.BLAZE":{"type":"Skill","rarity":"Uncommon","energy":2,"keywords":[],"vars":{}},
+             "CARD.DEFY":{"type":"Skill","rarity":"Common","energy":1,"keywords":["Ethereal"],"vars":{}},
+             "CARD.SOURCE":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}},
+             "CARD.UNDERWORLD":{"type":"Skill","rarity":"Uncommon","energy":1,"keywords":[],"vars":{}},
+             "CARD.FILL":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}}}
+            """)!.AsObject());
+        JsonObject enTable = JsonNode.Parse("""
+            {"basic":["CARD.DEFEND"],"synergy":{"cards":{
+              "CARD.PAGESTORM":[["card draw"],["ethereal"]],"CARD.DEFY":[["ethereal","exhaust"],[]],"CARD.SOURCE":[["ethereal","power:Doom"],[]],
+              "CARD.UNDERWORLD":[["Doom application"],[]],"CARD.DOOMA":[["Doom application"],[]],"CARD.DOOMB":[["Doom application"],[]],
+              "CARD.DOOMC":[["Doom application"],[]],"CARD.DOOMUSER":[[],["Doom application"]],
+              "CARD.BEACON_OF_HOPE":[["block scaling"],["block scaling"]],"CARD.DEFEND":[["block scaling"],[]],
+              "CARD.ENGINE":[["card draw"],["power:Vulnerable"]],"CARD.BASH":[["power:Vulnerable"],[]],
+              "CARD.LIFT":[["block scaling"],[]],"CARD.BLAZE":[["power:Strength"],[]],
+              "CARD.DEF1":[["block scaling"],[]],"CARD.DEF2":[["block scaling"],[]],"CARD.DEF3":[["block scaling"],[]],"CARD.DEF4":[["block scaling"],[]],"CARD.DEF5":[["block scaling"],[]],
+              "CARD.BASH2":[["power:Vulnerable"],[]],"CARD.BASH3":[["power:Vulnerable"],[]],"CARD.BASH4":[["power:Vulnerable"],[]],"CARD.BASH5":[["power:Vulnerable"],[]]},"relics":{}}}
+            """)!.AsObject();
+        CardReasons EnOffer(string offered, int party, params string[] held) =>
+            Judge(null, enTable, enCatalog, "NECROBINDER", [.. held.Select(Sc), .. Enumerable.Range(0, 8).Select(_ => Sc("CARD.FILL"))],
+                [(Sc(offered), 1)], 2, 0, 20, party: party)[0];
+        bool IsEnough(CardReasons r, int n) => r.Detail == string.Format(PickReasons.EnoughSourcesLine, n);
+        // Case A: 1 Pagestorm and 2 other Ethereal cards, Defy offered: Pagestorm pays out per Ethereal card, so more are never enough.
+        CardReasons caseA = EnOffer("CARD.DEFY", 3, "CARD.PAGESTORM", "CARD.SOURCE", "CARD.SOURCE");
+        Check("per-card: Defy with one Pagestorm (per Ethereal card drawn) and 2 other Ethereal cards held is not 'enough' (before: '2 cards in your deck already do this')",
+            PickReasons.PerCardPayoffs.TryGetValue("CARD.PAGESTORM", out string[]? psRow) && psRow[0] == "ethereal" && psRow[1].Contains("PagestormPower.cs") &&
+            !IsEnough(caseA, 2) && !(caseA.Detail ?? "").Contains("already do this"));
+        // A card giving a tag with no per-card payoff held still reaches 'enough' as before.
+        CardReasons doomEnough = EnOffer("CARD.UNDERWORLD", 3, "CARD.DOOMUSER", "CARD.DOOMA", "CARD.DOOMB", "CARD.DOOMC");
+        Check("per-card: a tag with no per-card payoff held (Doom application) still reaches 'enough' with the shipped line", IsEnough(doomEnough, 3));
+        Check("per-card: the per-card list names its game file for every entry and its tag is one the synergy table's payoff needs",
+            PickReasons.PerCardPayoffs.Count >= 7 && PickReasons.PerCardPayoffs.Values.All(v => v.Length == 2 && v[1].StartsWith("Models/Powers/", StringComparison.Ordinal)));
+        // Copies count for plans (boundary: one copy of a non-per-card payoff is no plan).
+        Check("plan: copies count, so 2 copies of one payoff make a plan, and 1 copy of a non-per-card payoff does not",
+            Plans("BURN", "EYE", "EYE").Contains("exhaust") && Plans("BURN", "EYE").Count == 0 && Plans("BURN", "BURN2", "EYE").Count == 0 &&
+            !PickReasons.PerCardPayoffs.ContainsKey("CARD.EYE") && FiendEnough("BURN", "BURN2", "EYE") && !FiendEnough("BURN", "EYE", "EYE"));
+        // The named line stays off by default; the probe can still say what it would say.
+        CardJudge.NamedTrace = [];
+        CardReasons caseB = EnOffer("CARD.UNDERWORLD", 3, "CARD.DOOMUSER", "CARD.DOOMA", "CARD.DOOMB", "CARD.DOOMC");
+        string? wouldSay = CardJudge.NamedTrace.GetValueOrDefault("CARD.UNDERWORLD");
+        CardJudge.NamedTrace = null;
+        Check("named line: a draft key, off by default, '{0} {1} cards already feed {2}', and the shipped line is unchanged",
+            PickReasons.EnoughSourcesNamedLine == "{0} {1} cards already feed {2}" && !PickReasons.UseEnoughNamedLine &&
+            PickReasons.EnoughSourcesLine == "{0} cards in your deck already do this" && IsEnough(caseB, 3) && !caseB.Detail!.Contains("feed"));
+        Check("named line: the probe would print the tag in words and the fed card; a tag with no words has none",
+            wouldSay == "3 Doom cards already feed DOOMUSER" && PickReasons.EnoughNamedWords("ethereal", 2, ["Pagestorm"]) == "2 ethereal cards already feed Pagestorm" &&
+            PickReasons.EnoughNamedWords("no such tag", 2, ["Pagestorm"]) == null && PickReasons.EnoughNamedWords("ethereal", 2, []) == null);
+        Check("named line: BareWords uses it only when switched on",
+            PickReasons.BareWords(1, 0, false, 3, "x").Enough == "3 cards in your deck already do this" && PickReasons.BareWords(1, 0, false, 3, "x").EnoughNamed == "x");
+        // Universal triggers: an engine counting only what every starter deck has says nothing.
+        Check("universal: Block scaling, Block, Attacks and Strike cards are the starter-card triggers",
+            PickReasons.UniversalTriggers.SetEquals(["block scaling", "card Block", "attacks", "Strike cards"]));
+        string[] fiveBlock = ["CARD.DEF1", "CARD.DEF2", "CARD.DEF3", "CARD.DEF4", "CARD.DEF5"];
+        CardReasons beacon1 = EnOffer("CARD.BEACON_OF_HOPE", 3, fiveBlock), engineReal = EnOffer("CARD.ENGINE", 3, "CARD.BASH", "CARD.BASH2", "CARD.BASH3", "CARD.BASH4", "CARD.BASH5");
+        Check("universal: Beacon of Hope with 5 Block cards shows no 'trigger it' line (before: '5 of your cards trigger it'); a real trigger keeps its line and count",
+            !(beacon1.Detail ?? "").Contains("trigger it") && engineReal.Detail == "5 of your cards trigger it");
+        // Cards whose whole effect lands on other players: nothing when playing alone.
+        CardReasons beaconSolo = EnOffer("CARD.BEACON_OF_HOPE", 1, fiveBlock), liftSolo = EnOffer("CARD.LIFT", 1, fiveBlock), lift3 = EnOffer("CARD.LIFT", 3, fiveBlock),
+            blazeSolo = EnOffer("CARD.BLAZE", 1, "CARD.DEFEND"), blaze3 = EnOffer("CARD.BLAZE", 3, "CARD.DEFEND");
+        Check("others-only: at party size 1 Beacon of Hope, Lift and Blaze get no mark and no line; the AllyBlock cards get none at any size",
+            new[] { beaconSolo, liftSolo, lift3, blazeSolo }.All(r => r is { State: PickState.Plain, Detail: null } && !r.Green) &&
+            PickReasons.AllyBlock.IsSubsetOf(PickReasons.OthersOnly.Concat(PickReasons.AllyBlock).ToHashSet()) && PickReasons.OthersOnly.Contains("CARD.BEACON_OF_HOPE"));
+        Console.WriteLine($"info: beacon1 {beacon1.State}/{beacon1.Detail}, engineReal {engineReal.State}/{engineReal.Detail}, feeders needed at 13 {PickReasons.FeedersNeeded(13)}");
+        Console.WriteLine($"info: party 3 gets Beacon {beacon1.State}/{beacon1.Detail ?? "(none)"}, Lift {lift3.State}/{lift3.Detail ?? "(none)"}, Blaze {blaze3.State}/{blaze3.Detail ?? "(none)"}; case A {caseA.State}/{caseA.Detail ?? "(none)"}");
         // Fool screen fixes (2026-12-07): all-enemy need, Ki Whip in act 1, Deep Stretch with enough Stretch held.
         SolveLists foolLists = SolveLists.Parse(Encoding.UTF8.GetBytes("""
             {"v":2,"multi":["CARD.WAH_SWEEP","CARD.CLAP"],"block":["CARD.DEEP_STRETCH","CARD.HIDDEN_ROOTS","CARD.BOUNCE"],
@@ -2096,6 +2172,8 @@ public static class Advice
             foolLists.Solved("FOOL", "CARD.HIDDEN_ROOTS", 1, rootsBounce, []).Contains("block") &&
             PickReasons.StretchEnoughWords([]) == null && SolveLists.StretchGiversEnough == 2);
         ok &= AdviceFileTest.Run(Check);
+        JobGateTest.Run(Check);
+        ok &= CondJobsTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
         return ok ? 0 : 1;

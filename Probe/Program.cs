@@ -34,7 +34,8 @@ namespace SlayMyStats.Probe;
 ///       (SAFE_STRING_RE), for a downloaded advice file name and the built-in one. Needs no game or Steam.
 ///
 ///   SlayMyStatsProbe shop
-///       Self-test of the shop's card removal advice (ShopRules). Needs no game or Steam.
+///       Self-test of the shop's card removal advice (ShopRules) and of whole shop screens replayed with prices, sale flags
+///       and gold (ShopBudget, the energy rule, the damage-cutting job). Needs no game or Steam.
 ///
 ///   SlayMyStatsProbe pathhints
 ///   SlayMyStatsProbe advice [<advice.json or solves.json>]
@@ -91,7 +92,8 @@ public static class Program
         if (args is ["stats"]) return await Stats.SelfTest();
         if (args is ["snapshot"]) return await SnapshotTest.SelfTest();
         if (args is ["pathhints"]) return PathHintsTest.SelfTest();
-        if (args is ["shop"]) return ShopTest.SelfTest();
+        if (args is ["shop"]) return ShopTest.SelfTest() | ShopScreenTest.SelfTest(false);
+        if (args is ["shop", "dump"]) return ShopScreenTest.SelfTest(true);
         if (args is ["help"]) return HelpTest.SelfTest();
         if (args is ["uploadresult"]) return UploadResultTest.Result();
         if (args is ["sitesafe"]) return UploadResultTest.SiteSafe_();

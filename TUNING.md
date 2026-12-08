@@ -11,6 +11,54 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (conditional-job-cards branch, copies and owner-rule pairs, 2026-12-07)
+
+Advice rev 17. No new wording: every line shown already existed.
+
+- Too many copies bars the card from leading. The rules' "too many copies" verdict (held copies of the card at `CopiesPlenty` = 2, any card type, any upgrade level) is now a flag on the row (`CardReasons.ManyCopies`), and `CardJudge.Barred` bars a card that has it, except stacking scalers (`StackingScalers`) and a second copy of a `SecondCopyOk` card the rules left a mark for. Before, the row said "you already have 2" but the pick model could still lead with the card (owner, run 1796701325: 4 Pagestorm suggested, "seemed excessive").
+- Per-card copy limits: `MaxCopies` in `data/advice.json` (read as the lower of its number and `CopiesPlenty`). Pagestorm 2, measured: winning runs of the past 2 months that held it ended with 1 copy in 15 runs and 2 in 2, never more (owner, 2026-12-07). A card at its limit gets the same verdict and line with the held count, whatever else marked it, and is barred.
+- Owner-rule pairs lead. A green row that carries a relic pairing the owner ruled (`RelicFit`: Ice Cream with Borrowed Time, Ice Cream with energy cards; `ChemicalXFit`: Chemical X with X-cost cards) is flagged (`CardReasons.RelicPair`, the relic id). When the model's own suggestion is Skip, or a card below 3 bars with no such pairing, the paired card that is not barred and that the model rates highest becomes the suggestion at 2 bars, rules-led (tip as for any rules-led card: the card first with its reason, no share of winning runs). A model sure pick (3 bars) stands; the all-enemy hard rule keeps its place; the rising bar and the deck-size Skip do not stop it. Before, Borrowed Time with Ice Cream (floor 42) showed Skip above a green row.
+- After barring, the next choice takes the bars of its own score (0.60 is 2 bars, 0.23 is 1), never the barred pick's; every card barred is Skip at 1 bar.
+- Help log, each reward `call`: `path` ("model", "owner-rule", "barred-fallback"), `model_pick` and `model_bars` (the model's own call with no rules, no barring), `barred` (`[[index, reason]]`; reasons copies, unfed, too-late, barely-fed, unplayable, never, owned-power, no-costly, unmet-job) and, for the two other paths, `trigger` ("relic-pair.<relic id>" or "barred.<reason>"). The Probe help test fails when a call lacks a key.
+- Probe `advice` replays the three Pagestorm screens of the run with 1, 2 and 3 held copies, the floor 42 screen with and without Ice Cream, and Chemical X, with the model's recorded calls (`Probe/CondJobsTest.cs`, excerpt of cards in `Probe/condjobs_fixture.json`).
+
+## Unreleased (conditional-job-cards branch, enabler bar, 2026-12-07)
+
+Advice rev 16. No new wording.
+
+- `ConditionMinSources` goes from 2 to 1, measured: over 289 recent solo rated winning runs (2026-10-07 on), winners took the gated cards 6 in 100 with no enabler, 24 in 100 with one and 23 in 100 with two. A bar of 2 refused credit on 25 in 100 of winners' picks, a bar of 1 on 3 in 100 (`output/advice-review/enabler-threshold-study.md` in the site repo). Exhaust (`ExhaustSources` 3 / `ExhaustOthers` 2), sadness (3) and forge (1) keep their own numbers.
+- The Fool's starter Foolish Shot makes shots and impale in the synergy table, so Archery and Honing are fed from the first fight (before: Archery and Honing were a pairing, now they fill the need). No row was reclassified: Cho Ready, Archery, Brace, Honing (Aim only boosts Arrow attacks), Ki Hop, Wrest (need an impaled enemy) and Song Path (Cho cards) read as gated in the game code.
+
+## Unreleased (conditional-job-cards branch, enough-line fixes, 2026-12-07)
+
+Advice rev 15. No shipped wording changes; one draft line added, off.
+
+- A deck is "built around" a resource (`PlanPayoffs` = 2 payoffs) counting copies: 2 Pagestorm are 2 payoffs for Ethereal. Before, copies counted once, so an Ethereal card was called "enough" while the same screen marked Pagestorm green for Ethereal cards (owner: "WTF even?").
+- Per-card payoffs (`PerCardPayoffs` in `data/advice.json`, each with its game file: Pagestorm, Spirit of Ash, Feel No Pain, Dark Embrace, Rage, Smokestack, Trash to Treasure): with one held, a card giving their tag is never "enough" (owner on Defy with Pagestorm and 2 Defy: "2 cards do what?"). The card then goes through the ordinary judging.
+- DRAFT, off: `EnoughSourcesNamedLine` ("{0} {1} cards already feed {2}", words in `EnoughTagWords`), switched on by `UseEnoughNamedLine`. `EnoughSourcesLine` is unchanged. The Probe prints what the named line would say.
+- An engine Power whose only trigger is one every starter deck has (`UniversalTriggers`: Block, Attacks, Strike cards) no longer says "N of your cards trigger it" (owner on Beacon of Hope: "of course I have block"). Silence only, no new wording.
+- Cards whose whole effect lands on other players (`OthersOnly`: Beacon of Hope, Believe in You, Blaze, Concoct, Coordinate, Enrapture, Fade, Ignition) get no mark and no line at party size 1; the card advice now reads the party size.
+
+## Unreleased (conditional-job-cards branch, 2026-12-07)
+
+Advice rev 14. No new wording: the only line a gated card can show is the existing "not enough exhaust in your deck to turn it on".
+
+- A card on a `solves` list is no longer credited with the job unconditionally. Every (card, list) pair now has a row in `solves.conditions` (`data/advice.json`), read from the game code: always, self (the card meets its own condition), requires (the deck must supply a key), unsupported (a combat-state or enemy condition nothing counts, not gated). Forgotten Ritual in a deck with no exhaust no longer gets the energy job, so it has no bars (Reported: Ironclad act 2, marked 2 bars with "5 of your cards cost 2 or more").
+- An unmet job is taken off every route to a mark (needs, strong, costly, the hard rules, the shop rules, the model-guess path, Synergy pairings). A card with no other reason has no bars and cannot be the suggestion; the exhaust payoffs show the existing few-exhaust line, every other unmet key shows no line.
+- Sources are counted over other usable deck cards (the card itself never counts, Basic cards only when the synergy table says they do it, a card with its own unmet requirement counts for nothing). Exhaust reuses `ExhaustSources` / `ExhaustOthers`; every other key needs `ConditionMinSources` = 2 cards (draft heuristic for the owner, not measured), or the row's own `min`.
+- Shops: an affordable offered enabler that is marked on its own can turn a gated card on through the existing pair pass. A card reward (pick one) never lets an offered card enable another.
+- Guard: the Probe `advice` self-test fails when a (card, list) pair has no row, a row names a key with no counter, or a card in the conditions is not on that list any more.
+
+## Unreleased (shop-advice-gaps branch, 2026-12-07)
+
+Advice rev 13. No new wording: every line shown is an existing one.
+
+- New job "cuts enemy damage" (`solves.weaken` in `data/advice.json`, 28 cards, read from the game code: Weak applied to enemies, or enemy Strength loss). It can fill an open Block need (the existing "short on Block cards" line) but never counts as a Block card, so it does not close that need for the next card. Trigger: Enfeebling Touch not marked in a shop with a Block-short deck (owner's screen).
+- Shop screens read each card's real cost (`MerchantEntry.Cost`, sale already taken off) and the player's gold: the marked buys, cards and the removal line, are the affordable combination with the highest benefit (need 3, strong 2, pairing 1, removal 2; ties to the lower cost). A sale alone never marks a card. A card the player cannot pay for gets no mark and no line.
+- Two offered cards that link are a pair: when one is marked on its own merits and both fit the gold, the other gets the existing "synergizes with" mark. Card rewards (pick one) are unchanged.
+- A card that costs more energy than the player has each turn (relics included) gets no mark and can never be the suggestion, unless the deck already holds energy that pays the difference in one turn (Borrowed Time's extra cost counted); X-cost, 0-cost and cards whose cost falls in combat (`sets.CostFalls`) are exempt. Owner on Bury (cost 4, 3 energy), marked "strong pick for early damage": "Impossible to play without energy". In a shop an offered energy card marked on its own merits makes it playable.
+- The help log entry of each suggestion screen now records the party size (`party`). No score changes with it.
+
 ## Unreleased (fed-multihit-strength branch, 2026-12-07)
 
 Advice rev 12.
@@ -233,3 +281,8 @@ Advice rev 2. Scoring table: built 1796256000 (374 winning runs), bundled.
 
 - Drop plain-Block need; Cho Chorus needs enough Wah/Ki cards
 - Ki Chant with Cho Chorus held is yellow until enough Wah/Ki cards
+
+- 2026-12-07: Ice Cream (unspent energy carries over, IceCream.cs) held: an X-cost card is never short of energy and no card is too costly to play (set EnergyCarries). Owner, on an X-cost row: "Icecream means this card is always" good.
+- 2026-12-07: relic pairs (RelicPairs): Ice Cream held makes Borrowed Time a green pairing pick ("synergizes with Ice Cream"); the energy carries over to the next turn, when the extra cost is gone.
+- 2026-12-07: every energy card whose condition the deck meets pairs with a held energy-carrying relic (Ice Cream), owner: "anything that grants energy likes icecream since it makes energy carry between turns".
+- 2026-12-07: starter items (Basic cards, Starter-rarity relics incl. upgraded forms; set StarterRelics) never count as a source for a conditional card (owner: "Starter items should not count as a synergy - or not at that threshold anyway").

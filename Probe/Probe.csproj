@@ -33,7 +33,10 @@
         <Compile Include="..\SlayMyStatsCode\PickReasons.cs" Link="PickReasons.cs"/>
         <Compile Include="..\SlayMyStatsCode\PathHints.cs" Link="PathHints.cs"/>
         <Compile Include="..\SlayMyStatsCode\ShopRules.cs" Link="ShopRules.cs"/>
+        <Compile Include="..\SlayMyStatsCode\ShopBudget.cs" Link="ShopBudget.cs"/>
         <Compile Include="..\SlayMyStatsCode\CardJudge.cs" Link="CardJudge.cs"/>
+        <Compile Include="..\SlayMyStatsCode\JobConditions.cs" Link="JobConditions.cs"/>
+        <Compile Include="..\SlayMyStatsCode\JobGate.cs" Link="JobGate.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickModel.cs" Link="PickModel.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickStore.cs" Link="PickStore.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickMarks.cs" Link="PickMarks.cs"/>
@@ -53,5 +56,7 @@
         </Reference>
         <None Include="$(Sts2DataDir)/steam_api64.dll" CopyToOutputDirectory="PreserveNewest" Visible="false"/>
         <None Include="steam_appid.txt" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="shop_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="condjobs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 </Project>
