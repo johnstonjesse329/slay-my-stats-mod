@@ -45,9 +45,36 @@ public static class PickMarks
     /// <param name="sizeSkip">The deck is big and has no clear Block or turns deficit (<see cref="CardJudge.SizeSkip"/>):
     /// a 2-bar model pick, or a rules-led pairing-only green, loses to Skip at 2 bars. A model sure pick (3 bars) and a card that
     /// fills a live need keep their place.</param>
+    /// <param name="stage">How late in the run the screen is (<see cref="LateBar.Stage"/>): 0 before the middle of Act 2, 1 in its
+    /// second half, 2 in Act 3. From stage 1 on only a sure card (3 bars) or a Skip is suggested: a 2-bar card drops to 1 bar,
+    /// except one that fills an open all-enemy need (<see cref="LateBar"/>);
+    /// 0, or the "LateBar" switch off in the advice file, leaves everything as it was.</param>
     public static Marked Compose(PickModel? model, bool combatReward, string character, int ascension, int act,
         int floor, IReadOnlyList<(string Id, int Level)> deck, IReadOnlyList<(string Id, int Level)> offered,
-        IReadOnlyList<CardReasons> rules, bool oneKind, IReadOnlySet<int>? barred = null, bool sizeSkip = false)
+        IReadOnlyList<CardReasons> rules, bool oneKind, IReadOnlySet<int>? barred = null, bool sizeSkip = false, int stage = 0)
+    {
+        int late = LateBar.Effective(stage, act, deck.Count);
+        Marked marked = ComposeCore(model, combatReward, character, ascension, act, floor, deck, offered, rules, oneKind, barred,
+            sizeSkip, late);
+        // The rising bar (owner, 2026-12-07): from late stage 1 on only a sure card (3 bars) or a Skip is ever the suggestion.
+        // Every 2-bar card suggestion drops to 1 bar, "No clear pick here.", whatever the rules say about the card, rules-led
+        // ones included. Never into a Skip; a 3-bar pick, a Skip suggestion and a 1-bar call are left as they are. The one
+        // exception is a card that fills an open all-enemy need (RulesLed here only comes from that path): owner hard rule,
+        // "If you don't have at least one AOE card, you're dead".
+        // Why: a replay of 477 OP winning runs showed strong runs took a 2-bar card 35 in 100 times in late Act 2 and 26 in
+        // Act 3 (3-bar: 75 and 60), and the 2-bar cards the old "do the rules back it" test kept were taken less often
+        // (30, 15) than the ones it dropped (45, 43).
+        if (late > 0 && marked.Suggestion is { Card: >= 0, Bars: 2, RulesLed: false } two)
+            return marked with { Suggestion = two with { Bars = 1, RulesLed = false, Rule = LateBarRule } };
+        return marked;
+    }
+
+    /// <summary>The <see cref="Suggestion.Rule"/> of a card suggestion the rising bar (<see cref="LateBar"/>) dropped to 1 bar.</summary>
+    public const string LateBarRule = "late-bar";
+
+    private static Marked ComposeCore(PickModel? model, bool combatReward, string character, int ascension, int act,
+        int floor, IReadOnlyList<(string Id, int Level)> deck, IReadOnlyList<(string Id, int Level)> offered,
+        IReadOnlyList<CardReasons> rules, bool oneKind, IReadOnlySet<int>? barred, bool sizeSkip, int late)
     {
         if (model == null)
         {
@@ -127,7 +154,7 @@ public static class PickMarks
             List<CardReasons> plain = rules.Select((c, i) => c.Green && barred?.Contains(i) == true ? new CardReasons(c.Name, [], []) : c).ToList();
             IReadOnlyList<CardReasons> same = oneKind ? PickReasons.OneKind(plain) : plain;
             int led = -1;
-            bool pairingOnly = false;
+            bool pairingOnly = false, lateBlocked = false;
             for (int i = 0; i < same.Count; i++)
             {
                 // Part 2: a rules green that is only a pairing (no live need, not strong) loses to Skip at the size cap.
@@ -137,15 +164,34 @@ public static class PickMarks
                     continue;
                 }
                 if (same[i].Green && (!multiOpen || same[i].Solves.Contains(SolveLists.Multi)) &&
-                    (led < 0 || suggestion!.Take[i] > suggestion.Take[led])) led = i;
+                    (led < 0 || suggestion!.Take[i] > suggestion.Take[led]))
+                {
+                    // Rising bar: late in the run the rules no longer take over from a Skip or a 1-bar call. Only the open
+                    // all-enemy need path (multiOpen) leads, and in Act 3 only when the card fills an open need.
+                    if (late > 0 && (!multiOpen || (late >= 2 && same[i].State != PickState.Need)))
+                    {
+                        lateBlocked = true;
+                        continue;
+                    }
+                    led = i;
+                }
             }
             if (led >= 0)
                 return new(same, false, 0, suggestion! with { Card = led, Bars = RulesBars, Confidence = suggestion!.Take[led], RulesLed = true });
+            if (lateBlocked && !pairingOnly && suggestion is { Card: >= 0, Bars: <= 1 })
+                return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion with { Rule = LateBarRule });
             if (pairingOnly)
                 return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, SizeSkipCall(suggestion!));
         }
         return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion);
     }
+
+    /// <summary>Whether the suggested card glows on a reward screen: only the model's sure pick (3 bars, green). A best guess
+    /// (2 bars) and "no clear pick" glow nothing (owner, 2026-12-07: players read any confidence as "the right call").</summary>
+    public static bool Glows(Suggestion suggestion, int index) => index == suggestion.Card && suggestion.Bars >= 3;
+
+    /// <summary>Whether the Skip button turns green: only a 3-bar Skip, which today's rules never give. A 2-bar Skip is not lit.</summary>
+    public static bool SkipGlows(Suggestion suggestion) => suggestion.Card < 0 && suggestion.Bars >= 3;
 
     /// <summary>The <see cref="Suggestion.Rule"/> of a Skip the deck-size rule put in place of a card.</summary>
     public const string SizeSkipRule = "size-skip";

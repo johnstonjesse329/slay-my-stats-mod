@@ -92,8 +92,9 @@ public static class Program
         if (args is ["uploadresult"]) return UploadResultTest.Result();
         if (args is ["sitesafe"]) return UploadResultTest.SiteSafe_();
         if (args is ["replay", var rSolves, var rSynergy, var rCards, var rPack, var rOut, .. var rFolders])
-            return Replay.Run(rSolves, rSynergy, rCards, rPack, rOut, rFolders.Where((f, i) => f != "--any" && f != "--picks" && !(i > 0 && rFolders[i - 1] == "--picks")).ToList(),
+            return Replay.Run(rSolves, rSynergy, rCards, rPack, rOut, rFolders.Where((f, i) => f != "--any" && f != "--no-late-bar" && f != "--picks" && !(i > 0 && rFolders[i - 1] == "--picks")).ToList(),
                 any: rFolders.Contains("--any"),
+                lateBarOff: rFolders.Contains("--no-late-bar"),
                 picksFile: Array.IndexOf(rFolders, "--picks") is var at && at >= 0 && at + 1 < rFolders.Length ? rFolders[at + 1] : null);
         if (args is ["picks", var pModel, var pState, var pOut]) return Replay.Picks(pModel, pState, pOut);
         if (args is ["advice"]) return Advice.SelfTest();

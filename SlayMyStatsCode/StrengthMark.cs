@@ -356,6 +356,22 @@ public static class StrengthMarkPatch
         }
     }
 
+    /// <summary>The act reading's bars in the card tip: three rising bars, 3 lit green for ahead, 2 yellow for level, 1 red
+    /// for behind, as the top-bar mark draws them; null for any other verdict or if the image can't be made.</summary>
+    internal static string? VerdictTipBars(string verdict)
+    {
+        if (verdict is not (Ruler.Ahead or Ruler.Meeting or Ruler.Behind)) return null;
+        try
+        {
+            return $"[img]{TipBarPath(3, verdict == Ruler.Ahead ? 3 : verdict == Ruler.Meeting ? 2 : 1, verdict == Ruler.Ahead ? Win : verdict == Ruler.Behind ? Loss : Mid, false)}[/img]";
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Advice: couldn't draw the act reading's bars: {e}");
+            return null;
+        }
+    }
+
     /// <summary>The saved image of a tip bar group (made once per shape and colour); throws if it can't be saved.</summary>
     private static string TipBarPath(int count, int lit, Color color, bool op)
     {
