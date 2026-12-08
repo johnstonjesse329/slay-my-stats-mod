@@ -1051,6 +1051,9 @@
     }
   },
   "sets": {
+    "EnergyCarries": [
+      "RELIC.ICE_CREAM"
+    ],
     "CostFalls": [
       "CARD.BANSHEES_CRY",
       "CARD.CODA",
