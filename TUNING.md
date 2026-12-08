@@ -11,6 +11,14 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (advice-fool-screen-fixes branch, 2026-12-07)
+
+Advice rev 10. Evidence: winning solo Fool runs, last 2 months, 153 runs, v0.113-v0.114, ordinary fight rewards; about 29 in 100 offered cards are taken in Act 1.
+
+- All-enemy need is never soft with no all-enemy card held (`SolveLists.Soft` takes the held count; soft needs 1 or more held). Act 1 below Ascension 8 used to call it a look-at-it need whatever the deck held. Wah Sweep in Act 1, A0-7: taken 12 of 32 with none held, 2 of 15 with one held. Note: act 1's target is 1, so with one held the need is closed anyway; the soft state no longer shows in act 1. The end of the need at Decimillipede / Act 3 is unchanged.
+- Ki Whip is marked in Act 1 as a first copy on its own rule (set `EarlyEnergy`, DRAFT line `EarlyEnergyLine` "2 energy next turn for 1 now", awaiting the owner), even with fewer than 3 costly cards; it is not on the early-attack list and counts toward no total. Outside Act 1 or with a copy held, nothing changes. Ki Whip in Act 1 with under 3 costly cards: taken 29 of 71; floors up to 6 with none: 17 of 35; Acts 2 and 3: 18 and 23 in 100.
+- Deep Stretch fills no Block need once the deck and relics hold 2 Stretch givers (set `StretchSurplus`, number `StretchGiversEnough` 2, DRAFT line `StretchEnoughLine` "You already have Stretch from {0}", awaiting the owner). The line shows only on a row left unmarked; any other need (draw) keeps the mark. Hidden Roots, Bounce and Blossom Shot are unaffected. Deep Stretch: taken 19 of 111 with no giver held, 1 of 19 with one, 0 of 1 with two. Threshold 2 is the owner's case (2026-12-07: "Why deep stretch when I already have hidden roots AND bounce?"); provisional.
+
 ## Unreleased (lullaby-all-melodies branch, 2026-12-07)
 
 Advice rev 10.

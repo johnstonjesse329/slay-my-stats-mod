@@ -205,8 +205,8 @@ public static class Advice
             Rules.Use(keepFile);
         }
         Check("multi: soft in act 1 below Ascension 8 only, and a file without the list still loads",
-            SolveLists.Soft("multi", 1, 0) && SolveLists.Soft("multi", 1, 7) && !SolveLists.Soft("multi", 1, 8) &&
-            !SolveLists.Soft("multi", 2, 0) && !SolveLists.Soft("damage", 1, 0) &&
+            SolveLists.Soft("multi", 1, 0, 1) && SolveLists.Soft("multi", 1, 7, 1) && !SolveLists.Soft("multi", 1, 8, 1) &&
+            !SolveLists.Soft("multi", 2, 0, 1) && !SolveLists.Soft("damage", 1, 0, 1) &&
             SolveLists.Parse(Encoding.UTF8.GetBytes(file.Replace("\"multi\":[\"CLAP\",\"WHIRL\"],", "")))
                 is { } bare && bare.Solved("IRONCLAD", "CLAP", 1, [], []).Count == 0);
         Check("state: a soft need alone is yellow, with a link it is green for the link, a firm need stays green",
@@ -786,7 +786,7 @@ public static class Advice
             string.Join(",", early.Solved("IRONCLAD", "HEMO", 1, [], [], addedAttacks: 3)) == "");
         Check("attack: the list is no gap, leaves no card listed, and a file without it still loads",
             !SolveLists.Gaps.Contains("attack") && early.OnList("attack", "HEMO") && !early.Listed("HEMO") &&
-            !SolveLists.Soft("attack", 1, 0) && !lists.OnList("attack", "HEMO") &&
+            !SolveLists.Soft("attack", 1, 0, 1) && !lists.OnList("attack", "HEMO") &&
             lists.Solved("IRONCLAD", "HEMO", 1, [], []).Count == 0);
         Check("costly: held back once a strong card from its list is owned, never by a relic",
             !lists.Covered("DEMON", [], []) && !lists.Covered("DEMON", ["PROWESS", "PLATE"], ["SAI"]) &&
@@ -1265,8 +1265,8 @@ public static class Advice
         Check("weak all: a card that applies Weak to all enemies has a full multi-enemy need at any Ascension",
             SolveLists.AppliesWeakToAll(true, true) && !SolveLists.AppliesWeakToAll(true, false) &&
             !SolveLists.AppliesWeakToAll(false, true) &&
-            !SolveLists.Soft("multi", 1, 0, weakAll: true) && SolveLists.Soft("multi", 1, 0, weakAll: false) &&
-            SolveLists.Soft("multi", 1, 0) && !SolveLists.Soft("multi", 1, 8) &&
+            !SolveLists.Soft("multi", 1, 0, 1, weakAll: true) && SolveLists.Soft("multi", 1, 0, 1, weakAll: false) &&
+            SolveLists.Soft("multi", 1, 0, 1) && !SolveLists.Soft("multi", 1, 8, 1) &&
             PickReasons.Judge("Deathbringer", [], ["multi"], false, true, true, true, 1, soft: false).State == PickState.Need &&
             PickReasons.Words([PickReasons.Judge("Deathbringer", [], ["multi"], false, true, true, true, 1)])
                 == "[gold]Deathbringer[/gold]: strong pick against multiple enemies");
@@ -2056,6 +2056,45 @@ public static class Advice
             thirdBlk is { State: PickState.Plain, Detail: "you already have 2" } && ownedPow is { State: PickState.Plain, Detail: "you already have this Power" } &&
             xShort is { State: PickState.Plain, Detail: "X cost: only 2 energy sources in your deck" } &&
             xNone is { State: PickState.Plain, Detail: "X cost: only 0 energy sources in your deck" });
+        // Fool screen fixes (2026-12-07): all-enemy need, Ki Whip in act 1, Deep Stretch with enough Stretch held.
+        SolveLists foolLists = SolveLists.Parse(Encoding.UTF8.GetBytes("""
+            {"v":2,"multi":["CARD.WAH_SWEEP","CARD.CLAP"],"block":["CARD.DEEP_STRETCH","CARD.HIDDEN_ROOTS","CARD.BOUNCE"],
+             "damage":[],"energy":["CARD.KI_WHIP"],"draw":[],"stars":[],
+             "relics":{"damage":[],"block":[],"energy":[],"draw":[]},"strong":["CARD.KI_WHIP"],"costly":[]}
+            """))!;
+        CardFacts FoolCard(string id, string type = "Skill", int cost = 1, bool all = false) => new(new SynergyItem(id, id), id, type, "Common",
+            false, cost, -1, false, !all, all, new HashSet<string>(), new Dictionary<string, int>());
+        SynergyItem FoolRelic(string id) => new(id, id);
+        CardReasons FoolRow(string offer, int act, int asc, string[] deck, string[]? relics = null, string type = "Skill", bool all = false, int cost = 1) =>
+            CardJudge.Judge(new RunFacts("FOOL", 3, act, 4, asc, deck.Select(d => FoolCard(d)).ToList(),
+                (relics ?? []).Select(FoolRelic).ToList(), null, foolLists, null, null), [FoolCard(offer, type, cost, all)])[0];
+        Check("fool fix A: no all-enemy card held is a full need at A4 act 1 (act 1's target is 1, so with one held the need is closed); Soft needs one held; A8 is full either way",
+            FoolRow("CARD.WAH_SWEEP", 1, 4, [], type: "Attack", all: true).State == PickState.Need &&
+            FoolRow("CARD.WAH_SWEEP", 1, 4, ["CARD.CLAP"], type: "Attack", all: true).State == PickState.Plain &&
+            FoolRow("CARD.CLAP", 1, 4, ["CARD.WAH_SWEEP"], type: "Attack", all: true).State is not PickState.Need &&
+            FoolRow("CARD.WAH_SWEEP", 1, 8, [], type: "Attack", all: true).State == PickState.Need &&
+            !SolveLists.Soft("multi", 1, 4, 0) && SolveLists.Soft("multi", 1, 4, 1) && !SolveLists.Soft("multi", 1, 4, 0, weakAll: true) &&
+            foolLists.MultiHeld(["CARD.WAH_SWEEP", "CARD.CLAP", "X"]) == 2);
+        Check("fool fix B: Ki Whip in act 1 with no copy and no costly cards is strong with its own line; act 2, a held copy and the costly-cards line are as before",
+            FoolRow("CARD.KI_WHIP", 1, 4, []) is { State: PickState.Strong, Detail: "2 energy next turn for 1 now" } &&
+            FoolRow("CARD.KI_WHIP", 2, 4, []).State == PickState.Plain &&
+            FoolRow("CARD.KI_WHIP", 1, 4, ["CARD.KI_WHIP"]).Detail != PickReasons.EarlyEnergyLine &&
+            PickReasons.EarlyEnergyWords("CARD.KI_WHIP", 1, true) == null && PickReasons.EarlyEnergyWords("CARD.KI_WHIP", 3, false) == null &&
+            PickReasons.EarlyEnergyWords("CARD.NOCK", 1, false) == null &&
+            FoolRow("CARD.KI_WHIP", 1, 4, ["CARD.X1", "CARD.X2", "CARD.X3"], type: "Skill") is { State: PickState.Strong } kw && kw.Detail == PickReasons.EarlyEnergyLine);
+        string[] roots = ["CARD.HIDDEN_ROOTS"], rootsBounce = ["CARD.HIDDEN_ROOTS", "CARD.BOUNCE"];
+        CardReasons Stretch(string[] deck, string[]? relics = null) => FoolRow("CARD.DEEP_STRETCH", 1, 4, deck, relics);
+        Check("fool fix C: Deep Stretch with two Stretch givers (cards or relics) is unmarked with the line; with none or one it keeps its Block need; others are unaffected",
+            Stretch([]).State == PickState.Need && Stretch(roots).State == PickState.Need &&
+            Stretch(rootsBounce) is { State: PickState.Plain, Detail: "You already have Stretch from CARD.HIDDEN_ROOTS, CARD.BOUNCE" } &&
+            Stretch(roots, ["RELIC.EXERCISE_MAT"]) is { State: PickState.Plain } &&
+            Stretch(["CARD.HIDDEN_ROOTS", "CARD.HIDDEN_ROOTS"]).State == PickState.Plain &&
+            FoolRow("CARD.HIDDEN_ROOTS", 1, 4, ["CARD.HIDDEN_ROOTS", "CARD.BOUNCE"]).State != PickState.Plain &&
+            FoolRow("CARD.BOUNCE", 1, 4, roots).State == PickState.Need &&
+            foolLists.Solved("FOOL", "CARD.DEEP_STRETCH", 1, rootsBounce, []).Count == 0 &&
+            foolLists.Solved("FOOL", "CARD.DEEP_STRETCH", 1, roots, []).Contains("block") &&
+            foolLists.Solved("FOOL", "CARD.HIDDEN_ROOTS", 1, rootsBounce, []).Contains("block") &&
+            PickReasons.StretchEnoughWords([]) == null && SolveLists.StretchGiversEnough == 2);
         ok &= AdviceFileTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
