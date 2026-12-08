@@ -20,6 +20,10 @@ Advice rev 18. Scoring table: prod's daily model at staging time, bundled.
 - Stale stats: the mod records which snapshot it rates on, retries a failed update, and shows one line when the stats are old because an update failed. With no address in a config file it uses the site's.
 - Workshop change note: General tuning.
 
+## Unreleased (advice-identity branch, 2026-12-08)
+
+- Advice rev bump rule: any change to a file in `AdviceIdentity.Files` (judging, marks, model, rules, shop, map and tip code, `data/advice.json`) needs a new `rev` in `data/advice.json` and a new (rev, fingerprint) line at the end of `AdviceIdentity.History`. `SlayMyStatsProbe adviceid` fails with "advice code changed: bump the advice rev and update the fingerprint" otherwise, and when the rev and the fingerprint do not change together. The fingerprint is `build` in each help-log entry beside `rules`, and `advice_rev` / `advice_build` are the last two columns of the replay TSV. Compare two replays or calls only when both match.
+
 ## Unreleased (log-every-call branch, 2026-12-08)
 
 No change to suggestions or to what is drawn.

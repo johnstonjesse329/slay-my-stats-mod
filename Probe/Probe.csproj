@@ -45,6 +45,7 @@
         <Compile Include="..\SlayMyStatsCode\SuggestionWords.cs" Link="SuggestionWords.cs"/>
         <Compile Include="..\SlayMyStatsCode\HelpLog.cs" Link="HelpLog.cs"/>
         <Compile Include="..\SlayMyStatsCode\Advice.cs" Link="Advice.cs"/>
+        <Compile Include="..\SlayMyStatsCode\AdviceIdentity.cs" Link="AdviceIdentity.cs"/>
         <!-- The same built-in advice file the mod carries. -->
         <EmbeddedResource Include="..\data\advice.json" LogicalName="advice.json"/>
         <!-- An act 2 map of a real run, for the path hints test. -->

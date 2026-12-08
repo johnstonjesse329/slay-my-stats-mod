@@ -51,7 +51,7 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 ///
 /// One entry per kind, floor and exact list of offered cards (asking again on the same cards adds nothing, a
 /// reroll or a shop purchase changes the list and so adds one); one map entry per floor and act. At most
-/// <see cref="MaxEntries"/> in a run. Every entry carries "rules": the advice file the suggestions were read from
+/// <see cref="MaxEntries"/> in a run. Every entry carries "build" (<see cref="AdviceIdentity.Build"/>, a fingerprint of the advice code) beside "rules": the advice file the suggestions were read from
 /// (<see cref="Advice.Rules"/>: <c>advice.&lt;hash&gt;.json</c> for a downloaded one, <c>built-in.&lt;rev&gt;</c>); it
 /// is no part of what makes an entry the same as another. A long run logs about 25 reward screens, a few shops (one entry
 /// each on opening, one more for each purchase a click is made after), grids and about 50 maps, so <see cref="MaxEntries"/>
@@ -140,7 +140,7 @@ public static class HelpLog
             }
             had[o.Id] = deckCount(o.Id);
         }
-        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules, ["party"] = party, ["asked"] = asked };
+        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["party"] = party, ["asked"] = asked };
         if (error != null) entry["error"] = Clean(error);
         if (skip && kind == "card") entry["skip"] = true;
         if (call != null && kind == "card")
@@ -226,7 +226,7 @@ public static class HelpLog
         foreach (var (row, col) in options) next.Add(new JsonArray(row, col));
         JsonArray warnings = [];
         foreach (var (row, col, tint) in warned) warnings.Add(new JsonArray(row, col, tint));
-        JsonObject entry = new() { ["kind"] = "map", ["floor"] = floor, ["act"] = act, ["options"] = next, ["rules"] = Advice.Rules };
+        JsonObject entry = new() { ["kind"] = "map", ["floor"] = floor, ["act"] = act, ["options"] = next, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build };
         if (elites is { } e) entry["elites"] = new JsonArray(e.Row, e.Col);
         if (safe is { } s) entry["safe"] = new JsonArray(s.Row, s.Col);
         if (shop is { } p) entry["shop"] = new JsonArray(p.Row, p.Col);
