@@ -216,11 +216,7 @@ public static class StrengthMarkPatch
     {
         Control tip = tips.GetNode("textHoverTipContainer").GetChild<Control>(0);
         RichTextLabel text = tip.GetNode<RichTextLabel>("%Description");
-        text.AddThemeConstantOverride("table_h_separation", TableColumnGap);
-        // RichTextLabel adds one more column gap after sizing the table to the available width.
-        StyleBox style = (StyleBox)text.GetThemeStylebox("normal").Duplicate();
-        style.ContentMarginRight = style.GetMargin(Side.Right) + TableColumnGap;
-        text.AddThemeStyleboxOverride("normal", style);
+        ModTip.Spread(text, TableColumnGap);
         text.AutowrapMode = TextServer.AutowrapMode.Word;
         Rect2 viewport = mark.GetViewportRect();
         float boxPadding = Math.Max(0, tip.GetCombinedMinimumSize().X - text.GetCombinedMinimumSize().X);
