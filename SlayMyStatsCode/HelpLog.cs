@@ -226,7 +226,7 @@ public static class HelpLog
         foreach (var (row, col) in options) next.Add(new JsonArray(row, col));
         JsonArray warnings = [];
         foreach (var (row, col, tint) in warned) warnings.Add(new JsonArray(row, col, tint));
-        JsonObject entry = new() { ["kind"] = "map", ["floor"] = floor, ["act"] = act, ["options"] = next, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build };
+        JsonObject entry = new() { ["kind"] = "map", ["floor"] = floor, ["act"] = act, ["options"] = next, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value };
         if (elites is { } e) entry["elites"] = new JsonArray(e.Row, e.Col);
         if (safe is { } s) entry["safe"] = new JsonArray(s.Row, s.Col);
         if (shop is { } p) entry["shop"] = new JsonArray(p.Row, p.Col);
