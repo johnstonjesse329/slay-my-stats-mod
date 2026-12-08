@@ -104,6 +104,13 @@ public sealed class SolveLists
     /// (PowerStackType.Single), so a second copy adds nothing to it (the advice file's "solves" part). Not a need list.</summary>
     public const string SingleStack = "singleStack";
 
+    /// <summary>The "strong" and "costly" lists: properties of a card, not jobs. Their rows in the job conditions are "follows".</summary>
+    public const string Strong = "strong", Costly = "costly";
+
+    /// <summary>The lists that are a job a card does when played; a card that loses every one of them to an unmet requirement
+    /// loses its strong and costly marks too (<see cref="WithoutPairs"/>).</summary>
+    private static readonly string[] JobLists = ["damage", "block", "energy", "draw", "stars", Multi, Attack, Discount, Kill, Weaken, Cleanse, Fetch];
+
     /// <summary>What grows an Attack's own hit, as the synergy file writes it. Poison and draw are left out: a
     /// Poison kill doesn't pay a Fatal card (owner, 2026-12-01, Hand of Greed paired with Haze and Snakebite).</summary>
     public static IReadOnlySet<string> HitGrowers => Advice.Set("HitGrowers");
@@ -192,12 +199,39 @@ public sealed class SolveLists
     private readonly HashSet<string> _costly;
 
     private SolveLists(Dictionary<string, HashSet<string>> cards, Dictionary<string, HashSet<string>> relics,
-        HashSet<string> strong, HashSet<string> costly)
+        HashSet<string> strong, HashSet<string> costly, JobConditions? conditions = null)
     {
         _cards = cards;
         _relics = relics;
         _strong = strong;
         _costly = costly;
+        Conditions = conditions;
+    }
+
+    /// <summary>What each card needs before a list's job counts for it (<see cref="JobConditions"/>); null when the file has none.</summary>
+    public JobConditions? Conditions { get; }
+
+    /// <summary>Every list a card can be on, strong and costly included.</summary>
+    public IEnumerable<string> CardListNames => _cards.Keys.Concat([Strong, Costly]);
+
+    /// <summary>These lists with the card taken off each list named in <paramref name="unmet"/>: its job is not met by the deck
+    /// (<see cref="JobGate"/>). A card left on none of the job lists loses its strong and costly marks too, as they were
+    /// graded for the job. The relic lists and the conditions are kept.</summary>
+    public SolveLists WithoutPairs(IReadOnlyCollection<(string Card, string List)> unmet)
+    {
+        if (unmet.Count == 0) return this;
+        Dictionary<string, HashSet<string>> cards = _cards.ToDictionary(p => p.Key, p => new HashSet<string>(p.Value));
+        foreach ((string card, string list) in unmet)
+            if (cards.TryGetValue(list, out HashSet<string>? on)) on.Remove(card);
+        HashSet<string> strong = new(_strong), costly = new(_costly);
+        foreach (string card in unmet.Select(u => u.Card).Distinct())
+            if (!JobLists.Any(l => cards.TryGetValue(l, out HashSet<string>? on) && on.Contains(card)))
+            {
+                strong.Remove(card);
+                costly.Remove(card);
+            }
+
+        return new SolveLists(cards, _relics, strong, costly, Conditions);
     }
 
     public int Count(string gap) => _cards.TryGetValue(gap, out var cards) ? cards.Count : 0;
@@ -380,7 +414,8 @@ public sealed class SolveLists
     public bool PlentyMulti(string id, IEnumerable<string> deck, bool common) =>
         common && Cards(Multi).Contains(id) && deck.Count(Cards(Multi).Contains) >= MultiPlenty;
 
-    public IReadOnlySet<string> Cards(string gap) => _cards.TryGetValue(gap, out var cards) ? cards : new HashSet<string>();
+    public IReadOnlySet<string> Cards(string gap) => gap == Strong ? _strong : gap == Costly ? _costly :
+        _cards.TryGetValue(gap, out var cards) ? cards : new HashSet<string>();
 
     /// <summary>True when the card is graded strong in the file.</summary>
     public bool IsStrong(string card) => _strong.Contains(card);
@@ -412,7 +447,8 @@ public sealed class SolveLists
             cards[Cleanse] = root.TryGetProperty(Cleanse, out JsonElement cleanse) ? Ids(cleanse) : [];
             cards[SingleStack] = root.TryGetProperty(SingleStack, out JsonElement single) ? Ids(single) : [];
             foreach (string gap in RelicGaps) relics[gap] = Ids(root.GetProperty("relics").GetProperty(gap));
-            return new SolveLists(cards, relics, Ids(root.GetProperty("strong")), Ids(root.GetProperty("costly")));
+            return new SolveLists(cards, relics, Ids(root.GetProperty("strong")), Ids(root.GetProperty("costly")),
+                JobConditions.Parse(root));
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException)
         {

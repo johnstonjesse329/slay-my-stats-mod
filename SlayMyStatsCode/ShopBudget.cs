@@ -90,7 +90,9 @@ public static class ShopBudget
                 // Only what the kept card changes: a pairing that names it, or a card it makes playable.
                 bool pairs = r.With.Contains(offered[a].Name);
                 bool playable = CardJudge.Unplayable(run, offered[b]) && !CardJudge.Unplayable(run, offered[b], [offered[a]]);
-                if (!pairs && !playable) continue;
+                // Or a job of the card the deck did not meet before (JobGate): the kept card, marked on its own, supplies it.
+                bool enables = JobGate.Enables(run, offered[b], offered[a]);
+                if (!pairs && !playable && !enables) continue;
                 result[b] = r;
                 notes[b] = "bought with " + offered[a].Name;
                 left -= rows[b].Cost;

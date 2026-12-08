@@ -2096,6 +2096,7 @@ public static class Advice
             foolLists.Solved("FOOL", "CARD.HIDDEN_ROOTS", 1, rootsBounce, []).Contains("block") &&
             PickReasons.StretchEnoughWords([]) == null && SolveLists.StretchGiversEnough == 2);
         ok &= AdviceFileTest.Run(Check);
+        JobGateTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
         return ok ? 0 : 1;

@@ -11,6 +11,16 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (conditional-job-cards branch, 2026-12-07)
+
+Advice rev 14. No new wording: the only line a gated card can show is the existing "not enough exhaust in your deck to turn it on".
+
+- A card on a `solves` list is no longer credited with the job unconditionally. Every (card, list) pair now has a row in `solves.conditions` (`data/advice.json`), read from the game code: always, self (the card meets its own condition), requires (the deck must supply a key), unsupported (a combat-state or enemy condition nothing counts, not gated). Forgotten Ritual in a deck with no exhaust no longer gets the energy job, so it has no bars (Reported: Ironclad act 2, marked 2 bars with "5 of your cards cost 2 or more").
+- An unmet job is taken off every route to a mark (needs, strong, costly, the hard rules, the shop rules, the model-guess path, Synergy pairings). A card with no other reason has no bars and cannot be the suggestion; the exhaust payoffs show the existing few-exhaust line, every other unmet key shows no line.
+- Sources are counted over other usable deck cards (the card itself never counts, Basic cards only when the synergy table says they do it, a card with its own unmet requirement counts for nothing). Exhaust reuses `ExhaustSources` / `ExhaustOthers`; every other key needs `ConditionMinSources` = 2 cards (draft heuristic for the owner, not measured), or the row's own `min`.
+- Shops: an affordable offered enabler that is marked on its own can turn a gated card on through the existing pair pass. A card reward (pick one) never lets an offered card enable another.
+- Guard: the Probe `advice` self-test fails when a (card, list) pair has no row, a row names a key with no counter, or a card in the conditions is not on that list any more.
+
 ## Unreleased (shop-advice-gaps branch, 2026-12-07)
 
 Advice rev 13. No new wording: every line shown is an existing one.
