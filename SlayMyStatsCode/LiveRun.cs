@@ -61,6 +61,43 @@ public static class LiveRun
         return (strength.Current.Taken, strength.Current.WinTaken);
     }
 
+    /// <summary>The current act against winners for the card tip (<see cref="ActReadingTip"/>), whether or not the top-bar
+    /// panel is switched on. <c>Available</c> is false outside a run or without the stats file; <c>Read</c> is null when the
+    /// current act has no fight to read yet (the previous act's reading is never lent).</summary>
+    internal static (bool Available, ActRead? Read) ActNow()
+    {
+        if (Pack?.Data.Ruler is not { } demand || Record() is not { } run ||
+            RunManager.Instance.DebugOnlyGetState() is not { } state) return (false, null);
+        if (SlayMyStatsCode.Strength.Of(run, demand, state.CurrentActIndex, LocalPlayer()) is not { } strength ||
+            strength.Current.Act != state.CurrentActIndex) return (true, null);
+        ActReading a = strength.Current;
+        Cut cut = Ruler.ActCut(demand.Cuts, a.Act);
+        static double Gap(double value, double[] edges) => edges.Length > 0 && edges[0] > 0 ? value / edges[0] : value;
+        return (true, new ActRead(a.Fights, a.Speed, a.Held, Gap(a.Pace, cut.Pace), Gap(a.Guard, cut.Guard)));
+    }
+
+    /// <summary>How far through the act the player is, as <see cref="LateBar.Stage"/> reads it: the act's rows in the history
+    /// so far against the act's map rows. 0 (no rising bar) when the map or history can't be read.</summary>
+    internal static int LateStage()
+    {
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state) return 0;
+        int act = state.CurrentActIndex + 1;
+        if (act >= 3) return LateBar.Stage(act, 0, 0);
+        try
+        {
+            ActMap map = state.Map;
+            IEnumerable<MapPoint> all = map.GetAllMapPoints().Append(map.BossMapPoint).Append(map.StartingMapPoint);
+            int rows = all.Select(p => p.coord.row).Distinct().Count();
+            int at = state.MapPointHistory.Count > state.CurrentActIndex ? state.MapPointHistory[state.CurrentActIndex].Count - 1 : 0;
+            return LateBar.Stage(act, at, rows);
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Advice: couldn't place the run in the act: {e}");
+            return 0;
+        }
+    }
+
     /// <summary>Read on hover so a record from the current fight shows without waiting for combat to end.</summary>
     public static CombatRecords? RecordsSoFar(int fights)
     {

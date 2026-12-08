@@ -79,13 +79,13 @@ public static class CardAdvicePatch
     /// (<see cref="PickModel.Links"/>); empty for Skip or when there is no suggestion.</param>
     internal sealed record Judged(int Act, IReadOnlyList<(CardModel Card, CardReasons Reasons)> Cards, bool Skip,
         Suggestion? Suggestion = null, IReadOnlyList<(string Title, IReadOnlyList<string> Keys)>? Links = null,
-        IReadOnlySet<int>? Barred = null, bool Sacrifice = false)
+        IReadOnlySet<int>? Barred = null, bool Sacrifice = false, IReadOnlyList<string>? ActLines = null)
     {
         /// <summary>The tip's words: led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>),
         /// else the rules' words for each card.</summary>
-        public string Words => Suggestion is { } s
+        public string Words => (ActLines is { Count: > 0 } act ? string.Join("\n", act) + "\n" : "") + (Suggestion is { } s
             ? SuggestionWords.Lines(s, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList(), Links ?? [], Barred, Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
-            : PickReasons.Words(Cards.Select(c => c.Reasons));
+            : PickReasons.Words(Cards.Select(c => c.Reasons)));
     }
 
     /// <summary>What the rules read off a card, from the game's own card (the probe's replay fills the same from data).</summary>
@@ -107,7 +107,7 @@ public static class CardAdvicePatch
         bool combat = reward && RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is CombatRoom;
         Marked marked = PickMarks.Compose(Picks?.Current, combat, run.Character, run.Ascension, run.Act, run.Floor,
             run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
-            rules, oneKind, barred, CardJudge.SizeSkip(run));
+            rules, oneKind, barred, CardJudge.SizeSkip(run), combat ? LiveRun.LateStage() : 0);
         List<(string Title, IReadOnlyList<string> Keys)> links = [];
         if (marked.Suggestion is { Card: >= 0 } pick && Picks?.Current is { } model)
         {
@@ -121,7 +121,14 @@ public static class CardAdvicePatch
         // skip, the real recommendation should be sacrifice").
         bool sacrifice = reward && RunManager.Instance.DebugOnlyGetState() is { } state &&
             LocalContext.GetMe(state)?.Relics.Any(r => r is PaelsWing) == true;
-        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred, sacrifice);
+        // A screen that is not a sure call also gets the act's reading against winners (draft wording, ActReadingTip).
+        List<string> actLines = [];
+        if (reward)
+        {
+            (bool available, ActRead? read) = LiveRun.ActNow();
+            actLines = ActReadingTip.Lines(marked.Suggestion?.Bars ?? 0, available, read, StrengthMarkPatch.VerdictTipBars);
+        }
+        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred, sacrifice, actLines);
     }
 
     /// <summary>The run as the rules read it now; null outside a run.</summary>
@@ -203,31 +210,24 @@ public static class CardAdvicePatch
                 {
                     if (options[i].OptionId != lit) continue;
                     painted.Add((buttons[i], buttons[i].Modulate));
-                    // A white tint multiplies to no change, so a best-guess Skip lights the button up instead.
-                    buttons[i].Modulate = colour == Guess
-                        ? new Color(GuessButtonLift, GuessButtonLift, GuessButtonLift, buttons[i].Modulate.A)
-                        : new Color(colour, buttons[i].Modulate.A);
+                    buttons[i].Modulate = new Color(colour, buttons[i].Modulate.A);
                 }
             });
     }
 
-    /// <summary>The best-guess suggestion's colour: white, because the game's gold highlight disappears on the Fool's
-    /// gold card frames (owner, 2026-12-05).</summary>
+    /// <summary>The "some confidence" colour for the rules' outlines where no suggestion is made (the shop, other card picks):
+    /// white, because the game's gold highlight disappears on the Fool's gold card frames (owner, 2026-12-05).</summary>
     internal static readonly Color Guess = new(1f, 1f, 1f, NCardHighlight.gold.A);
 
-    /// <summary>How much brighter the Skip button is drawn for a best-guess Skip (1 = as the game draws it).</summary>
-    internal const float GuessButtonLift = 1.8f;
-
-    /// <summary>The Skip button's colour: with a suggestion, green for a sure Skip and white for a best-guess Skip, none
-    /// when a card is suggested; without one, green when the rules call Skip good.</summary>
+    /// <summary>The Skip button's colour: green only for a sure Skip (3 bars, which no rule gives today), none otherwise.
+    /// A best-guess Skip and the rules' "Skip is good" are no longer lit (owner, 2026-12-07: a glow reads as "the right call").</summary>
     private static Color? SkipColour(Judged judged) =>
-        judged.Suggestion is { } s ? s.Card >= 0 || s.Bars < 2 ? null : s.Bars >= 3 ? StsColors.green : Guess
-        : judged.Skip ? Guess : null;
+        judged.Suggestion is { } s && PickMarks.SkipGlows(s) ? StsColors.green : null;
 
     /// <summary>The outline one offered card gets, and its name for the help log. With a suggestion on the screen
     /// (owner, 2026-12-05: the suggestion is shown by highlighting, never by marks beside the card) only the suggested
-    /// card glows, green when the model is sure (3 bars) and white for a likely pick (2; the help log still calls it "yellow"). A 1-bar guess
-    /// glows nothing, card or Skip: the tip says "No clear pick here." (owner, 2026-12-05, on Danse Macabre lit as a first pick: "why tf is this highlighted?"). The rules' red "too late"
+    /// card glows, green when the model is sure (3 bars). A best guess (2 bars) and a 1-bar guess
+    /// glow nothing, card or Skip (owner, 2026-12-07: players read any glow as "the right call"; 2026-12-05, on Danse Macabre lit as a first pick: "why tf is this highlighted?"); the tip and its bars say how sure. The rules' red "too late"
     /// stays on other cards and their other outlines are put away, so one card stands out. Without a suggestion the
     /// rules' outlines show as before.</summary>
     internal static (Color? Colour, string? Name) Shown(Judged judged, int index)
@@ -238,9 +238,9 @@ public static class CardAdvicePatch
             PickReasons.LateAllEnemy(judged.Cards[index].Reasons)) return (NCardHighlight.red, "red");
         PickState state = judged.Cards[index].Reasons.State;
         if (judged.Suggestion is not { } s) return (Outline(state), Mark(state));
+        // Only the sure pick glows; a best guess (2 bars) or no clear pick shows in the tip alone.
         if (index == s.Card)
-            return s.Bars >= 3 ? (new Color(StsColors.green, NCardHighlight.gold.A), "green")
-                : s.Bars == 2 ? (Guess, "yellow") : (null, null);
+            return PickMarks.Glows(s, index) ? (new Color(StsColors.green, NCardHighlight.gold.A), "green") : (null, null);
         return (null, null);
     }
 

@@ -11,6 +11,14 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (advice-guess-display branch, 2026-12-07)
+
+Advice rev 9. Owner: "some players are turning their brain off... they feel like any level of confidence we project must mean it's the right call", and "Ideally the deck is set up by the middle of act 2 more or less and we need much better reasons to take things at that point."
+
+- Glow only when sure: a 2-bar card suggestion no longer glows (the help log's `mark` for it is null; `call` is unchanged), and a 2-bar Skip no longer lights the Skip button, nor does the rules-only "Skip is good". 3 bars still glows green. Shop and card-grid outlines are as before.
+- Act reading in the tip, on any reward screen that is not a 3-bar call: a line with this act's speed and HP lost against winners as bars, and, when a side is behind, one line naming it (the worse one if both). Under 3 fights with a winners' figure in the act: a "too few fights" line instead, never the previous act's reading. DRAFT wording in `data/advice.json` `lines` (ActReadingLine, ActReadingFewLine, ActRunningLongLine, ActMoreHpLostLine), awaiting the owner.
+- Rising bar (`LateBar`, switch in `data/advice.json`; `LateBarSecondHalf` 0.5): stage 1 = second half of Act 2's map rows, stage 2 = Act 3; stage 1 counts as 2 once the deck holds the size-guide cards (`SkipDeckSizeAct2`). A 2-bar card suggestion stays only if the rules mark that card green (stage 1) or it fills an open need (stage 2); otherwise it drops to 1 bar ("No clear pick here."), logged as `call.rule` "late-bar". A pairing-only green no longer leads at stage 2. 3-bar picks and Skip suggestions are never changed.
+
 ## v0.0.13-test.1 (2026-12-06)
 
 Advice rev 8.
