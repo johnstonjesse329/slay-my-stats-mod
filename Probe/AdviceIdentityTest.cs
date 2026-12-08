@@ -31,6 +31,10 @@ public static class AdviceIdentityTest
         Check(same ? $"advice code unchanged since rev {h[^1].Rev} (fingerprint {now})"
                 : $"advice code changed: bump the advice rev and update the fingerprint, see TUNING.md (recorded {h[^1].Build}, now {now})", same);
 
+        string commit = BuildCommit.Value;
+        Check($"build commit has a known shape ({commit})", commit == "unknown" || System.Text.RegularExpressions.Regex.IsMatch(commit, "^[0-9a-f]{12}(\\-dirty)?$"));
+        if (commit == "unknown" || commit.EndsWith("-dirty")) Console.WriteLine($"note build commit is {commit}: build from a committed, clean tree (-p:RequireCleanCommit=true) for an installed or uploaded build");
+
         Console.WriteLine(ok ? "advice identity: all passed" : "advice identity: FAILED");
         return ok ? 0 : 1;
     }
