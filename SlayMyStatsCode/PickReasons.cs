@@ -13,7 +13,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// listed items: "strong" ones, and "costly" cards that are held back once a strong card is owned (see
 /// <see cref="Covered"/>). Frost cards count without checking for a free Orb slot. The optional "multi" list is the
 /// attacks that hit every enemy: its target changes by act, and in act 1 below Ascension 8 the need is only a soft
-/// one (<see cref="Soft"/>), unless the card applies Weak to every enemy (<see cref="AppliesWeakToAll"/>). The optional
+/// one (<see cref="Soft"/>) while the deck already holds one (with none held it is a full need), unless the card applies Weak to every enemy (<see cref="AppliesWeakToAll"/>). The optional
 /// "attack" list is the good early attacks: a need live in act 1 only, open
 /// while the deck holds fewer than <see cref="EarlyAttackTarget"/> of them (cards only, no relics). It is not one of
 /// <see cref="Gaps"/>, and a card on it only is not <see cref="Listed"/>. The optional "discount" list is the cards that
@@ -172,10 +172,13 @@ public sealed class SolveLists
     /// <summary>From this Ascension the act 1 elites punish a deck with no attack that hits every enemy.</summary>
     public static int HardAscension => Advice.Int("HardAscension");
 
-    /// <summary>A need worth a look, not a strong pick: the multi-enemy one in act 1 below Ascension 8, unless the
-    /// card applies Weak to all enemies (<see cref="AppliesWeakToAll"/>), which is always a full need.</summary>
-    public static bool Soft(string gap, int act, int ascension, bool weakAll = false) =>
-        gap == Multi && !weakAll && act <= 1 && ascension < HardAscension;
+    /// <summary>A need worth a look, not a strong pick: the multi-enemy one in act 1 below Ascension 8 while the deck
+    /// already holds an all-enemy card (<paramref name="multiHeld"/> at least 1); with none held it is a full need at
+    /// every Ascension (owner, 2026-12-07: "If you don't have at least one AOE card, you're dead"). A card that applies
+    /// Weak to all enemies (<see cref="AppliesWeakToAll"/>) is always a full need.</summary>
+    /// <param name="multiHeld">How many cards on the "multi" list the deck holds (<see cref="MultiHeld"/>).</param>
+    public static bool Soft(string gap, int act, int ascension, int multiHeld, bool weakAll = false) =>
+        gap == Multi && !weakAll && multiHeld >= 1 && act <= 1 && ascension < HardAscension;
 
     private readonly Dictionary<string, HashSet<string>> _cards;
     private readonly Dictionary<string, HashSet<string>> _relics;
@@ -429,6 +432,14 @@ public sealed class SolveLists
     /// <summary>What gives the player Stretch (PowerCmd.Apply&lt;StretchPower&gt; in the game's code).</summary>
     public static HashSet<string> StretchGivers => Advice.Set("StretchGivers");
 
+    /// <summary>Held Stretch givers (cards, every copy, and relics) at which a <see cref="PickReasons.StretchSurplus"/> card fills no Block
+    /// need (owner, 2026-12-07: "Why deep stretch when I already have hidden roots AND bounce?"; provisional).</summary>
+    public static int StretchGiversEnough => Advice.Int("StretchGiversEnough");
+
+    /// <summary>True when the deck and relics already hold <see cref="StretchGiversEnough"/> or more Stretch givers.</summary>
+    public static bool StretchEnough(IEnumerable<string> deck, IEnumerable<string> relics) =>
+        deck.Concat(relics).Count(StretchGivers.Contains) >= StretchGiversEnough;
+
     /// <summary>True when a held card or relic gives the player Stretch.</summary>
     public static bool GivesStretch(IEnumerable<string> deck, IEnumerable<string> relics) =>
         deck.Concat(relics).Any(StretchGivers.Contains);
@@ -465,6 +476,8 @@ public sealed class SolveLists
         if (card == ChoKi && !GivesStretch(cards, relics)) open.Remove("block");
         // Cho Chorus's own Block fills no Block need (owner, 2026-12-03).
         if (card == ChoChorus) open.Remove("block");
+        // Deep Stretch with enough Stretch already held fills no Block need (owner, 2026-12-07).
+        if (PickReasons.StretchSurplus.Contains(card) && StretchEnough(cards, relics)) open.Remove("block");
         if (DrawCovered(relics)) open.Remove("draw");
         if (_cards[Multi].Contains(card) && Held(Multi, cards) < MultiTarget[Math.Clamp(act, 1, 3) - 1])
             open.Add(Multi);
@@ -489,6 +502,9 @@ public sealed class SolveLists
     }
 
     private int Held(string gap, List<string> deck) => deck.Count(_cards[gap].Contains);
+
+    /// <summary>How many cards on the all-enemy list the deck holds (copies counted).</summary>
+    public int MultiHeld(IEnumerable<string> deck) => Held(Multi, deck.ToList());
 
     /// <summary>True when the deck holds a card on the all-enemy list.</summary>
     public bool HoldsMulti(IEnumerable<string> deck) => deck.Any(_cards[Multi].Contains);
@@ -956,6 +972,26 @@ public static class PickReasons
     /// warrants a borrowed time IMO here. 2 invoke seems fine too.").</summary>
     public static string? EnergyWords(string id, bool onEnergyList, int costly) =>
         id != Supercritical && onEnergyList && costly >= EnergyUses ? FreePlaysWords(costly) : null;
+
+    /// <summary>Act 1 energy cards marked as a first copy whatever the deck's costly cards (Ki Whip: 2 energy next turn for 1 now).</summary>
+    public static HashSet<string> EarlyEnergy => Advice.Set("EarlyEnergy");
+    // DRAFT line, awaiting the owner (2026-12-07): "2 energy next turn for 1 now".
+    public static string EarlyEnergyLine => Advice.Line("EarlyEnergyLine");
+
+    /// <summary>The line of an <see cref="EarlyEnergy"/> card in act 1 with no copy held, else null. It feeds the same
+    /// energy mark as <see cref="EnergyWords"/> (green when the card is a strong one) and never stands in for that
+    /// rule's own costly-cards line (the caller tries <see cref="EnergyWords"/> first). Evidence (2026-12-07, winning solo
+    /// Fool runs, Act 1 with under 3 costly cards): Ki Whip taken 29 of 71, 17 of 35 on floors up to 6 with none.</summary>
+    public static string? EarlyEnergyWords(string id, int act, bool held) =>
+        act == 1 && !held && EarlyEnergy.Contains(id) ? Say(EarlyEnergyLine) : null;
+
+    /// <summary>Cards that fill no Block need once the deck holds <see cref="SolveLists.StretchGiversEnough"/> Stretch givers (Deep Stretch).</summary>
+    public static HashSet<string> StretchSurplus => Advice.Set("StretchSurplus");
+    // DRAFT line, awaiting the owner (2026-12-07): "You already have Stretch from {0}".
+    public static string StretchEnoughLine => Advice.Line("StretchEnoughLine");
+    /// <summary>The line of a <see cref="StretchSurplus"/> card left unmarked because the deck has enough Stretch; {0} is the givers held.</summary>
+    public static string? StretchEnoughWords(IReadOnlyList<string> givers) =>
+        givers.Count == 0 ? null : Say(StretchEnoughLine, FetchNames(givers));
 
     // DRAFT lines, awaiting the owner (owner, 2026-12-06: "Missing descriptions for all of those. I'd like to have a reason why or why
     // not."), for the rows the rules leave unmarked with no line: a third copy, an X-cost card short of energy, a Star card short of Star

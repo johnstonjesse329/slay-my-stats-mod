@@ -333,7 +333,9 @@ public static class CardJudge
             bool choKi = id == SolveLists.ChoKi;
             bool stretched = choKi && SolveLists.GivesStretch(deck, relics);
             // Cho Chorus's own Block fills no Block need either (owner, 2026-12-03).
-            if ((choKi && !stretched) || id == SolveLists.ChoChorus) { }
+            // Deep Stretch with enough Stretch held adds no Block need either (owner, 2026-12-07).
+            bool stretchEnough = PickReasons.StretchSurplus.Contains(id) && SolveLists.StretchEnough(deck, relics);
+            if ((choKi && !stretched) || id == SolveLists.ChoChorus || stretchEnough) { }
             else if (SolveLists.NeedsMoreBlock(card.GainsBlock, blockCards)) needs = [.. needs, SolveLists.FewBlock];
             else if (card.GainsBlock && SolveLists.WeakBlock(recent)) needs = [.. needs, SolveLists.HurtKey(recent!)];
             // Damage taken over fights that ran long asks for damage, not Block.
@@ -422,7 +424,7 @@ public static class CardJudge
                 table == null || Synergy.CanLink(table, item, PickReasons.NotALink),
                 table == null ? 1 : act,
                 unfed,
-                needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension,
+                needs.Count > 0 && needs.All(gap => SolveLists.Soft(gap, act, ascension, solves?.MultiHeld(deck) ?? 0,
                     SolveLists.AppliesWeakToAll(card.AllEnemies, card.HasVar("WeakPower")))),
                 pairEnough || plentyMulti || attackSurplus,
                 standsAlone ? -1 : fed,
@@ -469,7 +471,8 @@ public static class CardJudge
                     ? PickReasons.SlotPlentyWords(id, Synergy.OrbCards(table, item, held), deck.Count(c => c == id)) : null,
                 PickReasons.UproarWords(id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar)) ?? solves?.DrawWords(id, deck, relics),
                 PickReasons.FewSummons(id, summonCards),
-                PickReasons.EnergyWords(id, solves?.OnList("energy", id) ?? false, costly),
+                PickReasons.EnergyWords(id, solves?.OnList("energy", id) ?? false, costly) ??
+                    PickReasons.EarlyEnergyWords(id, act, deck.Contains(id)),
                 // A strong energy card is green for the first copy only, as other strong cards are (owner, 2026-12-02: "Yes,
                 // apply it"; winners hold two of most energy cards no more often than of other cards). A held one is yellow.
                 (solves?.IsStrong(id) ?? false) && !deck.Contains(id),
@@ -529,6 +532,13 @@ public static class CardJudge
             if (xSoft != null && deck.Count(c => c == id) < PickReasons.CopiesPlenty &&
                 (judged.Green || judged.State is PickState.Plain or PickState.Speculative))
                 return new CardReasons(card.Name, [], [], PickState.BarelyFed, xSoft) { Lean = true };
+            // Deep Stretch left unmarked with enough Stretch held says why (DRAFT line); a row marked for any other reason keeps its own.
+            if (stretchEnough && judged.State == PickState.Plain && judged.Detail == null)
+            {
+                List<string> givers = cards.Where(c => SolveLists.StretchGivers.Contains(c.Id)).Select(c => c.Name)
+                    .Concat(run.Relics.Where(r => SolveLists.StretchGivers.Contains(r.Id)).Select(r => r.Name)).Distinct().ToList();
+                if (PickReasons.StretchEnoughWords(givers) is { } stretchLine) return judged with { Detail = stretchLine };
+            }
             return judged;
         }).ToList();
     }
