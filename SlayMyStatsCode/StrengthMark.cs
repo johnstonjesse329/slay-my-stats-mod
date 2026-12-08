@@ -100,6 +100,8 @@ public static class StrengthMarkPatch
                 string description = strength == null ? "No fight data yet."
                     : Words(strength) + RecordWords(LiveRun.RecordsSoFar(strength.FightCount)) +
                       ChoiceWords(LiveRun.ChoicesSoFar());
+                // Its own first line when the stats snapshot can't be trusted (SnapshotHealth); nothing when it can.
+                if (SnapshotHealth.Warning(SnapshotHealth.Latest) is { } warning) description = $"{warning}\n{description}";
                 NHoverTipSet? tips =
                     NHoverTipSet.CreateAndShow(mark, ModTip.Create("Slay My Stats", description));
                 if (tips == null) return;
