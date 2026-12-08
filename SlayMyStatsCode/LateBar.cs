@@ -2,9 +2,10 @@ namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
 /// Draft: the deck is meant to be set up by the middle of Act 2, so a rising bar for a card suggestion late in the run. Stage 0 is the
-/// run before the middle of Act 2, stage 1 the second half of Act 2, stage 2 Act 3. At stage 1 a 2-bar card suggestion
-/// stays only when the rules mark that card green; at stage 2 only when it fills an open need. Anything else drops to 1 bar
-/// ("No clear pick here."), never to Skip. A 3-bar pick and a Skip suggestion are never touched
+/// run before the middle of Act 2, stage 1 the second half of Act 2, stage 2 Act 3. From stage 1 on only a sure card
+/// (3 bars) or a Skip is ever the suggestion: every 2-bar card, rules-led ones included, drops to 1 bar ("No clear pick
+/// here."), never to Skip, and the rules no longer take over from a Skip or a 1-bar call. The one exception is a card that
+/// fills an open all-enemy need (hard rule). A 3-bar pick and a Skip suggestion are never touched
 /// (<see cref="PickMarks.Compose"/>). Switched by "LateBar" in the advice file. No Godot or game code.
 /// </summary>
 public static class LateBar
