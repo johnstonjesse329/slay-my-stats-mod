@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "rev": 10,
+  "rev": 11,
   "LateBar": true,
   "AllEnemyNeedEnds": true,
   "AllEnemyUntilEncounter": "ENCOUNTER.DECIMILLIPEDE_ELITE",
