@@ -270,7 +270,7 @@ public static class Replay
     {
         List<Marked> all = screens.Select(s => s.Composed!).ToList();
         Console.WriteLine($"With the pick model: {all.Count} screens, {all.Count(m => m.Cards.Any(c => c.State == PickState.Data))} with a data green, " +
-                          $"{all.Count(m => m.Cards.Any(c => c.Green))} with any green shown, {all.Count(m => m.Skip)} with a skip suggested, " +
+                          $"{all.Count(m => m.Cards.Any(c => c.Green))} with any rules green, {all.Count(m => m.Skip)} with a skip suggested, " +
                           $"{all.Sum(m => m.Overridden)} where a data green replaced a yellow or red rule mark");
         Console.WriteLine($"Suggestions: {all.Count(m => m.Suggestion != null)} screens; bars 3: {all.Count(m => m.Suggestion?.Bars == 3)}, " +
                           $"2: {all.Count(m => m.Suggestion?.Bars == 2)}, 1: {all.Count(m => m.Suggestion?.Bars == 1)}; " +
@@ -294,11 +294,11 @@ public static class Replay
             Console.WriteLine($"  act {act.Key}: {Share(act.Count(s => s.Agree), act.Count())}");
 
         List<Screen> took = screens.Where(s => s.Took).ToList(), skipped = screens.Where(s => !s.Took).ToList();
-        Console.WriteLine($"Took a card: {took.Count}. A green card: {Share(took.Count(s => s.Agree), took.Count)}");
-        Console.WriteLine($"  took an unmarked card while another was green: {took.Count(s => !s.Agree && s.AnyGreen)}");
-        Console.WriteLine($"  took a card with nothing green on offer: {took.Count(s => !s.AnyGreen)}" +
+        Console.WriteLine($"Took a card: {took.Count}. A rules-green card: {Share(took.Count(s => s.Agree), took.Count)}");
+        Console.WriteLine($"  took an unmarked card while another was rules green: {took.Count(s => !s.Agree && s.AnyGreen)}");
+        Console.WriteLine($"  took a card with no rules green on offer: {took.Count(s => !s.AnyGreen)}" +
                           $" (skip was the suggestion on {took.Count(s => s.SkipGood)})");
-        Console.WriteLine($"Skipped: {skipped.Count}. Nothing green: {Share(skipped.Count(s => s.Agree), skipped.Count)}");
+        Console.WriteLine($"Skipped: {skipped.Count}. No rules green: {Share(skipped.Count(s => s.Agree), skipped.Count)}");
 
         void Top(string title, IEnumerable<(string Card, PickState State)> rows, Func<string, int> outOf)
         {

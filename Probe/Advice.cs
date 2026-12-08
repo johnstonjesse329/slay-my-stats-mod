@@ -105,6 +105,44 @@ public static class Advice
         have.Where(i => !i.Relic).Select(i => catalog.Facts(i)).ToList(), have.Where(i => i.Relic).ToList(), table,
         lists, actDamage, recent, encounterFought);
 
+    /// <summary>The outline-name decision (<see cref="PickMarks.OutlineName"/>, which the game's Shown only maps to colours):
+    /// every state, with and without a suggestion, pick-one or not, and the red cases (owner, 2026-12-08: "No bars, no
+    /// highlighting for sure" on a pick-one screen).</summary>
+    private static bool OutlineNameTest(Action<string, bool> check)
+    {
+        bool ok = true;
+        void C(string what, bool passed) { check(what, passed); ok &= passed; }
+        Suggestion Sug(int card, int bars) => new(card, bars, 0.5, [], 0.1, 0);
+        static bool Favoured(PickState st) => st is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data;
+        foreach (PickState st in Enum.GetValues<PickState>())
+        {
+            string? shop = PickMarks.OutlineName(false, false, st, null, 0, pickOne: false);
+            string? pick = PickMarks.OutlineName(false, false, st, null, 0, pickOne: true);
+            C($"outline {st}: shop or grid of 2+, no suggestion: {(Favoured(st) ? "white (yellow)" : "none")}", shop == (Favoured(st) ? "yellow" : null));
+            C($"outline {st}: pick-one, no suggestion: no outline and no logged mark", pick == null);
+            foreach (bool pickOne in new[] { false, true })
+                foreach (int bars in new[] { 1, 2, 3 })
+                {
+                    string? suggested = PickMarks.OutlineName(false, false, st, Sug(1, bars), 1, pickOne);
+                    string? other = PickMarks.OutlineName(false, false, st, Sug(1, bars), 0, pickOne);
+                    C($"outline {st}: suggestion {bars} bars, pickOne={pickOne}: the suggested card {(bars == 3 ? "is green" : "glows nothing")}, another card none",
+                        suggested == (bars == 3 ? "green" : null) && other == null);
+                }
+        }
+        foreach (bool pickOne in new[] { false, true })
+            foreach (PickState st in Enum.GetValues<PickState>())
+            {
+                C($"outline red {st}, pickOne={pickOne}: never suggested is red with or without a suggestion",
+                    PickMarks.OutlineName(true, false, st, null, 0, pickOne) == "red" && PickMarks.OutlineName(true, false, st, Sug(1, 3), 0, pickOne) == "red");
+                C($"outline red {st}, pickOne={pickOne}: late all-enemy is red", PickMarks.OutlineName(false, true, st, null, 0, pickOne) == "red");
+            }
+        C("outline red: still on a no-bar pick-one screen while RedOnNoBarRewards is on", !PickMarks.RedOnNoBarRewards || PickMarks.OutlineName(true, false, PickState.Plain, null, 0, true) == "red");
+        C("outline: dropping the pick-one flag would fail (a favoured card on a pick-one screen is yellow without it, none with it)",
+            PickMarks.OutlineName(false, false, PickState.Strong, null, 0, pickOne: false) == "yellow" &&
+            PickMarks.OutlineName(false, false, PickState.Strong, null, 0, pickOne: true) == null);
+        return ok;
+    }
+
     public static int SelfTest()
     {
         bool ok = true;
@@ -2175,14 +2213,8 @@ public static class Advice
         JobGateTest.Run(Check);
         ok &= CondJobsTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
+        ok &= OutlineNameTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
-        // A card reward screen with no suggestion draws no rules outline (owner, 2026-12-08: "No bars, no highlighting for
-        // sure"); a shop or grid keeps the white one. Shown reads this helper.
-        foreach (PickState st in new[] { PickState.Strong, PickState.PaysOff, PickState.Need })
-        {
-            Check($"reward, no suggestion: {st} gets no outline and no logged mark", PickMarks.RulesMark(st, reward: true) == null);
-            Check($"shop/grid, no suggestion: {st} keeps the white outline mark", PickMarks.RulesMark(st, reward: false) == "yellow");
-        }
 
         return ok ? 0 : 1;
     }

@@ -32,7 +32,7 @@ public static class CardGridAdvicePatch
             if (screen.Field("_cardResults").GetValue<List<CardCreationResult>>() is not { Count: > 0 } offered) return;
             if (CardAdvicePatch.Solves == null && LiveRun.Pack?.Synergy == null)
             {
-                CardAdvicePatch.NoteOpen("grid", () => offered.Select(o => o.Card).ToList(), false, noData: "no-data");
+                CardAdvicePatch.NoteOpen("grid", () => offered.Select(o => o.Card).ToList(), false, false, noData: "no-data");
                 return;
             }
             Control prompt = screen.Field("_bottomTextContainer").GetValue<Control>();
@@ -52,7 +52,9 @@ public static class CardGridAdvicePatch
                     if (grid.GetCardNode(card) is { } node) node.CardHighlight.AnimShow();
             }
             Redraw.AddOrUpdate(__instance, () => { if (shown != null) Paint(shown); });
-            CardAdvicePatch.Offer(__instance, "grid", () => prompt.Visible, () => cards, Paint);
+            // A grid that takes one card (Brain Leech's Share Knowledge) is a pick-one like a card reward; a bigger pick keeps its outlines.
+            bool pickOne = screen.Field("_prefs").Property("MaxSelect").GetValue<int>() == 1;
+            CardAdvicePatch.Offer(__instance, "grid", () => prompt.Visible, () => cards, Paint, pickOne: pickOne);
         }
         catch (Exception e)
         {
