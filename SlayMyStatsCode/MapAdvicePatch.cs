@@ -176,7 +176,8 @@ public static class MapAdvicePatch
 
     /// <summary>Notes that the player turned the hints on here (<see cref="HelpLog"/>): the nodes they can move to
     /// next, the first step of each route (the first point of the route that is one of those nodes, since a route
-    /// starts with the point the player stands on), and the elites tinted. A failure here never stops the hints
+    /// starts with the point the player stands on), the elites tinted, and for every reachable elite why it was or
+    /// wasn't (health, band, whether a path gets there with no rest site first). A failure here never stops the hints
     /// from showing.</summary>
     private static void NoteAsk(NMapScreen screen, HintResult result)
     {
@@ -190,9 +191,18 @@ public static class MapAdvicePatch
             (int, int)? First(IReadOnlyList<string> route) => route.FirstOrDefault(ids.Contains) is { } id ? At(id) : null;
             List<(int Row, int Col, string Tint)> warned = result.Elites.Where(e => e.Tint != HintTint.None)
                 .Select(e => (At(e.Id).Row, At(e.Id).Col, e.Tint == HintTint.Red ? "red" : "yellow")).ToList();
+            List<(int Row, int Col, bool RestFree, bool RestAny, string Tint)> checks = result.Elites.Select(e =>
+                (At(e.Id).Row, At(e.Id).Col, e.RestFree, e.RestBefore,
+                    e.Tint == HintTint.Red ? "red" : e.Tint == HintTint.Yellow ? "yellow" : "none")).ToList();
+            if (LocalContext.GetMe(state) is not { } me) return;
+            int hp = me.Creature.CurrentHp, maxHp = me.Creature.MaxHp;
+            string band = PathHints.Band(hp, maxHp, state.AscensionLevel) switch
+            {
+                HpBand.Low => "low", HpBand.Risky => "risky", _ => "fine",
+            };
             RunCheckpoint.EnsureLoaded();
             if (HelpLog.Map(state.TotalFloor, state.CurrentActIndex, ids.Select(At).ToList(), First(result.Route),
-                    First(result.ModerateRoute), warned, First(result.ShopRoute)))
+                    First(result.ModerateRoute), warned, First(result.ShopRoute), hp, maxHp, band, checks))
                 RunCheckpoint.Save();
         }
         catch (Exception e)
