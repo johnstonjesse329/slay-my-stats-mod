@@ -14,4 +14,14 @@ public static class ModTip
         AccessTools.PropertySetter(typeof(HoverTip), nameof(HoverTip.Title)).Invoke(tip, [title]);
         return (IHoverTip)tip;
     }
+
+    /// <summary>Puts <paramref name="gap"/> pixels between the columns of every table in a tip's text. RichTextLabel sizes
+    /// the table to the label's width and then adds one more gap, so the label gives that much back on the right.</summary>
+    public static void Spread(Godot.RichTextLabel text, int gap)
+    {
+        text.AddThemeConstantOverride("table_h_separation", gap);
+        Godot.StyleBox style = (Godot.StyleBox)text.GetThemeStylebox("normal").Duplicate();
+        style.ContentMarginRight = style.GetMargin(Godot.Side.Right) + gap;
+        text.AddThemeStyleboxOverride("normal", style);
+    }
 }
