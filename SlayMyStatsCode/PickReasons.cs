@@ -1532,8 +1532,10 @@ public static class PickReasons
         // 2026-12-02, Leading Strike: "Great damage at 1 energy for 11 damage", with Accuracy its one user).
         // So does the all-enemy need (owner, 2026-12-06, Wah Sweep unmarked with no all-enemy card held: "why not AOE? ... it's
         // synergy but it's also what the card does on its own for us too.").
+        // So does an open Block need (owner, 2026-12-07, Jest suggested over Cho Barbs with the deck short on Block and one Cho
+        // user held: "Why jest and not cho"): the card's own Block fills it, whatever uses its Melody.
         if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0) && !needs.Contains(SolveLists.Attack) &&
-            !needs.Contains(SolveLists.Multi))
+            !needs.Contains(SolveLists.Multi) && !needs.Any(SolveLists.BlockNeed))
             return new(name, [], [], PickState.BarelyUsed);
         // A card that needs every side (<see cref="AllSidesFeeders"/>) with one side missing is unfed whatever need it would fill,
         // though other sides' cards make a pairing.

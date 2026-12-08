@@ -304,10 +304,11 @@ public static class PicksTest
             ActReadingTip.RecentFights == 3 &&
             ActReadingTip.Block(Read("ahead", "behind", 5, 1, 1, "meeting", "ahead"), vbars) ==
                 Hd + ActRow("[behind]", "[ahead]") + LastRow("[ahead]", "[meeting]") + "[/table]");
-        Check("act tip: no last-3 reading omits that row; too few act fights show dashes in the act row, last row kept",
+        Check("act tip: no last-3 reading omits that row; no act fight shows dashes, bars from the first fight as the top bar in the act row, last row kept",
             ActReadingTip.Block(Read("ahead", "behind"), vbars) == Hd + ActRow("[behind]", "[ahead]") + "[/table]" &&
-            ActReadingTip.Block(Read("behind", "behind", 2, 1, 1, "ahead", "meeting"), vbars) ==
+            ActReadingTip.Block(Read("behind", "behind", 0, 1, 1, "ahead", "meeting"), vbars) ==
                 Hd + ActRow("–", "–") + LastRow("[meeting]", "[ahead]") + "[/table]" &&
+            ActReadingTip.Block(Read("behind", "ahead", 2), vbars) == Hd + ActRow("[ahead]", "[behind]") + "[/table]" &&
             ActReadingTip.Block(null, vbars) == Hd + ActRow("–", "–") + "[/table]");
         Check("act tip: act Turns behind alone nudges damage; act Dmg taken behind alone nudges Block; both behind names the worse (speed on a tie)",
             Act(1, true, Read("behind", "meeting"))[1] == "Fights are running long: damage first." &&

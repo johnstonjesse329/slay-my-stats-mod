@@ -11,6 +11,13 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (block-need-not-barely-used branch, 2026-12-07)
+
+Advice rev 11.
+
+- Display: the card tip's "This act" row shows bars from the act's first fight, as the top bar does (owner screenshots, 2026-12-07: top bar graded Act 2 on 2 fights while the card tip said too few fights). The nudge line still waits for 3 fights.
+- A card that fills an open Block need is no longer demoted to "only 1 card in your deck uses it" (BarelyUsed): its own Block is the reason, as for the early-damage and all-enemy needs. Owner: "Why jest and not cho" (Act 2, deck short on Block, Cho Barbs unmarked because only Wah Blast uses a Cho Melody, Jest suggested). Winning solo Fool runs, last 2 months, fight rewards: Cho Barbs taken 33 of 57 in Act 1, 20 of 58 in Act 2, 11 of 43 in Act 3; Jest 9 of 81, 11 of 60, 6 of 56; on the 27 screens offering both, Cho Barbs 10, Jest 2.
+
 ## Unreleased (tip-act-bars branch, 2026-12-07)
 
 Display only; advice rev stays 10 (the rule at the top of this file is about the suggestions, and no suggestion, mark or confidence changes; only the tip's wording and the nudge line below).
