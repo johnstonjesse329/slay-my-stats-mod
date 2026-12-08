@@ -1,0 +1,76 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace SlayMyStats.SlayMyStatsCode;
+
+/// <summary>
+/// Which advice a build gives: the built-in rules revision (<see cref="Rev"/>, from data/advice.json) and a fingerprint
+/// of the code and rules that can change a suggestion (<see cref="Build"/>). Both go in the help log and in the replay
+/// output, so two calls or two replays can be told apart. <see cref="Build"/> is a checked-in constant; the Probe
+/// "adviceid" test recomputes it from <see cref="Files"/> and fails when the code changed without a new constant, or
+/// the constant changed without a new rev (see TUNING.md, "Advice rev"). No Godot or game code.
+/// </summary>
+public static class AdviceIdentity
+{
+    /// <summary>Advice rev -> fingerprint, oldest first. A new rev needs a new fingerprint and the other way round.
+    /// Add the new pair at the end; never edit an old one.</summary>
+    public static readonly IReadOnlyList<(int Rev, string Build)> History =
+    [
+        (18, "3d17a75479de"),
+    ];
+
+    /// <summary>The fingerprint of the advice code and rules in this build (the newest history entry).</summary>
+    public static string Build => History[^1].Build;
+
+    /// <summary>The revision of the built-in advice file.</summary>
+    public static int Rev => Advice.Builtin.Rev;
+
+    /// <summary>Every file whose contents can change a suggestion, relative to the repository root: the judging, marking,
+    /// model, rules, shop, skip, map and tip code, the shared helpers they read, the screen patches that call them
+    /// and the built-in advice file. Logging and upload code is not here.</summary>
+    public static readonly IReadOnlyList<string> Files =
+    [
+        "data/advice.json",
+        "SlayMyStatsCode/ActReadingTip.cs",
+        "SlayMyStatsCode/Advice.cs",
+        "SlayMyStatsCode/CardAdvicePatch.cs",
+        "SlayMyStatsCode/CardGridAdvicePatch.cs",
+        "SlayMyStatsCode/CardJudge.cs",
+        "SlayMyStatsCode/EventRates.cs",
+        "SlayMyStatsCode/JobConditions.cs",
+        "SlayMyStatsCode/JobGate.cs",
+        "SlayMyStatsCode/LateBar.cs",
+        "SlayMyStatsCode/MapAdvicePatch.cs",
+        "SlayMyStatsCode/PackData.cs",
+        "SlayMyStatsCode/PathHints.cs",
+        "SlayMyStatsCode/PickMarks.cs",
+        "SlayMyStatsCode/PickModel.cs",
+        "SlayMyStatsCode/PickReasons.cs",
+        "SlayMyStatsCode/PickStore.cs",
+        "SlayMyStatsCode/Rates.cs",
+        "SlayMyStatsCode/Ruler.cs",
+        "SlayMyStatsCode/ShopAdvicePatch.cs",
+        "SlayMyStatsCode/ShopBudget.cs",
+        "SlayMyStatsCode/ShopRules.cs",
+        "SlayMyStatsCode/Strength.cs",
+        "SlayMyStatsCode/StrengthMark.cs",
+        "SlayMyStatsCode/SuggestionWords.cs",
+        "SlayMyStatsCode/Synergy.cs",
+    ];
+
+    /// <summary>The fingerprint of <see cref="Files"/> under <paramref name="root"/>: 12 hex characters of SHA-256 over each
+    /// file's name and text (line endings made the same). A missing file is reported in <paramref name="missing"/>.</summary>
+    public static string Compute(string root, out List<string> missing)
+    {
+        missing = [];
+        using IncrementalHash h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (string f in Files)
+        {
+            string path = Path.Combine(root, f);
+            if (!File.Exists(path)) { missing.Add(f); continue; }
+            string text = File.ReadAllText(path).Replace("\r\n", "\n");
+            h.AppendData(Encoding.UTF8.GetBytes(f + "\n" + text + "\n"));
+        }
+        return Convert.ToHexString(h.GetHashAndReset()).ToLowerInvariant()[..12];
+    }
+}
