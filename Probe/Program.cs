@@ -26,6 +26,9 @@ namespace SlayMyStats.Probe;
 ///   SlayMyStatsProbe help
 ///       Self-test of the help log (HelpLog), what the question mark asks are recorded as. Needs no game or Steam.
 ///
+///   SlayMyStatsProbe adviceid
+///       Guard: fails when advice code or rules changed without a new advice rev and fingerprint (AdviceIdentity).
+///
 ///   SlayMyStatsProbe uploadresult
 ///       Self-test of the log line made from the site's result file for an upload (UploadResult). Needs no network.
 ///
@@ -95,6 +98,7 @@ public static class Program
         if (args is ["shop"]) return ShopTest.SelfTest() | ShopScreenTest.SelfTest(false);
         if (args is ["shop", "dump"]) return ShopScreenTest.SelfTest(true);
         if (args is ["help"]) return HelpTest.SelfTest();
+        if (args is ["adviceid"]) return AdviceIdentityTest.SelfTest();
         if (args is ["uploadresult"]) return UploadResultTest.Result();
         if (args is ["sitesafe"]) return UploadResultTest.SiteSafe_();
         if (args is ["replay", var rSolves, var rSynergy, var rCards, var rPack, var rOut, .. var rFolders])

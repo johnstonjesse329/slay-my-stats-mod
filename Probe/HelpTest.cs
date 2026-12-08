@@ -32,6 +32,7 @@ public static class HelpTest
         // Every entry says which advice file the suggestions came from.
         Rules.Use(null);
         string rules = Rules.Rules;
+        Check("build: every entry carries the advice fingerprint, as a short safe string", AdviceIdentity.Build.Length == 12 && AdviceIdentity.Build.All(Uri.IsHexDigit));
         Check("rules: the built-in file reads built-in.<rev>", rules == $"built-in.{Rules.Builtin.Rev}" && rules.StartsWith("built-in."));
 
         Dictionary<string, int> deck = new() { ["CARD.A"] = 1 };
@@ -45,7 +46,7 @@ public static class HelpTest
         JsonArray? sent = HelpLog.Take();
         string first = Json(sent);
         Check("card: option shape and skip flag",
-            first == """[{"kind":"card","floor":12,"options":["CARD.A",{"id":"CARD.B","upgrade":1,"mark":"green"},{"id":"CARD.C","mark":"yellow"}],"rules":"RULES","party":1,"asked":true,"skip":true}]""".Replace("RULES", rules));
+            first == """[{"kind":"card","floor":12,"options":["CARD.A",{"id":"CARD.B","upgrade":1,"mark":"green"},{"id":"CARD.C","mark":"yellow"}],"rules":"RULES","build":"BUILD","party":1,"asked":true,"skip":true}]""".Replace("RULES", rules).Replace("BUILD", AdviceIdentity.Build));
         Check("card: _had is kept in the checkpoint form and stripped from the upload",
             Json(HelpLog.Snapshot()).Contains("_had") && !first.Contains("_had"));
 
@@ -94,7 +95,7 @@ public static class HelpTest
         deck["CARD.A"] = 2;
         Check("shop: asking again after a purchase is a new entry", HelpLog.Card("shop", 20, [O("CARD.B")], false, Deck(deck)));
         Check("shop: a card bought is taken, skip is never sent",
-            Json(HelpLog.Take()?[0]) == """{"kind":"shop","floor":20,"options":["CARD.A","CARD.B"],"rules":"RULES","party":1,"asked":true,"taken":["CARD.A"]}""".Replace("RULES", rules));
+            Json(HelpLog.Take()?[0]) == """{"kind":"shop","floor":20,"options":["CARD.A","CARD.B"],"rules":"RULES","build":"BUILD","party":1,"asked":true,"taken":["CARD.A"]}""".Replace("RULES", rules).Replace("BUILD", AdviceIdentity.Build));
         HelpLog.Resolve(Deck(deck));
         Check("shop: nothing bought is [], not SKIP", Json(HelpLog.Take()?[1]).Contains("\"taken\":[]"));
 
@@ -130,7 +131,7 @@ public static class HelpTest
         Check("map: first ask is added",
             HelpLog.Map(12, 0, [(5, 2), (5, 4)], (5, 4), (5, 2), [(7, 3, "red")]));
         Check("map: shape",
-            Json(HelpLog.Take()) == """[{"kind":"map","floor":12,"act":0,"options":[[5,2],[5,4]],"rules":"RULES","elites":[5,4],"safe":[5,2],"warned":[[7,3,"red"]]}]""".Replace("RULES", rules));
+            Json(HelpLog.Take()) == """[{"kind":"map","floor":12,"act":0,"options":[[5,2],[5,4]],"rules":"RULES","build":"BUILD","elites":[5,4],"safe":[5,2],"warned":[[7,3,"red"]]}]""".Replace("RULES", rules).Replace("BUILD", AdviceIdentity.Build));
         Check("map: a second ask on the same floor and act adds nothing",
             !HelpLog.Map(12, 0, [(5, 2)], null, null, []));
         Check("map: the same floor in another act is new", HelpLog.Map(12, 1, [(1, 1)], null, null, []));
