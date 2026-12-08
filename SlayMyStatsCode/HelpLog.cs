@@ -51,7 +51,7 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 ///
 /// One entry per kind, floor and exact list of offered cards (asking again on the same cards adds nothing, a
 /// reroll or a shop purchase changes the list and so adds one); one map entry per floor and act. At most
-/// <see cref="MaxEntries"/> in a run. Every entry carries "build" (<see cref="AdviceIdentity.Build"/>, a fingerprint of the advice code) beside "rules": the advice file the suggestions were read from
+/// <see cref="MaxEntries"/> in a run. Every entry carries "build" (<see cref="AdviceIdentity.Build"/>, a fingerprint of the advice code) and "commit" (<see cref="BuildCommit.Value"/>, the git commit the mod was built from, for looking up the code; never used to match) beside "rules": the advice file the suggestions were read from
 /// (<see cref="Advice.Rules"/>: <c>advice.&lt;hash&gt;.json</c> for a downloaded one, <c>built-in.&lt;rev&gt;</c>); it
 /// is no part of what makes an entry the same as another. A long run logs about 25 reward screens, a few shops (one entry
 /// each on opening, one more for each purchase a click is made after), grids and about 50 maps, so <see cref="MaxEntries"/>
@@ -140,7 +140,7 @@ public static class HelpLog
             }
             had[o.Id] = deckCount(o.Id);
         }
-        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["party"] = party, ["asked"] = asked };
+        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value, ["party"] = party, ["asked"] = asked };
         if (error != null) entry["error"] = Clean(error);
         if (skip && kind == "card") entry["skip"] = true;
         if (call != null && kind == "card")

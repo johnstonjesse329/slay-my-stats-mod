@@ -94,7 +94,7 @@ public static class Replay
         if (model != null) ReportComposed(screens);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outFile))!);
         string extra = model == null ? "" : "\tcomposed offer (* taken)\tcomposed green\tcomposed skip\toverridden\tsuggested\tbars\tconfidence\tstage\trule";
-        File.WriteAllLines(outFile, new[] { "run\trating\tcharacter\tascension\tact\tfloor\tagree\tskip suggested\toffer (* taken)\twhy" + extra + "\tadvice_rev\tadvice_build" }
+        File.WriteAllLines(outFile, new[] { "run\trating\tcharacter\tascension\tact\tfloor\tagree\tskip suggested\toffer (* taken)\twhy" + extra + "\tadvice_rev\tadvice_build\tprobe_commit" }
             .Concat(screens.Select(s => string.Join('\t', s.Run, ratings[s.Run], s.Character, s.Ascension, s.Act, s.Floor,
                 s.Agree ? "yes" : "NO", s.SkipGood ? "yes" : "",
                 string.Join(", ", s.Offered.Select((c, i) => $"{(s.Picked[i] ? "*" : "")}{c}={s.States[i]}")), string.Join(" ## ", s.Why)) +
@@ -105,7 +105,7 @@ public static class Replay
                     c.Suggestion?.Bars.ToString() ?? "",
                     c.Suggestion?.Confidence.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) ?? "",
                     s.Stage, c.Suggestion?.Rule ?? "")) +
-                $"\t{AdviceIdentity.Rev}\t{AdviceIdentity.Build}")));
+                $"\t{AdviceIdentity.Rev}\t{AdviceIdentity.Build}\t{BuildCommit.Value}")));
         File.WriteAllLines(outFile + ".state.jsonl", screens.Select(s =>
         {
             s.State["rating"] = ratings[s.Run];

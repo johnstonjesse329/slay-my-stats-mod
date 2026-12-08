@@ -1,0 +1,39 @@
+<Project>
+    <!-- Records the git commit the binary is built from (BuildCommit.Value), for traceability only: logs and
+         replay rows carry it so the code can be looked up. It is never used to match anything; AdviceIdentity.Build
+         is the matching key. Runs on every build, so it follows HEAD even when no source file changed.
+         -p:RequireCleanCommit=true stops the build unless the tree is committed and clean (use it for builds that
+         are installed or uploaded). -->
+    <Target Name="WriteBuildCommit" BeforeTargets="BeforeBuild;CoreCompile">
+        <Exec Command="git rev-parse --short=12 HEAD" WorkingDirectory="$(MSBuildThisFileDirectory)" ConsoleToMSBuild="true"
+              ContinueOnError="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+            <Output TaskParameter="ConsoleOutput" PropertyName="GitHeadOutput"/>
+            <Output TaskParameter="ExitCode" PropertyName="GitHeadExit"/>
+        </Exec>
+        <Exec Command="git status --porcelain --untracked-files=no" WorkingDirectory="$(MSBuildThisFileDirectory)" ConsoleToMSBuild="true"
+              ContinueOnError="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+            <Output TaskParameter="ConsoleOutput" PropertyName="GitStatusOutput"/>
+            <Output TaskParameter="ExitCode" PropertyName="GitStatusExit"/>
+        </Exec>
+        <PropertyGroup>
+            <GitHeadOutput>$(GitHeadOutput.Trim())</GitHeadOutput>
+            <GitStatusOutput>$(GitStatusOutput.Trim())</GitStatusOutput>
+            <BuildCommitValue>unknown</BuildCommitValue>
+            <BuildCommitValue Condition="'$(GitHeadExit)' == '0' and '$(GitStatusExit)' == '0' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(GitHeadOutput)', '^[0-9a-f]{12}$'))">$(GitHeadOutput)</BuildCommitValue>
+            <BuildCommitValue Condition="'$(BuildCommitValue)' != 'unknown' and '$(GitStatusOutput)' != ''">$(BuildCommitValue)-dirty</BuildCommitValue>
+            <BuildCommitFile>$(IntermediateOutputPath)BuildCommit.g.cs</BuildCommitFile>
+        </PropertyGroup>
+        <ItemGroup>
+            <BuildCommitLine Include="namespace SlayMyStats.SlayMyStatsCode%3B"/>
+            <BuildCommitLine Include="internal static class BuildCommit { public const string Value = &quot;$(BuildCommitValue)&quot;%3B }"/>
+        </ItemGroup>
+        <WriteLinesToFile File="$(BuildCommitFile)" Lines="@(BuildCommitLine)" Overwrite="true" WriteOnlyWhenDifferent="true"/>
+        <ItemGroup>
+            <Compile Include="$(BuildCommitFile)"/>
+            <FileWrites Include="$(BuildCommitFile)"/>
+        </ItemGroup>
+        <Error Condition="'$(RequireCleanCommit)' == 'true' and ('$(BuildCommitValue)' == 'unknown' or $(BuildCommitValue.EndsWith('-dirty')))"
+               Text="Build from a committed, clean tree: the build commit is $(BuildCommitValue)."/>
+        <Message Importance="high" Text="Build commit: $(BuildCommitValue)" Condition="'$(RequireCleanCommit)' != 'true' or ('$(BuildCommitValue)' != 'unknown' and !$(BuildCommitValue.EndsWith('-dirty')))"/>
+    </Target>
+</Project>
