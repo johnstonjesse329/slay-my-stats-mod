@@ -100,6 +100,8 @@ public static class StrengthMarkPatch
                 string description = strength == null ? "No fight data yet."
                     : Words(strength) + RecordWords(LiveRun.RecordsSoFar(strength.FightCount)) +
                       ChoiceWords(LiveRun.ChoicesSoFar());
+                // Its own first line when the stats snapshot can't be trusted (SnapshotHealth); nothing when it can.
+                if (SnapshotHealth.Warning(SnapshotHealth.Latest) is { } warning) description = $"{warning}\n{description}";
                 NHoverTipSet? tips =
                     NHoverTipSet.CreateAndShow(mark, ModTip.Create("Slay My Stats", description));
                 if (tips == null) return;
@@ -214,11 +216,7 @@ public static class StrengthMarkPatch
     {
         Control tip = tips.GetNode("textHoverTipContainer").GetChild<Control>(0);
         RichTextLabel text = tip.GetNode<RichTextLabel>("%Description");
-        text.AddThemeConstantOverride("table_h_separation", TableColumnGap);
-        // RichTextLabel adds one more column gap after sizing the table to the available width.
-        StyleBox style = (StyleBox)text.GetThemeStylebox("normal").Duplicate();
-        style.ContentMarginRight = style.GetMargin(Side.Right) + TableColumnGap;
-        text.AddThemeStyleboxOverride("normal", style);
+        ModTip.Spread(text, TableColumnGap);
         text.AutowrapMode = TextServer.AutowrapMode.Word;
         Rect2 viewport = mark.GetViewportRect();
         float boxPadding = Math.Max(0, tip.GetCombinedMinimumSize().X - text.GetCombinedMinimumSize().X);
@@ -250,7 +248,10 @@ public static class StrengthMarkPatch
         cells.AddRange(TotalRow("Act total", act));
 
         IEnumerable<string> acts = strength.Earlier.Append(act).Select(a => ActLine(a.Act, a.Verdict));
-        return $"{string.Join("\n", acts)}\n{ComparisonLegend}\n[table=3]{string.Concat(cells)}[/table]";
+        // This act and the last fights as bars, the same block as the card tip's "?" (ActReadingTip.Block).
+        // LiveRun.ActNow reads the act the player is in, so a new act with no fight yet shows dashes, not the last act's bars.
+        string block = ActReadingTip.Block(LiveRun.ActNow().Read, VerdictTipBars);
+        return $"{string.Join("\n", acts)}\n{ComparisonLegend}\n{block}\n[table=3]{string.Concat(cells)}[/table]";
     }
 
     /// <summary>The tip of a won run: the run and each act, then their damage and turns.</summary>
@@ -319,12 +320,10 @@ public static class StrengthMarkPatch
         return $"{player}\u00a0/\u00a0{Whole(reference)}{difference}";
     }
 
-    private static List<string> Header(string name) =>
-        Row(name, "Dmg\u00a0taken", "Turns");
+    // Shared with the card tip's block, so the two tables line up.
+    private static List<string> Header(string name) => ActReadingTip.Header(name);
 
-    /// <summary>Give the name column most of the extra width and keep the numbers right-aligned.</summary>
-    private static List<string> Row(string name, params string[] numbers) =>
-        [$"[cell=4]{name}[/cell]", .. numbers.Select(n => $"[cell][right]{n}[/right][/cell]")];
+    private static List<string> Row(string name, params string[] numbers) => ActReadingTip.Row(name, numbers);
 
     private static string Blue(string value) => $"[blue]{value}[/blue]";
 
@@ -352,6 +351,22 @@ public static class StrengthMarkPatch
         catch (Exception e)
         {
             MainFile.Logger.Error($"Advice: couldn't draw the tip's confidence bars: {e}");
+            return null;
+        }
+    }
+
+    /// <summary>The act reading's bars in the card tip: three rising bars, 3 lit green for ahead, 2 yellow for level, 1 red
+    /// for behind, as the top-bar mark draws them; null for any other verdict or if the image can't be made.</summary>
+    internal static string? VerdictTipBars(string verdict)
+    {
+        if (verdict is not (Ruler.Ahead or Ruler.Meeting or Ruler.Behind)) return null;
+        try
+        {
+            return $"[img]{TipBarPath(3, verdict == Ruler.Ahead ? 3 : verdict == Ruler.Meeting ? 2 : 1, verdict == Ruler.Ahead ? Win : verdict == Ruler.Behind ? Loss : Mid, false)}[/img]";
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Advice: couldn't draw the act reading's bars: {e}");
             return null;
         }
     }

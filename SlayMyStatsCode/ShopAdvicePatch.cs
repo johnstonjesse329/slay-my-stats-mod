@@ -14,9 +14,9 @@ namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
 /// Card suggestions in the shop, offered to the top bar's button (see <see cref="AdviceButton"/>) while the shop's
-/// inventory is open. Its lines and outlines are for the cards still for sale when the button is clicked that the
-/// player has the gold for (the game's own <see cref="MerchantEntry.EnoughGold"/>): a card that can't be bought gets
-/// no outline and no line (owner, 2026-12-05). When the
+/// inventory is open. Its marks are for the cards still for sale when the button is clicked, and the marked buys, cards and the
+/// removal line, are affordable together at the entries' real costs (<see cref="ShopBudget"/>): a card that can't be bought with
+/// the rest gets no mark and no line (owner, 2026-12-05, 2026-12-07). When the
 /// card removal service is still there it adds a line naming the card to remove (<see cref="ShopRules"/>) and tints
 /// the removal's cost green or yellow; the game resets that label's colour, so it is held every frame while shown.
 /// </summary>
@@ -29,15 +29,25 @@ public static class ShopAdvicePatch
         try
         {
             if (CardAdvicePatch.Solves == null && LiveRun.Pack?.Synergy == null) return;
-            List<CardModel> OnSale() => inventory.CharacterCardEntries.Concat(inventory.ColorlessCardEntries)
-                .Where(e => e.CreationResult != null && e.EnoughGold).Select(e => e.CreationResult!.Card).ToList();
+            // Every card still in stock, each with its own entry for the cost (a sale is already taken off, MerchantCardEntry.cs:121-124).
+            List<MerchantCardEntry> Stock() => inventory.CharacterCardEntries.Concat(inventory.ColorlessCardEntries)
+                .Where(e => e.CreationResult != null).ToList();
+            List<CardModel> OnSale() => Stock().Select(e => e.CreationResult!.Card).ToList();
             if (!inventory.CharacterCardEntries.Concat(inventory.ColorlessCardEntries).Any() &&
                 inventory.CardRemovalEntry == null) return;
             RemovalMark mark = new(__instance, inventory);
+            List<CardReasons> Budget(RunFacts run, IReadOnlyList<CardFacts> facts, List<CardReasons> rules)
+            {
+                List<MerchantCardEntry> stock = Stock();
+                ShopBudgetResult budget = ShopBudget.Apply(run, facts, rules, stock.Select(e => new ShopRow(e.Cost, e.IsOnSale)).ToList(),
+                    LocalContext.GetMe(RunManager.Instance.DebugOnlyGetState()!)!.Gold, mark.Line()?.Cost);
+                mark.Allowed = budget.Removal;
+                return [.. budget.Cards];
+            }
             CardAdvicePatch.Offer(__instance, "shop", () => __instance.IsOpen, OnSale,
                 CardAdvicePatch.Painter(() => __instance.GetAllSlots().OfType<NMerchantCard>()
                     .Select(slot => Traverse.Create(slot).Field("_cardNode").GetValue<NCard?>()).OfType<NCard>()),
-                mark.Words, mark.Paint);
+                mark.Words, mark.Paint, Budget);
         }
         catch (Exception e)
         {
@@ -58,10 +68,12 @@ public static class ShopAdvicePatch
 
         private static Color Colour(ShopTint tint) => tint == ShopTint.Green ? StsColors.green : NCardHighlight.gold;
 
-        /// <summary>The line to add to the tip; null when there is no removal to speak of.</summary>
-        public string? Words()
+        /// <summary>False when the shop's gold limit left no room for the removal next to the cards marked (<see cref="ShopBudget"/>).</summary>
+        public bool Allowed { get; set; } = true;
+
+        /// <summary>The removal advice and its cost, before the gold limit; null when there is no removal to speak of.</summary>
+        public (string Text, ShopTint Tint, int Cost)? Line()
         {
-            _tint = ShopTint.None;
             try
             {
                 if (inventory.CardRemovalEntry is not { IsStocked: true, Used: false } entry ||
@@ -70,7 +82,24 @@ public static class ShopAdvicePatch
                 ShopFacts facts = new(me.Deck.Cards.Select(Card).ToList(),
                     me.Relics.Select(r => r.Id.ToString()).ToList(), entry.Cost, me.Gold,
                     me.ExtraFields.CardShopRemovalsUsed, CardAdvicePatch.BlockCovered());
-                if (ShopRules.Advise(facts) is not { } line) return null;
+                return ShopRules.Advise(facts) is { } line ? (line.Text, line.Tint, entry.Cost) : null;
+            }
+            catch (Exception e)
+            {
+                MainFile.Logger.Error($"Advice: couldn't work out the card removal suggestion: {e}");
+                return null;
+            }
+        }
+
+        /// <summary>The line to add to the tip; null when there is no removal to speak of or no gold left for it.</summary>
+        public string? Words()
+        {
+            _tint = ShopTint.None;
+            try
+            {
+                bool allowed = Allowed;
+                Allowed = true;
+                if (!allowed || Line() is not { } line) return null;
                 _tint = line.Tint;
                 return line.Text;
             }

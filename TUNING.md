@@ -11,6 +11,110 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (conditional-job-cards branch, copies and owner-rule pairs, 2026-12-07)
+
+Advice rev 17. No new wording: every line shown already existed.
+
+- Too many copies bars the card from leading. The rules' "too many copies" verdict (held copies of the card at `CopiesPlenty` = 2, any card type, any upgrade level) is now a flag on the row (`CardReasons.ManyCopies`), and `CardJudge.Barred` bars a card that has it, except stacking scalers (`StackingScalers`) and a second copy of a `SecondCopyOk` card the rules left a mark for. Before, the row said "you already have 2" but the pick model could still lead with the card (owner, run 1796701325: 4 Pagestorm suggested, "seemed excessive").
+- Per-card copy limits: `MaxCopies` in `data/advice.json` (read as the lower of its number and `CopiesPlenty`). Pagestorm 2, measured: winning runs of the past 2 months that held it ended with 1 copy in 15 runs and 2 in 2, never more (owner, 2026-12-07). A card at its limit gets the same verdict and line with the held count, whatever else marked it, and is barred.
+- Owner-rule pairs lead. A green row that carries a relic pairing the owner ruled (`RelicFit`: Ice Cream with Borrowed Time, Ice Cream with energy cards; `ChemicalXFit`: Chemical X with X-cost cards) is flagged (`CardReasons.RelicPair`, the relic id). When the model's own suggestion is Skip, or a card below 3 bars with no such pairing, the paired card that is not barred and that the model rates highest becomes the suggestion at 2 bars, rules-led (tip as for any rules-led card: the card first with its reason, no share of winning runs). A model sure pick (3 bars) stands; the all-enemy hard rule keeps its place; the rising bar and the deck-size Skip do not stop it. Before, Borrowed Time with Ice Cream (floor 42) showed Skip above a green row.
+- After barring, the next choice takes the bars of its own score (0.60 is 2 bars, 0.23 is 1), never the barred pick's; every card barred is Skip at 1 bar.
+- Help log, each reward `call`: `path` ("model", "owner-rule", "barred-fallback"), `model_pick` and `model_bars` (the model's own call with no rules, no barring), `barred` (`[[index, reason]]`; reasons copies, unfed, too-late, barely-fed, unplayable, never, owned-power, no-costly, unmet-job) and, for the two other paths, `trigger` ("relic-pair.<relic id>" or "barred.<reason>"). The Probe help test fails when a call lacks a key.
+- Probe `advice` replays the three Pagestorm screens of the run with 1, 2 and 3 held copies, the floor 42 screen with and without Ice Cream, and Chemical X, with the model's recorded calls (`Probe/CondJobsTest.cs`, excerpt of cards in `Probe/condjobs_fixture.json`).
+
+## Unreleased (conditional-job-cards branch, enabler bar, 2026-12-07)
+
+Advice rev 16. No new wording.
+
+- `ConditionMinSources` goes from 2 to 1, measured: over 289 recent solo rated winning runs (2026-10-07 on), winners took the gated cards 6 in 100 with no enabler, 24 in 100 with one and 23 in 100 with two. A bar of 2 refused credit on 25 in 100 of winners' picks, a bar of 1 on 3 in 100 (`output/advice-review/enabler-threshold-study.md` in the site repo). Exhaust (`ExhaustSources` 3 / `ExhaustOthers` 2), sadness (3) and forge (1) keep their own numbers.
+- The Fool's starter Foolish Shot makes shots and impale in the synergy table, so Archery and Honing are fed from the first fight (before: Archery and Honing were a pairing, now they fill the need). No row was reclassified: Cho Ready, Archery, Brace, Honing (Aim only boosts Arrow attacks), Ki Hop, Wrest (need an impaled enemy) and Song Path (Cho cards) read as gated in the game code.
+
+## Unreleased (conditional-job-cards branch, enough-line fixes, 2026-12-07)
+
+Advice rev 15. No shipped wording changes; one draft line added, off.
+
+- A deck is "built around" a resource (`PlanPayoffs` = 2 payoffs) counting copies: 2 Pagestorm are 2 payoffs for Ethereal. Before, copies counted once, so an Ethereal card was called "enough" while the same screen marked Pagestorm green for Ethereal cards (owner: "WTF even?").
+- Per-card payoffs (`PerCardPayoffs` in `data/advice.json`, each with its game file: Pagestorm, Spirit of Ash, Feel No Pain, Dark Embrace, Rage, Smokestack, Trash to Treasure): with one held, a card giving their tag is never "enough" (owner on Defy with Pagestorm and 2 Defy: "2 cards do what?"). The card then goes through the ordinary judging.
+- DRAFT, off: `EnoughSourcesNamedLine` ("{0} {1} cards already feed {2}", words in `EnoughTagWords`), switched on by `UseEnoughNamedLine`. `EnoughSourcesLine` is unchanged. The Probe prints what the named line would say.
+- An engine Power whose only trigger is one every starter deck has (`UniversalTriggers`: Block, Attacks, Strike cards) no longer says "N of your cards trigger it" (owner on Beacon of Hope: "of course I have block"). Silence only, no new wording.
+- Cards whose whole effect lands on other players (`OthersOnly`: Beacon of Hope, Believe in You, Blaze, Concoct, Coordinate, Enrapture, Fade, Ignition) get no mark and no line at party size 1; the card advice now reads the party size.
+
+## Unreleased (conditional-job-cards branch, 2026-12-07)
+
+Advice rev 14. No new wording: the only line a gated card can show is the existing "not enough exhaust in your deck to turn it on".
+
+- A card on a `solves` list is no longer credited with the job unconditionally. Every (card, list) pair now has a row in `solves.conditions` (`data/advice.json`), read from the game code: always, self (the card meets its own condition), requires (the deck must supply a key), unsupported (a combat-state or enemy condition nothing counts, not gated). Forgotten Ritual in a deck with no exhaust no longer gets the energy job, so it has no bars (Reported: Ironclad act 2, marked 2 bars with "5 of your cards cost 2 or more").
+- An unmet job is taken off every route to a mark (needs, strong, costly, the hard rules, the shop rules, the model-guess path, Synergy pairings). A card with no other reason has no bars and cannot be the suggestion; the exhaust payoffs show the existing few-exhaust line, every other unmet key shows no line.
+- Sources are counted over other usable deck cards (the card itself never counts, Basic cards only when the synergy table says they do it, a card with its own unmet requirement counts for nothing). Exhaust reuses `ExhaustSources` / `ExhaustOthers`; every other key needs `ConditionMinSources` = 2 cards (draft heuristic for the owner, not measured), or the row's own `min`.
+- Shops: an affordable offered enabler that is marked on its own can turn a gated card on through the existing pair pass. A card reward (pick one) never lets an offered card enable another.
+- Guard: the Probe `advice` self-test fails when a (card, list) pair has no row, a row names a key with no counter, or a card in the conditions is not on that list any more.
+
+## Unreleased (shop-advice-gaps branch, 2026-12-07)
+
+Advice rev 13. No new wording: every line shown is an existing one.
+
+- New job "cuts enemy damage" (`solves.weaken` in `data/advice.json`, 28 cards, read from the game code: Weak applied to enemies, or enemy Strength loss). It can fill an open Block need (the existing "short on Block cards" line) but never counts as a Block card, so it does not close that need for the next card. Trigger: Enfeebling Touch not marked in a shop with a Block-short deck (owner's screen).
+- Shop screens read each card's real cost (`MerchantEntry.Cost`, sale already taken off) and the player's gold: the marked buys, cards and the removal line, are the affordable combination with the highest benefit (need 3, strong 2, pairing 1, removal 2; ties to the lower cost). A sale alone never marks a card. A card the player cannot pay for gets no mark and no line.
+- Two offered cards that link are a pair: when one is marked on its own merits and both fit the gold, the other gets the existing "synergizes with" mark. Card rewards (pick one) are unchanged.
+- A card that costs more energy than the player has each turn (relics included) gets no mark and can never be the suggestion, unless the deck already holds energy that pays the difference in one turn (Borrowed Time's extra cost counted); X-cost, 0-cost and cards whose cost falls in combat (`sets.CostFalls`) are exempt. Owner on Bury (cost 4, 3 energy), marked "strong pick for early damage": "Impossible to play without energy". In a shop an offered energy card marked on its own merits makes it playable.
+- The help log entry of each suggestion screen now records the party size (`party`). No score changes with it.
+## Unreleased (map-elite-warnings branch, 2026-12-07)
+
+Advice rev 13.
+
+- Map elite outlines: an elite is outlined only when some path from where the player stands reaches it with no rest site before it, in the colour of the current health band (Low red, Risky yellow, Fine none); no easing for a rest site. An elite with a rest site first on every path is not outlined; an elite behind another elite with no rest between stays outlined; a mix of paths keeps the band colour. Before, an elite with a rest site first on any path was eased one step, so a map at act 2 start showed 8 elites outlined (1 red, 7 yellow), including ones 12 floors away. On that map the outlines are now 6 elites at Low (red) and 6 at Risky (yellow), 0 at Fine. Routes, the dangerous-step rule, shop routes and the tip's words are unchanged (the "elites ahead have a rest site before them" count still counts a rest on any path).
+- Help log: a map entry also records hp, maxHp, band and eliteChecks (per reachable elite: row, col, restFree, restAny, tint), so a warning can be checked against why it was or wasn't drawn.
+- Help log fix: "taken" on a map entry is filled only by a move to one of its options. The act's opening point (visited by the game before the first real move) had been recorded as taken when the map was asked about at the start of an act.
+
+## Unreleased (fed-multihit-strength branch, 2026-12-07)
+
+Advice rev 12.
+
+- The multi-hit Attack with a permanent Strength source exception (keeps a pairing green past act 1) now counts Strength relics (Toasty Mittens), and counts an Attack with the game's CalculatedHits var as multi-hit when the deck feeds it well (FeedersNeeded). Owner on Rhythm Strike in act 3 with 7 Melody cards and Toasty Mittens: "undervalued here too I think". Counter-evidence kept in view: winning Fool runs took Rhythm Strike with 5+ Melody cards 3 of 15 in act 2 and 2 of 19 in act 3; the late bar is unchanged, so this is a row mark and reason, not a suggestion.
+
+## Unreleased (block-need-not-barely-used branch, 2026-12-07)
+
+Advice rev 11.
+
+- Display: the card tip's "This act" row shows bars from the act's first fight, as the top bar does (owner screenshots, 2026-12-07: top bar graded Act 2 on 2 fights while the card tip said too few fights). The nudge line still waits for 3 fights.
+- A card that fills an open Block need is no longer demoted to "only 1 card in your deck uses it" (BarelyUsed): its own Block is the reason, as for the early-damage and all-enemy needs. Owner: "Why jest and not cho" (Act 2, deck short on Block, Cho Barbs unmarked because only Wah Blast uses a Cho Melody, Jest suggested). Winning solo Fool runs, last 2 months, fight rewards: Cho Barbs taken 33 of 57 in Act 1, 20 of 58 in Act 2, 11 of 43 in Act 3; Jest 9 of 81, 11 of 60, 6 of 56; on the 27 screens offering both, Cho Barbs 10, Jest 2.
+
+## Unreleased (tip-act-bars branch, 2026-12-07)
+
+Display only; advice rev stays 10 (the rule at the top of this file is about the suggestions, and no suggestion, mark or confidence changes; only the tip's wording and the nudge line below).
+
+- The top-bar tip and the card tip's "?" now share one block (`ActReadingTip.Block`): a table `Dmg taken | Turns` with a "This act" row and a "Last 3 fights" row of bars (the number is `ActReadingRecentFights` in `data/advice.json` `numbers`). Owner: "should show the bars next to Dmg taken and Turns and model that exactly in the ? for the suggestions". Under 3 act fights the act row shows dashes. The old `ActReadingLine` and `ActReadingFewLine` lines are gone; DRAFT labels `ActReadingActLabel` "This act" and `ActReadingRecentLabel` "Last {0} fights" await the owner.
+- The nudge line (`ActRunningLongLine` / `ActMoreHpLostLine`, wording unchanged) looks at the run's last 3 fights too (owner: "looking at the trailing 3 fights to see if we've already addressed the deck's issue"): a side graded level or ahead over the last 3 gets no nudge; the last 3 never start a nudge the act did not.
+
+## Unreleased (advice-fool-screen-fixes branch, 2026-12-07)
+
+Advice rev 10. Evidence: winning solo Fool runs, last 2 months, 153 runs, v0.113-v0.114, ordinary fight rewards; about 29 in 100 offered cards are taken in Act 1.
+
+- All-enemy need is never soft with no all-enemy card held (`SolveLists.Soft` takes the held count; soft needs 1 or more held). Act 1 below Ascension 8 used to call it a look-at-it need whatever the deck held. Wah Sweep in Act 1, A0-7: taken 12 of 32 with none held, 2 of 15 with one held. Note: act 1's target is 1, so with one held the need is closed anyway; the soft state no longer shows in act 1. The end of the need at Decimillipede / Act 3 is unchanged.
+- Ki Whip is marked in Act 1 as a first copy on its own rule (set `EarlyEnergy`, DRAFT line `EarlyEnergyLine` "2 energy next turn for 1 now", awaiting the owner), even with fewer than 3 costly cards; it is not on the early-attack list and counts toward no total. Outside Act 1 or with a copy held, nothing changes. Ki Whip in Act 1 with under 3 costly cards: taken 29 of 71; floors up to 6 with none: 17 of 35; Acts 2 and 3: 18 and 23 in 100.
+- Deep Stretch fills no Block need once the deck and relics hold 2 Stretch givers (set `StretchSurplus`, number `StretchGiversEnough` 2, DRAFT line `StretchEnoughLine` "You already have Stretch from {0}", awaiting the owner). The line shows only on a row left unmarked; any other need (draw) keeps the mark. Hidden Roots, Bounce and Blossom Shot are unaffected. Deep Stretch: taken 19 of 111 with no giver held, 1 of 19 with one, 0 of 1 with two. Threshold 2 is the owner's case (2026-12-07: "Why deep stretch when I already have hidden roots AND bounce?"); provisional.
+
+## Unreleased (lullaby-all-melodies branch, 2026-12-07)
+
+Advice rev 10.
+
+- Lullaby needs a Wah, a Cho and a Ki card in the same turn (game: `LullabyPower`), so it is fed by the smallest of those three counts in the deck, not by every Melody card. None on one side: no mark (Unfed); one: barely fed (2 bars, never the suggestion, no Block-need credit). It uses the ordinary feeder bars, not the lower Power ones. Listed in `data/advice.json` `MelodyAllSides`.
+
+## Unreleased (advice-guess-display branch, 2026-12-07)
+
+Advice rev 9. Owner: "some players are turning their brain off... they feel like any level of confidence we project must mean it's the right call", and "Ideally the deck is set up by the middle of act 2 more or less and we need much better reasons to take things at that point."
+
+- Glow only when sure: a 2-bar card suggestion no longer glows (the help log's `mark` for it is null; `call` is unchanged), and a 2-bar Skip no longer lights the Skip button, nor does the rules-only "Skip is good". 3 bars still glows green. Shop and card-grid outlines are as before.
+- Act reading in the tip, on any reward screen that is not a 3-bar call: a table with this act's Dmg taken and Turns against winners as bars, and, when a side is behind, one line naming it (the worse one if both). Under 3 fights with a winners' figure in the act: dashes instead of bars, never the previous act's reading. DRAFT wording in `data/advice.json` `lines` (ActReadingActLabel, ActReadingRecentLabel, ActRunningLongLine, ActMoreHpLostLine), awaiting the owner. Superseded by the 2026-12-07 tip-act-bars block below.
+- Rising bar (`LateBar`, switch in `data/advice.json`; `LateBarSecondHalf` 0.5): stage 1 = second half of Act 2's map rows, stage 2 = Act 3; stage 1 counts as 2 once the deck holds the size-guide cards (`SkipDeckSizeAct2`). From stage 1 on only a sure card (3 bars) or a Skip is ever the suggestion: every 2-bar card, rules-led ones included, drops to 1 bar ("No clear pick here."), logged as `call.rule` "late-bar", whatever the rules say about it; the rules no longer take over from a model Skip or a 1-bar call. One exception: a card that fills an open all-enemy need still leads. 3-bar picks, Skip suggestions (model and size-skip) and 1-bar calls are never changed. Why: a replay of 477 OP winning runs showed strong runs took a 2-bar card 35 in 100 times in late Act 2 and 26 in Act 3 (3-bar: 75 and 60), and the 2-bar cards the old "rules back it" test kept were taken less often (30, 15) than the ones it dropped (45, 43).
+- All-enemy need ends at Decimillipede (`AllEnemyNeedEnds` switch and `AllEnemyUntilEncounter` id `ENCOUNTER.DECIMILLIPEDE_ELITE` in `data/advice.json`). Owner: "Take it before the first elite in act 2 ideally or before decimillipede at the latest. After that, don't bother. You're fine or already dead." and "I said before the decimillipede if possible." The open all-enemy need (deck holds too few all-enemy cards for the act) marks a card, may lead and is exempt from the late bar through Act 1 and through Act 2 until that fight is behind the player; another Act 2 elite does not end it. After it, and in all of Act 3, the need alone is no reason: the card loses that need (a card with another reason keeps it, judged on it as usual; the late bar applies). The red "too late" for an all-enemy-only card is unchanged. An unknown fact (not in a run) or the switch false: as before. Why: on 477 OP winning runs a card suggested only for this need was taken 19 in 100 in late Act 2 and 4 in 100 in Act 3.
+
+## v0.0.13-test.1 (2026-12-06)
+
+Advice rev 8.
+
+- Grand Finale is never suggested (owner: too difficult to play); it had been marked as an all-enemy need filler.
+
 ## v0.0.12 (2026-12-06)
 
 Advice rev 7. Scoring table: prod's daily model at staging time, bundled.
@@ -184,3 +288,8 @@ Advice rev 2. Scoring table: built 1796256000 (374 winning runs), bundled.
 
 - Drop plain-Block need; Cho Chorus needs enough Wah/Ki cards
 - Ki Chant with Cho Chorus held is yellow until enough Wah/Ki cards
+
+- 2026-12-07: Ice Cream (unspent energy carries over, IceCream.cs) held: an X-cost card is never short of energy and no card is too costly to play (set EnergyCarries). Owner, on an X-cost row: "Icecream means this card is always" good.
+- 2026-12-07: relic pairs (RelicPairs): Ice Cream held makes Borrowed Time a green pairing pick ("synergizes with Ice Cream"); the energy carries over to the next turn, when the extra cost is gone.
+- 2026-12-07: every energy card whose condition the deck meets pairs with a held energy-carrying relic (Ice Cream), owner: "anything that grants energy likes icecream since it makes energy carry between turns".
+- 2026-12-07: starter items (Basic cards, Starter-rarity relics incl. upgraded forms; set StarterRelics) never count as a source for a conditional card (owner: "Starter items should not count as a synergy - or not at that threshold anyway").

@@ -13,7 +13,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// listed items: "strong" ones, and "costly" cards that are held back once a strong card is owned (see
 /// <see cref="Covered"/>). Frost cards count without checking for a free Orb slot. The optional "multi" list is the
 /// attacks that hit every enemy: its target changes by act, and in act 1 below Ascension 8 the need is only a soft
-/// one (<see cref="Soft"/>), unless the card applies Weak to every enemy (<see cref="AppliesWeakToAll"/>). The optional
+/// one (<see cref="Soft"/>) while the deck already holds one (with none held it is a full need), unless the card applies Weak to every enemy (<see cref="AppliesWeakToAll"/>). The optional
 /// "attack" list is the good early attacks: a need live in act 1 only, open
 /// while the deck holds fewer than <see cref="EarlyAttackTarget"/> of them (cards only, no relics). It is not one of
 /// <see cref="Gaps"/>, and a card on it only is not <see cref="Listed"/>. The optional "discount" list is the cards that
@@ -91,12 +91,25 @@ public sealed class SolveLists
     /// or onto the top of the draw pile (the advice file's "solves" part). Not a need list.</summary>
     public const string Fetch = "fetch";
 
+    /// <summary>The "weaken" list: cards whose game code cuts what enemies deal, by Weak on enemies (WeakPower applied to the
+    /// target or to every enemy) or by enemy Strength loss (a Strength-down power or a negative StrengthPower on enemies), the
+    /// advice file's "solves" part. It can fill an open Block need (<see cref="CardJudge"/>) but is never a Block card: it does
+    /// not count toward the deck's Block count, and it only helps while the enemy attacks. Not a need list.</summary>
+    public const string Weaken = "weaken";
+
     /// <summary>The "cleanse" list: cards whose game code exhausts a card the player picks (the advice file's "solves" part). Not a need list.</summary>
     public const string Cleanse = "cleanse";
 
     /// <summary>The "singleStack" list: Power cards whose own power is single-instance in the game code
     /// (PowerStackType.Single), so a second copy adds nothing to it (the advice file's "solves" part). Not a need list.</summary>
     public const string SingleStack = "singleStack";
+
+    /// <summary>The "strong" and "costly" lists: properties of a card, not jobs. Their rows in the job conditions are "follows".</summary>
+    public const string Strong = "strong", Costly = "costly";
+
+    /// <summary>The lists that are a job a card does when played; a card that loses every one of them to an unmet requirement
+    /// loses its strong and costly marks too (<see cref="WithoutPairs"/>).</summary>
+    private static readonly string[] JobLists = ["damage", "block", "energy", "draw", "stars", Multi, Attack, Discount, Kill, Weaken, Cleanse, Fetch];
 
     /// <summary>What grows an Attack's own hit, as the synergy file writes it. Poison and draw are left out: a
     /// Poison kill doesn't pay a Fatal card (owner, 2026-12-01, Hand of Greed paired with Haze and Snakebite).</summary>
@@ -172,10 +185,13 @@ public sealed class SolveLists
     /// <summary>From this Ascension the act 1 elites punish a deck with no attack that hits every enemy.</summary>
     public static int HardAscension => Advice.Int("HardAscension");
 
-    /// <summary>A need worth a look, not a strong pick: the multi-enemy one in act 1 below Ascension 8, unless the
-    /// card applies Weak to all enemies (<see cref="AppliesWeakToAll"/>), which is always a full need.</summary>
-    public static bool Soft(string gap, int act, int ascension, bool weakAll = false) =>
-        gap == Multi && !weakAll && act <= 1 && ascension < HardAscension;
+    /// <summary>A need worth a look, not a strong pick: the multi-enemy one in act 1 below Ascension 8 while the deck
+    /// already holds an all-enemy card (<paramref name="multiHeld"/> at least 1); with none held it is a full need at
+    /// every Ascension (owner, 2026-12-07: "If you don't have at least one AOE card, you're dead"). A card that applies
+    /// Weak to all enemies (<see cref="AppliesWeakToAll"/>) is always a full need.</summary>
+    /// <param name="multiHeld">How many cards on the "multi" list the deck holds (<see cref="MultiHeld"/>).</param>
+    public static bool Soft(string gap, int act, int ascension, int multiHeld, bool weakAll = false) =>
+        gap == Multi && !weakAll && multiHeld >= 1 && act <= 1 && ascension < HardAscension;
 
     private readonly Dictionary<string, HashSet<string>> _cards;
     private readonly Dictionary<string, HashSet<string>> _relics;
@@ -183,12 +199,39 @@ public sealed class SolveLists
     private readonly HashSet<string> _costly;
 
     private SolveLists(Dictionary<string, HashSet<string>> cards, Dictionary<string, HashSet<string>> relics,
-        HashSet<string> strong, HashSet<string> costly)
+        HashSet<string> strong, HashSet<string> costly, JobConditions? conditions = null)
     {
         _cards = cards;
         _relics = relics;
         _strong = strong;
         _costly = costly;
+        Conditions = conditions;
+    }
+
+    /// <summary>What each card needs before a list's job counts for it (<see cref="JobConditions"/>); null when the file has none.</summary>
+    public JobConditions? Conditions { get; }
+
+    /// <summary>Every list a card can be on, strong and costly included.</summary>
+    public IEnumerable<string> CardListNames => _cards.Keys.Concat([Strong, Costly]);
+
+    /// <summary>These lists with the card taken off each list named in <paramref name="unmet"/>: its job is not met by the deck
+    /// (<see cref="JobGate"/>). A card left on none of the job lists loses its strong and costly marks too, as they were
+    /// graded for the job. The relic lists and the conditions are kept.</summary>
+    public SolveLists WithoutPairs(IReadOnlyCollection<(string Card, string List)> unmet)
+    {
+        if (unmet.Count == 0) return this;
+        Dictionary<string, HashSet<string>> cards = _cards.ToDictionary(p => p.Key, p => new HashSet<string>(p.Value));
+        foreach ((string card, string list) in unmet)
+            if (cards.TryGetValue(list, out HashSet<string>? on)) on.Remove(card);
+        HashSet<string> strong = new(_strong), costly = new(_costly);
+        foreach (string card in unmet.Select(u => u.Card).Distinct())
+            if (!JobLists.Any(l => cards.TryGetValue(l, out HashSet<string>? on) && on.Contains(card)))
+            {
+                strong.Remove(card);
+                costly.Remove(card);
+            }
+
+        return new SolveLists(cards, _relics, strong, costly, Conditions);
     }
 
     public int Count(string gap) => _cards.TryGetValue(gap, out var cards) ? cards.Count : 0;
@@ -334,6 +377,7 @@ public sealed class SolveLists
     {
         if (!costsX) return false;
         List<string> held = relics.ToList();
+        if (held.Any(PickReasons.EnergyCarries.Contains)) return false;
         return !held.Contains(ChemicalX) && EnergySources(deck, held) < (XScaling.Contains(card) ? 1 : XEnergySources);
     }
 
@@ -371,7 +415,8 @@ public sealed class SolveLists
     public bool PlentyMulti(string id, IEnumerable<string> deck, bool common) =>
         common && Cards(Multi).Contains(id) && deck.Count(Cards(Multi).Contains) >= MultiPlenty;
 
-    public IReadOnlySet<string> Cards(string gap) => _cards.TryGetValue(gap, out var cards) ? cards : new HashSet<string>();
+    public IReadOnlySet<string> Cards(string gap) => gap == Strong ? _strong : gap == Costly ? _costly :
+        _cards.TryGetValue(gap, out var cards) ? cards : new HashSet<string>();
 
     /// <summary>True when the card is graded strong in the file.</summary>
     public bool IsStrong(string card) => _strong.Contains(card);
@@ -399,10 +444,12 @@ public sealed class SolveLists
             cards[AttackCount] = root.TryGetProperty(AttackCount, out JsonElement count) ? Ids(count) : [];
             cards[Kill] = root.TryGetProperty(Kill, out JsonElement kill) ? Ids(kill) : [];
             cards[Fetch] = root.TryGetProperty(Fetch, out JsonElement fetch) ? Ids(fetch) : [];
+            cards[Weaken] = root.TryGetProperty(Weaken, out JsonElement weaken) ? Ids(weaken) : [];
             cards[Cleanse] = root.TryGetProperty(Cleanse, out JsonElement cleanse) ? Ids(cleanse) : [];
             cards[SingleStack] = root.TryGetProperty(SingleStack, out JsonElement single) ? Ids(single) : [];
             foreach (string gap in RelicGaps) relics[gap] = Ids(root.GetProperty("relics").GetProperty(gap));
-            return new SolveLists(cards, relics, Ids(root.GetProperty("strong")), Ids(root.GetProperty("costly")));
+            return new SolveLists(cards, relics, Ids(root.GetProperty("strong")), Ids(root.GetProperty("costly")),
+                JobConditions.Parse(root));
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException)
         {
@@ -429,6 +476,14 @@ public sealed class SolveLists
     /// <summary>What gives the player Stretch (PowerCmd.Apply&lt;StretchPower&gt; in the game's code).</summary>
     public static HashSet<string> StretchGivers => Advice.Set("StretchGivers");
 
+    /// <summary>Held Stretch givers (cards, every copy, and relics) at which a <see cref="PickReasons.StretchSurplus"/> card fills no Block
+    /// need (owner, 2026-12-07: "Why deep stretch when I already have hidden roots AND bounce?"; provisional).</summary>
+    public static int StretchGiversEnough => Advice.Int("StretchGiversEnough");
+
+    /// <summary>True when the deck and relics already hold <see cref="StretchGiversEnough"/> or more Stretch givers.</summary>
+    public static bool StretchEnough(IEnumerable<string> deck, IEnumerable<string> relics) =>
+        deck.Concat(relics).Count(StretchGivers.Contains) >= StretchGiversEnough;
+
     /// <summary>True when a held card or relic gives the player Stretch.</summary>
     public static bool GivesStretch(IEnumerable<string> deck, IEnumerable<string> relics) =>
         deck.Concat(relics).Any(StretchGivers.Contains);
@@ -442,7 +497,7 @@ public sealed class SolveLists
     public static bool DrawCovered(IEnumerable<string> relics) => relics.Contains(UnceasingTop);
 
     /// <summary>True when the card is on a need list (energy too), whether or not that need is open.</summary>
-    public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount or Kill or Fetch or Cleanse or SingleStack) && list.Value.Contains(card));
+    public bool Listed(string card) => _cards.Any(list => list.Key is not (Attack or Discount or AttackCount or Kill or Fetch or Cleanse or SingleStack or Weaken) && list.Value.Contains(card));
 
     /// <summary>The needs this card would fill for this deck in this act.</summary>
     /// <param name="character">"REGENT" or "CHARACTER.REGENT". Stars are only the Regent's.</param>
@@ -465,6 +520,8 @@ public sealed class SolveLists
         if (card == ChoKi && !GivesStretch(cards, relics)) open.Remove("block");
         // Cho Chorus's own Block fills no Block need (owner, 2026-12-03).
         if (card == ChoChorus) open.Remove("block");
+        // Deep Stretch with enough Stretch already held fills no Block need (owner, 2026-12-07).
+        if (PickReasons.StretchSurplus.Contains(card) && StretchEnough(cards, relics)) open.Remove("block");
         if (DrawCovered(relics)) open.Remove("draw");
         if (_cards[Multi].Contains(card) && Held(Multi, cards) < MultiTarget[Math.Clamp(act, 1, 3) - 1])
             open.Add(Multi);
@@ -489,6 +546,9 @@ public sealed class SolveLists
     }
 
     private int Held(string gap, List<string> deck) => deck.Count(_cards[gap].Contains);
+
+    /// <summary>How many cards on the all-enemy list the deck holds (copies counted).</summary>
+    public int MultiHeld(IEnumerable<string> deck) => Held(Multi, deck.ToList());
 
     /// <summary>True when the deck holds a card on the all-enemy list.</summary>
     public bool HoldsMulti(IEnumerable<string> deck) => deck.Any(_cards[Multi].Contains);
@@ -570,6 +630,15 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
     /// <summary>A rule's own line that the solved-deck line never replaces (<see cref="PickReasons.MelodyShortWords"/>).</summary>
     public bool Keeps { get; init; }
 
+    /// <summary>The rules' "too many copies" verdict (<see cref="PickReasons.CopyLimit"/>: the deck already holds as many copies as the
+    /// card may have): an unmarked row, its line the held count (<see cref="PickReasons.ManyCopiesLine"/>) when there is one. A structured
+    /// flag, so <see cref="CardJudge.Barred"/> never reads the displayed text.</summary>
+    public bool ManyCopies { get; init; }
+
+    /// <summary>The held relic's id when the row is green with an owner-rule relic pairing in it (<see cref="PickReasons.RelicFit"/>,
+    /// <see cref="PickReasons.ChemicalXFit"/>); null otherwise. Such a card may lead the suggestion at 2 bars (<see cref="PickMarks.Compose"/>).</summary>
+    public string? RelicPair { get; init; }
+
     public int Count => With.Count + Solves.Count;
 
     public bool Green => State is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data;
@@ -577,7 +646,8 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
 
 /// <summary>The lines of the rows that come back unmarked: "I'd like to have a reason why or why not" (owner, 2026-12-06, on rows that
 /// said nothing). Each is null when it does not apply or its line is missing. See <see cref="PickReasons.BareWords"/>.</summary>
-public sealed record BareLines(string? Many = null, string? X = null, string? Star = null, string? Owned = null, string? Enough = null);
+public sealed record BareLines(string? Many = null, string? X = null, string? Star = null, string? Owned = null, string? Enough = null,
+    string? EnoughNamed = null);
 
 /// <summary>The card suggestions: each offered card's state, and the words of the tip. The rules are code; the
 /// per-card lists, lines and numbers they use are read from the advice file (<see cref="Advice"/>), so a card-level
@@ -891,6 +961,19 @@ public static class PickReasons
     /// kills you when attack damage gets through (TheGambitPower); Panic Button stops all Block from cards for 2 turns
     /// (NoBlockPower; it is the only card that applies it). Applied last, in <see cref="CardJudge.Judge"/>.</summary>
     public static HashSet<string> NeverSuggested => Advice.Set("NeverSuggested");
+
+    /// <summary>Cards that cost more than 3 on the card but get cheaper in combat (Banshee's Cry per Ethereal card exhausted, Coda
+    /// per card played, Midnight, Kingly Kick when drawn: AddThisCombat or TryModifyEnergyCostInCombat in each card's class), so
+    /// their printed cost is no proof they cannot be played (<see cref="CardJudge.Unplayable"/>).</summary>
+    public static HashSet<string> CostFalls => Advice.Set("CostFalls");
+    /// <summary>Relics that carry unspent energy over to the next turn (Ice Cream: IceCream.cs, ShouldPlayerResetEnergy is false after
+    /// turn 1). With one held, an X-cost card is never short of energy and no card costs too much to play (owner, 2026-12-07:
+    /// "Icecream means this card is always" good).</summary>
+    public static HashSet<string> EnergyCarries => Advice.Set("EnergyCarries");
+    /// <summary>The relics the game marks RelicRarity.Starter (Models/Relics), upgraded forms included. A starter relic or a Basic
+    /// card never counts as a source for a conditional card (owner, 2026-12-07, Bound Phylactery listed as a source for Unleash:
+    /// "Starter items shouldn't count as a synergy - or not at that threshold anyway").</summary>
+    public static HashSet<string> StarterRelics => Advice.Set("StarterRelics");
     /// <summary>The game's cards that give Strength for one turn only (a TemporaryStrengthPower subclass applies it, see
     /// ITemporaryPower in the decompile: SetupStrikePower, FeedingFrenzyPower, MonologuePower). Their card var is
     /// just "Strength" like Inflame's, so CardFacts cannot tell them apart; they are not permanent Strength makers.</summary>
@@ -957,6 +1040,26 @@ public static class PickReasons
     public static string? EnergyWords(string id, bool onEnergyList, int costly) =>
         id != Supercritical && onEnergyList && costly >= EnergyUses ? FreePlaysWords(costly) : null;
 
+    /// <summary>Act 1 energy cards marked as a first copy whatever the deck's costly cards (Ki Whip: 2 energy next turn for 1 now).</summary>
+    public static HashSet<string> EarlyEnergy => Advice.Set("EarlyEnergy");
+    // DRAFT line, awaiting the owner (2026-12-07): "2 energy next turn for 1 now".
+    public static string EarlyEnergyLine => Advice.Line("EarlyEnergyLine");
+
+    /// <summary>The line of an <see cref="EarlyEnergy"/> card in act 1 with no copy held, else null. It feeds the same
+    /// energy mark as <see cref="EnergyWords"/> (green when the card is a strong one) and never stands in for that
+    /// rule's own costly-cards line (the caller tries <see cref="EnergyWords"/> first). Evidence (2026-12-07, winning solo
+    /// Fool runs, Act 1 with under 3 costly cards): Ki Whip taken 29 of 71, 17 of 35 on floors up to 6 with none.</summary>
+    public static string? EarlyEnergyWords(string id, int act, bool held) =>
+        act == 1 && !held && EarlyEnergy.Contains(id) ? Say(EarlyEnergyLine) : null;
+
+    /// <summary>Cards that fill no Block need once the deck holds <see cref="SolveLists.StretchGiversEnough"/> Stretch givers (Deep Stretch).</summary>
+    public static HashSet<string> StretchSurplus => Advice.Set("StretchSurplus");
+    // DRAFT line, awaiting the owner (2026-12-07): "You already have Stretch from {0}".
+    public static string StretchEnoughLine => Advice.Line("StretchEnoughLine");
+    /// <summary>The line of a <see cref="StretchSurplus"/> card left unmarked because the deck has enough Stretch; {0} is the givers held.</summary>
+    public static string? StretchEnoughWords(IReadOnlyList<string> givers) =>
+        givers.Count == 0 ? null : Say(StretchEnoughLine, FetchNames(givers));
+
     // DRAFT lines, awaiting the owner (owner, 2026-12-06: "Missing descriptions for all of those. I'd like to have a reason why or why
     // not."), for the rows the rules leave unmarked with no line: a third copy, an X-cost card short of energy, a Star card short of Star
     // makers, an owned Power, and a pairing the deck already has enough of. The state stays Plain (no bars); only the text is added.
@@ -966,6 +1069,29 @@ public static class PickReasons
     public static string OwnedPowerLine => Advice.Line("OwnedPowerLine");
     public static string EnoughSourcesLine => Advice.Line("EnoughSourcesLine");
 
+    // DRAFT line, awaiting the owner (2026-12-07; owner on "2 cards in your deck already do this": "2 cards do what?"): the "enough" line
+    // naming the tag counted and the held cards it feeds, {0} the count, {1} the tag in words (<see cref="EnoughTagWords"/>), {2} the
+    // held cards. Not shown unless the file's UseEnoughNamedLine switch is on; the probe prints what it would say.
+    public static string EnoughSourcesNamedLine => Advice.Line("EnoughSourcesNamedLine");
+    public static bool UseEnoughNamedLine => Advice.Flag("UseEnoughNamedLine");
+    /// <summary>DRAFT: the tag as words for <see cref="EnoughSourcesNamedLine"/>, tag to [words]; a tag with no entry has no named line.</summary>
+    public static Dictionary<string, string[]> EnoughTagWords => Advice.Map("EnoughTagWords");
+
+    /// <summary>Held payoffs that trigger once for every card of a tag (card id to [tag, the game file]); a card giving that tag is never
+    /// "enough" while one is held (owner, 2026-12-07: Defy offered with Pagestorm and 2 Defy held).</summary>
+    public static Dictionary<string, string[]> PerCardPayoffs => Advice.Map("PerCardPayoffs");
+    /// <summary>Triggers every deck has from its starter cards: an engine counting only these says nothing (owner, 2026-12-07, Beacon of
+    /// Hope "5 of your cards trigger it": "of course I have block").</summary>
+    public static HashSet<string> UniversalTriggers => Advice.Set("UniversalTriggers");
+    /// <summary>Cards whose whole effect lands on other players (game: TargetType.AnyAlly without the owner, or a power that only gives to
+    /// others): no mark and no line when playing alone (party size 1). <see cref="AllyBlock"/> already has none at any size.</summary>
+    public static HashSet<string> OthersOnly => Advice.Set("OthersOnly");
+
+    /// <summary>The named "enough" line for a tag and the held cards it feeds; null when the tag has no words or nothing is fed.</summary>
+    public static string? EnoughNamedWords(string tag, int count, IReadOnlyList<string> fed) =>
+        EnoughSourcesNamedLine.Length == 0 || fed.Count == 0 || !EnoughTagWords.TryGetValue(tag, out string[]? words) || words.Length == 0
+            ? null : string.Format(EnoughSourcesNamedLine, count, words[0], FetchNames(fed));
+
     private static string? Say(string line, params object[] values) => line.Length == 0 ? null : string.Format(line, values);
 
     /// <summary>The lines for the unmarked rows of one offered card, from the deck's own numbers.</summary>
@@ -973,9 +1099,11 @@ public static class PickReasons
     /// <param name="energySources">The deck's energy sources (<see cref="SolveLists.EnergySources"/>), for the X-cost line.</param>
     /// <param name="starShort">The card is a Star card short of Star makers (not the Focus, Sadness or ally-Block cases, which have no line).</param>
     /// <param name="enoughCount">How many deck cards already do what the card would add (the "enough" line); 0 when unknown.</param>
-    public static BareLines BareWords(int copies, int energySources, bool starShort, int enoughCount) =>
+    /// <param name="enoughNamed">What <see cref="EnoughSourcesNamedLine"/> would say (<see cref="EnoughNamedWords"/>); null when unknown. It
+    /// replaces the shipped line only when <see cref="UseEnoughNamedLine"/> is on.</param>
+    public static BareLines BareWords(int copies, int energySources, bool starShort, int enoughCount, string? enoughNamed = null) =>
         new(Say(ManyCopiesLine, copies), Say(XStarvedLine, energySources), starShort ? Say(StarStarvedLine) : null,
-            Say(OwnedPowerLine), Say(EnoughSourcesLine, enoughCount));
+            Say(OwnedPowerLine), UseEnoughNamedLine && enoughNamed != null ? enoughNamed : Say(EnoughSourcesLine, enoughCount), enoughNamed);
 
     /// <summary>The line of a card that is at least a yellow pick in this deck; null when it is not one.</summary>
     /// <param name="costly">Deck cards costing <see cref="FreePlayCost"/> or more, X-cost ones aside.</param>
@@ -1321,7 +1449,7 @@ public static class PickReasons
         string? fetchLittle = null, string? fewCostly = null, string? firstCopyLine = null, int feedsPayoffs = 0,
         string? stackingLine = null, string? littleDraw = null, CardReasons? copyCap = null, int feedersNeeded = -1, string? chorusShort = null,
         string? arrowShare = null, string? fewCostlyCards = null, bool power = false, bool secondCopyOk = false,
-        BareLines? bare = null)
+        BareLines? bare = null, bool allSidesUnfed = false)
     {
         // From the act after <see cref="SecondCopyWarnUntilAct"/> a held copy is no "situational, you already have one" (owner,
         // 2026-12-06: from act 2 winners take a card they already hold more often than a new one): the card shows the mark and
@@ -1337,10 +1465,10 @@ public static class PickReasons
         // Rupture held: a line over any mark, and none from the second copy on (draft rule at <see cref="RuptureCap"/>).
         if (copyCap != null) return copyCap;
         // Wants draw and the deck has little: yellow whatever else marked it, a third copy says nothing.
-        if (littleDraw != null) return manyCopies ? new(name, [], []) : new(name, [], [], PickState.AlwaysGood, littleDraw);
+        if (littleDraw != null) return manyCopies ? new(name, [], []) { ManyCopies = true } : new(name, [], [], PickState.AlwaysGood, littleDraw);
         // A card that is situational in any deck is yellow with its own line; a third copy says nothing.
         if (situationalLine != null)
-            return manyCopies ? new(name, [], []) : new(name, [], [], PickState.AlwaysGood, situationalLine);
+            return manyCopies ? new(name, [], []) { ManyCopies = true } : new(name, [], [], PickState.AlwaysGood, situationalLine);
         // A further copy of a card that is green twice is a soft recommendation with its own line.
         if (plenty != null) return new(name, [], [], PickState.BarelyFed, plenty);
         // A third copy still gets no mark, and a second one stays a soft recommendation unless the card is green twice.
@@ -1364,7 +1492,7 @@ public static class PickReasons
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
             forgeEarly, voidForm, situational, warnCopy, gamble, thin, thinStrong, always, hungry, dicey, fewSummons, energy,
-            energyStrong, users, feedsPayoffs, power, deckSize, bare);
+            energyStrong, users, feedsPayoffs, power, deckSize, bare, allSidesUnfed);
         // Owner-approved 2026-12-03 (Ki Chant offered, Cho Chorus held with 2 Wah/Ki cards; owner: "It does synergize but I
         // think leaving this damage on the table for the deck I have to take draw I can't use is bad."). Data: Fool v0.113+
         // runs that ended holding Cho Chorus won 0% with 0-2 Wah/Ki cards (5 runs), 29% with 3-4 (7), 65% with 5+ (20).
@@ -1417,14 +1545,14 @@ public static class PickReasons
         bool freePower, bool starStarved, bool forgeEarly,
         bool voidForm, bool situational, bool heldCopy, bool gamble,
         bool thin, bool thinStrong, string? always, string? hungry, string? dicey, bool fewSummons, string? energy, bool energyStrong, int users, int feedsPayoffs = 0,
-        bool power = false, int deckSize = 0, BareLines? bare = null)
+        bool power = false, int deckSize = 0, BareLines? bare = null, bool allSidesUnfed = false)
     {
         // A gamble is yellow whenever it is offered, never too late; a third copy still gets no mark (owner,
         // 2026-12-01: "It's definitely not too late for hidden gem. That's a speculative (risk) any time card").
-        if (gamble) return new(name, [], [], manyCopies ? PickState.Plain : PickState.Gamble);
+        if (gamble) return new(name, [], [], manyCopies ? PickState.Plain : PickState.Gamble) { ManyCopies = manyCopies };
         CardReasons found = Decide(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
             fed, noTarget, attackCheap, ownedPower, xStarved, manyCopies, noPayoff, lateCommon, freePower, starStarved,
-            forgeEarly, voidForm, users, feedsPayoffs, power, deckSize, bare);
+            forgeEarly, voidForm, users, feedsPayoffs, power, deckSize, bare, allSidesUnfed);
         // A green card drops to a soft recommendation when it only works under a play condition, or when the deck
         // already holds one (owner, 2026-12-01: "Yellow for both I think").
         if (hungry != null && found.State != PickState.Plain)
@@ -1454,10 +1582,10 @@ public static class PickReasons
         bool enough, int fed, bool noTarget, bool attackCheap, bool ownedPower,
         bool xStarved, bool manyCopies, bool noPayoff, bool lateCommon,
         bool freePower, bool starStarved, bool forgeEarly, bool voidForm, int users, int feedsPayoffs = 0,
-        bool power = false, int deckSize = 0, BareLines? bare = null)
+        bool power = false, int deckSize = 0, BareLines? bare = null, bool allSidesUnfed = false)
     {
         // A third copy is never marked (owner, 2026-12-01: "I already have two acrobatics").
-        if (manyCopies) return new(name, [], [], PickState.Plain, bare?.Many);
+        if (manyCopies) return new(name, [], [], PickState.Plain, bare?.Many) { ManyCopies = true };
         // A covered card the deck feeds well is still a candidate (owner, 2026-12-01: Reflex with plenty of discard
         // and one strong draw card held). One that depends on nothing (Demon Form) stays unmarked.
         if (covered && fed < FedSources) return new(name, [], []);
@@ -1496,10 +1624,14 @@ public static class PickReasons
         // 2026-12-02, Leading Strike: "Great damage at 1 energy for 11 damage", with Accuracy its one user).
         // So does the all-enemy need (owner, 2026-12-06, Wah Sweep unmarked with no all-enemy card held: "why not AOE? ... it's
         // synergy but it's also what the card does on its own for us too.").
+        // So does an open Block need (owner, 2026-12-07, Jest suggested over Cho Barbs with the deck short on Block and one Cho
+        // user held: "Why jest and not cho"): the card's own Block fills it, whatever uses its Melody.
         if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0) && !needs.Contains(SolveLists.Attack) &&
-            !needs.Contains(SolveLists.Multi))
+            !needs.Contains(SolveLists.Multi) && !needs.Any(SolveLists.BlockNeed))
             return new(name, [], [], PickState.BarelyUsed);
-        if (needs.Count > 0 && unfed) return new(name, [], [], PickState.Unfed);
+        // A card that needs every side (<see cref="AllSidesFeeders"/>) with one side missing is unfed whatever need it would fill,
+        // though other sides' cards make a pairing.
+        if ((needs.Count > 0 || allSidesUnfed) && unfed) return new(name, [], [], PickState.Unfed);
         // A Power needs only max(1, deck / PowerDeckPerSource) makers (owner, 2026-12-06, Violent Chord with one Wah maker: "I get to
         // use the benefit of wah any time because it's a power in play"); a card that is not a Power keeps FedSources. Below the bar a
         // count over 1 says it with the "only N of your M cards" line.
@@ -1580,6 +1712,18 @@ public static class PickReasons
     // non-positive number turns that rule off. Copies count, upgrades are the same card; the offered card is not in the deck.
     private static readonly string[] MelodySides = ["MelodyWah", "MelodyCho", "MelodyKi"];
 
+    /// <summary>A card that needs every side at once (<see cref="Advice"/> "MelodyAllSides": card id to the "sets" names of its
+    /// sides; Lullaby: a Wah, a Cho and a Ki card in the same turn) is fed by the SMALLEST count of deck cards on any one side:
+    /// copies count, a card on two or three sides counts once on each, the sides are never added up, the offered card is not in
+    /// the deck. -1 when the card is not listed. Owner, 2026-12-07: "This means EVERY melody (all 3) in the same turn."
+    /// Such a card is judged by the ordinary feeder bars (<see cref="FeedersNeeded"/>, <see cref="FedSources"/>), not the lower
+    /// Power bars (<see cref="PowerFeedersNeeded"/>): that bar rests on "one maker in play is enough", which is false when
+    /// three kinds must meet in one turn.</summary>
+    public static int AllSidesFeeders(string id, IReadOnlyList<string> deck) =>
+        Advice.Map("MelodyAllSides").TryGetValue(id, out string[]? sides) && sides.Length > 0
+            ? sides.Min(side => { HashSet<string> members = Advice.Set(side); return deck.Count(members.Contains); })
+            : -1;
+
     /// <summary>The deck holds <see cref="Advice"/> "MelodyDeckCards" or more Melody cards (a card in two sets counts once) and "MelodyDeckPayoffs" or more Melody payoffs.</summary>
     public static bool MelodyDeck(IReadOnlyList<string> deck)
     {
@@ -1647,6 +1791,24 @@ public static class PickReasons
 
     // Draft number, for the owner to approve: with this many copies in the deck, another copy gets no mark.
     public static int CopiesPlenty => Advice.Int("CopiesPlenty");
+
+    /// <summary>Per-card copy limits below the general <see cref="CopiesPlenty"/> (advice file "MaxCopies", card id to the most copies the
+    /// deck should hold). Pagestorm 2: owner, 2026-12-07, four copies suggested in one run ("seemed excessive"); winning runs of the past
+    /// 2 months that held it ended with 1 copy in 15 runs and 2 in 2, never more.</summary>
+    public static Dictionary<string, int> MaxCopies => Advice.Counts("MaxCopies");
+
+    /// <summary>How many held copies make another copy of this card "too many": <see cref="CopiesPlenty"/>, or the card's
+    /// <see cref="MaxCopies"/> when that is lower. An upgraded offer is the same card (the id has no level).</summary>
+    public static int CopyLimit(string id) =>
+        MaxCopies.TryGetValue(id, out int cap) && cap > 0 ? Math.Min(cap, CopiesPlenty) : CopiesPlenty;
+
+    /// <summary>The held relics whose pairing with this card is an owner rule: Chemical X with an X-cost card, a
+    /// <see cref="RelicPairs"/> relic with its card, an <see cref="EnergyCarries"/> relic with a card that grants energy. The names
+    /// <see cref="ChemicalXFit"/> and <see cref="RelicFit"/> add to a row's pairings.</summary>
+    public static IReadOnlyList<SynergyItem> PairRelics(IEnumerable<SynergyItem> relics, string id, bool costsX, bool grantsEnergy) =>
+        relics.Where(r => (r.Id == SolveLists.ChemicalX && costsX) ||
+                (RelicPairs.TryGetValue(r.Id, out string[]? cards) && cards.Contains(id)) ||
+                (grantsEnergy && EnergyCarries.Contains(r.Id))).ToList();
 
     /// <summary>Cards whose Power stacks its amount (PowerStackType.Counter) and keeps paying out every turn, so each copy
     /// adds more: from the game code (2026-12-02), the three that apply PlatingPower (Block at the end of each turn).
@@ -1755,6 +1917,15 @@ public static class PickReasons
     /// example as I think the data backs that too." Winning runs took a card marked for the all-enemy need 8 of 107 times in
     /// act 2 and 2 of 58 in act 3; an unmarked all-enemy card 18 and 6 in 100.</summary>
     public static int AllEnemyIffyAct => Advice.Int("AllEnemyIffyAct");
+    /// <summary>Owner, 2026-12-07: "Take it before the first elite in act 2 ideally or before decimillipede at the latest. After
+    /// that, don't bother. You're fine or already dead." and "I said before the decimillipede if possible." (On 477 OP winning
+    /// runs a card suggested only for the open all-enemy need was taken 19 in 100 in late Act 2 and 4 in 100 in Act 3.) True once
+    /// the open all-enemy need no longer counts: the encounter in advice "AllEnemyUntilEncounter" (Decimillipede elite) is behind
+    /// the player, or it is Act 3. Another Act 2 elite does not end it. An unknown fact (null), or "AllEnemyNeedEnds"
+    /// false in the advice file, leaves the need as it was. The red "too late" for an all-enemy-only card (<see cref="LateActs"/>) is separate.</summary>
+    public static bool AllEnemyNeedClosed(int act, bool? encounterFought) =>
+        Advice.Flag("AllEnemyNeedEnds") && encounterFought is { } done && (act >= 3 || (act == 2 && done));
+    public static string AllEnemyUntilEncounter => Advice.Text("AllEnemyUntilEncounter");
     public static int AllEnemyLateAct => Advice.Int("AllEnemyLateAct");
     /// <summary>The too-late verdict <see cref="LateActs"/> gives an all-enemy Attack: one of the two things outlined red.</summary>
     public static bool LateAllEnemy(CardReasons found) => found.State == PickState.TooLate && found.Solves.Contains(SolveLists.Multi);
@@ -1837,6 +2008,27 @@ public static class PickReasons
     /// <param name="chemicalX">Chemical X's name as the pairings show it; null when the player doesn't hold it.</param>
     public static IReadOnlyList<string> ChemicalXFit(IReadOnlyList<string> with, string? chemicalX, bool costsX) =>
         chemicalX == null || !costsX || with.Contains(chemicalX) ? with : [chemicalX, .. with];
+
+    /// <summary>Held relics that make a named card a pick by themselves, relic id to card ids (advice file "RelicPairs"). Ice Cream
+    /// with Borrowed Time: the energy it gives carries over to the next turn, when its "cards cost 1 more" is gone (IceCream.cs,
+    /// BorrowedTime.cs; owner, 2026-12-07, Borrowed Time offered with Ice Cream held and Skip suggested: "Icecream means this card is
+    /// always" good).</summary>
+    public static Dictionary<string, string[]> RelicPairs => Advice.Map("RelicPairs");
+
+    /// <summary>The pairings with each held <see cref="RelicPairs"/> relic of this card added, named first, as
+    /// <see cref="ChemicalXFit"/> does for X-cost cards.</summary>
+    /// <param name="grantsEnergy">The card is on the energy list and the deck meets its condition: it pairs with every held
+    /// <see cref="EnergyCarries"/> relic (owner, 2026-12-07: "anything that grants energy likes icecream since it makes energy carry
+    /// between turns").</param>
+    public static IReadOnlyList<string> RelicFit(IReadOnlyList<string> with, IEnumerable<SynergyItem> relics, string id,
+        bool grantsEnergy = false)
+    {
+        foreach (SynergyItem relic in relics)
+            if (((RelicPairs.TryGetValue(relic.Id, out string[]? cards) && cards.Contains(id)) ||
+                 (grantsEnergy && EnergyCarries.Contains(relic.Id))) && !with.Contains(relic.Name))
+                with = [relic.Name, .. with];
+        return with;
+    }
 
     /// <summary>The Power that makes a played Skill Sly, so a later discard plays it for free.</summary>
     public const string MasterPlanner = "CARD.MASTER_PLANNER";

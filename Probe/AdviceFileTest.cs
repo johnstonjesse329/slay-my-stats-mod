@@ -38,7 +38,7 @@ public static class AdviceFileTest
         // The file built into the mod is the only default.
         Check("built-in: usable, with a revision", Rules.Builtin.Rev >= 1 && Rules.Builtin.Label == $"built-in.{Rules.Builtin.Rev}");
         Check("built-in: The Gambit and Panic Button are never suggested",
-            PickReasons.NeverSuggested.SetEquals(["CARD.THE_GAMBIT", "CARD.PANIC_BUTTON"]));
+            PickReasons.NeverSuggested.SetEquals(["CARD.THE_GAMBIT", "CARD.PANIC_BUTTON", "CARD.GRAND_FINALE"]));
         Check("built-in: carries the solves lists", Rules.Solves is { } s && s.Count("damage") > 0 && s.StrongCount > 0);
         // Every name the rule code reads is in the built-in file: touch every list, line and number the code exposes.
         int touched = 0;
@@ -89,7 +89,7 @@ public static class AdviceFileTest
         Check("file in use: solves that do not parse fall back to the built-in lists",
             Rules.Solves is { } fallback && fallback.Count("damage") > 1);
         Rules.Use(null);
-        Check("no file: the built-in one is in use", Rules.Rules == Rules.Builtin.Label && PickReasons.NeverSuggested.Count == 2);
+        Check("no file: the built-in one is in use", Rules.Rules == Rules.Builtin.Label && PickReasons.NeverSuggested.Count == 3);
 
         // Which file is used.
         AdviceFile built = File1(5);

@@ -139,8 +139,9 @@ public sealed record Synergy(
         data["synergy"] is { } table && Row(table, item) is { } row && Strings(row[Makes]).Any(key => !ignore(key));
 
     /// <summary>
-    /// The tags the item gives that at least <paramref name="min"/> distinct deck cards (relics not counted, the item's
-    /// own id aside) need: a deck built around that resource (owner, 2026-12-02: "Fiend fire good for exhaust deck too").
+    /// The tags the item gives that at least <paramref name="min"/> deck cards (relics not counted, the item's own id
+    /// aside, every copy counted: two Pagestorm are two payoffs) need: a deck built around that resource (owner,
+    /// 2026-12-02: "Fiend fire good for exhaust deck too"; 2026-12-07, 2 Pagestorm: "WTF even?").
     /// </summary>
     public static HashSet<string> PlanTags(JsonObject data, Synergy? links, IReadOnlyList<SynergyItem> deck,
         string itemId, int min)
@@ -148,10 +149,52 @@ public sealed record Synergy(
         HashSet<string> plans = [];
         if (links == null || data["synergy"] is not { } table) return plans;
         foreach (SynergyLink link in links.Gives)
-            if (deck.Where(d => !d.Relic && d.Id != itemId && Strings(Row(table, d)?[Needs]).Contains(link.Tag))
-                    .DistinctBy(d => d.Id).Count() >= min)
+            if (deck.Count(d => !d.Relic && d.Id != itemId && Strings(Row(table, d)?[Needs]).Contains(link.Tag)) >= min)
                 plans.Add(link.Tag);
         return plans;
+    }
+
+    /// <summary>
+    /// The tags the item gives that a held per-card payoff (a card that triggers once for every card of the tag, see
+    /// <see cref="PickReasons.PerCardPayoffs"/>) is waiting on: one copy is enough to make more of them never surplus.
+    /// </summary>
+    public static HashSet<string> PerCardTags(Synergy? links, IReadOnlyList<SynergyItem> deck,
+        IReadOnlyDictionary<string, string[]> perCard)
+    {
+        HashSet<string> tags = [];
+        if (links == null) return tags;
+        foreach (SynergyLink link in links.Gives)
+            if (deck.Any(d => !d.Relic && perCard.TryGetValue(d.Id, out string[]? t) && t.Length > 0 && t[0] == link.Tag))
+                tags.Add(link.Tag);
+        return tags;
+    }
+
+    /// <summary>
+    /// True when everything the item depends on (as <see cref="Feeders"/> reads it) is a trigger every deck already has
+    /// from its starter cards (<paramref name="universal"/>, like gaining Block or playing an Attack): counting the deck's
+    /// cards for it says nothing.
+    /// </summary>
+    public static bool UniversalOnly(JsonObject data, SynergyItem item, Func<string, bool> boost,
+        IReadOnlySet<string> universal, IReadOnlySet<string>? leaveOut = null)
+    {
+        if (data["synergy"] is not { } table || Row(table, item) is not { } row) return false;
+        List<string> needs = Depends(row)
+            .Where(key => leaveOut?.Contains(key) != true && Real(row, key, boost, true)).ToList();
+        return needs.Count > 0 && needs.All(universal.Contains);
+    }
+
+    /// <summary>
+    /// The link behind the smallest supply (the one the "enough" line counts): its tag, the cards it feeds and how many deck
+    /// cards give it; null when the card has no giving link. Same order as <see cref="Supply"/>.
+    /// </summary>
+    public static (SynergyLink Link, int Count)? FewestSupply(Synergy? links, IReadOnlyList<int> supply)
+    {
+        if (links == null || supply.Count == 0) return null;
+        int wants = links.Wants.Count, at = -1;
+        for (int i = wants; i < supply.Count; i++)
+            if (at < 0 || supply[i] < supply[at]) at = i;
+        // Wants count 0 in Supply, so the plain minimum (what the line counts) is 0 when the card wants something.
+        return at < 0 || supply.Min() != supply[at] ? null : (links.Gives[at - wants], supply[at]);
     }
 
     /// <summary>True when the item is a payoff: what its row depends on holds at least one key that is not left out and

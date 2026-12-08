@@ -62,11 +62,18 @@ public static class Advice
         }
         List<SynergyItem> have = owned.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Item).ToList();
         if (Environment.GetEnvironmentVariable("SMST_NO_SOLVED") == "1") CardJudge.SolvedRuleOn = false;
+        // SMST_PARTY gives the party size (default 1); the draft named "enough" line is printed for every offered card.
+        int party = int.TryParse(Environment.GetEnvironmentVariable("SMST_PARTY"), out int partyEnv) ? partyEnv : 1;
+        CardJudge.NamedTrace = [];
         List<CardReasons> judged = Judge(lists, table, new CardCatalog(cardData), character, have,
             offered.Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(text => (Item(text), text.Contains('@') ? int.Parse(text.Split('@')[1]) : 1)).ToList(),
-            act, ascension, floor, recent);
-        foreach (CardReasons card in judged) Console.WriteLine($"{card.Name}: {card.State}");
+            act, ascension, floor, recent, party: party);
+        foreach (CardReasons card in judged)
+            Console.WriteLine($"{card.Name}: {card.State}, bars {card.Count}, line: {card.Detail ?? "(none)"}" +
+                (CardJudge.NamedTrace.TryGetValue("CARD." + card.Name.ToUpperInvariant().Replace(' ', '_'), out string? named) && named != null
+                    ? $"  | draft named line: {named}" : ""));
+        CardJudge.NamedTrace = null;
         Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
         if (CardJudge.Solved(Run(lists, table, new CardCatalog(cardData), character, have, act, ascension, floor, recent)) is var sol)
             Console.WriteLine($"solved: block {sol.Block}, damage {sol.Damage}");
@@ -86,17 +93,17 @@ public static class Advice
     /// the catalog. The character's max energy is 3 for every playable character.</summary>
     public static List<CardReasons> Judge(SolveLists? lists, JsonObject table, CardCatalog catalog, string character,
         List<SynergyItem> have, IReadOnlyList<(SynergyItem Card, int Cost)> offered, int act, int ascension, int floor,
-        RecentFights? recent = null, (double Took, double Winners)? actDamage = null)
+        RecentFights? recent = null, (double Took, double Winners)? actDamage = null, bool? encounterFought = null, int party = 1)
     {
-        RunFacts run = Run(lists, table, catalog, character, have, act, ascension, floor, recent, actDamage);
+        RunFacts run = Run(lists, table, catalog, character, have, act, ascension, floor, recent, actDamage, encounterFought) with { PartySize = party };
         return CardJudge.Judge(run, offered.Select(o => catalog.Facts(o.Card, o.Cost)).ToList());
     }
 
-    private static RunFacts Run(SolveLists? lists, JsonObject table, CardCatalog catalog, string character,
+    internal static RunFacts Run(SolveLists? lists, JsonObject table, CardCatalog catalog, string character,
         List<SynergyItem> have, int act, int ascension, int floor, RecentFights? recent = null,
-        (double Took, double Winners)? actDamage = null) => new(character, 3, act, floor, ascension,
+        (double Took, double Winners)? actDamage = null, bool? encounterFought = null) => new(character, 3, act, floor, ascension,
         have.Where(i => !i.Relic).Select(i => catalog.Facts(i)).ToList(), have.Where(i => i.Relic).ToList(), table,
-        lists, actDamage, recent);
+        lists, actDamage, recent, encounterFought);
 
     public static int SelfTest()
     {
@@ -177,9 +184,36 @@ public static class Advice
             Solved("CLAP") == "multi" && Solved("CLAP", deck: ["WHIRL"]) == "" &&
             Solved("CLAP", 2, deck: ["WHIRL"]) == "multi" && Solved("CLAP", 2, deck: ["WHIRL", "CLAP"]) == "" &&
             Solved("CLAP", 3, deck: ["CLAP"]) == "multi" && Solved("CLAP", 3, deck: Many("CLAP", 2)) == "");
+        // The open all-enemy need counts until the Decimillipede elite is fought (owner, 2026-12-07), never in Act 3.
+        const string deci = "ENCOUNTER.DECIMILLIPEDE_ELITE";
+        CardFacts clap = new(new SynergyItem("CLAP", "CLAP"), "CLAP", "Attack", "Common", false, 1, -1, false, false, true, new HashSet<string>(), new Dictionary<string, int>());
+        CardReasons Aoe(int act, bool? fought, bool blocks = false) => CardJudge.Judge(
+            new RunFacts("IRONCLAD", 3, act, 10, 0, [], [], null, lists, null, null, fought), [blocks ? clap with { GainsBlock = true } : clap])[0];
+        bool NeedMulti(CardReasons c) => c.State == PickState.Need && c.Solves.Contains(SolveLists.Multi);
+        Check("all-enemy need until Decimillipede: counts in act 1, in act 2 before it (another elite fought is not the fact), and with an unknown fact",
+            deci == PickReasons.AllEnemyUntilEncounter && Aoe(1, false).State == Aoe(1, null).State && Aoe(1, true).State == Aoe(1, null).State && Aoe(1, null).State is PickState.Need or PickState.SoftNeed && NeedMulti(Aoe(2, false)) &&
+            NeedMulti(Aoe(2, null)) && NeedMulti(Aoe(3, null)));
+        Check("all-enemy need until Decimillipede: off once it is fought in act 2, and off in act 3 (green gone, not just softened)",
+            !PickReasons.AllEnemyNeedClosed(1, true) && PickReasons.AllEnemyNeedClosed(2, true) && PickReasons.AllEnemyNeedClosed(3, false) &&
+            !PickReasons.AllEnemyNeedClosed(2, false) && !PickReasons.AllEnemyNeedClosed(2, null) && !PickReasons.AllEnemyNeedClosed(3, null) &&
+            !Aoe(2, true).Green && !Aoe(3, false).Green && !Aoe(2, true).Solves.Contains(SolveLists.Multi) && !Aoe(3, false).Solves.Contains(SolveLists.Multi));
+        Check("all-enemy need until Decimillipede: a card with another reason keeps it when the need goes",
+            Aoe(2, true, true).Solves.Contains(SolveLists.FewBlock) && !Aoe(2, true, true).Solves.Contains(SolveLists.Multi) &&
+            Aoe(2, false, true).Solves.Contains(SolveLists.FewBlock) && Aoe(2, false, true).Solves.Contains(SolveLists.Multi));
+        AdviceFile? keepFile = Rules.Current;
+        try
+        {
+            Rules.Use(AdviceFile.Parse(Encoding.UTF8.GetBytes(Rules.Builtin.Root.ToJsonString().Replace("\"AllEnemyNeedEnds\":true", "\"AllEnemyNeedEnds\":false")))!);
+            Check("all-enemy need until Decimillipede: switched off in the advice file it is today's behaviour in every act",
+                !PickReasons.AllEnemyNeedClosed(2, true) && !PickReasons.AllEnemyNeedClosed(3, true) && NeedMulti(Aoe(2, true)) && NeedMulti(Aoe(3, true)));
+        }
+        finally
+        {
+            Rules.Use(keepFile);
+        }
         Check("multi: soft in act 1 below Ascension 8 only, and a file without the list still loads",
-            SolveLists.Soft("multi", 1, 0) && SolveLists.Soft("multi", 1, 7) && !SolveLists.Soft("multi", 1, 8) &&
-            !SolveLists.Soft("multi", 2, 0) && !SolveLists.Soft("damage", 1, 0) &&
+            SolveLists.Soft("multi", 1, 0, 1) && SolveLists.Soft("multi", 1, 7, 1) && !SolveLists.Soft("multi", 1, 8, 1) &&
+            !SolveLists.Soft("multi", 2, 0, 1) && !SolveLists.Soft("damage", 1, 0, 1) &&
             SolveLists.Parse(Encoding.UTF8.GetBytes(file.Replace("\"multi\":[\"CLAP\",\"WHIRL\"],", "")))
                 is { } bare && bare.Solved("IRONCLAD", "CLAP", 1, [], []).Count == 0);
         Check("state: a soft need alone is yellow, with a link it is green for the link, a firm need stays green",
@@ -613,6 +647,70 @@ public static class Advice
         Check("melody: Melodic Shot capped by the payoff cap even with 2 Melody makers (the arrow exemption does not lift it)",
             PickReasons.MelodyPayoffCapWords("CARD.MELODIC_SHOT", ["CARD.CODA", "CARD.RHYTHM_STRIKE"]) != null &&
             PickReasons.MelodyPayoffCapWords("CARD.WAH_BLAST", ["CARD.CODA", "CARD.RHYTHM_STRIKE"]) == null);
+        // Lullaby needs a Wah, a Cho AND a Ki card in the same turn (game: LullabyPower.AfterCardPlayed; owner, 2026-12-07: "This means
+        // EVERY melody (all 3) in the same turn."): it is fed by the smallest side, not by every Melody card.
+        HashSet<string> allMelody = Rules.Set("MelodyWah").Concat(Rules.Set("MelodyCho")).Concat(Rules.Set("MelodyKi")).ToHashSet();
+        string[] lullabyIds = [.. allMelody, "CARD.LULLABY", "CARD.VIOLENT_CHORD", "CARD.DEEP_STRETCH", "CARD.DEFEND_FOOL", "CARD.STRIKE_FOOL",
+            "CARD.FLORESCENCE", "CARD.FOOLISH_SHOT", "CARD.NOCK", "CARD.QUIVER", "CARD.RAIN_SHOT", "CARD.WHISTLING_ARROWS", "CARD.WREST", "CARD.FILLER"];
+        CardCatalog lullabyCatalog = new(JsonNode.Parse("{" + string.Join(",", lullabyIds.Distinct().Select(i =>
+            $"\"{i}\":{{\"type\":\"{(i == "CARD.LULLABY" || i == "CARD.VIOLENT_CHORD" ? "Power" : i.Contains("STRIKE") || i.Contains("SHOT") ? "Attack" : "Skill")}\"," +
+            $"\"rarity\":\"Common\",\"energy\":1,\"keywords\":[],\"vars\":{{{(i.Contains("DEFEND") || i.Contains("CHO_") ? "\"Block\":5" : "\"Damage\":6")}}}}}")) + "}")!.AsObject());
+        JsonObject lullabyTable = JsonNode.Parse("{\"basic\":[],\"synergy\":{\"cards\":{" +
+            string.Join(",", allMelody.Select(i => $"\"{i}\":[[\"melodies\"],[]]")) +
+            ",\"CARD.LULLABY\":[[],[\"melodies\"]],\"CARD.VIOLENT_CHORD\":[[],[\"melodies\"]]},\"relics\":{}}}")!.AsObject();
+        SolveLists lullabyLists = SolveLists.Parse(Encoding.UTF8.GetBytes(
+            "{\"v\":2,\"damage\":[\"CARD.STRIKE_FOOL\"],\"block\":[\"CARD.DEFEND_FOOL\",\"CARD.LULLABY\"],\"energy\":[],\"draw\":[],\"stars\":[],\"multi\":[\"CARD.RAIN_SHOT\",\"CARD.VIOLENT_CHORD\"],\"attack\":[],\"relics\":{\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[]},\"strong\":[],\"costly\":[]}"))!;
+        (CardReasons Rule, bool Barred) LullabyOffer(string offered, string[] deck, int actNo = 2)
+        {
+            List<SynergyItem> have = deck.Select(d => d.StartsWith("CARD.") ? Sc(d) : Sc("CARD." + d)).ToList();
+            List<CardReasons> rules = Judge(lullabyLists, lullabyTable, lullabyCatalog, "FOOL", have, [(Sc(offered), 1)], actNo, 0, 20);
+            bool barred = CardJudge.Barred([lullabyCatalog.Facts(Sc(offered))], have.Select(h => h.Id).ToList(),
+                have.Select(h => lullabyCatalog.Facts(h)).ToList(), rules).Count > 0;
+            return (rules[0], barred);
+        }
+        string[] Ids(params string[] ids) => ids.Select(i => "CARD." + i).ToArray();
+        string[] realDeck = Ids("CHO_BARBS", "CHO_LIMBS", "CHO_READY", "WAH_CHO", "WAH_HAMMER", "WAH_KI", "WAH_TOUCH", "DEEP_STRETCH", "DEFEND_FOOL", "DEFEND_FOOL",
+            "DEFEND_FOOL", "DEFEND_FOOL", "FLORESCENCE", "FOOLISH_SHOT", "NOCK", "QUIVER", "RAIN_SHOT", "STRIKE_FOOL", "STRIKE_FOOL", "STRIKE_FOOL",
+            "STRIKE_FOOL", "STRIKE_FOOL", "WHISTLING_ARROWS", "WREST");
+        string[] LFill(string[] cards, int size) => [.. cards, .. Enumerable.Repeat("CARD.FILLER", Math.Max(0, size - cards.Length))];
+        string[] Without(string[] deck, params string[] drop) => deck.Where(d => !Ids(drop).Contains(d)).ToArray();
+        // The real deck, before (an empty "MelodyAllSides" in the file in use) and after.
+        JsonObject withoutMap = (JsonObject)JsonNode.Parse(Rules.Builtin.Root.ToJsonString())!;
+        withoutMap["MelodyAllSides"] = new JsonObject();
+        withoutMap["rev"] = 1000;
+        Rules.Use(AdviceFile.Parse(Encoding.UTF8.GetBytes(withoutMap.ToJsonString())));
+        (CardReasons Rule, bool Barred) lullabyBefore = LullabyOffer("CARD.LULLABY", realDeck);
+        Rules.Use(null);
+        (CardReasons Rule, bool Barred) lullabyReal = LullabyOffer("CARD.LULLABY", realDeck);
+        Console.WriteLine($"info lullaby real deck before: {lullabyBefore.Rule.State}, barred {lullabyBefore.Barred}, block need {lullabyBefore.Rule.Solves.Contains("block")}");
+        Console.WriteLine($"info lullaby real deck after:  {lullabyReal.Rule.State}, barred {lullabyReal.Barred}, block need {lullabyReal.Rule.Solves.Contains("block")}");
+        int Smallest(string[] deck) => PickReasons.AllSidesFeeders("CARD.LULLABY", deck);
+        Check("lullaby: real deck smallest side 1 (4 Wah, 4 Cho, 1 Ki), BarelyFed, barred from the suggestion, no Block need",
+            Smallest(realDeck) == 1 && lullabyReal is { Barred: true, Rule.State: PickState.BarelyFed } && !lullabyReal.Rule.Solves.Contains("block"));
+        Check("lullaby: with the map empty (the old rule) the same deck counts every Melody card and is a Block-need pick, not barred",
+            lullabyBefore is { Barred: false, Rule.State: PickState.Need } && lullabyBefore.Rule.Solves.Contains("block"));
+        (CardReasons Rule, bool Barred) noKi = LullabyOffer("CARD.LULLABY", Without(realDeck, "WAH_KI"));
+        Check("lullaby: each side missing in turn is Unfed and barred (no Ki, no Cho, no Wah)",
+            noKi is { Barred: true, Rule.State: PickState.Unfed } && Smallest(Without(realDeck, "WAH_KI")) == 0 &&
+            LullabyOffer("CARD.LULLABY", Without(realDeck, "CHO_BARBS", "CHO_LIMBS", "CHO_READY", "WAH_CHO")) is { Barred: true, Rule.State: PickState.Unfed } &&
+            LullabyOffer("CARD.LULLABY", Without(realDeck, "WAH_CHO", "WAH_HAMMER", "WAH_KI", "WAH_TOUCH")) is { Barred: true, Rule.State: PickState.Unfed });
+        string[] onlyTriple = LFill(Ids("WAH_CHO_KI"), 20);
+        Check("lullaby: one Wah-Cho-Ki card as the deck's only Melody card counts once on each side: smallest 1, BarelyFed",
+            Smallest(onlyTriple) == 1 && LullabyOffer("CARD.LULLABY", onlyTriple) is { Barred: true, Rule.State: PickState.BarelyFed });
+        string[] threeTriple = LFill(Ids("WAH_CHO_KI", "WAH_CHO_KI", "WAH_CHO_KI"), 20);
+        string[] threeEach = LFill(Ids("WAH_TOUCH", "WAH_SWEEP", "WAH_BLAST", "CHO_FIRM", "CHO_LIMBS", "CHO_BARBS", "KI_CHANT", "KI_HOP", "KI_REST"), 20);
+        (CardReasons Rule, bool Barred) viaTriple = LullabyOffer("CARD.LULLABY", threeTriple), viaEach = LullabyOffer("CARD.LULLABY", threeEach);
+        Check("lullaby: 3 triple cards and 3 single cards per side (20 cards each) both give smallest 3 and the same state, fed by the ordinary bar (not BarelyFed)",
+            Smallest(threeTriple) == 3 && Smallest(threeEach) == 3 && PickReasons.FeedersNeeded(20) == 2 && viaTriple.Rule.State == viaEach.Rule.State &&
+            viaTriple.Barred == viaEach.Barred && viaTriple.Rule.State is not (PickState.BarelyFed or PickState.FewFeeders or PickState.Unfed) && !viaEach.Barred);
+        Check("lullaby: the exact boundary at 20 cards (ordinary bar FedSources 2, FeedersNeeded 2): smallest 1 is barely fed, smallest 2 is fed",
+            PickReasons.FedSources == 2 && PickReasons.FeedersNeeded(20) == 2 &&
+            LullabyOffer("CARD.LULLABY", LFill(Ids("WAH_TOUCH", "WAH_SWEEP", "CHO_FIRM", "CHO_LIMBS", "KI_CHANT", "KI_HOP"), 20)) is { Barred: false, Rule.State: not (PickState.BarelyFed or PickState.FewFeeders or PickState.Unfed) } &&
+            LullabyOffer("CARD.LULLABY", LFill(Ids("WAH_TOUCH", "WAH_SWEEP", "CHO_FIRM", "CHO_LIMBS", "KI_CHANT"), 20)) is { Barred: true, Rule.State: PickState.BarelyFed });
+        CardReasons chordOne = LullabyOffer("CARD.VIOLENT_CHORD", LFill(Ids("WAH_TOUCH"), 4)).Rule;
+        Check("lullaby: a Melody payoff not on the map (Violent Chord with one Wah maker) is judged as before: not counted by the map, not barred or unfed by it",
+            PickReasons.AllSidesFeeders("CARD.VIOLENT_CHORD", Ids("WAH_TOUCH")) == -1 && chordOne.State is not (PickState.Unfed or PickState.BarelyFed) &&
+            PickReasons.AllSidesFeeders("CARD.LULLABY", []) == 0);
         Check("shivs: only Accuracy pays out for a Shiv maker, Knife Trap and Fan of Knives aside",
             PickReasons.ShivPayoffs([new("CARD.KNIFE_TRAP", "Knife Trap"), new("CARD.FAN_OF_KNIVES", "Fan of Knives")]).Count == 0 &&
             PickReasons.ShivPayoffs([new("CARD.ACCURACY", "Accuracy", Upgraded: true)]).Count == 1 &&
@@ -695,7 +793,7 @@ public static class Advice
             string.Join(",", early.Solved("IRONCLAD", "HEMO", 1, [], [], addedAttacks: 3)) == "");
         Check("attack: the list is no gap, leaves no card listed, and a file without it still loads",
             !SolveLists.Gaps.Contains("attack") && early.OnList("attack", "HEMO") && !early.Listed("HEMO") &&
-            !SolveLists.Soft("attack", 1, 0) && !lists.OnList("attack", "HEMO") &&
+            !SolveLists.Soft("attack", 1, 0, 1) && !lists.OnList("attack", "HEMO") &&
             lists.Solved("IRONCLAD", "HEMO", 1, [], []).Count == 0);
         Check("costly: held back once a strong card from its list is owned, never by a relic",
             !lists.Covered("DEMON", [], []) && !lists.Covered("DEMON", ["PROWESS", "PLATE"], ["SAI"]) &&
@@ -1174,8 +1272,8 @@ public static class Advice
         Check("weak all: a card that applies Weak to all enemies has a full multi-enemy need at any Ascension",
             SolveLists.AppliesWeakToAll(true, true) && !SolveLists.AppliesWeakToAll(true, false) &&
             !SolveLists.AppliesWeakToAll(false, true) &&
-            !SolveLists.Soft("multi", 1, 0, weakAll: true) && SolveLists.Soft("multi", 1, 0, weakAll: false) &&
-            SolveLists.Soft("multi", 1, 0) && !SolveLists.Soft("multi", 1, 8) &&
+            !SolveLists.Soft("multi", 1, 0, 1, weakAll: true) && SolveLists.Soft("multi", 1, 0, 1, weakAll: false) &&
+            SolveLists.Soft("multi", 1, 0, 1) && !SolveLists.Soft("multi", 1, 8, 1) &&
             PickReasons.Judge("Deathbringer", [], ["multi"], false, true, true, true, 1, soft: false).State == PickState.Need &&
             PickReasons.Words([PickReasons.Judge("Deathbringer", [], ["multi"], false, true, true, true, 1)])
                 == "[gold]Deathbringer[/gold]: strong pick against multiple enemies");
@@ -1543,7 +1641,7 @@ public static class Advice
         Check("never suggested: The Gambit and Panic Button get no mark and no line, while another Block card is still green",
             gambit is { State: PickState.Plain, Green: false, Detail: null, With.Count: 0, Solves.Count: 0 } &&
             shortOnBlock[0] is { State: PickState.Plain, Green: false, Detail: null } && shortOnBlock[1].Green &&
-            PickReasons.NeverSuggested.SetEquals(["CARD.THE_GAMBIT", "CARD.PANIC_BUTTON"]));
+            PickReasons.NeverSuggested.SetEquals(["CARD.THE_GAMBIT", "CARD.PANIC_BUTTON", "CARD.GRAND_FINALE"]));
 
         // Solved deck, draft rule for the owner to approve (owner, 2026-12-02: "This is one deck where I can say any more pickups are
         // highly situational. I have block solved through barricade, and good block cards. I have damage solved through rupture and
@@ -1965,7 +2063,117 @@ public static class Advice
             thirdBlk is { State: PickState.Plain, Detail: "you already have 2" } && ownedPow is { State: PickState.Plain, Detail: "you already have this Power" } &&
             xShort is { State: PickState.Plain, Detail: "X cost: only 2 energy sources in your deck" } &&
             xNone is { State: PickState.Plain, Detail: "X cost: only 0 energy sources in your deck" });
+        // Owner, 2026-12-07 (Necrobinder, multiplayer): "2 cards do what?" and "WTF even?" on the "enough" line, "beacon of course I have block".
+        CardCatalog enCatalog = new(JsonNode.Parse("""
+            {"CARD.PAGESTORM":{"type":"Power","rarity":"Rare","energy":1,"keywords":[],"vars":{}},
+             "CARD.BEACON_OF_HOPE":{"type":"Power","rarity":"Rare","energy":2,"keywords":[],"vars":{}},
+             "CARD.ENGINE":{"type":"Power","rarity":"Rare","energy":1,"keywords":[],"vars":{}},
+             "CARD.LIFT":{"type":"Skill","rarity":"Uncommon","energy":1,"keywords":[],"vars":{"Block":11}},
+             "CARD.BLAZE":{"type":"Skill","rarity":"Uncommon","energy":2,"keywords":[],"vars":{}},
+             "CARD.DEFY":{"type":"Skill","rarity":"Common","energy":1,"keywords":["Ethereal"],"vars":{}},
+             "CARD.SOURCE":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}},
+             "CARD.UNDERWORLD":{"type":"Skill","rarity":"Uncommon","energy":1,"keywords":[],"vars":{}},
+             "CARD.FILL":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}}}
+            """)!.AsObject());
+        JsonObject enTable = JsonNode.Parse("""
+            {"basic":["CARD.DEFEND"],"synergy":{"cards":{
+              "CARD.PAGESTORM":[["card draw"],["ethereal"]],"CARD.DEFY":[["ethereal","exhaust"],[]],"CARD.SOURCE":[["ethereal","power:Doom"],[]],
+              "CARD.UNDERWORLD":[["Doom application"],[]],"CARD.DOOMA":[["Doom application"],[]],"CARD.DOOMB":[["Doom application"],[]],
+              "CARD.DOOMC":[["Doom application"],[]],"CARD.DOOMUSER":[[],["Doom application"]],
+              "CARD.BEACON_OF_HOPE":[["block scaling"],["block scaling"]],"CARD.DEFEND":[["block scaling"],[]],
+              "CARD.ENGINE":[["card draw"],["power:Vulnerable"]],"CARD.BASH":[["power:Vulnerable"],[]],
+              "CARD.LIFT":[["block scaling"],[]],"CARD.BLAZE":[["power:Strength"],[]],
+              "CARD.DEF1":[["block scaling"],[]],"CARD.DEF2":[["block scaling"],[]],"CARD.DEF3":[["block scaling"],[]],"CARD.DEF4":[["block scaling"],[]],"CARD.DEF5":[["block scaling"],[]],
+              "CARD.BASH2":[["power:Vulnerable"],[]],"CARD.BASH3":[["power:Vulnerable"],[]],"CARD.BASH4":[["power:Vulnerable"],[]],"CARD.BASH5":[["power:Vulnerable"],[]]},"relics":{}}}
+            """)!.AsObject();
+        CardReasons EnOffer(string offered, int party, params string[] held) =>
+            Judge(null, enTable, enCatalog, "NECROBINDER", [.. held.Select(Sc), .. Enumerable.Range(0, 8).Select(_ => Sc("CARD.FILL"))],
+                [(Sc(offered), 1)], 2, 0, 20, party: party)[0];
+        bool IsEnough(CardReasons r, int n) => r.Detail == string.Format(PickReasons.EnoughSourcesLine, n);
+        // Case A: 1 Pagestorm and 2 other Ethereal cards, Defy offered: Pagestorm pays out per Ethereal card, so more are never enough.
+        CardReasons caseA = EnOffer("CARD.DEFY", 3, "CARD.PAGESTORM", "CARD.SOURCE", "CARD.SOURCE");
+        Check("per-card: Defy with one Pagestorm (per Ethereal card drawn) and 2 other Ethereal cards held is not 'enough' (before: '2 cards in your deck already do this')",
+            PickReasons.PerCardPayoffs.TryGetValue("CARD.PAGESTORM", out string[]? psRow) && psRow[0] == "ethereal" && psRow[1].Contains("PagestormPower.cs") &&
+            !IsEnough(caseA, 2) && !(caseA.Detail ?? "").Contains("already do this"));
+        // A card giving a tag with no per-card payoff held still reaches 'enough' as before.
+        CardReasons doomEnough = EnOffer("CARD.UNDERWORLD", 3, "CARD.DOOMUSER", "CARD.DOOMA", "CARD.DOOMB", "CARD.DOOMC");
+        Check("per-card: a tag with no per-card payoff held (Doom application) still reaches 'enough' with the shipped line", IsEnough(doomEnough, 3));
+        Check("per-card: the per-card list names its game file for every entry and its tag is one the synergy table's payoff needs",
+            PickReasons.PerCardPayoffs.Count >= 7 && PickReasons.PerCardPayoffs.Values.All(v => v.Length == 2 && v[1].StartsWith("Models/Powers/", StringComparison.Ordinal)));
+        // Copies count for plans (boundary: one copy of a non-per-card payoff is no plan).
+        Check("plan: copies count, so 2 copies of one payoff make a plan, and 1 copy of a non-per-card payoff does not",
+            Plans("BURN", "EYE", "EYE").Contains("exhaust") && Plans("BURN", "EYE").Count == 0 && Plans("BURN", "BURN2", "EYE").Count == 0 &&
+            !PickReasons.PerCardPayoffs.ContainsKey("CARD.EYE") && FiendEnough("BURN", "BURN2", "EYE") && !FiendEnough("BURN", "EYE", "EYE"));
+        // The named line stays off by default; the probe can still say what it would say.
+        CardJudge.NamedTrace = [];
+        CardReasons caseB = EnOffer("CARD.UNDERWORLD", 3, "CARD.DOOMUSER", "CARD.DOOMA", "CARD.DOOMB", "CARD.DOOMC");
+        string? wouldSay = CardJudge.NamedTrace.GetValueOrDefault("CARD.UNDERWORLD");
+        CardJudge.NamedTrace = null;
+        Check("named line: a draft key, off by default, '{0} {1} cards already feed {2}', and the shipped line is unchanged",
+            PickReasons.EnoughSourcesNamedLine == "{0} {1} cards already feed {2}" && !PickReasons.UseEnoughNamedLine &&
+            PickReasons.EnoughSourcesLine == "{0} cards in your deck already do this" && IsEnough(caseB, 3) && !caseB.Detail!.Contains("feed"));
+        Check("named line: the probe would print the tag in words and the fed card; a tag with no words has none",
+            wouldSay == "3 Doom cards already feed DOOMUSER" && PickReasons.EnoughNamedWords("ethereal", 2, ["Pagestorm"]) == "2 ethereal cards already feed Pagestorm" &&
+            PickReasons.EnoughNamedWords("no such tag", 2, ["Pagestorm"]) == null && PickReasons.EnoughNamedWords("ethereal", 2, []) == null);
+        Check("named line: BareWords uses it only when switched on",
+            PickReasons.BareWords(1, 0, false, 3, "x").Enough == "3 cards in your deck already do this" && PickReasons.BareWords(1, 0, false, 3, "x").EnoughNamed == "x");
+        // Universal triggers: an engine counting only what every starter deck has says nothing.
+        Check("universal: Block scaling, Block, Attacks and Strike cards are the starter-card triggers",
+            PickReasons.UniversalTriggers.SetEquals(["block scaling", "card Block", "attacks", "Strike cards"]));
+        string[] fiveBlock = ["CARD.DEF1", "CARD.DEF2", "CARD.DEF3", "CARD.DEF4", "CARD.DEF5"];
+        CardReasons beacon1 = EnOffer("CARD.BEACON_OF_HOPE", 3, fiveBlock), engineReal = EnOffer("CARD.ENGINE", 3, "CARD.BASH", "CARD.BASH2", "CARD.BASH3", "CARD.BASH4", "CARD.BASH5");
+        Check("universal: Beacon of Hope with 5 Block cards shows no 'trigger it' line (before: '5 of your cards trigger it'); a real trigger keeps its line and count",
+            !(beacon1.Detail ?? "").Contains("trigger it") && engineReal.Detail == "5 of your cards trigger it");
+        // Cards whose whole effect lands on other players: nothing when playing alone.
+        CardReasons beaconSolo = EnOffer("CARD.BEACON_OF_HOPE", 1, fiveBlock), liftSolo = EnOffer("CARD.LIFT", 1, fiveBlock), lift3 = EnOffer("CARD.LIFT", 3, fiveBlock),
+            blazeSolo = EnOffer("CARD.BLAZE", 1, "CARD.DEFEND"), blaze3 = EnOffer("CARD.BLAZE", 3, "CARD.DEFEND");
+        Check("others-only: at party size 1 Beacon of Hope, Lift and Blaze get no mark and no line; the AllyBlock cards get none at any size",
+            new[] { beaconSolo, liftSolo, lift3, blazeSolo }.All(r => r is { State: PickState.Plain, Detail: null } && !r.Green) &&
+            PickReasons.AllyBlock.IsSubsetOf(PickReasons.OthersOnly.Concat(PickReasons.AllyBlock).ToHashSet()) && PickReasons.OthersOnly.Contains("CARD.BEACON_OF_HOPE"));
+        Console.WriteLine($"info: beacon1 {beacon1.State}/{beacon1.Detail}, engineReal {engineReal.State}/{engineReal.Detail}, feeders needed at 13 {PickReasons.FeedersNeeded(13)}");
+        Console.WriteLine($"info: party 3 gets Beacon {beacon1.State}/{beacon1.Detail ?? "(none)"}, Lift {lift3.State}/{lift3.Detail ?? "(none)"}, Blaze {blaze3.State}/{blaze3.Detail ?? "(none)"}; case A {caseA.State}/{caseA.Detail ?? "(none)"}");
+        // Fool screen fixes (2026-12-07): all-enemy need, Ki Whip in act 1, Deep Stretch with enough Stretch held.
+        SolveLists foolLists = SolveLists.Parse(Encoding.UTF8.GetBytes("""
+            {"v":2,"multi":["CARD.WAH_SWEEP","CARD.CLAP"],"block":["CARD.DEEP_STRETCH","CARD.HIDDEN_ROOTS","CARD.BOUNCE"],
+             "damage":[],"energy":["CARD.KI_WHIP"],"draw":[],"stars":[],
+             "relics":{"damage":[],"block":[],"energy":[],"draw":[]},"strong":["CARD.KI_WHIP"],"costly":[]}
+            """))!;
+        CardFacts FoolCard(string id, string type = "Skill", int cost = 1, bool all = false) => new(new SynergyItem(id, id), id, type, "Common",
+            false, cost, -1, false, !all, all, new HashSet<string>(), new Dictionary<string, int>());
+        SynergyItem FoolRelic(string id) => new(id, id);
+        CardReasons FoolRow(string offer, int act, int asc, string[] deck, string[]? relics = null, string type = "Skill", bool all = false, int cost = 1) =>
+            CardJudge.Judge(new RunFacts("FOOL", 3, act, 4, asc, deck.Select(d => FoolCard(d)).ToList(),
+                (relics ?? []).Select(FoolRelic).ToList(), null, foolLists, null, null), [FoolCard(offer, type, cost, all)])[0];
+        Check("fool fix A: no all-enemy card held is a full need at A4 act 1 (act 1's target is 1, so with one held the need is closed); Soft needs one held; A8 is full either way",
+            FoolRow("CARD.WAH_SWEEP", 1, 4, [], type: "Attack", all: true).State == PickState.Need &&
+            FoolRow("CARD.WAH_SWEEP", 1, 4, ["CARD.CLAP"], type: "Attack", all: true).State == PickState.Plain &&
+            FoolRow("CARD.CLAP", 1, 4, ["CARD.WAH_SWEEP"], type: "Attack", all: true).State is not PickState.Need &&
+            FoolRow("CARD.WAH_SWEEP", 1, 8, [], type: "Attack", all: true).State == PickState.Need &&
+            !SolveLists.Soft("multi", 1, 4, 0) && SolveLists.Soft("multi", 1, 4, 1) && !SolveLists.Soft("multi", 1, 4, 0, weakAll: true) &&
+            foolLists.MultiHeld(["CARD.WAH_SWEEP", "CARD.CLAP", "X"]) == 2);
+        Check("fool fix B: Ki Whip in act 1 with no copy and no costly cards is strong with its own line; act 2, a held copy and the costly-cards line are as before",
+            FoolRow("CARD.KI_WHIP", 1, 4, []) is { State: PickState.Strong, Detail: "2 energy next turn for 1 now" } &&
+            FoolRow("CARD.KI_WHIP", 2, 4, []).State == PickState.Plain &&
+            FoolRow("CARD.KI_WHIP", 1, 4, ["CARD.KI_WHIP"]).Detail != PickReasons.EarlyEnergyLine &&
+            PickReasons.EarlyEnergyWords("CARD.KI_WHIP", 1, true) == null && PickReasons.EarlyEnergyWords("CARD.KI_WHIP", 3, false) == null &&
+            PickReasons.EarlyEnergyWords("CARD.NOCK", 1, false) == null &&
+            FoolRow("CARD.KI_WHIP", 1, 4, ["CARD.X1", "CARD.X2", "CARD.X3"], type: "Skill") is { State: PickState.Strong } kw && kw.Detail == PickReasons.EarlyEnergyLine);
+        string[] roots = ["CARD.HIDDEN_ROOTS"], rootsBounce = ["CARD.HIDDEN_ROOTS", "CARD.BOUNCE"];
+        CardReasons Stretch(string[] deck, string[]? relics = null) => FoolRow("CARD.DEEP_STRETCH", 1, 4, deck, relics);
+        Check("fool fix C: Deep Stretch with two Stretch givers (cards or relics) is unmarked with the line; with none or one it keeps its Block need; others are unaffected",
+            Stretch([]).State == PickState.Need && Stretch(roots).State == PickState.Need &&
+            Stretch(rootsBounce) is { State: PickState.Plain, Detail: "You already have Stretch from CARD.HIDDEN_ROOTS, CARD.BOUNCE" } &&
+            Stretch(roots, ["RELIC.EXERCISE_MAT"]) is { State: PickState.Plain } &&
+            Stretch(["CARD.HIDDEN_ROOTS", "CARD.HIDDEN_ROOTS"]).State == PickState.Plain &&
+            FoolRow("CARD.HIDDEN_ROOTS", 1, 4, ["CARD.HIDDEN_ROOTS", "CARD.BOUNCE"]).State != PickState.Plain &&
+            FoolRow("CARD.BOUNCE", 1, 4, roots).State == PickState.Need &&
+            foolLists.Solved("FOOL", "CARD.DEEP_STRETCH", 1, rootsBounce, []).Count == 0 &&
+            foolLists.Solved("FOOL", "CARD.DEEP_STRETCH", 1, roots, []).Contains("block") &&
+            foolLists.Solved("FOOL", "CARD.HIDDEN_ROOTS", 1, rootsBounce, []).Contains("block") &&
+            PickReasons.StretchEnoughWords([]) == null && SolveLists.StretchGiversEnough == 2);
         ok &= AdviceFileTest.Run(Check);
+        JobGateTest.Run(Check);
+        ok &= CondJobsTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
         return ok ? 0 : 1;

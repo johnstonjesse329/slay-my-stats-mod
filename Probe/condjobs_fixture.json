@@ -1,0 +1,690 @@
+{
+ "cards": {
+  "CARD.BODYGUARD": {
+   "costsX": false,
+   "desc": "Summon 5.",
+   "descUpgraded": "Summon 7.",
+   "energy": 1,
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Basic",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Bodyguard",
+   "type": "Skill",
+   "vars": {
+    "Summon": 5
+   },
+   "varsUpgraded": {
+    "Summon": 7.0
+   }
+  },
+  "CARD.BORROWED_TIME": {
+   "costsX": false,
+   "desc": "Gain \u26a1\u26a1\u26a1\u26a1.\nCards cost an additional \u26a1 this turn.",
+   "descUpgraded": "Gain 6\u26a1.\nCards cost an additional \u26a1 this turn.",
+   "energy": 1,
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Uncommon",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Borrowed Time",
+   "type": "Skill",
+   "vars": {
+    "Energy": 4,
+    "ExtraCost": 1
+   },
+   "varsUpgraded": {
+    "Energy": 6.0,
+    "ExtraCost": 1.0
+   }
+  },
+  "CARD.DEATHS_DOOR": {
+   "costsX": false,
+   "desc": "Gain 6 Block.\nIf you applied Doom this turn, gain Block 2 additional times.",
+   "descUpgraded": "Gain 7 Block.\nIf you applied Doom this turn, gain Block 2 additional times.",
+   "energy": 1,
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Uncommon",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Death's Door",
+   "type": "Skill",
+   "vars": {
+    "Block": 6,
+    "Repeat": 2
+   },
+   "varsUpgraded": {
+    "Block": 7.0,
+    "Repeat": 2.0
+   }
+  },
+  "CARD.DEFEND_NECROBINDER": {
+   "costsX": false,
+   "desc": "Gain 5 Block.",
+   "descUpgraded": "Gain 8 Block.",
+   "energy": 1,
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Basic",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Defend",
+   "type": "Skill",
+   "vars": {
+    "Block": 5
+   },
+   "varsUpgraded": {
+    "Block": 8.0
+   }
+  },
+  "CARD.DEFILE": {
+   "costsX": false,
+   "desc": "Ethereal.\nDeal 13 damage.",
+   "descUpgraded": "Ethereal.\nDeal 17 damage.",
+   "energy": 1,
+   "keywords": [
+    "Ethereal"
+   ],
+   "keywordsUpgraded": [
+    "Ethereal"
+   ],
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Common",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Defile",
+   "type": "Attack",
+   "vars": {
+    "Damage": 13
+   },
+   "varsUpgraded": {
+    "Damage": 17.0
+   }
+  },
+  "CARD.DEFY": {
+   "costsX": false,
+   "desc": "Ethereal.\nGain 6 Block.\nApply 1 Weak.",
+   "descUpgraded": "Ethereal.\nGain 9 Block.\nApply 1 Weak.",
+   "energy": 1,
+   "keywords": [
+    "Ethereal"
+   ],
+   "keywordsUpgraded": [
+    "Ethereal"
+   ],
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Common",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Defy",
+   "type": "Skill",
+   "vars": {
+    "Block": 6,
+    "WeakPower": 1
+   },
+   "varsUpgraded": {
+    "Block": 9.0,
+    "WeakPower": 1.0
+   }
+  },
+  "CARD.DELAY": {
+   "costsX": false,
+   "desc": "Gain 11 Block.\nNext turn,\ngain \u26a1.",
+   "descUpgraded": "Gain 13 Block.\nNext turn,\ngain \u26a1\u26a1.",
+   "energy": 2,
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Uncommon",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Delay",
+   "type": "Skill",
+   "vars": {
+    "Block": 11,
+    "Energy": 1
+   },
+   "varsUpgraded": {
+    "Block": 13.0,
+    "Energy": 2.0
+   }
+  },
+  "CARD.DIRGE": {
+   "costsX": true,
+   "desc": "Summon 3 X times.\nAdd X Souls into your Draw Pile.\nExhaust.",
+   "descUpgraded": "Summon 4 X times.\nAdd X Souls+ into your Draw Pile.\nExhaust.",
+   "energy": 0,
+   "keywords": [
+    "Exhaust"
+   ],
+   "keywordsUpgraded": [
+    "Exhaust"
+   ],
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Uncommon",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Dirge",
+   "type": "Skill",
+   "vars": {
+    "Summon": 3
+   },
+   "varsUpgraded": {
+    "Summon": 4.0
+   }
+  },
+  "CARD.ENFEEBLING_TOUCH": {
+   "costsX": false,
+   "desc": "Ethereal.\nEnemy loses 8 Strength this turn.",
+   "descUpgraded": "Ethereal.\nEnemy loses 11 Strength this turn.",
+   "energy": 1,
+   "keywords": [
+    "Ethereal"
+   ],
+   "keywordsUpgraded": [
+    "Ethereal"
+   ],
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Uncommon",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Enfeebling Touch",
+   "type": "Skill",
+   "vars": {
+    "StrengthLoss": 8
+   },
+   "varsUpgraded": {
+    "StrengthLoss": 11.0
+   }
+  },
+  "CARD.ERADICATE": {
+   "costsX": true,
+   "desc": "Retain.\nDeal 11 damage X times.",
+   "descUpgraded": "Retain.\nDeal 14 damage X times.",
+   "energy": 0,
+   "keywords": [
+    "Retain"
+   ],
+   "keywordsUpgraded": [
+    "Retain"
+   ],
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Rare",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Eradicate",
+   "type": "Attack",
+   "vars": {
+    "Damage": 11
+   },
+   "varsUpgraded": {
+    "Damage": 14.0
+   }
+  },
+  "CARD.FRIENDSHIP": {
+   "costsX": false,
+   "desc": "Lose 2 Strength.\nGain \u26a1 at the start of each turn.",
+   "descUpgraded": "Lose 1 Strength.\nGain \u26a1 at the start of each turn.",
+   "energy": 1,
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Uncommon",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Friendship",
+   "type": "Power",
+   "vars": {
+    "Energy": 1,
+    "StrengthPower": 2
+   },
+   "varsUpgraded": {
+    "Energy": 1.0,
+    "StrengthPower": 1.0
+   }
+  },
+  "CARD.OBLIVION": {
+   "costsX": false,
+   "desc": "Whenever you play a card this turn, apply 3 Doom to the enemy.",
+   "descUpgraded": "Whenever you play a card this turn, apply 4 Doom to the enemy.",
+   "energy": 0,
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Rare",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Oblivion",
+   "type": "Skill",
+   "vars": {
+    "DoomPower": 3
+   },
+   "varsUpgraded": {
+    "DoomPower": 4.0
+   }
+  },
+  "CARD.PAGESTORM": {
+   "costsX": false,
+   "desc": "Whenever you draw an Ethereal card, draw 1 card.",
+   "descUpgraded": "Whenever you draw an Ethereal card, draw 1 card.",
+   "energy": 1,
+   "energyUpgraded": 0,
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Uncommon",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Pagestorm",
+   "type": "Power",
+   "vars": {
+    "Cards": 1
+   },
+   "varsUpgraded": {
+    "Cards": 1.0
+   }
+  },
+  "CARD.PULL_AGGRO": {
+   "costsX": false,
+   "desc": "Summon 4.\nGain 7 Block.",
+   "descUpgraded": "Summon 5.\nGain 9 Block.",
+   "energy": 2,
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Common",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Pull Aggro",
+   "type": "Skill",
+   "vars": {
+    "Block": 7,
+    "Summon": 4
+   },
+   "varsUpgraded": {
+    "Block": 9.0,
+    "Summon": 5.0
+   }
+  },
+  "CARD.REAP": {
+   "costsX": false,
+   "desc": "Retain.\nDeal 27 damage.",
+   "descUpgraded": "Retain.\nDeal 33 damage.",
+   "energy": 3,
+   "keywords": [
+    "Retain"
+   ],
+   "keywordsUpgraded": [
+    "Retain"
+   ],
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Common",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Reap",
+   "type": "Attack",
+   "vars": {
+    "Damage": 27
+   },
+   "varsUpgraded": {
+    "Damage": 33.0
+   }
+  },
+  "CARD.SEVERANCE": {
+   "costsX": false,
+   "desc": "Deal 13 damage.\nAdd a Soul into your Draw Pile, Hand, and Discard Pile.",
+   "descUpgraded": "Deal 18 damage.\nAdd a Soul into your Draw Pile, Hand, and Discard Pile.",
+   "energy": 2,
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Uncommon",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Severance",
+   "type": "Attack",
+   "vars": {
+    "Damage": 13
+   },
+   "varsUpgraded": {
+    "Damage": 18.0
+   }
+  },
+  "CARD.STONE_ARMOR": {
+   "costsX": false,
+   "desc": "Gain 4 Plating.",
+   "descUpgraded": "Gain 6 Plating.",
+   "energy": 1,
+   "maxUpgradeLevel": 1,
+   "pool": "IRONCLAD",
+   "rarity": "Uncommon",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Stone Armor",
+   "type": "Power",
+   "vars": {
+    "PlatingPower": 4
+   },
+   "varsUpgraded": {
+    "PlatingPower": 6.0
+   }
+  },
+  "CARD.STRIKE_NECROBINDER": {
+   "costsX": false,
+   "desc": "Deal 6 damage.",
+   "descUpgraded": "Deal 9 damage.",
+   "energy": 1,
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Basic",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Strike",
+   "type": "Attack",
+   "vars": {
+    "Damage": 6
+   },
+   "varsUpgraded": {
+    "Damage": 9.0
+   }
+  },
+  "CARD.UNDERWORLD": {
+   "costsX": false,
+   "desc": "Whenever other players deal attack damage this turn, apply that much Doom.\nExhaust.",
+   "descUpgraded": "Whenever other players deal attack damage this turn, apply that much Doom.",
+   "energy": 2,
+   "keywords": [
+    "Exhaust"
+   ],
+   "keywordsUpgraded": [],
+   "maxUpgradeLevel": 1,
+   "multiplayerOnly": true,
+   "pool": "NECROBINDER",
+   "rarity": "Uncommon",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Underworld",
+   "type": "Skill",
+   "vars": {}
+  },
+  "CARD.UNLEASH": {
+   "costsX": false,
+   "desc": "Osty deals 6 damage.\nDeals additional damage equal to Osty's current HP.",
+   "descUpgraded": "Osty deals 9 damage.\nDeals additional damage equal to Osty's current HP.",
+   "energy": 1,
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Basic",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Unleash",
+   "type": "Attack",
+   "vars": {
+    "CalculatedDamage": 6,
+    "CalculationBase": 6,
+    "ExtraDamage": 1
+   },
+   "varsUpgraded": {
+    "CalculatedDamage": 9.0,
+    "CalculationBase": 9.0,
+    "ExtraDamage": 1.0
+   }
+  },
+  "CARD.WISP": {
+   "costsX": false,
+   "desc": "Gain \u26a1.\nExhaust.",
+   "descUpgraded": "Retain.\nGain \u26a1.\nExhaust.",
+   "energy": 0,
+   "keywords": [
+    "Exhaust"
+   ],
+   "keywordsUpgraded": [
+    "Exhaust",
+    "Retain"
+   ],
+   "maxUpgradeLevel": 1,
+   "pool": "NECROBINDER",
+   "rarity": "Common",
+   "showInCardLibrary": true,
+   "stars": -1,
+   "starsX": false,
+   "title": "Wisp",
+   "type": "Skill",
+   "vars": {
+    "Energy": 1
+   },
+   "varsUpgraded": {
+    "Energy": 1.0
+   }
+  }
+ },
+ "note": "Excerpt for the copies / owner-rule probe (Probe/CondJobsTest.cs): card_data.json entries and the site's synergy table rows (advice_review inputs) for the cards the screens use, taken 2026-12-07.",
+ "table": {
+  "basic": [
+   "CARD.BASH",
+   "CARD.BODYGUARD",
+   "CARD.DEFEND_DEFECT",
+   "CARD.DEFEND_FOOL",
+   "CARD.DEFEND_IRONCLAD",
+   "CARD.DEFEND_NECROBINDER",
+   "CARD.DEFEND_REGENT",
+   "CARD.DEFEND_SILENT",
+   "CARD.DUALCAST",
+   "CARD.FALLING_STAR",
+   "CARD.FOOLISH_SHOT",
+   "CARD.NEUTRALIZE",
+   "CARD.STRIKE_DEFECT",
+   "CARD.STRIKE_FOOL",
+   "CARD.STRIKE_IRONCLAD",
+   "CARD.STRIKE_NECROBINDER",
+   "CARD.STRIKE_REGENT",
+   "CARD.STRIKE_SILENT",
+   "CARD.SURVIVOR",
+   "CARD.UNLEASH",
+   "CARD.VENERATE",
+   "CARD.ZAP"
+  ],
+  "synergy": {
+   "cards": {
+    "CARD.BODYGUARD": [
+     [
+      "Osty health"
+     ],
+     []
+    ],
+    "CARD.DEATHS_DOOR": [
+     [
+      "block scaling",
+      "card Block"
+     ],
+     [
+      "Doom application",
+      "stretch"
+     ]
+    ],
+    "CARD.DEFEND_NECROBINDER": [
+     [
+      "block scaling",
+      "card Block"
+     ],
+     [
+      "stretch"
+     ]
+    ],
+    "CARD.DEFILE": [
+     [
+      "attacks",
+      "ethereal",
+      "exhaust"
+     ],
+     [
+      "power:Vigor"
+     ]
+    ],
+    "CARD.DEFY": [
+     [
+      "Skill Exhaust",
+      "block scaling",
+      "card Block",
+      "ethereal",
+      "exhaust",
+      "power:Weak"
+     ],
+     [
+      "stretch"
+     ]
+    ],
+    "CARD.DELAY": [
+     [
+      "block scaling",
+      "card Block"
+     ],
+     [
+      "stretch"
+     ]
+    ],
+    "CARD.DIRGE": [
+     [
+      "Osty health",
+      "Skill Exhaust",
+      "creation",
+      "exhaust",
+      "souls"
+     ],
+     []
+    ],
+    "CARD.ENFEEBLING_TOUCH": [
+     [
+      "Skill Exhaust",
+      "ethereal",
+      "exhaust"
+     ],
+     []
+    ],
+    "CARD.ERADICATE": [
+     [
+      "attacks"
+     ],
+     [
+      "power:Strength",
+      "power:Vigor"
+     ]
+    ],
+    "CARD.OBLIVION": [
+     [
+      "Doom application",
+      "power:Doom",
+      "power:Oblivion",
+      "zero-cost"
+     ],
+     []
+    ],
+    "CARD.PAGESTORM": [
+     [
+      "card draw",
+      "zero-cost"
+     ],
+     [
+      "ethereal"
+     ]
+    ],
+    "CARD.PULL_AGGRO": [
+     [
+      "Osty health",
+      "block scaling",
+      "card Block"
+     ],
+     [
+      "stretch"
+     ]
+    ],
+    "CARD.REAP": [
+     [
+      "attacks"
+     ],
+     [
+      "power:Vigor"
+     ]
+    ],
+    "CARD.SEVERANCE": [
+     [
+      "attacks",
+      "creation",
+      "souls"
+     ],
+     [
+      "power:Vigor"
+     ]
+    ],
+    "CARD.STONE_ARMOR": [
+     [
+      "block scaling"
+     ],
+     []
+    ],
+    "CARD.STRIKE_NECROBINDER": [
+     [
+      "Strike cards",
+      "attacks"
+     ],
+     [
+      "power:Vigor"
+     ]
+    ],
+    "CARD.UNDERWORLD": [
+     [
+      "Doom application",
+      "Skill Exhaust",
+      "exhaust",
+      "power:Doom"
+     ],
+     []
+    ],
+    "CARD.UNLEASH": [
+     [
+      "Osty attacks",
+      "attacks"
+     ],
+     [
+      "Osty damage",
+      "Osty health",
+      "power:Vigor"
+     ]
+    ],
+    "CARD.WISP": [
+     [
+      "Skill Exhaust",
+      "exhaust",
+      "zero-cost"
+     ],
+     []
+    ]
+   },
+   "relics": {}
+  },
+  "v": 1
+ }
+}

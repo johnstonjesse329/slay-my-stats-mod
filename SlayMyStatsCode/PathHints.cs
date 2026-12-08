@@ -16,9 +16,12 @@ public enum HpBand { Fine, Risky, Low }
 public enum HintTint { None, Yellow, Red }
 
 /// <summary>What the hints say about one elite still ahead.</summary>
-/// <param name="Band">From health now, before a rest is taken into account.</param>
-/// <param name="Eased">One step better when a rest site can come first.</param>
-public sealed record EliteHint(string Id, bool RestBefore, bool WayAround, HpBand Band, HpBand Eased, bool DeckGap,
+/// <param name="RestBefore">A rest site comes before it on at least one path from here (the tip's "have a rest site
+/// before them" count).</param>
+/// <param name="RestFree">At least one path from here reaches it with no rest site before it. Only such an elite is
+/// outlined: <paramref name="Tint"/> is the colour of <paramref name="Band"/> then, and none when every path rests first.</param>
+/// <param name="Band">From health now; no rest site eases it.</param>
+public sealed record EliteHint(string Id, bool RestBefore, bool RestFree, bool WayAround, HpBand Band, bool DeckGap,
     HintTint Tint);
 
 /// <summary>The elites ahead with their colours, and the words for the tip.</summary>
@@ -46,7 +49,8 @@ public sealed record HintResult(IReadOnlyList<EliteHint> Elites, string Words, i
 /// <summary>
 /// Path hints for the map screen: for each elite still reachable it asks whether health is low for it, whether the
 /// deck has no answer to several enemies at once, whether a rest site can come first and whether the elite can be
-/// walked around, and turns that into a colour for the elite's map point (from health alone) and a few lines of
+/// walked around, and turns that into a colour for the elite's map point (from health alone, and only for an elite
+/// some path reaches with no rest site before it) and a few lines of
 /// words. It also finds the aggressive route (the most elites) and the moderate one (the most elites that is not
 /// dangerous). No Godot or game code.
 /// </summary>
@@ -145,10 +149,10 @@ public static class PathHints
             : graph.Starts.ToList();
         entries = entries.Where(nodes.ContainsKey).ToList();
 
-        // Walk every path from here, remembering whether a rest site came first.
+        // Walk every path from here, remembering whether a rest site came first, and whether some path got there without one.
         HashSet<(string Id, bool Rested)> seen = [];
         Queue<(string Id, bool Rested)> queue = new(entries.Select(e => (e, false)));
-        Dictionary<string, bool> restBefore = [];
+        Dictionary<string, bool> restBefore = [], restFree = [];
         List<string> order = [];
         while (queue.Count > 0)
         {
@@ -159,6 +163,7 @@ public static class PathHints
             {
                 if (!restBefore.ContainsKey(id)) order.Add(id);
                 restBefore[id] = restBefore.GetValueOrDefault(id) || rested;
+                restFree[id] = restFree.GetValueOrDefault(id) || !rested;
             }
             bool next = rested || node.Kind == HintKind.Rest;
             foreach (string child in node.Children.Where(nodes.ContainsKey)) queue.Enqueue((child, next));
@@ -170,11 +175,12 @@ public static class PathHints
         bool gap = DeckGap(act, cards, held, multi);
         List<EliteHint> elites = order.Select(id =>
         {
-            bool rest = restBefore[id];
-            HpBand eased = rest && band != HpBand.Fine ? band - 1 : band;
-            // Health alone colours an elite; a deck gap is only a line of words.
-            HintTint tint = eased == HpBand.Low ? HintTint.Red : eased == HpBand.Risky ? HintTint.Yellow : HintTint.None;
-            return new EliteHint(id, rest, WayAround(nodes, entries, id), band, eased, gap, tint);
+            // Health alone colours an elite, and only one that a path reaches with no rest site before it; a deck gap
+            // is only a line of words.
+            bool free = restFree[id];
+            HintTint tint = !free ? HintTint.None
+                : band == HpBand.Low ? HintTint.Red : band == HpBand.Risky ? HintTint.Yellow : HintTint.None;
+            return new EliteHint(id, restBefore[id], free, WayAround(nodes, entries, id), band, gap, tint);
         }).ToList();
         (int most, int mostRests, List<string> path) = BestRoute(nodes, entries);
         List<string> Whole(List<string> ahead) => current != null && nodes.ContainsKey(current) && ahead.Count > 0

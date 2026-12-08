@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Text;
 using SlayMyStats.SlayMyStatsCode;
+using Rules = SlayMyStats.SlayMyStatsCode.Advice;
 
 namespace SlayMyStats.Probe;
 
@@ -280,6 +281,145 @@ public static class PicksTest
         Check("size skip: with no model, or off a combat reward, it does nothing",
             Big(null, shivDeck, true, Plain("A"), Plain("B")).Suggestion == null &&
             PickMarks.Compose(fewScreens, false, "SILENT", 0, 2, 5, shivDeck, offer, [Plain("A"), Plain("B")], oneKind: true, sizeSkip: true).Suggestion == null);
+
+        Suggestion SgB(int card, int nBars) => new(card, nBars, 0.6, [0.6, 0.2], 0.1, 5);
+        // Glow only when sure (owner, 2026-12-07): a 2-bar guess and a 2-bar Skip light nothing; 3 bars is green.
+        Suggestion two2 = SgB(0, 2), three3 = SgB(0, 3), skip2 = SgB(-1, 2), skip3 = SgB(-1, 3);
+        Check("glow: a 3-bar card is the one glow; a 2-bar or 1-bar card, and any other card, glows nothing",
+            PickMarks.Glows(three3, 0) && !PickMarks.Glows(three3, 1) && !PickMarks.Glows(two2, 0) && !PickMarks.Glows(SgB(0, 1), 0) &&
+            !PickMarks.Glows(skip2, 0));
+        Check("glow: the Skip button is lit only for a 3-bar Skip (none exists today); a 2-bar Skip and any card suggestion leave it alone",
+            !PickMarks.SkipGlows(skip2) && PickMarks.SkipGlows(skip3) && !PickMarks.SkipGlows(three3) && !PickMarks.SkipGlows(two2) &&
+            PickMarks.MaxSkipBars == 2);
+
+        // Act reading in the tip, on screens that are not a sure call (draft wording, awaiting the owner).
+        Func<string, string?> vbars = v => $"[{v}]";
+        ActRead Read(string speed, string held, int fights = 5, double sg = 1, double hg = 1, string? rs = null, string? rh = null) =>
+            new(fights, speed, held, sg, hg, rs, rh);
+        List<string> Act(int nBars, bool avail, ActRead? r) => ActReadingTip.Lines(nBars, avail, r, vbars);
+        const string Hd = "[table=3][cell=4][/cell][cell][right]Dmg taken[/right][/cell][cell][right]Turns[/right][/cell]";
+        string ActRow(string a, string b) => $"[cell=4]This act[/cell][cell][right]{a}[/right][/cell][cell][right]{b}[/right][/cell]";
+        string LastRow(string a, string b) => $"[cell=4]Last 3 fights[/cell][cell][right]{a}[/right][/cell][cell][right]{b}[/right][/cell]";
+        Check("act tip: the block is the top-bar table's header, a This act row (Dmg taken then Turns) and a Last 3 fights row",
+            ActReadingTip.RecentFights == 3 &&
+            ActReadingTip.Block(Read("ahead", "behind", 5, 1, 1, "meeting", "ahead"), vbars) ==
+                Hd + ActRow("[behind]", "[ahead]") + LastRow("[ahead]", "[meeting]") + "[/table]");
+        Check("act tip: no last-3 reading omits that row; no act fight shows dashes, bars from the first fight as the top bar in the act row, last row kept",
+            ActReadingTip.Block(Read("ahead", "behind"), vbars) == Hd + ActRow("[behind]", "[ahead]") + "[/table]" &&
+            ActReadingTip.Block(Read("behind", "behind", 0, 1, 1, "ahead", "meeting"), vbars) ==
+                Hd + ActRow("–", "–") + LastRow("[meeting]", "[ahead]") + "[/table]" &&
+            ActReadingTip.Block(Read("behind", "ahead", 2), vbars) == Hd + ActRow("[ahead]", "[behind]") + "[/table]" &&
+            ActReadingTip.Block(null, vbars) == Hd + ActRow("–", "–") + "[/table]");
+        Check("act tip: act Turns behind alone nudges damage; act Dmg taken behind alone nudges Block; both behind names the worse (speed on a tie)",
+            Act(1, true, Read("behind", "meeting"))[1] == "Fights are running long: damage first." &&
+            Act(2, true, Read("ahead", "behind"))[1] == "Losing more HP than winners: Block first." &&
+            Act(2, true, Read("behind", "behind", 5, 0.5, 0.9))[1] == "Fights are running long: damage first." &&
+            Act(2, true, Read("behind", "behind", 5, 0.9, 0.5))[1] == "Losing more HP than winners: Block first." &&
+            Act(2, true, Read("behind", "behind", 5, 0.7, 0.7))[1] == "Fights are running long: damage first." &&
+            Act(2, true, Read("ahead", "meeting")).Count == 1 && Act(2, true, Read("behind", "behind")).Count == 2);
+        Check("act tip: the last 3 fights clear a side (no nudge for it), never start one",
+            Act(2, true, Read("behind", "meeting", 5, 1, 1, "meeting", "meeting")).Count == 1 &&
+            Act(2, true, Read("behind", "meeting", 5, 1, 1, "behind", "meeting")).Count == 2 &&
+            Act(2, true, Read("meeting", "meeting", 5, 1, 1, "behind", "behind")).Count == 1 &&
+            Act(2, true, Read("behind", "behind", 5, 0.5, 0.9, "behind", "ahead"))[1] == "Fights are running long: damage first." &&
+            Act(2, true, Read("behind", "behind", 5, 0.5, 0.9, "ahead", "meeting")).Count == 1 &&
+            Act(2, true, Read("behind", "behind", 5, 0.9, 0.5, "meeting", "behind"))[1] == "Losing more HP than winners: Block first.");
+        Check("act tip: act Turns behind + last 3 Turns behind nudges damage; act Dmg taken behind + last 3 Dmg taken level gives none; last 3 clears Dmg taken of two behind sides: damage nudge",
+            Act(2, true, Read("behind", "meeting", 5, 1, 1, "behind", "behind"))[1] == "Fights are running long: damage first." &&
+            Act(2, true, Read("meeting", "behind", 5, 1, 1, "behind", "meeting")).Count == 1 &&
+            Act(2, true, Read("behind", "behind", 5, 0.9, 0.5, "behind", "meeting"))[1] == "Fights are running long: damage first.");
+        Check("act tip: under 3 act fights gives dashes and no nudge, never borrowing another act",
+            Act(2, true, Read("behind", "behind", 2)).Count == 1 && Act(0, true, null).Count == 1 &&
+            Act(0, true, null)[0].Contains("–"));
+        Check("act tip: none on a 3-bar screen, and none without a stats file",
+            Act(3, true, Read("behind", "behind")).Count == 0 && Act(3, true, null).Count == 0 &&
+            Act(2, false, Read("behind", "behind")).Count == 0 && Act(0, false, null).Count == 0);
+        Check("act tip: without the bars image the verdict word stands in",
+            ActReadingTip.Lines(2, true, Read("ahead", "behind"), _ => null)[0].Contains("[right]behind[/right]"));
+        Check("act tip: the three verdict names are the ruler's",
+            Ruler.Ahead == "ahead" && Ruler.Meeting == "meeting" && Ruler.Behind == "behind" && Ruler.ActMin == 3);
+
+        // The rising bar (owner, 2026-12-07): from the second half of Act 2 only a sure card or a Skip is suggested; a 2-bar card drops to 1 bar.
+        Check("late bar: stages by act and the place in the act's map rows; unknown rows in Act 2 are stage 0",
+            LateBar.Stage(1, 12, 15) == 0 && LateBar.Stage(2, 0, 16) == 0 && LateBar.Stage(2, 7, 16) == 0 &&
+            LateBar.Stage(2, 8, 16) == 1 && LateBar.Stage(2, 15, 16) == 1 && LateBar.Stage(3, 0, 16) == 2 && LateBar.Stage(2, 9, 0) == 0);
+        List<(string, int)> bigDeck = [.. shivDeck, .. Enumerable.Repeat(("S", 0), 22)];
+        Check("late bar: the size guide is 25 cards in Act 2 (the test deck holds 25), and the flag is on in the built-in file",
+            bigDeck.Count == 25 && PickReasons.SkipDeckSize(2) == 25 && LateBar.Enabled &&
+            LateBar.Effective(1, 2, 24) == 1 && LateBar.Effective(1, 2, 25) == 2 && LateBar.Effective(2, 3, 5) == 2 && LateBar.Effective(0, 2, 40) == 0);
+        Marked Late(PickModel? m, int stage, List<(string, int)> deck, bool size, params CardReasons[] rules) =>
+            PickMarks.Compose(m, true, "SILENT", 0, stage == 2 ? 3 : 2, 5, deck, offer, rules, oneKind: true, sizeSkip: size, stage: stage);
+        string Key(Marked m) => m.Suggestion is not { } g ? "none" : $"{g.Card}/{g.Bars}/{g.Rule}/{g.RulesLed}/{m.Skip}/{States(m)}";
+        Check("late bar: a model-only 2-bar guess drops to 1 bar at stages 1 and 2, keeps its card, is not a Skip, and logs the rule",
+            Late(fewScreens, 1, shivDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar", RulesLed: false } &&
+            Late(fewScreens, 2, shivDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" } &&
+            PickMarks.LateBarRule == "late-bar" && Late(fewScreens, 0, shivDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 2, Rule: null });
+        Check("late bar: a pairing green or a Need green on the guessed card still drops to 1 bar at stages 1 and 2 (the rules no longer hold a 2-bar card)",
+            Late(fewScreens, 1, shivDeck, false, R("A", PickState.PaysOff), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar", RulesLed: false } &&
+            Late(fewScreens, 2, shivDeck, false, R("A", PickState.PaysOff), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" } &&
+            Late(fewScreens, 1, shivDeck, false, R("A", PickState.Strong), Plain("B")).Suggestion is { Bars: 1 } &&
+            Late(fewScreens, 2, shivDeck, false, R("A", PickState.ThinStrong), Plain("B")).Suggestion is { Bars: 1 } &&
+            Late(fewScreens, 1, shivDeck, false, R("A", PickState.Need, "block"), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" } &&
+            Late(fewScreens, 2, shivDeck, false, R("A", PickState.Need, "block"), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" } &&
+            Late(fewScreens, 1, shivDeck, false, R("A", PickState.Speculative), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" });
+        Check("late bar: a model sure pick (3 bars) is never changed, even with no rules mark",
+            Late(on, 1, shivDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 3, Rule: null } &&
+            Late(on, 2, shivDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: 0, Bars: 3, Rule: null } &&
+            States(Late(on, 2, shivDeck, false, Plain("A"), Plain("B"))) == "Data,Plain");
+        Check("late bar: a model Skip stays a Skip, and the rules (pairing or Need green) no longer take over from it",
+            Late(fewScreens, 1, plainDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: -1, Bars: 2, Rule: null } &&
+            Late(fewScreens, 2, plainDeck, false, Plain("A"), Plain("B")).Suggestion is { Card: -1, Bars: 2, Rule: null } &&
+            Late(fewScreens, 1, plainDeck, false, Plain("A"), R("B", PickState.PaysOff)).Suggestion is { Card: -1, Bars: 2, Rule: null, RulesLed: false } &&
+            Late(fewScreens, 2, plainDeck, false, Plain("A"), R("B", PickState.PaysOff)).Suggestion is { Card: -1, Bars: 2, Rule: null, RulesLed: false } &&
+            Late(fewScreens, 1, plainDeck, false, Plain("A"), R("B", PickState.Need, "block")).Suggestion is { Card: -1, Bars: 2, RulesLed: false } &&
+            Late(fewScreens, 2, plainDeck, false, Plain("A"), R("B", PickState.Need, "block")).Suggestion is { Card: -1, Bars: 2, RulesLed: false });
+        Check("late bar: with no clear pick (1 bar) a pairing or Need green no longer leads at stages 1 and 2; the 1-bar call stays, rule logged; stage 0 still leads",
+            Late(strictOff, 1, shivDeck, false, Plain("A"), R("B", PickState.PaysOff)).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar", RulesLed: false } &&
+            Late(strictOff, 2, shivDeck, false, Plain("A"), R("B", PickState.PaysOff)).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar", RulesLed: false } &&
+            Late(strictOff, 1, shivDeck, false, Plain("A"), R("B", PickState.Need, "block")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar", RulesLed: false } &&
+            Late(strictOff, 2, shivDeck, false, Plain("A"), R("B", PickState.Need, "block")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar", RulesLed: false } &&
+            Late(strictOff, 0, shivDeck, false, Plain("A"), R("B", PickState.Need, "block")).Suggestion is { Card: 1, Bars: 2, RulesLed: true });
+        Check("late bar: a card that fills an open all-enemy need still leads at 2 bars at stages 1 and 2 (owner hard rule)",
+            Late(fewScreens, 1, shivDeck, false, Plain("A"), R("B", PickState.Need, SolveLists.Multi)).Suggestion is { Card: 1, Bars: 2, RulesLed: true } &&
+            Late(fewScreens, 2, shivDeck, false, Plain("A"), R("B", PickState.Need, SolveLists.Multi)).Suggestion is { Card: 1, Bars: 2, RulesLed: true });
+        Check("late bar: a size-skip Skip stays a size-skip Skip at stages 1 and 2",
+            Late(fewScreens, 1, shivDeck, true, Plain("A"), Plain("B")).Suggestion is { Card: -1, Bars: 2, Rule: "size-skip" } &&
+            Late(fewScreens, 2, shivDeck, true, Plain("A"), Plain("B")).Suggestion is { Card: -1, Bars: 2, Rule: "size-skip" });
+        Check("late bar: stage 1 with a deck at the size guide behaves as stage 2 (the same 1 bar)",
+            Late(fewScreens, 1, bigDeck, false, R("A", PickState.PaysOff), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" } &&
+            Late(fewScreens, 1, bigDeck, false, R("A", PickState.Need, "block"), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" } &&
+            Late(fewScreens, 1, shivDeck, false, R("A", PickState.PaysOff), Plain("B")).Suggestion is { Card: 0, Bars: 1, Rule: "late-bar" });
+        CardReasons[][] lateCases =
+        [
+            [Plain("A"), Plain("B")], [R("A", PickState.PaysOff), Plain("B")], [R("A", PickState.Need, "block"), R("B", PickState.Strong)],
+            [Plain("A"), R("B", PickState.Need, SolveLists.Multi)], [Plain("A"), R("B", PickState.TooLate)],
+        ];
+        bool same0 = true;
+        foreach (PickModel? mm in new[] { on, fewScreens, strictOff, null })
+            foreach (List<(string, int)> dk in new[] { shivDeck, plainDeck, bigDeck })
+                foreach (CardReasons[] rr in lateCases)
+                    foreach (bool sz in new[] { false, true })
+                        same0 &= Key(Late(mm, 0, dk, sz, rr)) == Key(PickMarks.Compose(mm, true, "SILENT", 0, 2, 5, dk, offer, rr, oneKind: true, sizeSkip: sz));
+        Check("late bar: stage 0 is today's behaviour on every combination tried", same0);
+        AdviceFile? builtinFile = Rules.Current;
+        try
+        {
+            Rules.Use(AdviceFile.Parse(Encoding.UTF8.GetBytes(Rules.Builtin.Root.ToJsonString().Replace("\"LateBar\":true", "\"LateBar\":false")))!);
+            bool off = !LateBar.Enabled;
+            foreach (CardReasons[] rr in lateCases)
+                foreach (int st in new[] { 1, 2 })
+                    off &= Key(Late(fewScreens, st, shivDeck, false, rr)) == Key(Late(fewScreens, 0, shivDeck, false, rr));
+            Check("late bar: with LateBar false in the advice file every stage is as stage 0", off);
+        }
+        finally
+        {
+            Rules.Use(null);
+        }
+        Marked dropped = Late(fewScreens, 2, shivDeck, false, Plain("A"), Plain("B"));
+        string[] droppedTip = SuggestionWords.Lines(dropped.Suggestion!, n => $"[b{n}]", [Plain("Arrow"), Plain("Brick")], []).Split('\n');
+        Check("late bar: a dropped suggestion reads 'No clear pick here.' with every row at 1 bar, nothing glows and it is not a Skip suggestion",
+            droppedTip[0] == "No clear pick here." && droppedTip.Skip(1).All(l => l.StartsWith("[b1] ")) && !PickMarks.Glows(dropped.Suggestion!, 0) &&
+            dropped.Suggestion!.Card >= 0 && !dropped.Skip);
 
         // Barred cards (CardJudge.Barred) are never the suggestion.
         Marked Bar(PickModel m, List<(string, int)> deck, int[] barredIdx, params CardReasons[] rules) =>

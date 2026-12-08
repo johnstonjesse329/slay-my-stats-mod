@@ -79,35 +79,39 @@ public static class CardAdvicePatch
     /// (<see cref="PickModel.Links"/>); empty for Skip or when there is no suggestion.</param>
     internal sealed record Judged(int Act, IReadOnlyList<(CardModel Card, CardReasons Reasons)> Cards, bool Skip,
         Suggestion? Suggestion = null, IReadOnlyList<(string Title, IReadOnlyList<string> Keys)>? Links = null,
-        IReadOnlySet<int>? Barred = null, bool Sacrifice = false)
+        IReadOnlySet<int>? Barred = null, bool Sacrifice = false, IReadOnlyList<string>? ActLines = null)
     {
         /// <summary>The tip's words: led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>),
         /// else the rules' words for each card.</summary>
-        public string Words => Suggestion is { } s
+        public string Words => (ActLines is { Count: > 0 } act ? string.Join("\n", act) + "\n" : "") + (Suggestion is { } s
             ? SuggestionWords.Lines(s, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList(), Links ?? [], Barred, Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
-            : PickReasons.Words(Cards.Select(c => c.Reasons));
+            : PickReasons.Words(Cards.Select(c => c.Reasons)));
     }
 
     /// <summary>What the rules read off a card, from the game's own card (the probe's replay fills the same from data).</summary>
     private static CardFacts Facts(CardModel c) => new(LiveRun.Item(c)!, c.Title, c.Type.ToString(), c.Rarity.ToString(),
         c.EnergyCost.CostsX, c.EnergyCost.Canonical, c.BaseStarCost, c.GainsBlock, c.TargetType == TargetType.Self,
         c.TargetType == TargetType.AllEnemies, c.Keywords.Select(k => k.ToString()).ToHashSet(),
-        c.DynamicVars.ToDictionary(v => v.Key, v => v.Value.IntValue), c.CurrentUpgradeLevel);
+        c.DynamicVars.ToDictionary(v => v.Key, v => v.Value.IntValue), c.CurrentUpgradeLevel,
+        c.EnergyCost.GetWithModifiers(CostModifiers.None));
 
     /// <summary>These cards against the deck and relics as they are now; null outside a run. The rules live in
     /// <see cref="CardJudge"/>, shared with the probe's replay. <paramref name="oneKind"/> keeps one kind of mark
     /// on the screen (<see cref="PickReasons.OneKind"/>). The rules' answer and the pick model's are put together by
     /// <see cref="PickMarks.Compose"/>, as in the probe's replay; the model only reads a card reward after a fight.</summary>
-    private static Judged? Judge(List<CardModel> cards, bool oneKind, bool reward)
+    private static Judged? Judge(List<CardModel> cards, bool oneKind, bool reward, Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null)
     {
         if (Run() is not { } run) return null;
         List<CardFacts> facts = cards.Select(Facts).ToList();
         List<CardReasons> rules = CardJudge.Judge(run, facts);
-        IReadOnlySet<int> barred = CardJudge.Barred(facts, run.Deck.Select(c => c.Id), run.Deck, rules);
+        // The shop's gold limit on the marks (ShopBudget); a card reward is pick-one and has none.
+        if (shopBudget != null) rules = shopBudget(run, facts, rules);
+        IReadOnlyDictionary<int, string> barredWhy = CardJudge.BarredWhy(facts, run.Deck.Select(c => c.Id), run.Deck, rules, run);
+        IReadOnlySet<int> barred = barredWhy.Keys.ToHashSet();
         bool combat = reward && RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is CombatRoom;
         Marked marked = PickMarks.Compose(Picks?.Current, combat, run.Character, run.Ascension, run.Act, run.Floor,
             run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
-            rules, oneKind, barred, CardJudge.SizeSkip(run));
+            rules, oneKind, barred, CardJudge.SizeSkip(run), combat ? LiveRun.LateStage() : 0, barredWhy);
         List<(string Title, IReadOnlyList<string> Keys)> links = [];
         if (marked.Suggestion is { Card: >= 0 } pick && Picks?.Current is { } model)
         {
@@ -121,7 +125,14 @@ public static class CardAdvicePatch
         // skip, the real recommendation should be sacrifice").
         bool sacrifice = reward && RunManager.Instance.DebugOnlyGetState() is { } state &&
             LocalContext.GetMe(state)?.Relics.Any(r => r is PaelsWing) == true;
-        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred, sacrifice);
+        // A screen that is not a sure call also gets the act's reading against winners (draft wording, ActReadingTip).
+        List<string> actLines = [];
+        if (reward)
+        {
+            (bool available, ActRead? read) = LiveRun.ActNow();
+            actLines = ActReadingTip.Lines(marked.Suggestion?.Bars ?? 0, available, read, StrengthMarkPatch.VerdictTipBars);
+        }
+        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred, sacrifice, actLines);
     }
 
     /// <summary>The run as the rules read it now; null outside a run.</summary>
@@ -132,7 +143,25 @@ public static class CardAdvicePatch
         return new(me.Character.Id.Entry, me.Character.MaxEnergy, state.CurrentActIndex + 1, state.TotalFloor,
             state.AscensionLevel, me.Deck.Cards.Select(Facts).ToList(),
             me.Relics.Select(r => LiveRun.Item(r)).OfType<SynergyItem>().ToList(), LiveRun.Pack?.Synergy, Solves,
-            LiveRun.ActDamage(), LiveRun.RecentDamage(SolveLists.HurtFights));
+            LiveRun.ActDamage(), LiveRun.RecentDamage(SolveLists.HurtFights), LiveRun.EncounterFought(), PlayEnergy(me),
+            PartySize: state.Players.Count);
+    }
+
+    /// <summary>The energy the player has each turn: the run's maximum with every relic that changes it (Ectoplasm, Bread...; their
+    /// ModifyMaxEnergy). A relic that only acts in combat (Bread's turn-one rule) is read as it acts later turns.</summary>
+    private static int PlayEnergy(MegaCrit.Sts2.Core.Entities.Players.Player me)
+    {
+        try
+        {
+            decimal energy = me.MaxEnergy;
+            foreach (var relic in me.Relics) energy = relic.ModifyMaxEnergy(me, energy);
+            return (int)energy;
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Advice: couldn't read the player's energy: {e}");
+            return 0;
+        }
     }
 
     /// <summary>Whether the deck's block is covered, the block half of <see cref="CardJudge.Solved"/>.</summary>
@@ -174,7 +203,7 @@ public static class CardAdvicePatch
             List<HelpOption> options = judged.Cards
                 .Select((c, i) => new HelpOption(c.Card.Id.ToString(), c.Card.CurrentUpgradeLevel, Shown(judged, i).Name))
                 .ToList();
-            if (HelpLog.Card(kind, state.TotalFloor, options, judged.Skip, deck, judged.Suggestion)) RunCheckpoint.Save();
+            if (HelpLog.Card(kind, state.TotalFloor, options, judged.Skip, deck, judged.Suggestion, state.Players.Count)) RunCheckpoint.Save();
         }
         catch (Exception e)
         {
@@ -203,31 +232,24 @@ public static class CardAdvicePatch
                 {
                     if (options[i].OptionId != lit) continue;
                     painted.Add((buttons[i], buttons[i].Modulate));
-                    // A white tint multiplies to no change, so a best-guess Skip lights the button up instead.
-                    buttons[i].Modulate = colour == Guess
-                        ? new Color(GuessButtonLift, GuessButtonLift, GuessButtonLift, buttons[i].Modulate.A)
-                        : new Color(colour, buttons[i].Modulate.A);
+                    buttons[i].Modulate = new Color(colour, buttons[i].Modulate.A);
                 }
             });
     }
 
-    /// <summary>The best-guess suggestion's colour: white, because the game's gold highlight disappears on the Fool's
-    /// gold card frames (owner, 2026-12-05).</summary>
+    /// <summary>The "some confidence" colour for the rules' outlines where no suggestion is made (the shop, other card picks):
+    /// white, because the game's gold highlight disappears on the Fool's gold card frames (owner, 2026-12-05).</summary>
     internal static readonly Color Guess = new(1f, 1f, 1f, NCardHighlight.gold.A);
 
-    /// <summary>How much brighter the Skip button is drawn for a best-guess Skip (1 = as the game draws it).</summary>
-    internal const float GuessButtonLift = 1.8f;
-
-    /// <summary>The Skip button's colour: with a suggestion, green for a sure Skip and white for a best-guess Skip, none
-    /// when a card is suggested; without one, green when the rules call Skip good.</summary>
+    /// <summary>The Skip button's colour: green only for a sure Skip (3 bars, which no rule gives today), none otherwise.
+    /// A best-guess Skip and the rules' "Skip is good" are no longer lit (owner, 2026-12-07: a glow reads as "the right call").</summary>
     private static Color? SkipColour(Judged judged) =>
-        judged.Suggestion is { } s ? s.Card >= 0 || s.Bars < 2 ? null : s.Bars >= 3 ? StsColors.green : Guess
-        : judged.Skip ? Guess : null;
+        judged.Suggestion is { } s && PickMarks.SkipGlows(s) ? StsColors.green : null;
 
     /// <summary>The outline one offered card gets, and its name for the help log. With a suggestion on the screen
     /// (owner, 2026-12-05: the suggestion is shown by highlighting, never by marks beside the card) only the suggested
-    /// card glows, green when the model is sure (3 bars) and white for a likely pick (2; the help log still calls it "yellow"). A 1-bar guess
-    /// glows nothing, card or Skip: the tip says "No clear pick here." (owner, 2026-12-05, on Danse Macabre lit as a first pick: "why tf is this highlighted?"). The rules' red "too late"
+    /// card glows, green when the model is sure (3 bars). A best guess (2 bars) and a 1-bar guess
+    /// glow nothing, card or Skip (owner, 2026-12-07: players read any glow as "the right call"; 2026-12-05, on Danse Macabre lit as a first pick: "why tf is this highlighted?"); the tip and its bars say how sure. The rules' red "too late"
     /// stays on other cards and their other outlines are put away, so one card stands out. Without a suggestion the
     /// rules' outlines show as before.</summary>
     internal static (Color? Colour, string? Name) Shown(Judged judged, int index)
@@ -238,9 +260,9 @@ public static class CardAdvicePatch
             PickReasons.LateAllEnemy(judged.Cards[index].Reasons)) return (NCardHighlight.red, "red");
         PickState state = judged.Cards[index].Reasons.State;
         if (judged.Suggestion is not { } s) return (Outline(state), Mark(state));
+        // Only the sure pick glows; a best guess (2 bars) or no clear pick shows in the tip alone.
         if (index == s.Card)
-            return s.Bars >= 3 ? (new Color(StsColors.green, NCardHighlight.gold.A), "green")
-                : s.Bars == 2 ? (Guess, "yellow") : (null, null);
+            return PickMarks.Glows(s, index) ? (new Color(StsColors.green, NCardHighlight.gold.A), "green") : (null, null);
         return (null, null);
     }
 
@@ -288,8 +310,10 @@ public static class CardAdvicePatch
     /// <param name="extra">Asked on each click for more words, put on their own line after the card words (the shop's
     /// card removal); null for none. When the cards have nothing to say, only these words show.</param>
     /// <param name="paintExtra">Draws the extra's mark: true after <paramref name="extra"/> gave words, false to take it away.</param>
+    /// <param name="shopBudget">The shop's gold limit on the marks (<see cref="ShopBudget"/>), applied to the rules' answer; null elsewhere.</param>
     internal static void Offer(Control screen, string kind, Func<bool>? live, Func<List<CardModel>> cards,
-        Action<Judged?>? paint = null, Func<string?>? extra = null, Action<bool>? paintExtra = null)
+        Action<Judged?>? paint = null, Func<string?>? extra = null, Action<bool>? paintExtra = null,
+        Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null)
     {
         string? words = null;
         AdviceButton.Offer(screen, PickReasons.TipTitle,
@@ -299,7 +323,7 @@ public static class CardAdvicePatch
                 // A second click puts the words away again.
                 bool putAway = words != null;
                 List<CardModel> offered = putAway ? [] : cards();
-                Judged? judged = putAway || offered.Count == 0 ? null : Judge(offered, oneKind: kind != "shop", reward: kind == "card");
+                Judged? judged = putAway || offered.Count == 0 ? null : Judge(offered, oneKind: kind != "shop", reward: kind == "card", shopBudget);
                 string? more = putAway ? null : extra?.Invoke();
                 string? cardWords = judged?.Words;
                 if (cardWords == PickReasons.Nothing && more != null) cardWords = null;

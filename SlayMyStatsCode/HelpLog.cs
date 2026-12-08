@@ -15,7 +15,12 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 /// when a 3-bar Skip was the suggestion. "call" is there on a reward when a suggestion showed (one card or Skip,
 /// with 1 to 3 confidence bars): { model: when the pick model file was built (epoch seconds), pick: index into
 /// options (-1 = Skip), bars: 1 to 3, conf: the confidence behind the bars, take: the model's take chance per option,
-/// skip: its skip chance, margin: how far skip had to beat the best card for a 1-2 bar Skip }, numbers to 3 decimals, kept so the confidence tiers can be tuned later. "taken" is the card taken (["SKIP"] on a reward when none was), or every
+/// skip: its skip chance, margin: how far skip had to beat the best card for a 1-2 bar Skip, path: what chose the suggestion
+/// ("model", "owner-rule" when a card with an owner-rule relic pairing led, "barred-fallback" when the model's choice was barred and the
+/// next one stands), model_pick and model_bars: the model's own call before any barring or owner rule, barred: [[index, reason code]] for
+/// each barred offered card ("copies", "unfed", "too-late", "barely-fed", "unplayable", "never", "owned-power", "no-costly", "unmet-job"),
+/// rule: "size-skip", "late-bar" or "owner-rule" when one produced the final call, trigger: "relic-pair.&lt;relic id&gt;" or
+/// "barred.&lt;reason code&gt;" for the rule that triggered a path other than the model's }, numbers to 3 decimals, kept so the confidence tiers can be tuned later. "taken" is the card taken (["SKIP"] on a reward when none was), or every
 /// offered card the deck gained on a shop or grid screen (maybe none). The game says nothing about what was taken,
 /// so it is worked out from the deck: each entry keeps how many of every offered card the deck held when it was
 /// made ("_had"), and the next screen of cards asked about, or the next map node entered, compares that with the
@@ -24,10 +29,14 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 /// "taken". An entry not yet worked out is sent without "taken". "_had" is kept in the checkpoint and never sent.
 ///
 /// A map entry is { kind: "map", floor, act, options: [[row, col]], elites, safe, shop, warned: [[row, col, tint]],
-/// taken }: the nodes the player could move to, the first step of the aggressive route with the most elites
+/// hp, maxHp, band, eliteChecks: [[row, col, restFree, restAny, tint]], taken }: the nodes the player could move to,
+/// the first step of the aggressive route with the most elites
 /// (left out when it is the same as the moderate one), of the moderate route ("safe", kept under that key so what is
 /// sent stays the same; it was the fewest-fights route) and of the way to the nearest shop (each left out when there is none), the elites worth
-/// a warning, and the node moved to.
+/// a warning, the health the warnings were made at with its band ("fine", "risky" or "low"), one check per elite the
+/// player could reach, outlined or not (restFree: some path gets to it with no rest site first, which is what outlines
+/// it; restAny: some path has a rest site first; tint: "none", "yellow" or "red"), and the node moved to. "taken" is
+/// filled by a move to one of the "options" only (the act's opening point is not one).
 ///
 /// One entry per kind, floor and exact list of offered cards (asking again on the same cards adds nothing, a
 /// reroll or a shop purchase changes the list and so adds one); one map entry per floor and act. At most
@@ -85,8 +94,9 @@ public static class HelpLog
     /// <param name="skip">Skipping was the suggestion; kept for "card" only.</param>
     /// <param name="deckCount">How many of a card the deck holds now.</param>
     /// <param name="call">The suggestion that showed, recorded as "call"; kept for "card" only.</param>
+    /// <param name="party">How many players are in the run (1 solo), recorded as "party"; no suggestion changes with it.</param>
     public static bool Card(string kind, int floor, IReadOnlyList<HelpOption> options, bool skip,
-        Func<string, int> deckCount, Suggestion? call = null)
+        Func<string, int> deckCount, Suggestion? call = null, int party = 1)
     {
         if (Entries.Count >= MaxEntries) return false;
         List<HelpOption> shown = options.Take(MaxOptions).ToList();
@@ -111,7 +121,7 @@ public static class HelpLog
             }
             had[o.Id] = deckCount(o.Id);
         }
-        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules };
+        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules, ["party"] = party };
         if (skip && kind == "card") entry["skip"] = true;
         if (call != null && kind == "card")
         {
@@ -121,9 +131,12 @@ public static class HelpLog
                 ["model"] = call.ModelBuilt, ["pick"] = call.Card, ["bars"] = call.Bars, ["conf"] = R(call.Confidence),
                 ["take"] = new JsonArray(call.Take.Take(shown.Count).Select(t => (JsonNode)R(t)).ToArray()),
                 ["skip"] = R(call.Skip),
+                ["path"] = call.Path, ["model_pick"] = call.ModelCard ?? call.Card, ["model_bars"] = call.ModelBars ?? call.Bars,
+                ["barred"] = new JsonArray((call.BarredWhy ?? []).Select(b => (JsonNode)new JsonArray(b.Index, b.Why)).ToArray()),
             };
             if (call.SkipMargin > 0) entry["call"]!["margin"] = R(call.SkipMargin);
             if (call.Rule != null) entry["call"]!["rule"] = call.Rule;
+            if (call.Trigger != null) entry["call"]!["trigger"] = call.Trigger;
         }
         entry[Had] = had;
         Entries.Add(entry);
@@ -137,9 +150,15 @@ public static class HelpLog
     /// <param name="safe">The first step of the moderate route (stored as "safe"), or null.</param>
     /// <param name="warned">The elites worth a warning, with "red" or "yellow".</param>
     /// <param name="shop">The first step of the yellow way to the nearest shop, or null.</param>
+    /// <param name="hp">Health when asked; with <paramref name="maxHp"/> and <paramref name="band"/> and
+    /// <paramref name="eliteChecks"/> it is recorded only when given.</param>
+    /// <param name="band">"fine", "risky" or "low".</param>
+    /// <param name="eliteChecks">One row per reachable elite: row, col, whether a path reaches it with no rest site
+    /// first, whether a path has a rest site first, and the tint ("none", "yellow", "red").</param>
     public static bool Map(int floor, int act, IReadOnlyList<(int Row, int Col)> options, (int Row, int Col)? elites,
         (int Row, int Col)? safe, IReadOnlyList<(int Row, int Col, string Tint)> warned,
-        (int Row, int Col)? shop = null)
+        (int Row, int Col)? shop = null, int? hp = null, int? maxHp = null, string? band = null,
+        IReadOnlyList<(int Row, int Col, bool RestFree, bool RestAny, string Tint)>? eliteChecks = null)
     {
         if (Entries.Count >= MaxEntries) return false;
         if (Entries.Any(e => (string?)e["kind"] == "map" && (int?)e["floor"] == floor && (int?)e["act"] == act))
@@ -154,16 +173,29 @@ public static class HelpLog
         if (safe is { } s) entry["safe"] = new JsonArray(s.Row, s.Col);
         if (shop is { } p) entry["shop"] = new JsonArray(p.Row, p.Col);
         entry["warned"] = warnings;
+        if (hp is { } h) entry["hp"] = h;
+        if (maxHp is { } m) entry["maxHp"] = m;
+        if (band != null) entry["band"] = band;
+        if (eliteChecks != null)
+        {
+            JsonArray checks = [];
+            foreach (var (row, col, free, any, tint) in eliteChecks) checks.Add(new JsonArray(row, col, free, any, tint));
+            entry["eliteChecks"] = checks;
+        }
         Entries.Add(entry);
         return true;
     }
 
-    /// <summary>The player moved to a node: it is what the latest map entry led to, if that one is of this act and
-    /// has no answer yet. Returns whether it was filled.</summary>
+    /// <summary>The player moved to a node: it is what the latest map entry led to, if that one is of this act, has
+    /// no answer yet and the node is one of its options. A node that is not (the act's opening point, which the game
+    /// visits before the first real move, when the map was asked about at the start of the act) fills nothing, so the
+    /// real move still can. Returns whether it was filled.</summary>
     public static bool Moved(int act, int row, int col)
     {
         JsonObject? last = Entries.LastOrDefault(e => (string?)e["kind"] == "map");
         if (last == null || (int?)last["act"] != act || last["taken"] != null) return false;
+        if (last["options"] is JsonArray options &&
+            !options.Any(o => o is JsonArray at && (int?)at[0] == row && (int?)at[1] == col)) return false;
         last["taken"] = new JsonArray(row, col);
         return true;
     }
