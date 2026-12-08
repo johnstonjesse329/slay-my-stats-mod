@@ -134,6 +134,9 @@ public static class Ruler
         return fights;
     }
 
+    /// <summary>Whether <paramref name="fights"/> include the encounter <paramref name="encounter"/> (a model id).</summary>
+    public static bool Fought(IEnumerable<Fight> fights, string encounter) => fights.Any(f => f.Encounter == encounter);
+
     public static int Tier(int ascension) => ascension >= Tough ? 1 : 0;
 
     /// <summary>The damage and turns of the last <paramref name="last"/> fights that can be read, and what winners
