@@ -913,6 +913,9 @@ public static class PickReasons
     /// <summary>Relics that carry unspent energy over to the next turn (Ice Cream: IceCream.cs, ShouldPlayerResetEnergy is false after
     /// turn 1). With one held, an X-cost card is never short of energy and no card costs too much to play.</summary>
     public static HashSet<string> EnergyCarries => Advice.Set("EnergyCarries");
+    /// <summary>The relics the game marks RelicRarity.Starter (Models/Relics), upgraded forms included. A starter relic or a Basic
+    /// card never counts as a source for a conditional card.</summary>
+    public static HashSet<string> StarterRelics => Advice.Set("StarterRelics");
     /// <summary>The game's cards that give Strength for one turn only (a TemporaryStrengthPower subclass applies it, see
     /// ITemporaryPower in the decompile: SetupStrikePower, FeedingFrenzyPower, MonologuePower). Their card var is
     /// just "Strength" like Inflame's, so CardFacts cannot tell them apart; they are not permanent Strength makers.</summary>

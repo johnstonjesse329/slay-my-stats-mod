@@ -104,18 +104,18 @@ public static class JobGate
                 return sources >= PickReasons.ExhaustSources || exhaustOthers >= PickReasons.ExhaustOthers;
             }
             case JobConditions.PowerCardsCounter:
-                return others.Count(c => c.Is("Power")) >= Need(def, need);
+                return others.Count(c => c.Rarity != "Basic" && c.Is("Power")) >= Need(def, need);
             case JobConditions.DrawSourceCounter:
-                return others.Count(c => c.HasVar("Cards") || lists.OnList("draw", c.Id)) >= Need(def, need);
+                return others.Count(c => c.Rarity != "Basic" && (c.HasVar("Cards") || lists.OnList("draw", c.Id))) >= Need(def, need);
             case JobConditions.TagsCounter:
             {
                 // Without the synergy table nothing can be counted: the requirement is not held against the deck.
                 if (run.Table == null) return true;
                 IReadOnlySet<string> tags = need.Kind != null && def.Kinds.TryGetValue(need.Kind, out IReadOnlySet<string>? kind) ? kind : def.Tags;
                 JsonTable table = new(run.Table);
-                // A starter card counts when the table says it makes the tag: it really does it.
-                int count = others.Count(c => def.Types.Contains(c.Type) || table.Makes(c.Item, tags)) +
-                            Synergy.Makers(run.Table, run.Relics, tags).Count;
+                // Starter items never count as a source: every deck of the character has them (PickReasons.StarterRelics).
+                int count = others.Count(c => c.Rarity != "Basic" && (def.Types.Contains(c.Type) || table.Makes(c.Item, tags))) +
+                            Synergy.Makers(run.Table, run.Relics.Where(r => !PickReasons.StarterRelics.Contains(r.Id)).ToList(), tags).Count;
                 return count >= Need(def, need);
             }
             default:
