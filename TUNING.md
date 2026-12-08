@@ -11,6 +11,12 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (fed-multihit-strength branch, 2026-12-07)
+
+Advice rev 12.
+
+- The multi-hit Attack with a permanent Strength source exception (keeps a pairing green past act 1) now counts Strength relics (Toasty Mittens), and counts an Attack with the game's CalculatedHits var as multi-hit when the deck feeds it well (FeedersNeeded). Owner on Rhythm Strike in act 3 with 7 Melody cards and Toasty Mittens: "undervalued here too I think". Counter-evidence kept in view: winning Fool runs took Rhythm Strike with 5+ Melody cards 3 of 15 in act 2 and 2 of 19 in act 3; the late bar is unchanged, so this is a row mark and reason, not a suggestion.
+
 ## Unreleased (block-need-not-barely-used branch, 2026-12-07)
 
 Advice rev 11.
