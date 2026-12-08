@@ -300,7 +300,39 @@ public static class Program
         bool newShape = taken.Contains("\"caps\":[\"aff\",\"upg\"]") && taken.Contains("\"instance\":7") && taken.Contains("\"v\":3");
         Console.WriteLine($"new-shape events serialise: {newShape}");
 
-        bool ok = newShape && records && clean.Length == 0
+        // A fight started again after a quit: the first try stays, closed by a restart event; attempts count up;
+        // the abandoned tries are skipped by the records and the health check.
+        EventLog.Reset();
+        RunHealth.Enabled = true;
+        List<string> restartFindings = [];
+        RunHealth.Log = m => restartFindings.Add(m);
+        int first = EventLog.BeginFight(retry: false);
+        EventLog.Add("fight0", new() { ["hp"] = 80, ["key"] = "k" });
+        EventLog.SetTurn(3);
+        EventLog.Add("hp", new() { ["c"] = "P", ["d"] = -9, ["targetSlot"] = 0, ["hp"] = 71 });
+        EventLog.Add("play1", new() { ["sourceSlot"] = 0 });
+        int second = EventLog.BeginFight(retry: true);
+        EventLog.Add("fight0", new() { ["hp"] = 80, ["key"] = "k", ["attempt"] = second });
+        EventLog.SetTurn(2);
+        EventLog.Add("hp", new() { ["c"] = "P", ["d"] = -4, ["targetSlot"] = 0, ["hp"] = 76 });
+        int third = EventLog.BeginFight(retry: true);
+        EventLog.Add("fight0", new() { ["hp"] = 80, ["key"] = "k", ["attempt"] = third });
+        EventLog.Add("hit", new() { ["by"] = "P", ["t"] = "Jaw", ["sourceSlot"] = 0, ["total"] = 7 });
+        EventLog.Add("fight1");
+        int next = EventLog.BeginFight(retry: false);    // a different fight: no restart, attempt 1
+        EventLog.Add("fight0", new() { ["hp"] = 71, ["key"] = "j" });
+        EventLog.Add("fight1");
+        EventLog.Verify(true);
+        string log = EventLog.Take()?.ToJsonString() ?? "";
+        bool restartOk = first == 1 && second == 2 && third == 3 && next == 1
+                         && log.Contains("\"k\":\"restart\",\"a\":{\"attempt\":1,\"next\":2,\"turn\":3,\"hp\":71,\"ended\":false,\"abandoned\":true}")
+                         && log.Contains("\"k\":\"restart\",\"a\":{\"attempt\":2,\"next\":3,\"turn\":2,\"hp\":76,\"ended\":false,\"abandoned\":true}")
+                         && log.Split("\"k\":\"restart\"").Length == 3
+                         && restartFindings.Count(f => f.Contains("fight-unclosed") || f.Contains("duplicate-fight")) == 0
+                         && EventLog.RecordsFor(0, 2) is { Damage: 7 };    // two real fights; only attempt 3's hit counts
+        Console.WriteLine($"restart attempts: {restartOk} ({string.Join("|", restartFindings)})");
+
+        bool ok = newShape && records && restartOk && clean.Length == 0
                   && twice.Length == 1 && twice[0].Contains("duplicate-fight")
                   && open.Length == 1 && open[0].Contains("fight-unclosed");
         Console.WriteLine($"clean: {clean.Length} findings; repeated fight: {string.Join("|", twice)}; unclosed: {string.Join("|", open)}");
