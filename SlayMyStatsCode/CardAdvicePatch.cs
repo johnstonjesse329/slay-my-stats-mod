@@ -55,6 +55,9 @@ public static class CardAdvicePatch
             if (Offered(__instance) is not { } cards)
             {
                 AdviceButton.Withdraw(__instance);
+                // No suggestions to make, but the screen is still logged.
+                NoteOpen("card", () => RawOptions(__instance), true,
+                    noData: Solves == null && LiveRun.Pack?.Synergy == null ? "no-data" : "no-run");
                 return;
             }
             Offer(__instance, "card", null, () => cards, RewardPainter(__instance));
@@ -70,9 +73,13 @@ public static class CardAdvicePatch
     {
         if (Solves == null && LiveRun.Pack?.Synergy == null) return null;
         if (RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) == null) return null;
-        var options = Traverse.Create(screen).Field("_options").GetValue<IReadOnlyList<CardCreationResult>>();
-        return options == null || options.Count == 0 ? null : options.Select(o => o.Card).ToList();
+        List<CardModel> options = RawOptions(screen);
+        return options.Count == 0 ? null : options;
     }
+
+    /// <summary>The cards on offer, whatever the state of the run; empty when the screen has none.</summary>
+    private static List<CardModel> RawOptions(NCardRewardSelectionScreen screen) =>
+        Traverse.Create(screen).Field("_options").GetValue<IReadOnlyList<CardCreationResult>>()?.Select(o => o.Card).ToList() ?? [];
 
     /// <summary>What the suggestions say about some offered cards, in the order given, and the act (1 to 3).</summary>
     /// <param name="Links">The deck cards the suggested card links to, titled, with the keys they share
@@ -192,22 +199,65 @@ public static class CardAdvicePatch
         return id => counts.GetValueOrDefault(id);
     }
 
-    /// <summary>Notes that the player turned the suggestions on for these cards (<see cref="HelpLog"/>). A failure
-    /// here never stops the suggestions from showing.</summary>
+    /// <summary>Notes that the player turned the suggestions on for these cards (<see cref="HelpLog"/>): flips the
+    /// entry made when the screen opened, or makes one if there is none. A failure here never stops the suggestions
+    /// from showing.</summary>
     private static void NoteAsk(string kind, Judged judged)
     {
         try
         {
-            if (DeckCounts() is not { } deck || RunManager.Instance.DebugOnlyGetState() is not { } state) return;
-            RunCheckpoint.EnsureLoaded();
-            List<HelpOption> options = judged.Cards
-                .Select((c, i) => new HelpOption(c.Card.Id.ToString(), c.Card.CurrentUpgradeLevel, Shown(judged, i).Name))
-                .ToList();
-            if (HelpLog.Card(kind, state.TotalFloor, options, judged.Skip, deck, judged.Suggestion, state.Players.Count)) RunCheckpoint.Save();
+            Note(kind, judged.Cards.Select(c => c.Card).ToList(), judged, asked: true, error: null);
         }
         catch (Exception e)
         {
             MainFile.Logger.Error($"Help log couldn't note the card suggestions: {e}");
+        }
+    }
+
+    private static void Note(string kind, List<CardModel> cards, Judged? judged, bool asked, string? error, bool off = false)
+    {
+        if (DeckCounts() is not { } deck || RunManager.Instance.DebugOnlyGetState() is not { } state) return;
+        RunCheckpoint.EnsureLoaded();
+        List<HelpOption> options = cards
+            .Select((c, i) => new HelpOption(c.Id.ToString(), c.CurrentUpgradeLevel, judged == null ? null : Shown(judged, i).Name))
+            .ToList();
+        if (HelpLog.Card(kind, state.TotalFloor, options, judged?.Skip ?? false, deck, judged?.Suggestion, state.Players.Count,
+                asked, error, off, msg => MainFile.Logger.Error($"Help log: {msg}")))
+            RunCheckpoint.Save();
+    }
+
+    /// <summary>Notes the call a screen of cards gets when it opens, whether or not the player clicks the question
+    /// mark; nothing is drawn. The same judging as the click's, so the log matches what a click would show. When judging
+    /// fails (or there is no data), the entry is still made, with the reason as its "error". Never throws.</summary>
+    /// <param name="noData">A reason to log with no judging at all ("no-data"), or null to judge.</param>
+    internal static void NoteOpen(string kind, Func<List<CardModel>> cards, bool reward,
+        Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null, string? noData = null)
+    {
+        try
+        {
+            // Logged with the switch off too (owner, 2026-12-08: "always log it"), marked "off".
+            List<CardModel> offered = cards();
+            if (offered.Count == 0) return;
+            Judged? judged = null;
+            string? error = noData;
+            if (error == null)
+            {
+                try
+                {
+                    judged = Judge(offered, oneKind: kind != "shop", reward, shopBudget);
+                    if (judged == null) error = "no-run";
+                }
+                catch (Exception e)
+                {
+                    error = e.GetType().Name;
+                    MainFile.Logger.Error($"Help log couldn't judge the {kind} screen at open: {e}");
+                }
+            }
+            Note(kind, offered, judged, asked: false, error, off: SwitchedOff);
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Help log couldn't note the {kind} screen at open: {e}");
         }
     }
 
@@ -315,6 +365,8 @@ public static class CardAdvicePatch
         Action<Judged?>? paint = null, Func<string?>? extra = null, Action<bool>? paintExtra = null,
         Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null)
     {
+        // The call is logged now, at screen open; a click only flips it to asked (HelpLog).
+        NoteOpen(kind, cards, reward: kind == "card", shopBudget);
         string? words = null;
         AdviceButton.Offer(screen, PickReasons.TipTitle,
             () => !SwitchedOff && screen.IsVisibleInTree() && (live?.Invoke() ?? true),

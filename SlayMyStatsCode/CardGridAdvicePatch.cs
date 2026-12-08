@@ -27,10 +27,14 @@ public static class CardGridAdvicePatch
     {
         try
         {
-            if (CardAdvicePatch.Solves == null && LiveRun.Pack?.Synergy == null) return;
             Traverse screen = Traverse.Create(__instance);
             // Only a grid of new cards carries these; a grid of the deck's own cards doesn't.
             if (screen.Field("_cardResults").GetValue<List<CardCreationResult>>() is not { Count: > 0 } offered) return;
+            if (CardAdvicePatch.Solves == null && LiveRun.Pack?.Synergy == null)
+            {
+                CardAdvicePatch.NoteOpen("grid", () => offered.Select(o => o.Card).ToList(), false, noData: "no-data");
+                return;
+            }
             Control prompt = screen.Field("_bottomTextContainer").GetValue<Control>();
             NCardGrid grid = screen.Field("_grid").GetValue<NCardGrid>();
             HashSet<CardModel> picked = screen.Field("_selectedCards").GetValue<HashSet<CardModel>>();

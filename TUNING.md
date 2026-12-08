@@ -20,6 +20,12 @@ Advice rev 18. Scoring table: prod's daily model at staging time, bundled.
 - Stale stats: the mod records which snapshot it rates on, retries a failed update, and shows one line when the stats are old because an update failed. With no address in a config file it uses the site's.
 - Workshop change note: General tuning.
 
+## Unreleased (log-every-call branch, 2026-12-08)
+
+No change to suggestions or to what is drawn.
+
+- The help log records every card, shop and grid screen's call when the screen opens, with an `asked` flag (false until the question mark is clicked).
+
 ## Unreleased (conditional-job-cards branch, copies and owner-rule pairs, 2026-12-07)
 
 Advice rev 17. No new wording: every line shown already existed.
