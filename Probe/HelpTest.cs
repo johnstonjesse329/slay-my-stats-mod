@@ -13,6 +13,13 @@ public static class HelpTest
 
     private static string Json(JsonNode? n) => n?.ToJsonString() ?? "null";
 
+    private static JsonNode? CleanProbe()
+    {
+        HelpLog.Reset();
+        HelpLog.Card("grid", 1, [O("CARD.A")], false, _ => 0, null, 1, asked: false, error: "a b/c");
+        return HelpLog.Take()?[0];
+    }
+
     public static int SelfTest()
     {
         bool ok = true;
@@ -38,7 +45,7 @@ public static class HelpTest
         JsonArray? sent = HelpLog.Take();
         string first = Json(sent);
         Check("card: option shape and skip flag",
-            first == """[{"kind":"card","floor":12,"options":["CARD.A",{"id":"CARD.B","upgrade":1,"mark":"green"},{"id":"CARD.C","mark":"yellow"}],"rules":"RULES","party":1,"skip":true}]""".Replace("RULES", rules));
+            first == """[{"kind":"card","floor":12,"options":["CARD.A",{"id":"CARD.B","upgrade":1,"mark":"green"},{"id":"CARD.C","mark":"yellow"}],"rules":"RULES","party":1,"asked":true,"skip":true}]""".Replace("RULES", rules));
         Check("card: _had is kept in the checkpoint form and stripped from the upload",
             Json(HelpLog.Snapshot()).Contains("_had") && !first.Contains("_had"));
 
@@ -87,7 +94,7 @@ public static class HelpTest
         deck["CARD.A"] = 2;
         Check("shop: asking again after a purchase is a new entry", HelpLog.Card("shop", 20, [O("CARD.B")], false, Deck(deck)));
         Check("shop: a card bought is taken, skip is never sent",
-            Json(HelpLog.Take()?[0]) == """{"kind":"shop","floor":20,"options":["CARD.A","CARD.B"],"rules":"RULES","party":1,"taken":["CARD.A"]}""".Replace("RULES", rules));
+            Json(HelpLog.Take()?[0]) == """{"kind":"shop","floor":20,"options":["CARD.A","CARD.B"],"rules":"RULES","party":1,"asked":true,"taken":["CARD.A"]}""".Replace("RULES", rules));
         HelpLog.Resolve(Deck(deck));
         Check("shop: nothing bought is [], not SKIP", Json(HelpLog.Take()?[1]).Contains("\"taken\":[]"));
 
@@ -224,14 +231,49 @@ public static class HelpTest
         Check("call: the new keys survive Snapshot, Restore and ForUpload",
             Json(HelpLog.ForUpload(HelpLog.Snapshot())?[2]?["call"]).Contains("\"barred\":[[0,\"copies\"],[2,\"unfed\"]]"));
 
+        // Every screen is logged when it opens ("asked": false); a click flips it, and its call is checked against the stored one.
+        HelpLog.Reset();
+        Suggestion open = new(1, 3, 0.9, [0.1, 0.8], 0.1, 1700000000);
+        Check("open: an unasked entry is added", HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B", 0, "green")], false, Deck(deck), open, 1, asked: false));
+        string unasked = Json(HelpLog.Take()?[0]);
+        Check("open: asked is false, with its marks and call", unasked.Contains("\"asked\":false") && unasked.Contains("\"mark\":\"green\"") && unasked.Contains("\"pick\":1,\"bars\":3,"));
+        Check("open: opening the same screen again adds nothing", !HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B", 0, "green")], false, Deck(deck), open, 1, asked: false));
+        List<string> alarms = [];
+        Check("click: the same screen flips to asked and adds no second entry",
+            HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B", 0, "green")], false, Deck(deck), open, 1, onDiffer: alarms.Add) && HelpLog.Take()?.Count == 1);
+        string flipped = Json(HelpLog.Take()?[0]);
+        Check("click: asked is true, no askedDiffers, no alarm", flipped.Contains("\"asked\":true") && !flipped.Contains("askedDiffers") && alarms.Count == 0);
+        Check("click: a second click changes nothing", !HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B", 0, "green")], false, Deck(deck), open, 1, onDiffer: alarms.Add));
+
+        HelpLog.Reset();
+        HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B", 0, "green")], false, Deck(deck), open, 1, asked: false);
+        HelpLog.Card("card", 4, [O("CARD.A", 0, "yellow"), O("CARD.B")], false, Deck(deck), open with { Card = 0, Bars = 2 }, 1, onDiffer: alarms.Add);
+        JsonObject? differing = HelpLog.Take()?[0] as JsonObject;
+        Check("differs: the stored marks and call stay", Json(differing?["options"]) == """["CARD.A",{"id":"CARD.B","mark":"green"}]""" &&
+            (int?)differing?["call"]?["pick"] == 1 && (int?)differing?["call"]?["bars"] == 3);
+        Check("differs: the click's marks, pick, bars and path are in askedDiffers",
+            Json(differing?["askedDiffers"]) == """{"marks":["yellow",null],"pick":0,"bars":2,"path":"model"}""" && (bool?)differing?["asked"] == true);
+        Check("differs: an error line was raised, once", alarms.Count == 1);
+
+        HelpLog.Reset();
+        Check("error: judging failed at open, the entry is still made", HelpLog.Card("shop", 9, [O("CARD.A"), O("CARD.B", 1)], false, Deck(deck), null, 1, asked: false, error: "NullReferenceException"));
+        string failed = Json(HelpLog.Take()?[0]);
+        Check("error: options, asked false and the error, no call", failed.Contains("\"error\":\"NullReferenceException\"") && failed.Contains("\"asked\":false") &&
+            failed.Contains("\"upgrade\":1") && !failed.Contains("\"call\""));
+        Check("error: an unsafe reason is made site-safe", Json(CleanProbe()).Contains("\"error\":\"a_b_c\""));
+        HelpLog.Reset();
+        HelpLog.Card("shop", 9, [O("CARD.A")], false, Deck(deck), null, 1, asked: false, error: "X");
+        Check("upload: error is kept through ForUpload and _had is stripped",
+            Json(HelpLog.ForUpload(HelpLog.Snapshot())?[0]).Contains("\"error\":\"X\"") && !Json(HelpLog.ForUpload(HelpLog.Snapshot())).Contains("_had"));
+
         // Caps.
         HelpLog.Reset();
         List<HelpOption> many = Enumerable.Range(0, 20).Select(i => O($"CARD.{i}")).ToList();
         HelpLog.Card("card", 1, many, false, Deck(deck));
         Check("cap: at most 12 options", (HelpLog.Take()?[0]?["options"] as JsonArray)?.Count == 12);
         HelpLog.Reset();
-        for (int floor = 0; floor < 305; floor++) HelpLog.Card("card", floor, [O("CARD.A")], false, Deck(deck));
-        Check("cap: at most 300 entries", HelpLog.Take()?.Count == 300);
+        for (int floor = 0; floor < 405; floor++) HelpLog.Card("card", floor, [O("CARD.A")], false, Deck(deck));
+        Check("cap: at most 400 entries", HelpLog.Take()?.Count == 400);
         Check("cap: further asks of either kind are dropped",
             !HelpLog.Card("shop", 999, [O("CARD.Z")], false, Deck(deck)) &&
             !HelpLog.Map(999, 0, [(1, 1)], null, null, []));
