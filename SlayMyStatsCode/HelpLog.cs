@@ -24,10 +24,14 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 /// "taken". An entry not yet worked out is sent without "taken". "_had" is kept in the checkpoint and never sent.
 ///
 /// A map entry is { kind: "map", floor, act, options: [[row, col]], elites, safe, shop, warned: [[row, col, tint]],
-/// taken }: the nodes the player could move to, the first step of the aggressive route with the most elites
+/// hp, maxHp, band, eliteChecks: [[row, col, restFree, restAny, tint]], taken }: the nodes the player could move to,
+/// the first step of the aggressive route with the most elites
 /// (left out when it is the same as the moderate one), of the moderate route ("safe", kept under that key so what is
 /// sent stays the same; it was the fewest-fights route) and of the way to the nearest shop (each left out when there is none), the elites worth
-/// a warning, and the node moved to.
+/// a warning, the health the warnings were made at with its band ("fine", "risky" or "low"), one check per elite the
+/// player could reach, outlined or not (restFree: some path gets to it with no rest site first, which is what outlines
+/// it; restAny: some path has a rest site first; tint: "none", "yellow" or "red"), and the node moved to. "taken" is
+/// filled by a move to one of the "options" only (the act's opening point is not one).
 ///
 /// One entry per kind, floor and exact list of offered cards (asking again on the same cards adds nothing, a
 /// reroll or a shop purchase changes the list and so adds one); one map entry per floor and act. At most
@@ -137,9 +141,15 @@ public static class HelpLog
     /// <param name="safe">The first step of the moderate route (stored as "safe"), or null.</param>
     /// <param name="warned">The elites worth a warning, with "red" or "yellow".</param>
     /// <param name="shop">The first step of the yellow way to the nearest shop, or null.</param>
+    /// <param name="hp">Health when asked; with <paramref name="maxHp"/> and <paramref name="band"/> and
+    /// <paramref name="eliteChecks"/> it is recorded only when given.</param>
+    /// <param name="band">"fine", "risky" or "low".</param>
+    /// <param name="eliteChecks">One row per reachable elite: row, col, whether a path reaches it with no rest site
+    /// first, whether a path has a rest site first, and the tint ("none", "yellow", "red").</param>
     public static bool Map(int floor, int act, IReadOnlyList<(int Row, int Col)> options, (int Row, int Col)? elites,
         (int Row, int Col)? safe, IReadOnlyList<(int Row, int Col, string Tint)> warned,
-        (int Row, int Col)? shop = null)
+        (int Row, int Col)? shop = null, int? hp = null, int? maxHp = null, string? band = null,
+        IReadOnlyList<(int Row, int Col, bool RestFree, bool RestAny, string Tint)>? eliteChecks = null)
     {
         if (Entries.Count >= MaxEntries) return false;
         if (Entries.Any(e => (string?)e["kind"] == "map" && (int?)e["floor"] == floor && (int?)e["act"] == act))
@@ -154,16 +164,29 @@ public static class HelpLog
         if (safe is { } s) entry["safe"] = new JsonArray(s.Row, s.Col);
         if (shop is { } p) entry["shop"] = new JsonArray(p.Row, p.Col);
         entry["warned"] = warnings;
+        if (hp is { } h) entry["hp"] = h;
+        if (maxHp is { } m) entry["maxHp"] = m;
+        if (band != null) entry["band"] = band;
+        if (eliteChecks != null)
+        {
+            JsonArray checks = [];
+            foreach (var (row, col, free, any, tint) in eliteChecks) checks.Add(new JsonArray(row, col, free, any, tint));
+            entry["eliteChecks"] = checks;
+        }
         Entries.Add(entry);
         return true;
     }
 
-    /// <summary>The player moved to a node: it is what the latest map entry led to, if that one is of this act and
-    /// has no answer yet. Returns whether it was filled.</summary>
+    /// <summary>The player moved to a node: it is what the latest map entry led to, if that one is of this act, has
+    /// no answer yet and the node is one of its options. A node that is not (the act's opening point, which the game
+    /// visits before the first real move, when the map was asked about at the start of the act) fills nothing, so the
+    /// real move still can. Returns whether it was filled.</summary>
     public static bool Moved(int act, int row, int col)
     {
         JsonObject? last = Entries.LastOrDefault(e => (string?)e["kind"] == "map");
         if (last == null || (int?)last["act"] != act || last["taken"] != null) return false;
+        if (last["options"] is JsonArray options &&
+            !options.Any(o => o is JsonArray at && (int?)at[0] == row && (int?)at[1] == col)) return false;
         last["taken"] = new JsonArray(row, col);
         return true;
     }
