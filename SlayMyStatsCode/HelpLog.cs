@@ -53,7 +53,7 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 /// reroll or a shop purchase changes the list and so adds one); one map entry per floor and act. At most
 /// <see cref="MaxEntries"/> in a run. Every entry carries "build" (<see cref="AdviceIdentity.Build"/>, a fingerprint of the advice code) and "commit" (<see cref="BuildCommit.Value"/>, the git commit the mod was built from, for looking up the code; never used to match) beside "rules": the advice file the suggestions were read from
 /// (<see cref="Advice.Rules"/>: <c>advice.&lt;hash&gt;.json</c> for a downloaded one, <c>built-in.&lt;rev&gt;</c>); it
-/// is no part of what makes an entry the same as another. A long run logs about 25 reward screens, a few shops (one entry
+/// is no part of what makes an entry the same as another. A card, grid or shop entry also carries "pick1" (true when the screen takes one card, where the rules draw no white outlines with no suggestion; owner, 2026-12-08). A long run logs about 25 reward screens, a few shops (one entry
 /// each on opening, one more for each purchase a click is made after), grids and about 50 maps, so <see cref="MaxEntries"/>
 /// is 400. No Godot or game code, so the probe can link it.
 /// </summary>
@@ -112,9 +112,11 @@ public static class HelpLog
     /// <param name="asked">The player clicked the question mark; false for the entry made at screen open.</param>
     /// <param name="error">Why judging failed at open (an exception type or short reason); the entry then has no marks or call.</param>
     /// <param name="onDiffer">Called with a message when a click's call differs from the stored one.</param>
+    /// <param name="pickOne">Whether the screen takes one card (the rules draw no white outlines there with no suggestion),
+    /// recorded as "pick1"; null leaves it out (the probe's made-up entries).</param>
     public static bool Card(string kind, int floor, IReadOnlyList<HelpOption> options, bool skip,
         Func<string, int> deckCount, Suggestion? call = null, int party = 1, bool asked = true, string? error = null,
-        Action<string>? onDiffer = null)
+        Action<string>? onDiffer = null, bool? pickOne = null)
     {
         List<HelpOption> shown = options.Take(MaxOptions).ToList();
         string key = string.Join("|", shown.Select(o => o.Id));
@@ -141,6 +143,7 @@ public static class HelpLog
             had[o.Id] = deckCount(o.Id);
         }
         JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value, ["party"] = party, ["asked"] = asked };
+        if (pickOne is { } one1) entry["pick1"] = one1;
         if (error != null) entry["error"] = Clean(error);
         if (skip && kind == "card") entry["skip"] = true;
         if (call != null && kind == "card")
