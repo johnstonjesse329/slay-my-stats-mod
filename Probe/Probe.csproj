@@ -64,5 +64,6 @@
         <None Include="shop_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="condjobs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="synergy_pairs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="source_gate_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 </Project>

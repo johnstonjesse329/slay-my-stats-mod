@@ -192,7 +192,80 @@ public static class SourceGateTest
             !Made(RunOf([.. starters, compact], Relic("RELIC.TEA_OF_DISCOURTESY")), compact).Contains("creation") &&
             !Synergy.MadeTags(JobGate.Effective(RunOf(starters, Relic("RELIC.TEA_OF_DISCOURTESY"))).Table!, Relic("RELIC.TEA_OF_DISCOURTESY")).Contains("status") &&
             Made(RunOf([.. starters, compact, F("CARD.STATUS_MAKER")]), compact).Contains("creation"));
+        Regression(check, lists);
         return true;
+    }
+
+    /// <summary>The solves lists without the made-tag table: what the rules read before rev 19 (job gates as they were, every tag counts).</summary>
+    private static SolveLists WithoutSourceTable()
+    {
+        JsonObject solves = (JsonObject)Rules.Builtin.Root["solves"]!.DeepClone();
+        solves.Remove("sourceConditions");
+        return SolveLists.Parse(Encoding.UTF8.GetBytes(solves.ToJsonString()))!;
+    }
+
+    private static SynergyItem ItemOf(string id) =>
+        new(id.TrimEnd('+'), id.TrimEnd('+')[(id.IndexOf('.') + 1)..], Relic: id.StartsWith("RELIC.", StringComparison.Ordinal), Upgraded: id.EndsWith('+'));
+
+    /// <summary>The cases of <c>source_gate_fixture.json</c> (real synergy rows and card data, the screens of a replay of recent runs where gating
+    /// a made tag changed a verdict): gating only ever removes pairings. Everything the rules said before the table (the same lists without
+    /// "sourceConditions") is the yardstick: a row whose only partners were starters or that was barely used / barely fed / unfed / plain stays that
+    /// way, and every partner after is a partner before. (A starter may still be named beside an added card, as before.)</summary>
+    private static void Regression(Action<string, bool> check, SolveLists gatedLists)
+    {
+        JsonObject fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "source_gate_fixture.json")))!.AsObject();
+        JsonObject table = new() { ["basic"] = fixture["basic"]!.DeepClone(), ["synergy"] = fixture["synergy"]!.DeepClone(), ["archetypes"] = fixture["archetypes"]!.DeepClone() };
+        CardCatalog catalog = new(fixture["cardData"]!.AsObject(), Path.Combine(AppContext.BaseDirectory, "no-card-source"));
+        SolveLists rawLists = WithoutSourceTable();
+        string rawJson = table.ToJsonString();
+        int rows = 0, lifted = 0, newPartners = 0, newPartnersOfAnyKind = 0;
+        Dictionary<string, (PickState Raw, PickState Gated, IReadOnlyList<string> RawWith, IReadOnlyList<string> GatedWith)> byCard = [];
+        foreach (JsonNode? node in fixture["cases"]!.AsArray())
+        {
+            JsonObject c = node!.AsObject();
+            string who = (string)c["character"]!;
+            List<SynergyItem> have = [.. c["deck"]!.AsArray().Select(x => ItemOf((string)x!)), .. c["relics"]!.AsArray().Select(x => ItemOf((string)x!))];
+            List<(SynergyItem, int)> offer = c["offered"]!.AsArray().Select(x => (ItemOf((string)x!), 1)).ToList();
+            int act = (int)c["act"]!, floor = (int)c["floor"]!;
+            List<CardReasons> before = Advice.Judge(rawLists, table, catalog, who, have, offer, act, 0, floor);
+            List<CardReasons> after = Advice.Judge(gatedLists, table, catalog, who, have, offer, act, 0, floor);
+            RunFacts gated = JobGate.Effective(Advice.Run(gatedLists, table, catalog, who, have, act, 0, floor));
+            RunFacts plain = Advice.Run(rawLists, table, catalog, who, have, act, 0, floor);
+            for (int i = 0; i < offer.Count; i++)
+            {
+                rows++;
+                string name = offer[i].Item1.Id;
+                byCard[name + "@" + (string)c["name"]!] = (before[i].State, after[i].State, before[i].With, after[i].With);
+                // Partners (Synergy.Of): the gated table's are a subset of the table's own.
+                HashSet<string> Names(RunFacts r) => (Synergy.Of(r.Table!, who, offer[i].Item1, have.Where(h => !PickReasons.NoLinks.Contains(h.Id)).ToList(), PickReasons.NotALink) is { } s
+                    ? s.Wants.Concat(s.Gives).SelectMany(l => l.Names).ToHashSet() : []);
+                if (!Names(gated).IsSubsetOf(Names(plain))) newPartnersOfAnyKind++;
+                // The row's words: no partner it did not have, and no mark lifted off a negative verdict.
+                if (!after[i].With.ToHashSet().IsSubsetOf(before[i].With.ToHashSet()) && before[i].State is not (PickState.PaysOff or PickState.Need)) newPartners++;
+                if (before[i].State is PickState.Plain or PickState.BarelyUsed or PickState.BarelyFed or PickState.Unfed or PickState.TooLate or PickState.Speculative &&
+                    after[i].State is PickState.PaysOff or PickState.Need) lifted++;
+            }
+        }
+
+        foreach (var (k, v) in byCard.Where(p => p.Value.Raw != p.Value.Gated || p.Value.GatedWith.Except(p.Value.RawWith).Any()))
+            Console.WriteLine($"  gate changed {k}: {v.Raw} -> {v.Gated}, with [{string.Join(",", v.RawWith)}] -> [{string.Join(",", v.GatedWith)}]");
+        check($"partners (general): for {rows} offered cards over {fixture["cases"]!.AsArray().Count} fixture decks, every partner Synergy.Of finds in the gated table is a partner in the file's own table",
+            rows > 20 && newPartnersOfAnyKind == 0);
+        check("no lifted verdicts (general): no offered card that was plain, barely used, barely fed, unfed, too late or speculative became a pairing or a need, and none gained a partner in its words",
+            lifted == 0 && newPartners == 0);
+        (PickState Raw, PickState Gated, IReadOnlyList<string> RawWith, IReadOnlyList<string> GatedWith) Of(string id, string caseName) => byCard[id + "@" + caseName];
+        bool Same(string id, string caseName) => Of(id, caseName).Raw == Of(id, caseName).Gated && Of(id, caseName).RawWith.SequenceEqual(Of(id, caseName).GatedWith);
+        // Fool starter, Recall and the other Arrow cards that pair with Foolish Shot only: barely used before, still barely used (links rest on added cards first).
+        check("starter-only partners (Fool): Recall, Uproot, Wrest and Epic Retrieval offered to the Fool starter deck read exactly as before the table (Foolish Shot alone does not make a pairing mark)",
+            new[] { "CARD.RECALL", "CARD.UPROOT", "CARD.WREST", "CARD.EPIC_RETRIEVAL" }.All(id => Same(id, "fool starter: Arrow cards offered")) &&
+            Of("CARD.RECALL", "fool starter: Arrow cards offered").Gated != PickState.PaysOff);
+        // (Dualcast, a starter, is named beside the need in this deck both before and after: a starter may be named, it just never lifts a mark.)
+        check("starter-only partners (Defect): Cold Snap, Lightning Rod, Glacier and Ball Lightning offered to the Defect starter deck read exactly as before the table, with the same words",
+            new[] { "CARD.COLD_SNAP", "CARD.LIGHTNING_ROD", "CARD.GLACIER", "CARD.BALL_LIGHTNING" }.All(id => Same(id, "defect starter: orb cards offered")));
+        check("screenshot (Regent fixture): Heirloom Hammer with Pillar of Creation+ held reads as plain, not as a pairing with Pillar, through the rules",
+            !Of("CARD.HEIRLOOM_HAMMER", "regent: Pillar of Creation+").GatedWith.Any(w => w.Contains("PILLAR")) &&
+            Of("CARD.HEIRLOOM_HAMMER", "regent: Pillar of Creation+").Gated != PickState.PaysOff);
+        check("raw table (fixture): the table the fixture gave is unchanged after every gated read", table.ToJsonString() == rawJson);
     }
 
     private static SynergyLink? Wants(RunFacts run, CardFacts offered)
