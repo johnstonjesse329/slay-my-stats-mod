@@ -253,6 +253,11 @@ public static class SourceGateTest
             rows > 20 && newPartnersOfAnyKind == 0);
         check("no lifted verdicts (general): no offered card that was plain, barely used, barely fed, unfed, too late or speculative became a pairing or a need, and none gained a partner in its words",
             lifted == 0 && newPartners == 0);
+        List<SynergyItem> Held(string caseName)
+        {
+            JsonObject c = fixture["cases"]!.AsArray().Select(n => n!.AsObject()).First(n => (string)n["name"]! == caseName);
+            return [.. c["deck"]!.AsArray().Select(x => ItemOf((string)x!)), .. c["relics"]!.AsArray().Select(x => ItemOf((string)x!))];
+        }
         (PickState Raw, PickState Gated, IReadOnlyList<string> RawWith, IReadOnlyList<string> GatedWith) Of(string id, string caseName) => byCard[id + "@" + caseName];
         bool Same(string id, string caseName) => Of(id, caseName).Raw == Of(id, caseName).Gated && Of(id, caseName).RawWith.SequenceEqual(Of(id, caseName).GatedWith);
         // Fool starter, Recall and the other Arrow cards that pair with Foolish Shot only: barely used before, still barely used (links rest on added cards first).
@@ -266,6 +271,37 @@ public static class SourceGateTest
             !Of("CARD.HEIRLOOM_HAMMER", "regent: Pillar of Creation+").GatedWith.Any(w => w.Contains("PILLAR")) &&
             Of("CARD.HEIRLOOM_HAMMER", "regent: Pillar of Creation+").Gated != PickState.PaysOff);
         check("raw table (fixture): the table the fixture gave is unchanged after every gated read", table.ToJsonString() == rawJson);
+
+        // Gunk Up (owner, 2026-12-08: the links are right): a multi-hit Attack pays off Bulk Up+'s Strength, and the Slimed it adds is a Status
+        // Iteration draws off. Rev 18 showed it plain only because Tea of Discourtesy (a status maker that lasts one fight, now never a source)
+        // made Smokestack a need on the same screen and PickReasons.OneKind keeps one kind of mark per screen; with Tea's status gone
+        // Smokestack is barely fed and Gunk Up's pairing shows.
+        CardReasons Gunk(SolveLists lists) => Advice.Judge(lists, table, catalog, "DEFECT", Held("defect: Gunk Up with Bulk Up+ and Iteration, Tea of Discourtesy held"),
+            [(ItemOf("CARD.GUNK_UP"), 1)], 2, 0, 28)[0];
+        CardReasons gunk = Gunk(gatedLists);
+        check("Gunk Up (rev 19): offered with Bulk Up+ and Iteration held it pairs with both and is a pairing mark",
+            gunk.State == PickState.PaysOff && gunk.With.Contains("BULK_UP") && gunk.With.Contains("ITERATION"));
+        check("Gunk Up (rev 18 rules): the same screen without the table gave the same pairing; the plain read of rev 18 was Smokestack's need (Tea's status) taking the screen's one mark",
+            Gunk(rawLists).State == PickState.PaysOff && Advice.Judge(rawLists, table, catalog, "DEFECT", Held("defect: Gunk Up with Bulk Up+ and Iteration, Tea of Discourtesy held"),
+                [(ItemOf("CARD.SMOKESTACK"), 1)], 2, 0, 28)[0].State == PickState.Need &&
+            Advice.Judge(gatedLists, table, catalog, "DEFECT", Held("defect: Gunk Up with Bulk Up+ and Iteration, Tea of Discourtesy held"),
+                [(ItemOf("CARD.SMOKESTACK"), 1)], 2, 0, 28)[0].State != PickState.Need);
+
+        // Plenty counts real sources only: an offered creation maker (Discovery) with Pillar of Creation held and two Heirloom Hammers (no Colorless
+        // card: they make no creation) does not read as "enough creation"; with two real creation makers beside them it does, as before.
+        string[] regent = ["CARD.STRIKE_REGENT", "CARD.STRIKE_REGENT", "CARD.STRIKE_REGENT", "CARD.DEFEND_REGENT", "CARD.DEFEND_REGENT", "CARD.FALLING_STAR", "CARD.VENERATE", "CARD.PILLAR_OF_CREATION+"];
+        List<SynergyItem> Regent(params string[] more) => [.. regent.Concat(more).Select(ItemOf)];
+        CardReasons Discovery(SolveLists lists, List<SynergyItem> have) =>
+            Advice.Judge(lists, table, catalog, "REGENT", have, [(ItemOf("CARD.DISCOVERY"), 1)], 1, 0, 8)[0];
+        List<SynergyItem> unfed = Regent("CARD.HEIRLOOM_HAMMER", "CARD.HEIRLOOM_HAMMER");
+        List<SynergyItem> realToo = Regent("CARD.HEIRLOOM_HAMMER", "CARD.HEIRLOOM_HAMMER", "CARD.BOOST_AWAY", "CARD.SORROWFUL_STRIKE");
+        CardReasons unfedRaw = Discovery(rawLists, unfed), unfedGated = Discovery(gatedLists, unfed);
+        CardReasons realRaw = Discovery(rawLists, realToo), realGated = Discovery(gatedLists, realToo);
+        Console.WriteLine($"  plenty: unfed Hammers raw {unfedRaw.State} gated {unfedGated.State}; plus real makers raw {realRaw.State} gated {realGated.State}");
+        check("plenty (i): a deck whose only creation makers are unfed (two Heirloom Hammers, no Colorless card) is not 'enough creation' for an offered creation source: the file's own table reads it as enough, the deck's copy does not",
+            unfedRaw.State == PickState.Plain && unfedGated.State != PickState.Plain);
+        check("plenty (i): the same deck plus real creation makers (Boost Away, Sorrowful Strike) reads as before: enough, on the deck's copy as on the file's",
+            realGated.State == realRaw.State && realGated.State == PickState.Plain);
     }
 
     private static SynergyLink? Wants(RunFacts run, CardFacts offered)

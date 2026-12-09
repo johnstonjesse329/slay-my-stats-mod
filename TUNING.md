@@ -11,6 +11,12 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (plenty-gated branch, 2026-12-08)
+
+Advice rev 21. No new wording: every line shown already existed.
+
+- Supersedes the "Only pairings go" bullet of the rev 19 block above. The deck-has-plenty verdicts now read only the sources the deck has earned; the few-partners verdicts keep the file's table. Verdicts that say a card has FEW partners ("barely used", which of its links exist, plans) still read the table the file gave, so taking a made tag off the deck's copy never lifts a mark or a warning (a replay of 3,966 recent runs, 22,924 reward screens, found Recall, Uproot and others newly pairing with the starter Foolish Shot because their own tag no longer counted as "used"). Verdicts that say the deck has a LOT of something ("enough" supply behind a pairing, the good-Block count, the real Block scalers named beside a Block-scaling payoff) read the deck's copy, so a source the deck has not earned (an unfed Heirloom Hammer, Storm without Power cards) is not plenty of its tag; the engine line and the Arrow-share warning keep reading the file's table (the offered card's own row; a Fool's Arrows). The code lists each input's table above `JudgeCards`. What does change is by design: a row that rested on a false source loses its bars or its pairing (Bulk Up, Storm, Synchronize, Lightning Rod, Heirloom Hammer), and a card whose pairing was shown through a false Strength source (Twin Shot with Rainbow Ring and no Power card, Fight Me) shows its real need and partners. Gunk Up with Bulk Up+ and Iteration held now shows both partners: rev 18 hid them because Tea of Discourtesy's status made Smokestack a need on the same screen and one screen shows one kind of mark.
+
 ## Unreleased (source-conditions branch, 2026-12-08)
 
 Advice rev 19. No new wording: every line shown already existed.
