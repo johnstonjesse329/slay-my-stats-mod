@@ -314,8 +314,25 @@ public static class CardJudge
         int floor = run.Floor;
         int act = run.Act;
         JsonObject? table = run.Table;
-        // The table as the file gave it (JobGate.Effective keeps it in Source): the warnings and "plenty" verdicts below that count what
-        // the deck makes read it, so gating a made tag only ever removes a pairing and never lifts a warning's wording or silences one.
+        // Which table each verdict input reads (owner, 2026-12-08: a deck holding an unfed source must not read as having plenty of that tag).
+        // `table` is the deck's copy (JobGate.Effective): only the tags the deck has earned. `whole` is the table as the file gave it (Source).
+        //  (a) Suppresses because the deck has a LOT of something: reads `table`, so only real sources count.
+        //      - blockScalers / goodBlock (FewGoodBlock: enough good Block cards silence the warning)
+        //      - supply (Synergy.Supply, PickReasons.Enough: "enough" when every link has EnoughSources makers; Vulnerable's own bar)
+        //      - the real Block scalers named beside a Block-scaling payoff (the `real` list: Barricade's "stone armors")
+        //  (b) Suppresses because the card has FEW partners: reads `whole`, so thinning the deck's copy never lifts a negative verdict.
+        //      - Synergy.Users in the Judge call ("barely used": exactly 1 user; thinned to 0 it would skip the verdict and let a pairing mark it)
+        //      - wholeLinks (which links exist, in the order supply counts them: wants count 0 and never read "enough"; also the named "enough" line)
+        //  (c) Both or neither, split by what it measures:
+        //      - plans (PlanTags / PerCardTags): counts held cards that NEED a tag (the gate only drops made tags, so those counts do not change);
+        //        its link set is wholeLinks (b). More payoffs only ever keeps a card from reading "enough", it is not a count of sources.
+        //      - the engine check (Synergy.MakesBesides in EngineWords): whether the OFFERED card is an engine (its own row makes something),
+        //        not what the deck has; the deck's side (feederCards) already reads `table`. Gating the offered card's own tags took the engine
+        //        line off Child of the Stars and others (replay, 2026-12-08), so it reads `whole`.
+        //      - arrowHelp and otherShots (ShareArrowWords): the Arrow-share warning says the deck has other Shoot cards and nothing to bring the
+        //        Arrow back. A Fool starts every fight with an Arrow and its Foolish Shot (a starter, never a source for a requirement) is what
+        //        impales it (Synergy.OnHand), so Arrow makers waiting on impale are help the Fool has; gated, every such deck warned and the
+        //        warning pushed other cards' marks around (PickReasons.OneKind). Both read `whole`.
         JsonObject? whole = run.Source ?? table;
         int attacks = cards.Count(c => c.Is("Attack"));
         int costlyAttacks = cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost >= SolveLists.CostlyAttack);
@@ -401,7 +418,7 @@ public static class CardJudge
         // A relic that makes one orb as the fight starts is not a source of that orb.
         List<SynergyItem> sources = held.Where(h => !PickReasons.StartOnly.Contains(h.Id)).ToList();
         // Deck cards past the starters that gain Block or keep adding it (PickReasons.FewGoodBlock), every copy.
-        HashSet<string> blockScalers = whole == null ? [] : Synergy.Makers(whole, owned,
+        HashSet<string> blockScalers = table == null ? [] : Synergy.Makers(table, owned,
             new HashSet<string> { PickReasons.BlockScalingKey }).Select(m => m.Id).ToHashSet();
         int goodBlock = cards.Count(c => c.Rarity != "Basic" && (c.GainsBlock || blockScalers.Contains(c.Id)));
         // Shoot cards in the deck (rows that make "shots"), the raw rows for Arrow help (no card or relic makes arrows or
@@ -460,10 +477,10 @@ public static class CardJudge
             if (SolveLists.WeakDamage(recent) && solves?.OnList(SolveLists.DamageList, id) == true)
                 needs = [.. needs, SolveLists.SlowKey(recent!)];
             Synergy? links = table != null ? Synergy.Of(table, character, item, held, PickReasons.NotALink) : null;
-            // The verdicts that say a card has plenty behind it or little use ("enough", plans, supply, barely used, engine) are read from the
-            // table the file gave: taking a made tag off the deck's copy must only remove pairings, never lift one of these (replay of 22,924
-            // screens, 2026-12-08: Recall paired with Foolish Shot once its own arrows no longer counted as used). The starter-only rule
-            // (links rest on added cards first) lives in those verdicts, so it keeps reading what it always read.
+            // The links behind the few-partners verdicts (bucket b, see the table choice above JudgeCards' first lines): read from the table the
+            // file gave, so taking a made tag off the deck's copy never lifts a "barely used" or starter-only verdict (replay of 22,924
+            // screens, 2026-12-08: Recall paired with Foolish Shot once its own arrows no longer counted as used). The counts that say the
+            // deck has plenty (supply, the good-Block count, the real Block scalers) read the deck's copy, so only real sources count.
             Synergy? wholeLinks = whole != null ? Synergy.Of(whole, character, item, held, PickReasons.NotALink) : null;
             // A card that pays out on the kill also pairs with what grows its own hit.
             IReadOnlyList<string> with = PickReasons.With(links)
@@ -510,7 +527,7 @@ public static class CardJudge
             // "Easy pick for barricade here with 4 stone armors, big block cards on top of that, and a body slam").
             if (table != null && links is { } bl && bl.Wants.FirstOrDefault(l => l.Tag == PickReasons.BlockScalingKey) is { } scaleLink)
             {
-                List<string> real = Synergy.Makers(run.Source ?? table, owned, new HashSet<string> { PickReasons.BlockScalingKey })
+                List<string> real = Synergy.Makers(table, owned, new HashSet<string> { PickReasons.BlockScalingKey })
                     .Where(m => m.Id != id && (powerIds.Contains(m.Id) || alsoScales.Contains(m.Id)))
                     .Select(m => owned.Count(o => o.Id == m.Id) is var n and > 1 ? $"{m.Name} x{n}" : m.Name).ToList();
                 if (real.Count > 0)
@@ -532,7 +549,7 @@ public static class CardJudge
             // A card that gains Block, gains energy or draws does its job with nothing pairing with it.
             bool ownJob = card.GainsBlock || AddsEnergyOrDraw(card, solves) != null;
             // The pairing "enough" verdict and the lines of the rows that come back unmarked (PickReasons.BareWords).
-            IReadOnlyList<int> supply = table != null ? Synergy.Supply(whole!, wholeLinks, owned) : [];
+            IReadOnlyList<int> supply = table != null ? Synergy.Supply(table, wholeLinks, owned) : [];
             bool pairEnough = table != null && PickReasons.Enough(supply, wholeLinks, plans);
             bool plentyMulti = solves?.PlentyMulti(id, deck, card.Rarity == "Common") ?? false;
             bool attackSurplus = solves?.AttackSurplus(id, card.Is("Attack"), deck, act, fedPayoff || plans.Count > 0) ?? false;
@@ -598,7 +615,7 @@ public static class CardJudge
                 PickReasons.DoomWords(AppliesDoom(card), doomCards) ??
                 PickReasons.CurseWords(solves?.OnList(SolveLists.Cleanse, id) ?? false, curseCards) ??
                 PickReasons.FetchWords(solves?.OnList(SolveLists.Fetch, id) ?? false, wellBuilt) ??
-                PickReasons.EngineWords(card.Is("Power") && !deck.Contains(id) && table != null && Synergy.MakesBesides(run.Source ?? table, item, _ => false) &&
+                PickReasons.EngineWords(card.Is("Power") && !deck.Contains(id) && table != null && Synergy.MakesBesides(whole, item, _ => false) &&
                     !Synergy.UniversalOnly(table, item, PickReasons.Boost, PickReasons.UniversalTriggers, PickReasons.NotALink),
                     feedCards, cards.Count) ??
                 SolveLists.OverWinnersWords((solves?.OnList("block", id) ?? false) && !waitsOnDeck,
@@ -609,7 +626,7 @@ public static class CardJudge
                 PickReasons.OrbSlots.Contains(id) ||
                 (table != null && PickReasons.DoomAgain(
                     PickReasons.DoomWords(AppliesDoom(card), doomCards),
-                    Synergy.MakesBesides(table, item, k => PickReasons.DoomKey(k) || PickReasons.Boost(k) || PickReasons.NotALink.Contains(k)))),
+                    Synergy.MakesBesides(whole, item, k => PickReasons.DoomKey(k) || PickReasons.Boost(k) || PickReasons.NotALink.Contains(k)))),
                 table != null
                     ? PickReasons.SlotPlentyWords(id, Synergy.OrbCards(table, item, held), deck.Count(c => c == id)) : null,
                 PickReasons.UproarWords(id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar)) ?? solves?.DrawWords(id, deck, relics),
