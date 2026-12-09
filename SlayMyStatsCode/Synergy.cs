@@ -331,6 +331,11 @@ public sealed record Synergy(
         IReadOnlySet<string> keys) => data["synergy"] is not { } table ? [] :
         owned.Where(o => Strings(Row(table, o)?[Makes]).Any(keys.Contains)).DistinctBy(o => o.Id).ToList();
 
+    /// <summary>The tags the item makes, as every other read of its row sees them (its own upgrade or roll, the Arrow rule, the advice
+    /// file's sometimesMakes). On a table made by <see cref="SourceGate"/> for a deck, the tags the deck does not earn are already gone.</summary>
+    public static IReadOnlyList<string> MadeTags(JsonObject data, SynergyItem item) =>
+        data["synergy"] is not { } table ? [] : Strings(Row(table, item)?[Makes]).ToList();
+
     /// <summary>The owned cards (relics not counted) that need <paramref name="key"/>, each once.</summary>
     public static IReadOnlyList<SynergyItem> Needing(JsonObject data, IReadOnlyList<SynergyItem> owned, string key) =>
         data["synergy"] is not { } table ? [] :
@@ -436,6 +441,9 @@ public sealed record Synergy(
         return owned.Count(o => o.Id != item.Id && Row(table, o) is { } other && Depends(other).Any(Focus)) >= enough;
     }
 
+    // Every read of what an item makes or needs goes through this row. The table it reads is the one JobGate.Effective gave the rules: a copy
+    // with the made tags the deck has not earned taken off (SourceGate), so no pairing, feeder count or unfed verdict here counts a tag
+    // whose effect waits on something the deck lacks (Heirloom Hammer's creation without a Colorless card). The file's own rows are never changed.
     // A rolled card reads only its own roll: the card's plain row is every roll at once, which made a Skill
     // Mad Science an Attack source (owner, 2026-12-01, Calamity "synergizes with Mad Science": "Huh about the
     // calamity one"). A roll the table does not list links with nothing.

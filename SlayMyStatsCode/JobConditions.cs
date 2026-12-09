@@ -25,18 +25,30 @@ public sealed record KeyDef(string Counter, IReadOnlySet<string> Tags, IReadOnly
 /// nothing counts, so it is not gated; <c>follows</c> (the strong and costly lists) is kept only while the card keeps a job.
 /// The default number (<see cref="MinSources"/>) is measured: of 289 recent winning runs, winners took these cards 6 in 100 with no enabler,
 /// 24 in 100 with one and 23 in 100 with two (output/advice-review/enabler-threshold-study.md); the per-key numbers (exhaust, sadness, forge) are
-/// owner rules or the existing bars. No Godot or game code.
+/// owner rules or the existing bars.
+/// <para>
+/// The same shapes read the advice file's "sourceConditions" (<see cref="SourceRows"/>, <see cref="SourceClasses"/>): one row per
+/// (card or relic, made tag) of the synergy data saying what the effect that makes the tag needs before it counts for
+/// pairings, feeders and the requirement keys above (<see cref="SourceGate"/>). <see cref="SourceProblems"/> is its guard: a pair
+/// with no row, a stale row, an unknown class or key fails the probe. No Godot or game code.
+/// </para>
 /// </summary>
 public sealed class JobConditions
 {
-    public const string Always = "always", Self = "self", Requires = "requires", Unsupported = "unsupported", Follows = "follows";
+    public const string Always = "always", Self = "self", Requires = "requires", Unsupported = "unsupported", Follows = "follows", Never = "never";
 
     public static readonly IReadOnlyList<string> Classes = [Always, Self, Requires, Unsupported, Follows];
 
-    /// <summary>The counters the code can run: a key whose counter is not here fails the probe.</summary>
-    public const string ExhaustCounter = "exhaust", TagsCounter = "tags", PowerCardsCounter = "powerCards", DrawSourceCounter = "drawSource";
+    /// <summary>The classes of a "sourceConditions" row (<see cref="SourceRow"/>): the tag an item makes always counts
+    /// (<see cref="Always"/>), only while the deck meets what it needs (<see cref="Requires"/>), is kept because it waits on state nothing
+    /// counts (<see cref="Unsupported"/>), or is dropped because it is wrong for the item (<see cref="Never"/>).</summary>
+    public static readonly IReadOnlyList<string> SourceClasses = [Always, Requires, Unsupported, Never];
 
-    public static readonly IReadOnlyList<string> Counters = [ExhaustCounter, TagsCounter, PowerCardsCounter, DrawSourceCounter];
+    /// <summary>The counters the code can run: a key whose counter is not here fails the probe.</summary>
+    public const string ExhaustCounter = "exhaust", TagsCounter = "tags", PowerCardsCounter = "powerCards", DrawSourceCounter = "drawSource",
+        ColorlessCounter = "colorless";
+
+    public static readonly IReadOnlyList<string> Counters = [ExhaustCounter, TagsCounter, PowerCardsCounter, DrawSourceCounter, ColorlessCounter];
 
     /// <summary>The requirement key of the exhaust payoffs (the one whose unmet requirement shows <see cref="PickReasons.FewExhaustLine"/>).</summary>
     public const string ExhaustKey = "exhaustSource";
@@ -46,17 +58,28 @@ public sealed class JobConditions
     public static int MinSources => Advice.Int("ConditionMinSources");
 
     private readonly Dictionary<string, Dictionary<string, JobRow>> _rows;
+    private readonly Dictionary<string, Dictionary<string, JobRow>> _sourceRows;
     private readonly Dictionary<string, KeyDef> _keys;
     private readonly List<string> _parseProblems;
 
-    private JobConditions(Dictionary<string, Dictionary<string, JobRow>> rows, Dictionary<string, KeyDef> keys, List<string> problems)
+    private JobConditions(Dictionary<string, Dictionary<string, JobRow>> rows, Dictionary<string, Dictionary<string, JobRow>> sourceRows,
+        Dictionary<string, KeyDef> keys, List<string> problems)
     {
         _rows = rows;
+        _sourceRows = sourceRows;
         _keys = keys;
         _parseProblems = problems;
     }
 
     public IReadOnlyDictionary<string, Dictionary<string, JobRow>> Rows => _rows;
+
+    /// <summary>The "sourceConditions" table: per card or relic id, per made synergy tag, what the item needs before that tag counts
+    /// (<see cref="SourceGate"/>). Empty when the file has none (an older file: nothing is gated, as before).</summary>
+    public IReadOnlyDictionary<string, Dictionary<string, JobRow>> SourceRows => _sourceRows;
+
+    /// <summary>The row of one (item, made tag) pair; null for a pair the table does not list, which reads as <see cref="Always"/>.</summary>
+    public JobRow? SourceRow(string item, string tag) =>
+        _sourceRows.TryGetValue(item, out var tags) && tags.TryGetValue(tag, out JobRow? row) ? row : null;
 
     public IReadOnlyDictionary<string, KeyDef> Keys => _keys;
 
@@ -69,7 +92,7 @@ public sealed class JobConditions
         if (!solves.TryGetProperty("conditions", out JsonElement conditions)) return null;
         List<string> problems = [];
         Dictionary<string, KeyDef> keys = [];
-        Dictionary<string, Dictionary<string, JobRow>> rows = [];
+        Dictionary<string, Dictionary<string, JobRow>> rows = [], sourceRows = [];
         try
         {
             if (solves.TryGetProperty("requirementKeys", out JsonElement keyNode))
@@ -85,36 +108,46 @@ public sealed class JobConditions
                         def.TryGetProperty("min", out JsonElement min) ? min.GetInt32() : null);
                 }
 
-            foreach (JsonProperty card in conditions.EnumerateObject())
-            {
-                Dictionary<string, JobRow> byList = [];
-                foreach (JsonProperty list in card.Value.EnumerateObject())
-                {
-                    if (list.Value.ValueKind == JsonValueKind.String)
-                    {
-                        byList[list.Name] = new(list.Value.GetString() ?? "", []);
-                        continue;
-                    }
-
-                    string cls = list.Value.TryGetProperty("class", out JsonElement c) ? c.GetString() ?? "" : "";
-                    List<Requirement> needs = [];
-                    if (list.Value.TryGetProperty("requires", out JsonElement req))
-                        foreach (JsonElement r in req.EnumerateArray())
-                            needs.Add(new(r.GetProperty("key").GetString() ?? "",
-                                r.TryGetProperty("min", out JsonElement m) ? m.GetInt32() : null,
-                                r.TryGetProperty("kind", out JsonElement k) ? k.GetString() : null));
-                    byList[list.Name] = new(cls, needs, list.Value.TryGetProperty("note", out JsonElement note) ? note.GetString() : null);
-                }
-
-                rows[card.Name] = byList;
-            }
+            rows = ParseRows(conditions);
+            if (solves.TryGetProperty("sourceConditions", out JsonElement sources)) sourceRows = ParseRows(sources);
         }
         catch (Exception e) when (e is InvalidOperationException or KeyNotFoundException or FormatException or JsonException)
         {
             problems.Add($"conditions section does not parse: {e.Message}");
         }
 
-        return new(rows, keys, problems);
+        return new(rows, sourceRows, keys, problems);
+    }
+
+    /// <summary>{ item: { list or tag: class or { "class", "requires": [...], "note" } } }, the shape both tables share.</summary>
+    private static Dictionary<string, Dictionary<string, JobRow>> ParseRows(JsonElement table)
+    {
+        Dictionary<string, Dictionary<string, JobRow>> rows = [];
+        foreach (JsonProperty card in table.EnumerateObject())
+        {
+            Dictionary<string, JobRow> byList = [];
+            foreach (JsonProperty list in card.Value.EnumerateObject())
+            {
+                if (list.Value.ValueKind == JsonValueKind.String)
+                {
+                    byList[list.Name] = new(list.Value.GetString() ?? "", []);
+                    continue;
+                }
+
+                string cls = list.Value.TryGetProperty("class", out JsonElement c) ? c.GetString() ?? "" : "";
+                List<Requirement> needs = [];
+                if (list.Value.TryGetProperty("requires", out JsonElement req))
+                    foreach (JsonElement r in req.EnumerateArray())
+                        needs.Add(new(r.GetProperty("key").GetString() ?? "",
+                            r.TryGetProperty("min", out JsonElement m) ? m.GetInt32() : null,
+                            r.TryGetProperty("kind", out JsonElement k) ? k.GetString() : null));
+                byList[list.Name] = new(cls, needs, list.Value.TryGetProperty("note", out JsonElement note) ? note.GetString() : null);
+            }
+
+            rows[card.Name] = byList;
+        }
+
+        return rows;
     }
 
     private static HashSet<string> Strings(JsonElement e, string name) =>
@@ -149,6 +182,43 @@ public sealed class JobConditions
         foreach ((string card, Dictionary<string, JobRow> byList) in _rows)
             foreach (string list in byList.Keys)
                 if (!lists.Cards(list).Contains(card)) found.Add($"{card} has a row for {list} but is not on that list any more");
+        return found;
+    }
+
+    /// <summary>What is wrong with the "sourceConditions" table against the (item, made tag) pairs of the synergy data, as lines to print;
+    /// empty when complete and consistent. Fails when a pair has no row, a row names a class or key the code cannot run, asks for nothing,
+    /// or names a pair the data no longer has (a stale row), or when a tag the advice file's "sometimesMakes" drops is not
+    /// <see cref="Unsupported"/> or <see cref="Never"/> (the two must not contradict).</summary>
+    /// <param name="pairs">Item id (CARD. or RELIC.) to the tags it makes in the synergy data.</param>
+    /// <param name="sometimes">The "sometimesMakes" map: item id to the tags it only makes now and then.</param>
+    public IReadOnlyList<string> SourceProblems(IReadOnlyDictionary<string, IReadOnlyList<string>> pairs,
+        IReadOnlyDictionary<string, string[]>? sometimes = null)
+    {
+        List<string> found = [.. _parseProblems];
+        foreach ((string item, IReadOnlyList<string> tags) in pairs)
+            foreach (string tag in tags)
+            {
+                JobRow? row = SourceRow(item, tag);
+                if (row == null) found.Add($"{item} makes '{tag}': no sourceConditions row");
+                else if (!SourceClasses.Contains(row.Class)) found.Add($"{item} / {tag}: unknown source class '{row.Class}'");
+                else if (row.Class == Requires && row.Requires.Count == 0) found.Add($"{item} / {tag}: requires row with nothing required");
+                else
+                    foreach (Requirement need in row.Requires)
+                    {
+                        if (!_keys.TryGetValue(need.Key, out KeyDef? def)) found.Add($"{item} / {tag}: requirement key '{need.Key}' has no counter");
+                        else if (need.Kind != null && !def.Kinds.ContainsKey(need.Kind)) found.Add($"{item} / {tag}: key '{need.Key}' has no kind '{need.Kind}'");
+                    }
+            }
+
+        foreach ((string item, Dictionary<string, JobRow> byTag) in _sourceRows)
+            foreach (string tag in byTag.Keys)
+                if (!pairs.TryGetValue(item, out IReadOnlyList<string>? made) || !made.Contains(tag))
+                    found.Add($"{item} has a sourceConditions row for '{tag}' but the synergy data no longer has that pair");
+        if (sometimes != null)
+            foreach ((string item, string[] tags) in sometimes)
+                foreach (string tag in tags)
+                    if (SourceRow(item, tag)?.Class is not (Unsupported or Never))
+                        found.Add($"{item} / {tag}: in sometimesMakes, so its sourceConditions row must be unsupported or never");
         return found;
     }
 }

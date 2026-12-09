@@ -18,9 +18,11 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// <param name="Level">The card's upgrade level (CurrentUpgradeLevel); the pick model reads it. The probe leaves it 0.</param>
 /// <param name="PlayCost">The cost to play it now with its upgrade but no combat modifiers (EnergyCost.GetWithModifiers(None));
 /// negative when unknown, then <paramref name="Cost"/> stands in. <see cref="CardJudge.Unplayable"/> reads it.</param>
+/// <param name="Colorless">The card is of the colorless pool (the game's CardModel.VisualCardPool.IsColorless, what Heirloom Hammer may copy; the
+/// probe reads the card data's pool); <see cref="JobGate"/> counts it toward the "colorless" requirement.</param>
 public sealed record CardFacts(SynergyItem Item, string Name, string Type, string Rarity, bool CostsX, int Cost,
     int StarCost, bool GainsBlock, bool SelfTarget, bool AllEnemies, IReadOnlySet<string> Keywords,
-    IReadOnlyDictionary<string, int> Vars, int Level = 0, int PlayCost = -1)
+    IReadOnlyDictionary<string, int> Vars, int Level = 0, int PlayCost = -1, bool Colorless = false)
 {
     /// <summary>What it costs to play: <see cref="PlayCost"/> when known, else <see cref="Cost"/>.</summary>
     public int ToPlay => PlayCost >= 0 ? PlayCost : Cost;
@@ -37,7 +39,9 @@ public sealed record CardFacts(SynergyItem Item, string Name, string Type, strin
 /// <param name="Floor">The run's total floor.</param>
 /// <param name="Deck">The deck now.</param>
 /// <param name="Relics">The relics now, as synergy items.</param>
-/// <param name="Table">The synergy table; null when there is none.</param>
+/// <param name="Table">The synergy table; null when there is none. After <see cref="JobGate.Effective"/> it is the deck's copy, with the
+/// made tags the deck has not earned taken off (<see cref="SourceGate"/>).</param>
+/// <param name="Source">The table as the file gave it, set once <see cref="Table"/> has been replaced by the deck's copy; null before.</param>
 /// <param name="Lists">The solves lists; null when there are none.</param>
 /// <param name="ActDamage">This act's damage taken and what winners took on the same fights (the top-bar panel's
 /// "Act total" row); null when there is no reading.</param>
@@ -51,7 +55,7 @@ public sealed record CardFacts(SynergyItem Item, string Name, string Type, strin
 public sealed record RunFacts(string Character, int MaxEnergy, int Act, int Floor, int Ascension,
     IReadOnlyList<CardFacts> Deck, IReadOnlyList<SynergyItem> Relics, JsonObject? Table, SolveLists? Lists,
     (double Took, double Winners)? ActDamage, RecentFights? Recent, bool? EncounterFought = null, int PlayEnergy = 0,
-    bool Gated = false, IReadOnlySet<string>? Usable = null, int PartySize = 1);
+    bool Gated = false, IReadOnlySet<string>? Usable = null, int PartySize = 1, JsonObject? Source = null);
 
 /// <summary>
 /// The one place the card suggestions' rules are wired to a deck and an offer. The game (CardAdvicePatch) and the
@@ -310,6 +314,9 @@ public static class CardJudge
         int floor = run.Floor;
         int act = run.Act;
         JsonObject? table = run.Table;
+        // The table as the file gave it (JobGate.Effective keeps it in Source): the warnings and "plenty" verdicts below that count what
+        // the deck makes read it, so gating a made tag only ever removes a pairing and never lifts a warning's wording or silences one.
+        JsonObject? whole = run.Source ?? table;
         int attacks = cards.Count(c => c.Is("Attack"));
         int costlyAttacks = cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost >= SolveLists.CostlyAttack);
         // Stampede counts Attacks costing 2 or more (owner, 2026-12-02), a lower bar than the big Attacks above.
@@ -394,15 +401,15 @@ public static class CardJudge
         // A relic that makes one orb as the fight starts is not a source of that orb.
         List<SynergyItem> sources = held.Where(h => !PickReasons.StartOnly.Contains(h.Id)).ToList();
         // Deck cards past the starters that gain Block or keep adding it (PickReasons.FewGoodBlock), every copy.
-        HashSet<string> blockScalers = table == null ? [] : Synergy.Makers(table, owned,
+        HashSet<string> blockScalers = whole == null ? [] : Synergy.Makers(whole, owned,
             new HashSet<string> { PickReasons.BlockScalingKey }).Select(m => m.Id).ToHashSet();
         int goodBlock = cards.Count(c => c.Rarity != "Basic" && (c.GainsBlock || blockScalers.Contains(c.Id)));
         // Shoot cards in the deck (rows that make "shots"), the raw rows for Arrow help (no card or relic makes arrows or
         // dislodge), and any multi-hit Attack held: the inputs of PickReasons.ShareArrowWords.
         HashSet<string> shootKeys = [PickReasons.ShootKey];
-        List<string> otherShots = table == null ? [] : Synergy.Makers(table, owned, shootKeys)
+        List<string> otherShots = whole == null ? [] : Synergy.Makers(whole, owned, shootKeys)
             .Select(m => cards.First(c => c.Id == m.Id).Name).Distinct().ToList();
-        bool arrowHelp = table != null && Synergy.Makers(table, [.. owned, .. run.Relics], PickReasons.ArrowHelpKeys).Count > 0;
+        bool arrowHelp = whole != null && Synergy.Makers(whole, [.. owned, .. run.Relics], PickReasons.ArrowHelpKeys).Count > 0;
         bool deckMultiHit = cards.Any(c => PickReasons.MultiHit(c.Is("Attack"), c.CostsX, c.Vars.GetValueOrDefault("HitCount"),
             PickReasons.GrowsPerHpLoss(c.Is("Attack"), c.HasVar("CalculatedHits"), c.HasVar("Repeat"))));
         // The deck's open deficits, for the Melody nudges: Block, and damage (not solved, all-enemy cards included).
@@ -453,6 +460,11 @@ public static class CardJudge
             if (SolveLists.WeakDamage(recent) && solves?.OnList(SolveLists.DamageList, id) == true)
                 needs = [.. needs, SolveLists.SlowKey(recent!)];
             Synergy? links = table != null ? Synergy.Of(table, character, item, held, PickReasons.NotALink) : null;
+            // The verdicts that say a card has plenty behind it or little use ("enough", plans, supply, barely used, engine) are read from the
+            // table the file gave: taking a made tag off the deck's copy must only remove pairings, never lift one of these (replay of 22,924
+            // screens, 2026-12-08: Recall paired with Foolish Shot once its own arrows no longer counted as used). The starter-only rule
+            // (links rest on added cards first) lives in those verdicts, so it keeps reading what it always read.
+            Synergy? wholeLinks = whole != null ? Synergy.Of(whole, character, item, held, PickReasons.NotALink) : null;
             // A card that pays out on the kill also pairs with what grows its own hit.
             IReadOnlyList<string> with = PickReasons.With(links)
                 .Concat(solves?.KillHelpers(id, held, table) ?? []).Distinct().ToList();
@@ -482,8 +494,8 @@ public static class CardJudge
             // for the permanent-Strength rule once the deck feeds it well; unfed it may hit once, so it does not count.
             bool strengthFed = strengthSolve || (strengthMakers.Count > 0 && card.Is("Attack") && card.HasVar("CalculatedHits") && fedPayoff);
             // A deck built around a resource (2 payoffs, copies counted) or holding a per-card payoff of it keeps wanting more.
-            HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
-            if (table != null) plans.UnionWith(Synergy.PerCardTags(links, owned, PickReasons.PerCardPayoffs));
+            HashSet<string> plans = table != null ? Synergy.PlanTags(whole!, wholeLinks, owned, id, PickReasons.PlanPayoffs) : [];
+            if (table != null) plans.UnionWith(Synergy.PerCardTags(wholeLinks, owned, PickReasons.PerCardPayoffs));
             int fed = table != null ? Synergy.Feeders(table, item, held, PickReasons.Boost, PickReasons.NotALink) : -1;
             if (allSides >= 0) fed = allSides;
             if (stretched) fed = Math.Max(fed, PickReasons.FedSources);
@@ -498,7 +510,7 @@ public static class CardJudge
             // "Easy pick for barricade here with 4 stone armors, big block cards on top of that, and a body slam").
             if (table != null && links is { } bl && bl.Wants.FirstOrDefault(l => l.Tag == PickReasons.BlockScalingKey) is { } scaleLink)
             {
-                List<string> real = Synergy.Makers(table, owned, new HashSet<string> { PickReasons.BlockScalingKey })
+                List<string> real = Synergy.Makers(run.Source ?? table, owned, new HashSet<string> { PickReasons.BlockScalingKey })
                     .Where(m => m.Id != id && (powerIds.Contains(m.Id) || alsoScales.Contains(m.Id)))
                     .Select(m => owned.Count(o => o.Id == m.Id) is var n and > 1 ? $"{m.Name} x{n}" : m.Name).ToList();
                 if (real.Count > 0)
@@ -520,8 +532,8 @@ public static class CardJudge
             // A card that gains Block, gains energy or draws does its job with nothing pairing with it.
             bool ownJob = card.GainsBlock || AddsEnergyOrDraw(card, solves) != null;
             // The pairing "enough" verdict and the lines of the rows that come back unmarked (PickReasons.BareWords).
-            IReadOnlyList<int> supply = table != null ? Synergy.Supply(table, links, owned) : [];
-            bool pairEnough = table != null && PickReasons.Enough(supply, links, plans);
+            IReadOnlyList<int> supply = table != null ? Synergy.Supply(whole!, wholeLinks, owned) : [];
+            bool pairEnough = table != null && PickReasons.Enough(supply, wholeLinks, plans);
             bool plentyMulti = solves?.PlentyMulti(id, deck, card.Rarity == "Common") ?? false;
             bool attackSurplus = solves?.AttackSurplus(id, card.Is("Attack"), deck, act, fedPayoff || plans.Count > 0) ?? false;
             int enoughCount = pairEnough ? supply.Min() : plentyMulti ? deck.Count(solves!.Cards(SolveLists.Multi).Contains) :
@@ -529,9 +541,9 @@ public static class CardJudge
             bool starShort = table != null && Synergy.StarStarved(table, item, held, card.StarCost, SolveLists.StarsPerMaker);
             // What the "enough" count counted: the tag behind the smallest supply and the held cards it feeds (draft named line).
             string? enoughNamed = null;
-            if (pairEnough && Synergy.FewestSupply(links, supply) is { } fewest)
+            if (pairEnough && Synergy.FewestSupply(wholeLinks, supply) is { } fewest)
                 enoughNamed = PickReasons.EnoughNamedWords(fewest.Link.Tag, fewest.Count, fewest.Link.Names);
-            if (table != null && NamedTrace != null && links != null && Synergy.FewestSupply(links, supply) is { Count: > 0 } traced)
+            if (table != null && NamedTrace != null && wholeLinks != null && Synergy.FewestSupply(wholeLinks, supply) is { Count: > 0 } traced)
                 NamedTrace[id] = PickReasons.EnoughNamedWords(traced.Link.Tag, traced.Count, traced.Link.Names);
             BareLines bare = PickReasons.BareWords(deck.Count(c => c == id), solves?.EnergySources(deck, relics) ?? 0, starShort, enoughCount, enoughNamed);
             string? leanLine = table != null && card.Has("Sly") && !PickReasons.Hungry.ContainsKey(id)
@@ -586,7 +598,7 @@ public static class CardJudge
                 PickReasons.DoomWords(AppliesDoom(card), doomCards) ??
                 PickReasons.CurseWords(solves?.OnList(SolveLists.Cleanse, id) ?? false, curseCards) ??
                 PickReasons.FetchWords(solves?.OnList(SolveLists.Fetch, id) ?? false, wellBuilt) ??
-                PickReasons.EngineWords(card.Is("Power") && !deck.Contains(id) && table != null && Synergy.MakesBesides(table, item, _ => false) &&
+                PickReasons.EngineWords(card.Is("Power") && !deck.Contains(id) && table != null && Synergy.MakesBesides(run.Source ?? table, item, _ => false) &&
                     !Synergy.UniversalOnly(table, item, PickReasons.Boost, PickReasons.UniversalTriggers, PickReasons.NotALink),
                     feedCards, cards.Count) ??
                 SolveLists.OverWinnersWords((solves?.OnList("block", id) ?? false) && !waitsOnDeck,
@@ -607,7 +619,9 @@ public static class CardJudge
                 // A strong energy card is green for the first copy only, as other strong cards are (owner, 2026-12-02: "Yes,
                 // apply it"; winners hold two of most energy cards no more often than of other cards). A held one is yellow.
                 (solves?.IsStrong(id) ?? false) && !deck.Contains(id),
-                table != null && !(id == PickReasons.ExpectAFight && expectAttacks >= PickReasons.ExpectCheapAttacks) ? Synergy.Users(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1,
+                // Users read the table the file gave: "barely used" (exactly 1 user) is a negative verdict, and gating the card's own made tags
+                // would drop its users to 0, which skips the verdict and lets a pairing mark the card (replay of 22,924 screens, 2026-12-08).
+                table != null && !(id == PickReasons.ExpectAFight && expectAttacks >= PickReasons.ExpectCheapAttacks) ? Synergy.Users(run.Source ?? table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1,
                 PickReasons.SummonEnergyWords(card.HasVar("Summon"), energyPerTurn),
                 feedCardsForMark,
                 cards.Count,
