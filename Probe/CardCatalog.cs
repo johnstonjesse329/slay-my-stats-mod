@@ -56,6 +56,6 @@ public sealed class CardCatalog
         bool gainsBlock = src?.GainsBlock ?? vars.ContainsKey("Block");
         return new CardFacts(item, item.Name, (string?)data?["type"] ?? "", (string?)data?["rarity"] ?? "", costsX,
             costsX ? 0 : (int)(data?["energy"] ?? cost), (int)(data?["stars"] ?? -1), gainsBlock, target == "Self",
-            target == "AllEnemies", keywords, vars);
+            target == "AllEnemies", keywords, vars, Colorless: (string?)data?["pool"] == "colorless");
     }
 }
