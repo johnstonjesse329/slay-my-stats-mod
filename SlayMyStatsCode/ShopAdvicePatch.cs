@@ -37,7 +37,7 @@ public static class ShopAdvicePatch
                 inventory.CardRemovalEntry == null) return;
             if (noData)
             {
-                CardAdvicePatch.NoteOpen("shop", OnSale, false, noData: "no-data");
+                CardAdvicePatch.NoteOpen("shop", OnSale, false, false, noData: "no-data");
                 return;
             }
             RemovalMark mark = new(__instance, inventory);
@@ -49,7 +49,7 @@ public static class ShopAdvicePatch
                 mark.Allowed = budget.Removal;
                 return [.. budget.Cards];
             }
-            CardAdvicePatch.Offer(__instance, "shop", () => __instance.IsOpen, OnSale,
+            CardAdvicePatch.Offer(__instance, "shop", () => __instance.IsOpen, OnSale, pickOne: false,
                 CardAdvicePatch.Painter(() => __instance.GetAllSlots().OfType<NMerchantCard>()
                     .Select(slot => Traverse.Create(slot).Field("_cardNode").GetValue<NCard?>()).OfType<NCard>()),
                 mark.Words, mark.Paint, Budget);
