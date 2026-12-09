@@ -38,6 +38,7 @@
         <Compile Include="..\SlayMyStatsCode\CardJudge.cs" Link="CardJudge.cs"/>
         <Compile Include="..\SlayMyStatsCode\JobConditions.cs" Link="JobConditions.cs"/>
         <Compile Include="..\SlayMyStatsCode\JobGate.cs" Link="JobGate.cs"/>
+        <Compile Include="..\SlayMyStatsCode\SourceGate.cs" Link="SourceGate.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickModel.cs" Link="PickModel.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickStore.cs" Link="PickStore.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickMarks.cs" Link="PickMarks.cs"/>
@@ -62,5 +63,6 @@
         <None Include="steam_appid.txt" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="shop_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="condjobs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="synergy_pairs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 </Project>

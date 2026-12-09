@@ -100,7 +100,7 @@ public static class CardAdvicePatch
         c.EnergyCost.CostsX, c.EnergyCost.Canonical, c.BaseStarCost, c.GainsBlock, c.TargetType == TargetType.Self,
         c.TargetType == TargetType.AllEnemies, c.Keywords.Select(k => k.ToString()).ToHashSet(),
         c.DynamicVars.ToDictionary(v => v.Key, v => v.Value.IntValue), c.CurrentUpgradeLevel,
-        c.EnergyCost.GetWithModifiers(CostModifiers.None));
+        c.EnergyCost.GetWithModifiers(CostModifiers.None), c.VisualCardPool.IsColorless);
 
     /// <summary>These cards against the deck and relics as they are now; null outside a run. The rules live in
     /// <see cref="CardJudge"/>, shared with the probe's replay. <paramref name="oneKind"/> keeps one kind of mark
@@ -143,7 +143,7 @@ public static class CardAdvicePatch
     }
 
     /// <summary>The run as the rules read it now; null outside a run.</summary>
-    private static RunFacts? Run()
+    internal static RunFacts? Run()
     {
         if (RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) is not { } me)
             return null;

@@ -18,9 +18,11 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// <param name="Level">The card's upgrade level (CurrentUpgradeLevel); the pick model reads it. The probe leaves it 0.</param>
 /// <param name="PlayCost">The cost to play it now with its upgrade but no combat modifiers (EnergyCost.GetWithModifiers(None));
 /// negative when unknown, then <paramref name="Cost"/> stands in. <see cref="CardJudge.Unplayable"/> reads it.</param>
+/// <param name="Colorless">The card is of the colorless pool (the game's CardModel.VisualCardPool.IsColorless, what Heirloom Hammer may copy; the
+/// probe reads the card data's pool); <see cref="JobGate"/> counts it toward the "colorless" requirement.</param>
 public sealed record CardFacts(SynergyItem Item, string Name, string Type, string Rarity, bool CostsX, int Cost,
     int StarCost, bool GainsBlock, bool SelfTarget, bool AllEnemies, IReadOnlySet<string> Keywords,
-    IReadOnlyDictionary<string, int> Vars, int Level = 0, int PlayCost = -1)
+    IReadOnlyDictionary<string, int> Vars, int Level = 0, int PlayCost = -1, bool Colorless = false)
 {
     /// <summary>What it costs to play: <see cref="PlayCost"/> when known, else <see cref="Cost"/>.</summary>
     public int ToPlay => PlayCost >= 0 ? PlayCost : Cost;
@@ -37,7 +39,9 @@ public sealed record CardFacts(SynergyItem Item, string Name, string Type, strin
 /// <param name="Floor">The run's total floor.</param>
 /// <param name="Deck">The deck now.</param>
 /// <param name="Relics">The relics now, as synergy items.</param>
-/// <param name="Table">The synergy table; null when there is none.</param>
+/// <param name="Table">The synergy table; null when there is none. After <see cref="JobGate.Effective"/> it is the deck's copy, with the
+/// made tags the deck has not earned taken off (<see cref="SourceGate"/>).</param>
+/// <param name="Source">The table as the file gave it, set once <see cref="Table"/> has been replaced by the deck's copy; null before.</param>
 /// <param name="Lists">The solves lists; null when there are none.</param>
 /// <param name="ActDamage">This act's damage taken and what winners took on the same fights (the top-bar panel's
 /// "Act total" row); null when there is no reading.</param>
@@ -51,7 +55,7 @@ public sealed record CardFacts(SynergyItem Item, string Name, string Type, strin
 public sealed record RunFacts(string Character, int MaxEnergy, int Act, int Floor, int Ascension,
     IReadOnlyList<CardFacts> Deck, IReadOnlyList<SynergyItem> Relics, JsonObject? Table, SolveLists? Lists,
     (double Took, double Winners)? ActDamage, RecentFights? Recent, bool? EncounterFought = null, int PlayEnergy = 0,
-    bool Gated = false, IReadOnlySet<string>? Usable = null, int PartySize = 1);
+    bool Gated = false, IReadOnlySet<string>? Usable = null, int PartySize = 1, JsonObject? Source = null);
 
 /// <summary>
 /// The one place the card suggestions' rules are wired to a deck and an offer. The game (CardAdvicePatch) and the
