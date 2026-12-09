@@ -33,6 +33,13 @@ Advice rev 18. Scoring table: prod's daily model at staging time, bundled.
 - Stale stats: the mod records which snapshot it rates on, retries a failed update, and shows one line when the stats are old because an update failed. With no address in a config file it uses the site's.
 - Workshop change note: General tuning.
 
+## Unreleased (reward-nobars branch, 2026-12-08)
+
+- Owner, 2026-12-08: "No bars, no highlighting for sure" on a reward screen. A card reward with no suggestion (an event or other non-combat reward, which gets no model call) no longer paints the rules' white outlines, and a grid that takes one card (Brain Leech's Share Knowledge) is treated the same. Shops and grids that take 2 or more (Room Full of Cheese, Sealed Deck, Blitz Neow, Sea Glass) keep their white outlines (owner, 2026-12-05). The tip's text lines are unchanged.
+- Red outlines (never suggested, late all-enemy) stay on those screens. Owner ruling, 2026-12-08: "Red stands for hell no like green should mean strong yes." `PickMarks.RedOnNoBarRewards` stays true; it is passed to `PickMarks.OutlineName` as a parameter and the probe tests both values.
+- Help log: reward and pick-one grid entries with no suggestion log `mark` null where advice rev 18 logged "yellow". Advice rev 20 (merged onto v0.0.14-test.5, whose source-conditions change is rev 19).
+- The outline decision is `PickMarks.OutlineName`, tested by the Probe `advice` self-test (every state, with and without a suggestion, pick-one or not, red cases).
+
 ## Unreleased (advice-identity branch, 2026-12-08)
 
 - Advice rev bump rule: any change to a file in `AdviceIdentity.Files` (judging, marks, model, rules, shop, map and tip code, `data/advice.json`) needs a new `rev` in `data/advice.json` and a new (rev, fingerprint) line at the end of `AdviceIdentity.History`. `SlayMyStatsProbe adviceid` fails with "advice code changed: bump the advice rev and update the fingerprint" otherwise, and when the rev and the fingerprint do not change together. The fingerprint is `build` in each help-log entry beside `rules`, and `advice_rev` / `advice_build` are the last two columns of the replay TSV. Compare two replays or calls only when both match. Each log entry (`commit`) and replay row (`probe_commit`, last column) also carries the git commit the binary was built from, for looking up the code; it is never used to match. Builds that get installed or uploaded use `-p:RequireCleanCommit=true`.

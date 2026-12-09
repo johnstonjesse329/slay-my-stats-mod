@@ -279,8 +279,53 @@ public static class HelpTest
             !HelpLog.Card("shop", 999, [O("CARD.Z")], false, Deck(deck)) &&
             !HelpLog.Map(999, 0, [(1, 1)], null, null, []));
 
+        // pick1: the pick-one flag goes into the entry as given, and is left out when not given.
+        HelpLog.Reset();
+        HelpLog.Card("card", 30, [O("CARD.A")], false, Deck(deck), null, 1, asked: false, pickOne: true);
+        HelpLog.Card("shop", 31, [O("CARD.A")], false, Deck(deck), null, 1, asked: false, pickOne: false);
+        HelpLog.Card("grid", 32, [O("CARD.A")], false, Deck(deck), null, 1, asked: false);
+        JsonArray? pk = HelpLog.Take();
+        Check("pick1: true and false are logged, and absent when not given",
+            (bool?)pk?[0]?["pick1"] == true && (bool?)pk?[1]?["pick1"] == false && pk?[2]?["pick1"] == null);
+
+        ok &= LocalLogs(Check);
         HelpLog.Reset();
         Console.WriteLine(ok ? "help: all ok" : "help: FAILED");
         return ok ? 0 : 1;
+    }
+
+    /// <summary>The first rules rev with the pick-one rule; a pick-one entry at or after it with no suggestion has no "yellow" mark.</summary>
+    private const int PickOneRev = 19;
+
+    /// <summary>The help logs the mod saved on this machine (map-checkpoints/*/profile*/*.json): no entry at rules rev
+    /// <see cref="PickOneRev"/> or later with "pick1" true, no "call" and a "yellow" mark. Earlier entries, and entries with
+    /// no "pick1" or no readable rev (a downloaded rules file), are skipped. Passes when there are no logs.</summary>
+    private static bool LocalLogs(Action<string, bool> check)
+    {
+        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SlayTheSpire2", "SlayMyStats", "map-checkpoints");
+        List<string> bad = [];
+        int files = 0, seen = 0, skipped = 0;
+        foreach (string file in Directory.Exists(root) ? Directory.EnumerateFiles(root, "*.json", SearchOption.AllDirectories) : [])
+        {
+            JsonArray? help;
+            try { help = CheckpointFile.Read(file).Help; }
+            catch (Exception e) { Console.WriteLine($"     skipped {Path.GetFileName(file)}: {e.GetType().Name}"); continue; }
+            files++;
+            foreach (JsonNode? e in help ?? [])
+            {
+                string? label = (string?)e?["rules"];
+                if (label == null || !label.StartsWith("built-in.") || !int.TryParse(label["built-in.".Length..], out int rev) || rev < PickOneRev || (bool?)e?["pick1"] != true)
+                {
+                    skipped++;
+                    continue;
+                }
+                seen++;
+                bool yellow = (e?["options"] as JsonArray ?? []).Any(o => (string?)o?["mark"] == "yellow");
+                if (e?["call"] == null && yellow) bad.Add($"{Path.GetFileName(file)} floor {(int?)e?["floor"]} {(string?)e?["kind"]}");
+            }
+        }
+        Console.WriteLine($"     local help logs: {files} files, {seen} pick-one entries at rules rev {PickOneRev}+, {skipped} skipped");
+        check($"local logs: no pick-one entry at rules rev {PickOneRev}+ with no suggestion has a yellow mark{(bad.Count == 0 ? "" : " (" + string.Join("; ", bad) + ")")}", bad.Count == 0);
+        return bad.Count == 0;
     }
 }
