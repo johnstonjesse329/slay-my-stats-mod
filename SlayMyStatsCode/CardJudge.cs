@@ -20,9 +20,11 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// negative when unknown, then <paramref name="Cost"/> stands in. <see cref="CardJudge.Unplayable"/> reads it.</param>
 /// <param name="Colorless">The card is of the colorless pool (the game's CardModel.VisualCardPool.IsColorless, what Heirloom Hammer may copy; the
 /// probe reads the card data's pool); <see cref="JobGate"/> counts it toward the "colorless" requirement.</param>
+/// <param name="Shoot">The card carries the game's CardTag.Shoot (a shooter: it lodges the Fool's Arrow; CardPile.Add checks the same tag);
+/// the probe reads the tag from the decompiled class. <see cref="PickReasons.ArrowBalanceWords"/> counts them.</param>
 public sealed record CardFacts(SynergyItem Item, string Name, string Type, string Rarity, bool CostsX, int Cost,
     int StarCost, bool GainsBlock, bool SelfTarget, bool AllEnemies, IReadOnlySet<string> Keywords,
-    IReadOnlyDictionary<string, int> Vars, int Level = 0, int PlayCost = -1, bool Colorless = false)
+    IReadOnlyDictionary<string, int> Vars, int Level = 0, int PlayCost = -1, bool Colorless = false, bool Shoot = false)
 {
     /// <summary>What it costs to play: <see cref="PlayCost"/> when known, else <see cref="Cost"/>.</summary>
     public int ToPlay => PlayCost >= 0 ? PlayCost : Cost;
@@ -125,7 +127,8 @@ public static class CardJudge
 
     /// <summary>The reason codes <see cref="BarredWhy"/> gives, as the help log records them.</summary>
     public const string WhyUnplayable = "unplayable", WhyNever = "never", WhyOwnedPower = "owned-power", WhyNoCostly = "no-costly",
-        WhyUnfed = "unfed", WhyTooLate = "too-late", WhyBarelyFed = "barely-fed", WhyUnmetJob = "unmet-job", WhyCopies = "copies", WhyStarved = "starved";
+        WhyUnfed = "unfed", WhyTooLate = "too-late", WhyBarelyFed = "barely-fed", WhyUnmetJob = "unmet-job", WhyCopies = "copies", WhyStarved = "starved",
+        WhyArrowBalance = "arrow-balance";
 
     /// <summary><see cref="Barred"/> with the reason code of each barred index (the first rule that barred it).</summary>
     public static IReadOnlyDictionary<int, string> BarredWhy(IReadOnlyList<CardFacts> offered, IEnumerable<string> deckIds,
@@ -166,6 +169,8 @@ public static class CardJudge
             // Too many copies by the rules' own verdict (CardReasons.ManyCopies): never the suggestion, whatever the model rates it.
             // Stacking scalers (each copy adds more) and a second copy the rules left a soft row for are excepted.
             else if (rules != null && i < rules.Count && rules[i].Starved) barred[i] = WhyStarved;
+            // More shooters than ways to free the Arrow once this one is taken (PickReasons.ArrowBalanceOf).
+            else if (rules != null && i < rules.Count && rules[i].ArrowOver) barred[i] = WhyArrowBalance;
             else if (rules != null && i < rules.Count && rules[i].ManyCopies && !PickReasons.StackingScalers.Contains(c.Id) && !secondOk)
                 barred[i] = WhyCopies;
         }
@@ -424,6 +429,10 @@ public static class CardJudge
         int goodBlock = cards.Count(c => c.Rarity != "Basic" && (c.GainsBlock || blockScalers.Contains(c.Id)));
         // Shoot cards in the deck (rows that make "shots"), the raw rows for Arrow help (no card or relic makes arrows or
         // dislodge), and any multi-hit Attack held: the inputs of PickReasons.ShareArrowWords.
+        // Arrow balance inputs (PickReasons.ArrowBalanceOf): shooters held, Recall/Uproot/Wrest/Quiver held, hits of every non-shooter Attack
+        // (its HitCount var when it has one, else 1; an X-cost Attack counts 1).
+        int arrowShooters = cards.Count(c => c.Shoot), arrowFreeing = cards.Count(c => PickReasons.ArrowFreeingCards.Contains(c.Id)),
+            arrowHits = cards.Where(c => c.Is("Attack") && !c.Shoot).Sum(c => Math.Max(1, c.Vars.GetValueOrDefault("HitCount")));
         HashSet<string> shootKeys = [PickReasons.ShootKey];
         List<string> otherShots = whole == null ? [] : Synergy.Makers(whole, owned, shootKeys)
             .Select(m => cards.First(c => c.Id == m.Id).Name).Distinct().ToList();
@@ -678,6 +687,18 @@ public static class CardJudge
             if (PickReasons.MaxCopies.TryGetValue(id, out int copyCap) && copyCap > 0 && deck.Count(c => c == id) >= copyCap &&
                 !PickReasons.StackingScalers.Contains(id))
                 return new CardReasons(card.Name, [], [], PickState.Plain, bare.Many) { ManyCopies = true };
+            // Arrow balance (owner, 2026-12-10): a shooter that would put the deck's shooters above its freeing power gets no suggestion
+            // (an unmarked row with the reason, barred); a freeing card offered while the shooters already exceed it is a guess, 2 bars at
+            // most, never green. The Fool's rule only; copies the rules already limited keep their own verdict.
+            if (run.Character == "FOOL" && !judged.ManyCopies && !judged.Starved)
+            {
+                PickReasons.ArrowBalance balance = PickReasons.ArrowBalanceOf(card.Shoot, PickReasons.ArrowFreeingCards.Contains(id),
+                    arrowShooters, arrowFreeing, arrowHits);
+                if (balance == PickReasons.ArrowBalance.ShooterOver)
+                    return new CardReasons(card.Name, [], [], PickState.Plain, PickReasons.ArrowBalanceWords(balance, arrowShooters)) { Keeps = true, ArrowOver = true };
+                if (balance == PickReasons.ArrowBalance.FreeingNeeded)
+                    return new CardReasons(card.Name, [], [], PickState.SoftNeed, PickReasons.ArrowBalanceWords(balance, arrowShooters)) { Keeps = true, Lean = true };
+            }
             // Arrow caps (owner, 2026-12-06: "You CAN take arrow things and when you do you want to rotate them frequently, not
             // have a ton of it. You can't mitigate damage with them so they don't stand on their own like melodies do."):
             // an Arrow card the deck holds enough of gets an unmarked row with the cap line, and the model may only suggest it

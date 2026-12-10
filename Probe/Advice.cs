@@ -642,7 +642,7 @@ public static class Advice
              "CARD.NAIL":{"type":"Attack","rarity":"Common","energy":1,"keywords":[],"vars":{"Damage":6}},
              "CARD.WAH":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}},
              "CARD.CHO_KI":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}}}
-            """)!.AsObject());
+            """)!.AsObject(), readTags: false);
         SolveLists arrowLists = SolveLists.Parse(Encoding.UTF8.GetBytes(
             "{\"v\":2,\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[],\"stars\":[],\"multi\":[\"CARD.RAIN_SHOT\"],\"attack\":[\"CARD.NAIL\"],\"relics\":{\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[]},\"strong\":[],\"costly\":[]}"))!;
         CardReasons ArrowOffer(string[] deck, string offered, int actNo = 2, string who = "FOOL")
@@ -685,7 +685,7 @@ public static class Advice
         string[] fillerIds = ["GROW", "AOE1", "AOE2", "ATK1", "ATK2", "ATK3", "BLK1", "BLK2", "BLK3", "BLK4", "BLK5", "BLK6"];
         string melodyCatalogText = "{" + string.Join(",", melodyIds.Concat(fillerIds).Select(i =>
             $"\"CARD.{i}\":{{\"type\":\"{(i.StartsWith("BLK") || i.StartsWith("CHO") || i == "WAH_TOUCH" ? "Skill" : "Attack")}\",\"rarity\":\"Common\",\"energy\":1,\"keywords\":[],\"vars\":{{{(i.StartsWith("BLK") || (i.StartsWith("CHO") && i != "CHO_READY") ? "\"Block\":5" : "\"Damage\":6")}}}}}")) + "}";
-        CardCatalog melodyCatalog = new(JsonNode.Parse(melodyCatalogText)!.AsObject());
+        CardCatalog melodyCatalog = new(JsonNode.Parse(melodyCatalogText)!.AsObject(), readTags: false);
         JsonObject melodyTable = JsonNode.Parse("{\"basic\":[],\"synergy\":{\"cards\":{},\"relics\":{}}}")!.AsObject();
         SolveLists melodyLists = SolveLists.Parse(Encoding.UTF8.GetBytes(
             "{\"v\":2,\"damage\":[\"CARD.GROW\"],\"block\":[\"CARD.BLK1\",\"CARD.BLK2\",\"CARD.BLK3\",\"CARD.BLK4\",\"CARD.BLK5\",\"CARD.BLK6\"],\"energy\":[],\"draw\":[],\"stars\":[]," +
@@ -1058,6 +1058,60 @@ public static class Advice
             PickReasons.ShareArrowWords(true, ["A", "B", "C", "D"], false, false) == "shares your one Arrow with A, B, C +1" &&
             PickReasons.ShareArrowWords(false, ["A"], false, false) == null && PickReasons.ShareArrowWords(true, [], false, false) == null &&
             PickReasons.ShareArrowWords(true, ["A"], true, false) == null && PickReasons.ShareArrowWords(true, ["A"], false, true) == null);
+        // Arrow balance (owner-approved rule 2026-12-10; the two lines are drafts): shooters (CardTag.Shoot) against freeing power
+        // (Recall, Uproot, Wrest, Quiver 1 each, plus the hits of every non-shooter Attack / 3).
+        CardFacts Balance(string id, string type = "Attack", bool shooter = false, int hits = 0, string rarity = "Common") =>
+            new(new SynergyItem(id, id), id, type, rarity, false, 1, -1, false, false, false, new HashSet<string>(),
+                hits > 0 ? new Dictionary<string, int> { ["HitCount"] = hits } : [], Shoot: shooter);
+        CardFacts[] Strikes(int n) => Enumerable.Range(0, n).Select(_ => Balance("CARD.STRIKE_FOOL", rarity: "Basic")).ToArray();
+        CardReasons BalanceOffer(string offer, string type, bool shooter, bool tagged, params CardFacts[] deck) => CardJudge.Judge(
+            new RunFacts("FOOL", 3, 2, 20, 0, tagged ? deck : deck.Select(c => c with { Shoot = false }).ToList(), [], shoot, null, null, null),
+            [Balance(offer, type, shooter && tagged)])[0];
+        CardFacts[] hotsauce = [Balance("CARD.FOOLISH_SHOT", shooter: true, rarity: "Basic"), Balance("CARD.RAIN_SHOT", shooter: true),
+            Balance("CARD.MELODIC_SHOT", shooter: true), Balance("CARD.STRIKE_FOOL", rarity: "Basic"), Balance("CARD.BOW_SMACK"),
+            Balance("CARD.WAH_TOUCH"), Balance("CARD.KI_WHIP")];
+        CardReasons twinOver = BalanceOffer("CARD.TWIN_SHOT", "Attack", true, true, hotsauce);
+        Check("arrow balance: hotsauce deck (3 shooters, freeing 4/3) offered Twin Shot: no suggestion, an unmarked row with its reason, barred",
+            twinOver is { State: PickState.Plain, Green: false, ArrowOver: true, Detail: "would make 4 cards that Shoot, more than ways to free your Arrow" } &&
+            CardJudge.BarredWhy([Balance("CARD.TWIN_SHOT", shooter: true)], hotsauce.Select(c => c.Id), hotsauce, [twinOver])
+                .GetValueOrDefault(0) == CardJudge.WhyArrowBalance);
+        CardReasons uprootGuess = BalanceOffer("CARD.UPROOT", "Skill", false, true, hotsauce);
+        Check("arrow balance: the same deck offered Uproot: a guess mark (2 bars at most through Lean), never green, not barred",
+            uprootGuess is { State: PickState.SoftNeed, Green: false, Lean: true, Keeps: true, ArrowOver: false,
+                Detail: "3 cards that Shoot in your deck and too few ways to free your Arrow" } &&
+            CardJudge.BarredWhy([Balance("CARD.UPROOT", "Skill")], hotsauce.Select(c => c.Id), hotsauce, [uprootGuess]).Count == 0);
+        foreach (string freer in new[] { "CARD.RECALL", "CARD.WREST", "CARD.QUIVER" })
+            Check($"arrow balance: {freer} offered to the over-shot deck is a guess too",
+                BalanceOffer(freer, freer == "CARD.QUIVER" ? "Power" : "Skill", false, true, hotsauce) is { State: PickState.SoftNeed, Lean: true });
+        CardFacts[] balanced = [Balance("CARD.FOOLISH_SHOT", shooter: true, rarity: "Basic"), .. Strikes(6)];
+        foreach ((string what, CardReasons on, CardReasons off) in new[] {
+            ("1 shooter, 6 Strikes (freeing 2) offered Rain Shot", BalanceOffer("CARD.RAIN_SHOT", "Attack", true, true, balanced), BalanceOffer("CARD.RAIN_SHOT", "Attack", true, false, balanced)),
+            ("1 shooter, 3 Strikes (even) offered Uproot", BalanceOffer("CARD.UPROOT", "Skill", false, true, [balanced[0], .. Strikes(3)]), BalanceOffer("CARD.UPROOT", "Skill", false, false, [balanced[0], .. Strikes(3)])) })
+            Check($"arrow balance: at even nothing changes ({what})",
+                !on.ArrowOver && !on.Lean && on.State == off.State && on.Detail == off.Detail && on.Green == off.Green && on.Keeps == off.Keeps);
+        CardReasons strikesFour = BalanceOffer("CARD.RAIN_SHOT", "Attack", true, true, [balanced[0], .. Strikes(4)]);
+        Check("arrow balance: 1 shooter + 4 Strikes (freeing 4/3) offered Rain Shot: taking it makes 2 shooters above 4/3, so no suggestion (by the rule as written)",
+            strikesFour.ArrowOver);
+        Check("arrow balance: multi-hit Attacks count each hit, a shooter's own hits and a Skill count nothing, a third is not rounded",
+            PickReasons.ArrowBalanceOf(true, false, 1, 0, 3) == PickReasons.ArrowBalance.ShooterOver &&   // 2 shooters, 1 free
+            PickReasons.ArrowBalanceOf(true, false, 1, 0, 5) == PickReasons.ArrowBalance.ShooterOver &&
+            PickReasons.ArrowBalanceOf(true, false, 1, 0, 6) == PickReasons.ArrowBalance.None &&
+            PickReasons.ArrowBalanceOf(true, false, 1, 1, 0) == PickReasons.ArrowBalance.ShooterOver && PickReasons.ArrowBalanceOf(true, false, 1, 2, 0) == PickReasons.ArrowBalance.None &&
+            PickReasons.ArrowBalanceOf(false, true, 2, 0, 5) == PickReasons.ArrowBalance.FreeingNeeded && PickReasons.ArrowBalanceOf(false, true, 2, 0, 6) == PickReasons.ArrowBalance.None);
+        CardReasons multiBalance = BalanceOffer("CARD.QUICK_SHOT", "Attack", true, true,
+            [Balance("CARD.FOOLISH_SHOT", shooter: true, rarity: "Basic"), Balance("CARD.WHIRL", hits: 5), Balance("CARD.STRIKE_FOOL", rarity: "Basic")]);
+        Check("arrow balance: a 5-hit Attack and a Strike (6 hits, freeing 2) let a second shooter through", !multiBalance.ArrowOver);
+        Check("arrow balance: a non-Fool deck is never touched", CardJudge.Judge(new RunFacts("IRONCLAD", 3, 2, 20, 0, hotsauce, [], shoot, null, null, null),
+            [Balance("CARD.TWIN_SHOT", shooter: true)])[0] is { ArrowOver: false });
+        if (Directory.Exists(CardCatalog.DefaultSource))
+        {
+            CardCatalog tags = new(null);
+            string[] shooters = ["BLOSSOM_SHOT", "DIVINE_SHOT", "FOOLISH_SHOT", "HEAVY_SHOT", "HOBBLING_SHOT", "MELODIC_SHOT", "QUICK_SHOT", "RAIN_SHOT",
+                "REPEAT_SHOT", "SKY_SHOT", "THE_SHOT", "TRICK_SHOT", "TWIN_SHOT"];
+            Check("arrow balance: the probe reads CardTag.Shoot from the decompile, the 13 shooters and no others (Blot Out the Sky only reads the tag)",
+                shooters.All(n => tags.Facts(new SynergyItem("CARD." + n, n)).Shoot) &&
+                !tags.Facts(new SynergyItem("CARD.BLOT_OUT_THE_SKY", "x")).Shoot && !tags.Facts(new SynergyItem("CARD.RECALL", "x")).Shoot);
+        }
         // Owner, 2026-12-02: Reptile Trinket's Strength is conditional (a potion, that turn), so it feeds no Strength card;
         // Dominate needs the Vulnerable it makes, so Bash and Uppercut feed it and it never waits on "users".
         JsonObject strength = JsonNode.Parse("""
