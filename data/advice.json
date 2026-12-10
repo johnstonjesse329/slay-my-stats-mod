@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "rev": 23,
+  "rev": 24,
   "LateBar": true,
   "UseEnoughNamedLine": false,
   "AllEnemyNeedEnds": true,
@@ -1854,6 +1854,12 @@
       "zero-cost attacks",
       "stretch"
     ],
+    "ArrowFreeingCards": [
+      "CARD.RECALL",
+      "CARD.UPROOT",
+      "CARD.WREST",
+      "CARD.QUIVER"
+    ],
     "ArrowHelpKeys": [
       "arrows",
       "dislodge"
@@ -2144,6 +2150,8 @@
     "DoomLine": "adds to your Doom: {0} Doom cards in your deck",
     "FetchLine": "brings back {0}",
     "ShareArrowLine": "shares your one Arrow with {0}",
+    "ArrowBalanceShooterLine": "would make {0} cards that Shoot, more than ways to free your Arrow",
+    "ArrowBalanceFreeingLine": "{0} cards that Shoot in your deck and too few ways to free your Arrow",
     "FetchLittleLine": "brings back {0}, but your deck has little buildup for them",
     "EngineLine": "{0} of your cards trigger it",
     "CurseLine": "exhausts your Curses: {0} in your deck",
@@ -2298,6 +2306,7 @@
     "LateBarSecondHalf": 0.5,
     "SlyDeckPerSource": 10,
     "PowerDeckPerSource": 10,
+    "ArrowHitsPerFree": 3,
     "ArrowShotsCap": 3,
     "ArrowDislodgeCap": 2,
     "ArrowAimCap": 2,
