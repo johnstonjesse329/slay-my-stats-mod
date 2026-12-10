@@ -344,7 +344,7 @@ public sealed record Synergy(
         return !owned.Any(o => Strings(Row(table, o)?[Needs]).Contains(key));
     }
 
-    /// <summary>True when the item costs Stars, makes none itself, and the deck's Star-cost cards (this one
+    /// <summary>True when the item costs Stars (whether or not it makes some back) and the deck's Star-cost cards (this one
     /// included) outnumber the owned cards and relics that make Stars, or its own cost is <paramref name="perMaker"/>
     /// Stars or more for each of those makers. Draft rule.</summary>
     /// <param name="cost">The Stars the item costs; 0 when unknown.</param>
@@ -354,8 +354,10 @@ public sealed record Synergy(
         if (data["synergy"] is not { } table || Row(table, item) is not { } row) return false;
         bool Costs(JsonArray? r) => Strings(r?[Makes]).Contains(StarCost);
         bool Gains(JsonArray? r) => Strings(r?[Makes]).Contains(StarGain);
-        if (!Costs(row) || Gains(row)) return false;
-        int makers = owned.Count(o => Gains(Row(table, o)));
+        // A card that makes Stars but costs them up front (Royal Gamble: 5 to play, 9 back) still needs the Stars to
+        // play it.
+        if (!Costs(row)) return false;
+        int makers = owned.Count(o => o.Id != item.Id && Gains(Row(table, o)));
         return owned.Count(o => Costs(Row(table, o))) + 1 > makers || cost >= perMaker * makers;
     }
 
