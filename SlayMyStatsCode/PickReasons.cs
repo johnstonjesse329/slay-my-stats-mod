@@ -635,6 +635,11 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
     /// flag, so <see cref="CardJudge.Barred"/> never reads the displayed text.</summary>
     public bool ManyCopies { get; init; }
 
+    /// <summary>The rules' "can't fuel it" verdict on an unmarked row: too few Star makers (<see cref="Synergy.StarStarved"/>) or an
+    /// X-cost card with nothing to pay for it. Barred like <see cref="ManyCopies"/> (<see cref="CardJudge.BarredWhy"/>), read as a flag,
+    /// never from the displayed text.</summary>
+    public bool Starved { get; init; }
+
     /// <summary>The held relic's id when the row is green with an owner-rule relic pairing in it (<see cref="PickReasons.RelicFit"/>,
     /// <see cref="PickReasons.ChemicalXFit"/>); null otherwise. Such a card may lead the suggestion at 2 bars (<see cref="PickMarks.Compose"/>).</summary>
     public string? RelicPair { get; init; }

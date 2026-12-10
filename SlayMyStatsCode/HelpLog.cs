@@ -29,7 +29,7 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 /// skip: its skip chance, margin: how far skip had to beat the best card for a 1-2 bar Skip, path: what chose the suggestion
 /// ("model", "owner-rule" when a card with an owner-rule relic pairing led, "barred-fallback" when the model's choice was barred and the
 /// next one stands), model_pick and model_bars: the model's own call before any barring or owner rule, barred: [[index, reason code]] for
-/// each barred offered card ("copies", "unfed", "too-late", "barely-fed", "unplayable", "never", "owned-power", "no-costly", "unmet-job"),
+/// each barred offered card ("copies", "unfed", "too-late", "barely-fed", "unplayable", "never", "owned-power", "no-costly", "unmet-job", "starved"),
 /// rule: "size-skip", "late-bar" or "owner-rule" when one produced the final call, trigger: "relic-pair.&lt;relic id&gt;" or
 /// "barred.&lt;reason code&gt;" for the rule that triggered a path other than the model's }, numbers to 3 decimals, kept so the confidence tiers can be tuned later. "taken" is the card taken (["SKIP"] on a reward when none was), or every
 /// offered card the deck gained on a shop or grid screen (maybe none). The game says nothing about what was taken,

@@ -74,6 +74,14 @@ public static class Advice
                 (CardJudge.NamedTrace.TryGetValue("CARD." + card.Name.ToUpperInvariant().Replace(' ', '_'), out string? named) && named != null
                     ? $"  | draft named line: {named}" : ""));
         CardJudge.NamedTrace = null;
+        // What the box may never lead with, whatever the picks model rates it (CardJudge.BarredWhy, as the game calls it).
+        CardCatalog barCatalog = new(cardData);
+        RunFacts barRun = Run(lists, table, barCatalog, character, have, act, ascension, floor, recent) with { PartySize = party };
+        List<CardFacts> offeredFacts = offered.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(text => barCatalog.Facts(Item(text), text.Contains('@') ? int.Parse(text.Split('@')[1]) : 1)).ToList();
+        IReadOnlyDictionary<int, string> barredWhy = CardJudge.BarredWhy(offeredFacts, barRun.Deck.Select(c => c.Id), barRun.Deck, judged, barRun);
+        Console.WriteLine("barred: " + (barredWhy.Count == 0 ? "(none)" :
+            string.Join("; ", barredWhy.OrderBy(b => b.Key).Select(b => $"{judged[b.Key].Name} ({b.Value})"))));
         Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
         if (CardJudge.Solved(Run(lists, table, new CardCatalog(cardData), character, have, act, ascension, floor, recent)) is var sol)
             Console.WriteLine($"solved: block {sol.Block}, damage {sol.Damage}");
@@ -353,11 +361,38 @@ public static class Advice
             Synergy.SadnessStarved(sad, Sd("ANGUISH"), twoMakersTwoRemovers, 3) &&
             !Synergy.SadnessStarved(sad, Sd("ANGUISH"), [Sd("JEST"), Sd("JEST"), Sd("RUMMAGE")], 3) &&
             !Synergy.SadnessStarved(sad, Sd("JEST"), [], 3) && !Synergy.SadnessStarved(sad, Sd("RUMMAGE"), [], 3));
+        // Owner, 2026-12-09, two Regent screens whose Stars all came from starters (Venerate, Falling Star, Divine Right): Royal Gamble
+        // "synergizes with Venerate, Divine Right, Falling Star", then Child of the Stars "synergizes with Falling Star": "I have no stars
+        // yet". A link resting on starters alone names nothing; one added maker brings the link back, starters named beside it.
+        JsonObject regentStart = JsonNode.Parse("""
+            {"basic":["FALL","VEN"],
+             "synergy":{"cards":{"FALL":[["star spending","star-cost cards"],["stars"]],"VEN":[["star gain","stars"],[]],
+                                 "GLOW":[["star gain","stars"],[]],"CHILD":[["block scaling"],["star spending"]],
+                                 "GAMBLE":[["star gain","star spending","star-cost cards","stars"],["stars"]]},
+                        "relics":{"RELIC.DIVINE_RIGHT":[["star gain","stars"],[]]}}}
+            """)!.AsObject();
+        SynergyItem divine = new("RELIC.DIVINE_RIGHT", "divine", Relic: true);
+        List<string> StartNamed(string id, params SynergyItem[] owned) =>
+            Synergy.Of(regentStart, "REGENT", RC(id), owned, PickReasons.NotALink) is { } syn
+                ? syn.Wants.Concat(syn.Gives).SelectMany(l => l.Names).Distinct().Order().ToList() : [];
+        Check("starters: a link resting on starter cards and relics alone names nothing; an added card brings it back with the starters beside it",
+            PickReasons.StarterRelics.Contains("RELIC.DIVINE_RIGHT") &&
+            StartNamed("GAMBLE", RC("FALL"), RC("VEN"), divine) is [] && StartNamed("CHILD", RC("FALL"), RC("VEN"), divine) is [] &&
+            string.Join(",", StartNamed("GAMBLE", RC("FALL"), RC("VEN"), RC("GLOW"), divine)) == "divine,glow,ven");
+        Check("starved: an unmarked row the rules call Star- or X-starved is barred, so the model never leads with it",
+            CardJudge.BarredWhy([new CardFacts(RC("GAMBLE"), "gamble", "Skill", "Uncommon", false, 0, 5, false, true, false,
+                    new HashSet<string>(), new Dictionary<string, int>())], [],
+                rules: [new CardReasons("gamble", [], [], PickState.Plain, "x") { Starved = true }]) is { Count: 1 } bar &&
+            bar[0] == CardJudge.WhyStarved);
         Check("stars: a Star-cost card is starved once Star-cost cards outnumber Star makers, relics counted",
             Synergy.StarStarved(regent, RC("SMITH"), [RC("FALL"), RC("GAMMA"), RC("VEN"), right]) &&
             !Synergy.StarStarved(regent, RC("GAMMA"), [RC("FALL"), RC("VEN"), right]) &&
             !Synergy.StarStarved(regent, RC("SMITH"), [RC("FALL"), RC("GAMMA"), RC("VEN"), RC("SOLAR"), right]) &&
-            Synergy.StarStarved(regent, RC("FALL"), []) && !Synergy.StarStarved(regent, RC("GAMBLE"), []) &&
+            Synergy.StarStarved(regent, RC("FALL"), []) &&
+            // Royal Gamble makes Stars but costs them up front (owner, 2026-12-09): starved with no makers or with
+            // Venerate and Divine Right (5 >= 2 x 2), not with a third maker.
+            Synergy.StarStarved(regent, RC("GAMBLE"), [], 5) && Synergy.StarStarved(regent, RC("GAMBLE"), [RC("FALL"), RC("VEN"), right], 5) &&
+            !Synergy.StarStarved(regent, RC("GAMBLE"), [RC("FALL"), RC("VEN"), RC("SOLAR"), right], 5) &&
             !Synergy.StarStarved(regent, RC("VEN"), []) &&
             Synergy.StarStarved(regent, RC("SMITH"), [RC("VEN"), RC("SOLAR"), right], 6) &&
             !Synergy.StarStarved(regent, RC("SMITH"), [RC("VEN"), RC("SOLAR"), right], 5) &&
@@ -567,9 +602,9 @@ public static class Advice
             none is { Green: false, Lean: false } && none.State is not PickState.BarelyFed &&
             none3 is { Lean: false, State: PickState.TooLate } && SlyBarred(["CARD.BLUR"], "CARD.UNTOUCHABLE", 3));
         CardReasons planner = SlyOffer("SILENT", ["CARD.SURVIVOR"], "CARD.MASTER_PLANNER");
-        Check("sly lean: a Sly Power with 1 discard source is barely fed and still barred",
-            planner.State == PickState.BarelyFed && planner.Detail == PickReasons.DiscardOne &&
-            SlyBarred(["CARD.SURVIVOR"], "CARD.MASTER_PLANNER"));
+        // Survivor is a starter: alone it is no discard source (owner, 2026-12-08), so Master Planner reads as with none at all.
+        Check("sly lean: a Sly Power whose only discard source is the starter Survivor is unmarked, as with no source",
+            planner.State == PickState.Plain && planner.Detail == null && !planner.Green);
         CardReasons trick = SlyOffer("SILENT", ["CARD.SURVIVOR", "CARD.PREPARED"], "CARD.HAND_TRICK");
         Check("sly lean: Hand Trick with Survivor and Prepared is still yellow (it needs 3) with its own line",
             trick is { Green: false, Lean: false, State: PickState.BarelyFed } && trick.Detail == "only 2 cards in your deck discard");
@@ -958,7 +993,8 @@ public static class Advice
             fitCall.SurePick == 0 && !fitCall.SureSkip && Math.Abs(fitCall.Take[0] - 1 / (1 + Math.Exp(-2))) < 1e-12 &&
             Math.Abs(fitCall.Take[1] - 1 / (1 + Math.Exp(2))) < 1e-12 &&
             noCall.SurePick == -1 && noCall.SureSkip && picks.Gate("SILENT") == (0.7, 0.6) && picks.Gate("DEFECT") == (0, 0));
-        // Aim, impale and Arrows: every Fool fight starts with an Arrow, so no Shot waits on a feeder, but a new card names the starters it links with; Quiver
+        // Aim, impale and Arrows: every Fool fight starts with an Arrow, so no Shot waits on a feeder. A link that rests on starters alone
+        // (Foolish Shot, Song Bow) names nothing; a starter is named only beside an added card (owner, 2026-12-08, replacing 2026-12-02); Quiver
         // (Arrows, no dislodge) also lodges Arrows and spends Aim.
         JsonObject arrows = JsonNode.Parse("""
             {"basic":["FSHOT"],
@@ -972,7 +1008,7 @@ public static class Advice
             Synergy.Of(arrows, "X", Card(id), owned, PickReasons.NotALink)?.Wants.Concat(
                 Synergy.Of(arrows, "X", Card(id), owned, PickReasons.NotALink)!.Gives).SelectMany(l => l.Names)
                 .Distinct().Order().ToList() ?? [];
-        Check("arrows: a Shot is never unfed (the starting Arrow), nor barely fed by Quiver; a new card names starters' Aim and impale",
+        Check("arrows: a Shot is never unfed (the starting Arrow), nor barely fed by Quiver; a link to starters alone names nothing",
             !Synergy.Unfed(arrows, Card("QSHOT"), [bow, Card("FSHOT")], PickReasons.Boost, PickReasons.NotALink) &&
             !Synergy.Unfed(arrows, Card("QSHOT"), [], PickReasons.Boost, PickReasons.NotALink) &&
             !Synergy.Unfed(arrows, Card("QSHOT"), [Card("QUIVER")], PickReasons.Boost, PickReasons.NotALink) &&
@@ -980,12 +1016,11 @@ public static class Advice
             !Synergy.IsPayoff(arrows, Card("QSHOT"), PickReasons.Boost, PickReasons.NotALink) &&
             Synergy.Users(arrows, Card("QUIVER"), [Card("QSHOT")], PickReasons.Boost, PickReasons.NotALink) == 1 &&
             !Synergy.Unfed(arrows, Card("NAIL"), [], PickReasons.Boost, PickReasons.NotALink) &&
-            string.Join(",", Named("QSHOT", bow, Card("FSHOT"))) == "bow" &&
-            string.Join(",", Named("NAIL", Card("FSHOT"))) == "fshot" &&
-            string.Join(",", Named("BRACE", Card("FSHOT"))) == "fshot" &&
-            Named("FSHOT", Card("FSHOT"), bow) is ["bow"]);
-        Check("arrows: Quiver pairs with Aim and impale cards, a dislodge card does not lodge",
-            string.Join(",", Named("QUIVER", Card("NAIL"), Card("BRACE"), Card("FSHOT"), bow)) == "bow,brace,fshot,nail" &&
+            Named("QSHOT", bow, Card("FSHOT")) is [] && Named("NAIL", Card("FSHOT")) is [] &&
+            Named("BRACE", Card("FSHOT")) is [] && Named("FSHOT", Card("FSHOT"), bow) is [] &&
+            string.Join(",", Named("QSHOT", bow, Card("BRACE"), Card("FSHOT"))) == "bow,brace");
+        Check("arrows: Quiver pairs with added Aim and impale cards (Song Bow named beside Brace), not with Foolish Shot alone; a dislodge card does not lodge",
+            string.Join(",", Named("QUIVER", Card("NAIL"), Card("BRACE"), Card("FSHOT"), bow)) == "bow,brace,nail" &&
             !Named("WREST", Card("NAIL")).Contains("nail"));
         // Draft rule, for the owner to approve (owner, 2026-12-03): a second Shoot card shares the Fool's one Arrow, so it is
         // yellow when the deck has no Arrow help (arrows, dislodge) and no multi-hit Attack; it lifts green and no mark only.
@@ -1981,8 +2016,8 @@ public static class Advice
             XOfferAct(2, "CARD.WHIRLWIND", 12, "CARD.E1", "CARD.E2", "CARD.E3").State == PickState.Speculative &&
             XOfferAct(2, "CARD.WHIRLWIND", 12, "CARD.E1", "CARD.E2").State == PickState.Plain &&
             XOfferAct(2, "CARD.CASCADE", 20, "CARD.E1", "CARD.E2", "CARD.E3").State == PickState.Speculative);
-        Check("batch 3: Aim for Repeat Shot (the Song Bow relic counts) and Focus for Tempest pass the stat path; Cascade (no stat) is not helped by Strength makers",
-            XOffer("CARD.REPEAT_SHOT", 12, "RELIC.SONG_BOW") is { Green: true } && XOffer("CARD.REPEAT_SHOT", 12).State == PickState.Plain &&
+        Check("batch 3: Song Bow (a starter) alone gives Repeat Shot no Aim (owner, 2026-12-08); Focus for Tempest passes the stat path; Cascade (no stat) is not helped by Strength makers",
+            XOffer("CARD.REPEAT_SHOT", 12, "RELIC.SONG_BOW").State == PickState.Plain && XOffer("CARD.REPEAT_SHOT", 12).State == PickState.Plain &&
             XOffer("CARD.TEMPEST", 12, "CARD.DEFRAGMENT") is { Green: true } && XOffer("CARD.TEMPEST", 12).State == PickState.Plain &&
             XOffer("CARD.CASCADE", 12, "CARD.INFLAME", "CARD.RUPTURE").State == PickState.Plain);
         Check("batch 3: verdict: energy passes -> never starved; no stat -> starved; 1 short of the bar -> soft; a missing number turns the stat path off",
