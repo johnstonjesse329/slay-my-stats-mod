@@ -125,7 +125,7 @@ public static class CardJudge
 
     /// <summary>The reason codes <see cref="BarredWhy"/> gives, as the help log records them.</summary>
     public const string WhyUnplayable = "unplayable", WhyNever = "never", WhyOwnedPower = "owned-power", WhyNoCostly = "no-costly",
-        WhyUnfed = "unfed", WhyTooLate = "too-late", WhyBarelyFed = "barely-fed", WhyUnmetJob = "unmet-job", WhyCopies = "copies";
+        WhyUnfed = "unfed", WhyTooLate = "too-late", WhyBarelyFed = "barely-fed", WhyUnmetJob = "unmet-job", WhyCopies = "copies", WhyStarved = "starved";
 
     /// <summary><see cref="Barred"/> with the reason code of each barred index (the first rule that barred it).</summary>
     public static IReadOnlyDictionary<int, string> BarredWhy(IReadOnlyList<CardFacts> offered, IEnumerable<string> deckIds,
@@ -165,6 +165,7 @@ public static class CardJudge
             else if (run != null && rules != null && i < rules.Count && Unreasoned(rules[i]) && JobGate.UnmetFor(run, c).Count > 0) barred[i] = WhyUnmetJob;
             // Too many copies by the rules' own verdict (CardReasons.ManyCopies): never the suggestion, whatever the model rates it.
             // Stacking scalers (each copy adds more) and a second copy the rules left a soft row for are excepted.
+            else if (rules != null && i < rules.Count && rules[i].Starved) barred[i] = WhyStarved;
             else if (rules != null && i < rules.Count && rules[i].ManyCopies && !PickReasons.StackingScalers.Contains(c.Id) && !secondOk)
                 barred[i] = WhyCopies;
         }
@@ -668,6 +669,10 @@ public static class CardJudge
                     otherShots, arrowHelp, deckMultiHit), power: card.Is("Power") && allSides < 0,
                 secondCopyOk: act > PickReasons.SecondCopyWarnUntilAct && deck.Count(c => c == id) == 1, bare: bare,
                     allSidesUnfed: allSides == 0)))), strikes, curses, costly, cards.Count);
+            // The rules' own "can't fuel it" verdict (too few Star makers, X-cost with nothing to pay for it) left the row unmarked:
+            // the box never leads with it either, whatever the model rates it (owner, 2026-12-09, Royal Gamble and Child of the
+            // Stars on a deck whose Stars all came from starters: "I have no stars yet").
+            if ((starShort || xStarved) && !judged.Green && judged.State == PickState.Plain) judged = judged with { Starved = true };
             // A card at its own copy limit (advice file MaxCopies) gets the rules' too-many-copies verdict whatever else marked it: no mark,
             // the held count as the line, barred. Stacking scalers keep their rule.
             if (PickReasons.MaxCopies.TryGetValue(id, out int copyCap) && copyCap > 0 && deck.Count(c => c == id) >= copyCap &&

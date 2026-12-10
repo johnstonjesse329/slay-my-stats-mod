@@ -35,16 +35,20 @@ public sealed record Synergy(
         List<(SynergyItem Item, JsonArray? Row)> others =
             owned.Where(o => o.Id != item.Id).Select(o => (o, Row(table, o))).ToList();
 
-        // Every deck starts with its starter cards, so a link between starters only says nothing. A new card's link to
-        // a starter does count: Song Bow's Aim and Foolish Shot's impale (owner, 2026-12-02: Wah Hammer "is foolish
-        // shot too -- any arrow shots").
+        // Every deck starts with its starter cards and relics, so a link that rests on starters alone says nothing, for
+        // a new card too: starters may be named in a link an added card already supports, never be its basis (owner,
+        // 2026-12-08: "Starter cards can count as synergy but they should not be the basis of correlations. Those come
+        // from added cards first"; 2026-12-09, Royal Gamble "synergizes with Venerate, Divine Right, Falling Star" and
+        // Child of the Stars "synergizes with Falling Star" on decks whose Stars all came from starters: "I have no
+        // stars yet"). This replaces the 2026-12-02 call that a new card's link to a starter alone counts.
+        HashSet<string> starters = [.. basic, .. PickReasons.StarterRelics];
         List<SynergyLink> Links(JsonArray? row, int mine, int theirs) => Strings(row?[mine])
             .Where(key => leaveOut?.Contains(key) != true)
             .Order(StringComparer.Ordinal)
             .Select(key => (Key: key, Matches: others.Where(o => Strings(o.Row?[theirs]).Contains(key))
                 .Select(o => o.Item).DistinctBy(o => o.Id).ToList()))
             .Where(l => l.Matches.Count > 0 &&
-                        !(basic.Contains(item.Id) && l.Matches.All(m => basic.Contains(m.Id))))
+                        !l.Matches.All(m => starters.Contains(m.Id)))
             .Select(l => new SynergyLink(Label(l.Key), l.Matches.Select(m => m.Name).ToList(), l.Key))
             .ToList();
 

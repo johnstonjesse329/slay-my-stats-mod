@@ -11,6 +11,15 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (starter-star-fix branch, 2026-12-09)
+
+Advice rev 22. No new wording: "not enough Star makers in your deck" already existed.
+
+- Starters are never the basis of a link. Owner, 2026-12-08: "Starter cards can count as synergy but they should not be the basis of correlations. Those come from added cards first." Then, 2026-12-09, Royal Gamble "synergizes with Venerate, Divine Right, Falling Star" and Child of the Stars "synergizes with Falling Star" on Regent decks whose Stars all came from starters: "I have no stars yet." `Synergy.Of` drops a link whose matches are all Basic cards or `StarterRelics`, for every offered card (before: only when the offered card was itself Basic). A starter is still named beside an added card in the same link. This replaces the 2026-12-02 call that a new card's link to a starter alone counts; by design Repeat Shot with only Song Bow, Master Planner with only Survivor, and Nail or Brace with only Foolish Shot lose their pairing.
+- `Synergy.StarStarved` applies to every Star-cost card, including one that also makes Stars (Royal Gamble: 5 to play, 9 back); the card itself is not counted as a maker.
+- A row the rules leave unmarked as Star- or X-starved carries `CardReasons.Starved` and is barred (`CardJudge.WhyStarved`, help-log reason "starved"), so the pick model cannot lead with a card its own row says the deck can't fuel.
+- Replays of both screens (the advice preview now prints the barred cards): Royal Gamble unmarked, line "not enough Star makers in your deck", barred "starved"; Child of the Stars unmarked, barred "unmet-job" (its Stars job has no non-starter maker). With Glow and Gather Light added, Royal Gamble is marked again.
+
 ## Unreleased (plenty-gated branch, 2026-12-08)
 
 Advice rev 21. No new wording: every line shown already existed.
