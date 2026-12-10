@@ -1058,7 +1058,7 @@ public static class Advice
             PickReasons.ShareArrowWords(true, ["A", "B", "C", "D"], false, false) == "shares your one Arrow with A, B, C +1" &&
             PickReasons.ShareArrowWords(false, ["A"], false, false) == null && PickReasons.ShareArrowWords(true, [], false, false) == null &&
             PickReasons.ShareArrowWords(true, ["A"], true, false) == null && PickReasons.ShareArrowWords(true, ["A"], false, true) == null);
-        // Arrow balance (owner-approved rule 2026-12-10; the two lines are drafts): shooters (CardTag.Shoot) against freeing power
+        // Arrow balance (owner-approved rule 2026-12-10; both lines owner-approved): shooters (CardTag.Shoot) against freeing power
         // (Recall, Uproot, Wrest, Quiver 1 each, plus the hits of every non-shooter Attack / 3).
         CardFacts Balance(string id, string type = "Attack", bool shooter = false, int hits = 0, string rarity = "Common") =>
             new(new SynergyItem(id, id), id, type, rarity, false, 1, -1, false, false, false, new HashSet<string>(),

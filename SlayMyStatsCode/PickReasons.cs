@@ -740,7 +740,7 @@ public static class PickReasons
     public static string? ShareArrowWords(bool shoot, IReadOnlyList<string> otherShots, bool arrowHelp, bool multiHit) =>
         shoot && otherShots.Count > 0 && !arrowHelp && !multiHit ? string.Format(ShareArrowLine, FetchNames(otherShots)) : null;
 
-    // Arrow balance (owner-approved rule, 2026-12-10, "Arrow balance"; the two lines are DRAFT wording awaiting the owner). Every
+    // Arrow balance (owner-approved rule, 2026-12-10, "Arrow balance"; both lines owner-approved as written, 2026-12-10). Every
     // shooter (a card with the game's CardTag.Shoot) wants the Fool's one Arrow, and only some cards free it again: Recall, Uproot,
     // Wrest and Quiver count 1 each (ArrowFreeingCards), every hit of every non-shooter Attack counts 1 per ArrowHitsPerFree (3: the
     // Arrow returns after 3 hits on an enemy; a Strike is 1 hit, a multi-hit card its HitCount). Even is fine; a shooter whose pick
