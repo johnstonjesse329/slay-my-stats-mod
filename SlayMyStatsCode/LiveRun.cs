@@ -166,6 +166,12 @@ public static class LiveRun
         }
     }
 
+    /// <summary>The synergy table with the tags the local player's deck has not earned taken off (<see cref="SourceGate"/>, the same copy
+    /// the card suggestions read), so a hover tip never pairs on a tag that waits on something the deck lacks; the table as it is
+    /// when the run or the conditions are unavailable.</summary>
+    private static JsonObject Earned(JsonObject data) =>
+        CardAdvicePatch.Run() is { } run && JobGate.Effective(run with { Table = data, Source = null }).Table is { } table ? table : data;
+
     /// <summary>How a card or relic connects to the local player's deck and relics; null outside a run or with
     /// nothing to show.</summary>
     public static Synergy? Synergy(JsonObject data, AbstractModel model, IReadOnlySet<string>? leaveOut = null)
@@ -174,7 +180,7 @@ public static class LiveRun
         var player = state.Players[LocalPlayer()];
         List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Concat(player.Relics)
             .Select(Item).OfType<SynergyItem>().ToList();
-        return SlayMyStatsCode.Synergy.Of(data, player.Character.Id.Entry, item, owned, leaveOut);
+        return SlayMyStatsCode.Synergy.Of(Earned(data), player.Character.Id.Entry, item, owned, leaveOut);
     }
 
     /// <summary>The card needs a resource nothing in the local player's deck and relics makes; false outside a run.</summary>
@@ -185,7 +191,7 @@ public static class LiveRun
         var player = state.Players[LocalPlayer()];
         List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Concat(player.Relics)
             .Select(Item).OfType<SynergyItem>().ToList();
-        return SlayMyStatsCode.Synergy.Unfed(data, item, owned, boost, leaveOut);
+        return SlayMyStatsCode.Synergy.Unfed(Earned(data), item, owned, boost, leaveOut);
     }
 
     /// <summary>How many of the local player's deck cards and relics make what the card depends on
@@ -197,7 +203,7 @@ public static class LiveRun
         var player = state.Players[LocalPlayer()];
         List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Concat(player.Relics)
             .Select(Item).OfType<SynergyItem>().ToList();
-        return SlayMyStatsCode.Synergy.Feeders(data, item, owned, boost, leaveOut);
+        return SlayMyStatsCode.Synergy.Feeders(Earned(data), item, owned, boost, leaveOut);
     }
 
     /// <summary>How many distinct deck cards (relics not counted) make what the card depends on
@@ -208,7 +214,7 @@ public static class LiveRun
         if (RunManager.Instance.DebugOnlyGetState() is not { } state || Item(model) is not { } item) return -1;
         var player = state.Players[LocalPlayer()];
         List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Select(Item).OfType<SynergyItem>().ToList();
-        return SlayMyStatsCode.Synergy.FeederCards(data, item, owned, boost, leaveOut);
+        return SlayMyStatsCode.Synergy.FeederCards(Earned(data), item, owned, boost, leaveOut);
     }
 
     /// <summary>How many of the local player's deck cards use what the card makes
@@ -219,7 +225,7 @@ public static class LiveRun
         if (RunManager.Instance.DebugOnlyGetState() is not { } state || Item(model) is not { } item) return -1;
         var player = state.Players[LocalPlayer()];
         List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Select(Item).OfType<SynergyItem>().ToList();
-        return SlayMyStatsCode.Synergy.Users(data, item, owned, boost, leaveOut);
+        return SlayMyStatsCode.Synergy.Users(Earned(data), item, owned, boost, leaveOut);
     }
 
     internal static SynergyItem? Item(AbstractModel model) => model switch

@@ -11,6 +11,52 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (fool-arrow-balance branch, 2026-12-10)
+
+Advice rev 24. Two new lines, approved by the owner as written (`ArrowBalanceShooterLine`, `ArrowBalanceFreeingLine` in `data/advice.json`).
+
+- Fool "Arrow balance", owner-approved rule. Shooters are the cards with the game's `CardTag.Shoot` (`CardFacts.Shoot`, read from `CardModel.Tags`; the probe reads the tag from the decompiled class). Freeing power: 1 each for Recall, Uproot, Wrest and Quiver (`ArrowFreeingCards`), plus the hits of every non-shooter Attack divided by `ArrowHitsPerFree` (3): a Strike is 1 hit, a multi-hit card its `HitCount`, an X-cost Attack 1. Held copies count each. Compared in whole numbers, so a third is never rounded.
+- A shooter whose pick would put the deck's shooters above the freeing power gets no suggestion: an unmarked row with the reason as its line, barred (help-log reason "arrow-balance", `CardReasons.ArrowOver`). Even is fine.
+- A Recall, Uproot, Wrest or Quiver offered while the deck's shooters already exceed the freeing power gets a guess mark: a soft row, 2 bars at most through `Lean`, never green. At or under even nothing changes. Fool decks only.
+- Exception (owner, 2026-12-10): a shooter that fills the open all-enemy need keeps its normal verdict past the Arrow line. It reads the existing need (`needs` holds the solves "multi" list entry, per act target 1, 2, 2), not a card name; of the 13 shooters only Rain Shot is on that list. Once the deck holds the act's all-enemy cards the rule applies again.
+- Lines (owner-approved as written): "would make {0} cards that Shoot, more than ways to free your Arrow" and "{0} cards that Shoot in your deck and too few ways to free your Arrow".
+- Probe `advice`: the hotsauce deck (3 shooters, freeing 4/3) offered Twin Shot (no suggestion) and Uproot (guess, never green); a deck at even unchanged; multi-hit counting; the 13 tagged cards. The older Arrow and melody tests read their catalogs without the tag (`readTags: false`) so they keep testing their own rules.
+
+## Unreleased (stars-need-exempt branch, 2026-12-09)
+
+Advice rev 23. No new wording: "strong pick for Stars" already existed.
+
+- An open Stars need beats "only 1 card in your deck uses it", as the early-damage, all-enemy and Block needs already did. Owner, 2026-12-09, on Shining Strike unmarked with that line on a Regent deck whose Stars all came from starters: "Shining Strike should count as a Star source"; "Yes, exempt Stars". The one user (Falling Star, a starter) still counts: a starter that spends what a card makes is a real use ("You do need to use stars for it").
+
+## Unreleased (starter-star-fix branch, 2026-12-09)
+
+Advice rev 22. No new wording: "not enough Star makers in your deck" already existed.
+
+- Starters are never the basis of a link. Owner, 2026-12-08: "Starter cards can count as synergy but they should not be the basis of correlations. Those come from added cards first." Then, 2026-12-09, Royal Gamble "synergizes with Venerate, Divine Right, Falling Star" and Child of the Stars "synergizes with Falling Star" on Regent decks whose Stars all came from starters: "I have no stars yet." `Synergy.Of` drops a link whose matches are all Basic cards or `StarterRelics`, for every offered card (before: only when the offered card was itself Basic). A starter is still named beside an added card in the same link. This replaces the 2026-12-02 call that a new card's link to a starter alone counts; by design Repeat Shot with only Song Bow, Master Planner with only Survivor, and Nail or Brace with only Foolish Shot lose their pairing.
+- No exemption for the Fool's Arrow and Aim links to Foolish Shot and Song Bow (owner, 2026-12-09: "once that initial aim is used it's gone for the whole fight"). Replay of 22,924 screens (2,781 runs since 2026-10-08): suggested card changes on 724 (Fool 301, Regent 236), Skip suggested on 154 more, 690 rows lose green, no row gains a rule mark.
+- `Synergy.StarStarved` applies to every Star-cost card, including one that also makes Stars (Royal Gamble: 5 to play, 9 back); the card itself is not counted as a maker.
+- A row the rules leave unmarked as Star- or X-starved carries `CardReasons.Starved` and is barred (`CardJudge.WhyStarved`, help-log reason "starved"), so the pick model cannot lead with a card its own row says the deck can't fuel.
+- Replays of both screens (the advice preview now prints the barred cards): Royal Gamble unmarked, line "not enough Star makers in your deck", barred "starved"; Child of the Stars unmarked, barred "unmet-job" (its Stars job has no non-starter maker). With Glow and Gather Light added, Royal Gamble is marked again.
+
+## Unreleased (plenty-gated branch, 2026-12-08)
+
+Advice rev 21. No new wording: every line shown already existed.
+
+- Supersedes the "Only pairings go" bullet of the rev 19 block above. The deck-has-plenty verdicts now read only the sources the deck has earned; the few-partners verdicts keep the file's table. Verdicts that say a card has FEW partners ("barely used", which of its links exist, plans) still read the table the file gave, so taking a made tag off the deck's copy never lifts a mark or a warning (a replay of 3,966 recent runs, 22,924 reward screens, found Recall, Uproot and others newly pairing with the starter Foolish Shot because their own tag no longer counted as "used"). Verdicts that say the deck has a LOT of something ("enough" supply behind a pairing, the good-Block count, the real Block scalers named beside a Block-scaling payoff) read the deck's copy, so a source the deck has not earned (an unfed Heirloom Hammer, Storm without Power cards) is not plenty of its tag; the engine line and the Arrow-share warning keep reading the file's table (the offered card's own row; a Fool's Arrows). The code lists each input's table above `JudgeCards`. What does change is by design: a row that rested on a false source loses its bars or its pairing (Bulk Up, Storm, Synchronize, Lightning Rod, Heirloom Hammer), and a card whose pairing was shown through a false Strength source (Twin Shot with Rainbow Ring and no Power card, Fight Me) shows its real need and partners. Gunk Up with Bulk Up+ and Iteration held now shows both partners: rev 18 hid them because Tea of Discourtesy's status made Smokestack a need on the same screen and one screen shows one kind of mark.
+
+## Unreleased (source-conditions branch, 2026-12-08)
+
+Advice rev 19. No new wording: every line shown already existed.
+
+- A tag a card or relic makes only counts once the deck meets what the effect needs. Owner, on Heirloom Hammer marked at 2 bars "synergizes with Pillar of Creation+" with no Colorless card in the deck: "Heirloom hammer entirely speculative with 0 colorless cards right now." The synergy table says Hammer makes creation; its game code copies a Colorless card in hand, so with none it makes nothing. Before, the tag paired with every card that wants creation, was a source for Pillar's creation requirement, and kept Hammer fed.
+- New advice-file table `sourceConditions` (inside "solves", beside "conditions"): one row per (card or relic, made tag) of the synergy data, generated by `tools/gen_source_conditions.py`. Classes: `always`; `requires` (the requirement keys the jobs already use, plus the new `status`, `colorless` and `discard`); `unsupported` (waits on combat, enemy or party state nothing counts: kept); `never` (wrong for the item or gone after a fight or two: dropped). 47 `requires`, 22 `unsupported`, 7 `never`, 1814 `always`. A pair with no row (a newer synergy file) reads as `always`, as before.
+- The deck decides which `requires` tags are on as a fixed point (`SourceGate`, run inside `JobGate.Effective`): start with none, switch one on when its requirement is met by the tags already on, repeat. A chain works, a ring with no independent source never starts, an item never meets its own requirement. Counting is the jobs' own (usable, non-starter deck cards and non-starter relics, the key's minimum or `ConditionMinSources`). Offered cards count as nothing for a requirement (as for the jobs); their own made tags are gated against the deck. The rules then read a copy of the synergy table with the unearned tags off (the table the file gave is never touched), so pairings, feeders, unfed, users and the job counters all agree; the hover tip's pairing line reads the same copy.
+- Only pairings go. The verdicts that say a card has plenty behind it or little use ("enough", plans, supply, barely used, the engine line, the Arrow-share warning, the real Block scalers, the shared-Arrow lines) still read the table the file gave, so taking a made tag off the deck's copy never lifts a mark or a warning (a replay of 3,966 recent runs, 22,924 reward screens, found Recall, Uproot and others newly pairing with the starter Foolish Shot because their own tag no longer counted as "used"). What does change is by design: a row that rested on a false source loses its bars or its pairing (Bulk Up, Storm, Synchronize, Lightning Rod, Heirloom Hammer), and a card whose pairing was shown through a false Strength source (Twin Shot with Rainbow Ring and no Power card, Fight Me) shows its real need and partners.
+- `colorless` counts deck cards of the colorless pool (the game's `VisualCardPool.IsColorless`, read into `CardFacts.Colorless`; the probe reads the card data's pool) and cards or relics that make the colorless tag. `status` counts makers of the status tag only (not curses).
+- Rows that are not `always`, cards: Heirloom Hammer creation needs colorless; Compact creation needs status; Flak Cannon exhaust needs status; Ecstasy, Punch of Joy and Growth creation need sadness (the briefed Growth exhaust is not in the data; its tag is creation); All Is Well block scaling needs 3 sadness (as its job row); Arsenal Strength needs creation; Pillar of Creation block scaling needs creation; Rupture Strength needs HP loss; Feel No Pain block scaling needs exhaust; Shroud doom; Child of the Stars stars; Spirit of Ash ethereal; Song Path melody; Coolant orb; Synchronize's four focus tags orb; Storm's four lightning tags need Power cards; Devour Life Osty health needs souls; Soulbound creation needs souls; Bubble Bubble Poison needs poison; Molten Fist Vulnerable needs vulnerable; Corrosive Wave Poison needs a draw source; Epic Retrieval, Uproot, Wrest and Recall arrows and dislodge need impale. Relics: Burning Sticks creation needs exhaust; Bone Flute block scaling needs Osty attacks; Fertilizer Strength sadness; Mini Regent Strength stars; Galactic Dust block scaling stars; Regalite block scaling creation; Twine block scaling dislodge; Permafrost block scaling Power cards; Rainbow Ring Strength Power cards; Tough Bandages block scaling discard.
+- `never`: Bulk Up's five "* slots" tags (it loses an Orb slot), Ember Tea's Strength and Tea of Discourtesy's status (gone after a fight or two). `unsupported`: Juggling, Knockout Blow, Go for the Eyes, Bone Shards, Sacrifice, Sneaky, Beacon of Hope, Concoct, Underworld, Monologue, Envenom, and the relics Hand Drill, Mighty Wings, Red Skull, Sling of Courage, Girya, Tormentous Collar, Reptile Trinket (its `sometimesMakes` drop stays).
+- Probe `advice` (`SourceGateTest`): the guard (every pair of `Probe/synergy_pairs_fixture.json` has a row, no stale row, `sometimesMakes` agrees; with `SMST_SYNERGY_FILE` set it also reads that synergy file) and the screenshot case, own-requirement, chain, ring, unknown-pair, Bulk Up, raw-row and relic tests.
+
 ## v0.0.13 (2026-12-08)
 
 Advice rev 18. Scoring table: prod's daily model at staging time, bundled.
@@ -19,6 +65,23 @@ Advice rev 18. Scoring table: prod's daily model at staging time, bundled.
 - Card tip: space between the "Dmg taken" and "Turns" columns, without cutting off "Turns".
 - Stale stats: the mod records which snapshot it rates on, retries a failed update, and shows one line when the stats are old because an update failed. With no address in a config file it uses the site's.
 - Workshop change note: General tuning.
+
+## Unreleased (reward-nobars branch, 2026-12-08)
+
+- Owner, 2026-12-08: "No bars, no highlighting for sure" on a reward screen. A card reward with no suggestion (an event or other non-combat reward, which gets no model call) no longer paints the rules' white outlines, and a grid that takes one card (Brain Leech's Share Knowledge) is treated the same. Shops and grids that take 2 or more (Room Full of Cheese, Sealed Deck, Blitz Neow, Sea Glass) keep their white outlines (owner, 2026-12-05). The tip's text lines are unchanged.
+- Red outlines (never suggested, late all-enemy) stay on those screens. Owner ruling, 2026-12-08: "Red stands for hell no like green should mean strong yes." `PickMarks.RedOnNoBarRewards` stays true; it is passed to `PickMarks.OutlineName` as a parameter and the probe tests both values.
+- Help log: reward and pick-one grid entries with no suggestion log `mark` null where advice rev 18 logged "yellow". Advice rev 20 (merged onto v0.0.14-test.5, whose source-conditions change is rev 19).
+- The outline decision is `PickMarks.OutlineName`, tested by the Probe `advice` self-test (every state, with and without a suggestion, pick-one or not, red cases).
+
+## Unreleased (advice-identity branch, 2026-12-08)
+
+- Advice rev bump rule: any change to a file in `AdviceIdentity.Files` (judging, marks, model, rules, shop, map and tip code, `data/advice.json`) needs a new `rev` in `data/advice.json` and a new (rev, fingerprint) line at the end of `AdviceIdentity.History`. `SlayMyStatsProbe adviceid` fails with "advice code changed: bump the advice rev and update the fingerprint" otherwise, and when the rev and the fingerprint do not change together. The fingerprint is `build` in each help-log entry beside `rules`, and `advice_rev` / `advice_build` are the last two columns of the replay TSV. Compare two replays or calls only when both match. Each log entry (`commit`) and replay row (`probe_commit`, last column) also carries the git commit the binary was built from, for looking up the code; it is never used to match. Builds that get installed or uploaded use `-p:RequireCleanCommit=true`.
+
+## Unreleased (log-every-call branch, 2026-12-08)
+
+No change to suggestions or to what is drawn.
+
+- The help log records every card, shop and grid screen's call when the screen opens, with an `asked` flag (false until the question mark is clicked).
 
 ## Unreleased (conditional-job-cards branch, copies and owner-rule pairs, 2026-12-07)
 

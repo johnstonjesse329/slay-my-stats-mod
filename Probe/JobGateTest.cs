@@ -150,7 +150,7 @@ public static class JobGateTest
                 .Where(q => q.Key == "sadness").All(q => q.Min == 3) && cond.Rows.Values.SelectMany(r => r.Values).SelectMany(r => r.Requires)
                 .Where(q => q.Key == "forge").All(q => q.Min == 1));
         check("requirement keys: every key the file defines is used by a row and every counter has code",
-            cond.Keys.Keys.All(k => cond.Rows.Values.SelectMany(r => r.Values).Any(r => r.Requires.Any(q => q.Key == k))) &&
+            cond.Keys.Keys.All(k => cond.Rows.Values.Concat(cond.SourceRows.Values).SelectMany(r => r.Values).Any(r => r.Requires.Any(q => q.Key == k))) &&
             cond.Keys.Values.All(d => JobConditions.Counters.Contains(d.Counter)));
 
         // An upgrade that removes a condition would be a card whose upgraded text drops its requirement; none of the audited

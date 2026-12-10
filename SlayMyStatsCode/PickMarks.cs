@@ -250,6 +250,32 @@ public static class PickMarks
         return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion);
     }
 
+    /// <summary>Red outlines (never suggested, late all-enemy) stay on a pick-one screen with no suggestion. Owner ruling,
+    /// 2026-12-08: "Red stands for hell no like green should mean strong yes." The game passes this to
+    /// <see cref="OutlineName"/>; false would take red off there, as the white ones are, and the probe tests both values.</summary>
+    public const bool RedOnNoBarRewards = true;
+
+    /// <summary>The help-log colour name of the outline one offered card gets, null for none (<paramref name="redOnNoBar"/> is the
+    /// red policy; the game passes <see cref="RedOnNoBarRewards"/>): "green" (the model's sure pick),
+    /// "red" (never suggested, or late all-enemy; see <see cref="RedOnNoBarRewards"/>) or "yellow" (the rules favour it, drawn
+    /// white). With a suggestion only its card glows, and only when sure (<see cref="Glows"/>); the rules' outlines are put
+    /// away. With none, a shop or a grid of 2 or more marks the states the rules favour (owner, 2026-12-05) and a pick-one
+    /// screen marks none (owner, 2026-12-08: "No bars, no highlighting for sure").</summary>
+    public static string? OutlineName(bool neverSuggested, bool lateAllEnemy, PickState state, Suggestion? suggestion, int index, bool pickOne, bool redOnNoBar)
+    {
+        // Red is kept for the cards never worth suggesting (owner, 2026-12-06: "Red reserved for straight up dumb shit unless
+        // the power user knows the use case. Gamble, panic button, etc").
+        if ((neverSuggested || lateAllEnemy) && (redOnNoBar || !pickOne || suggestion != null)) return "red";
+        if (suggestion is not { } s) return RulesMark(state, pickOne);
+        return index == s.Card && Glows(s, index) ? "green" : null;
+    }
+
+    /// <summary>The help-log colour name of the rules' own outline for a card when no suggestion is on the screen, null for none:
+    /// "yellow" for the states the rules favour on a shop or a grid of 2 or more (owner, 2026-12-05), none on a pick-one screen
+    /// (<paramref name="pickOne"/>; owner, 2026-12-08: "No bars, no highlighting for sure").</summary>
+    public static string? RulesMark(PickState state, bool pickOne) => !pickOne && state is
+        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data ? "yellow" : null;
+
     /// <summary>Whether the suggested card glows on a reward screen: only the model's sure pick (3 bars, green). A best guess
     /// (2 bars) and "no clear pick" glow nothing (owner, 2026-12-07: players read any confidence as "the right call").</summary>
     public static bool Glows(Suggestion suggestion, int index) => index == suggestion.Card && suggestion.Bars >= 3;

@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <Import Project="..\Sts2PathDiscovery.props"/>
+    <Import Project="..\BuildCommit.targets"/>
     <PropertyGroup>
         <OutputType>Exe</OutputType>
         <TargetFramework>net9.0</TargetFramework>
@@ -37,6 +38,7 @@
         <Compile Include="..\SlayMyStatsCode\CardJudge.cs" Link="CardJudge.cs"/>
         <Compile Include="..\SlayMyStatsCode\JobConditions.cs" Link="JobConditions.cs"/>
         <Compile Include="..\SlayMyStatsCode\JobGate.cs" Link="JobGate.cs"/>
+        <Compile Include="..\SlayMyStatsCode\SourceGate.cs" Link="SourceGate.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickModel.cs" Link="PickModel.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickStore.cs" Link="PickStore.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickMarks.cs" Link="PickMarks.cs"/>
@@ -45,6 +47,7 @@
         <Compile Include="..\SlayMyStatsCode\SuggestionWords.cs" Link="SuggestionWords.cs"/>
         <Compile Include="..\SlayMyStatsCode\HelpLog.cs" Link="HelpLog.cs"/>
         <Compile Include="..\SlayMyStatsCode\Advice.cs" Link="Advice.cs"/>
+        <Compile Include="..\SlayMyStatsCode\AdviceIdentity.cs" Link="AdviceIdentity.cs"/>
         <!-- The same built-in advice file the mod carries. -->
         <EmbeddedResource Include="..\data\advice.json" LogicalName="advice.json"/>
         <!-- An act 2 map of a real run, for the path hints test. -->
@@ -60,5 +63,7 @@
         <None Include="steam_appid.txt" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="shop_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="condjobs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="synergy_pairs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="source_gate_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 </Project>

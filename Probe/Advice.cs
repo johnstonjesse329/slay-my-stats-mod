@@ -74,6 +74,14 @@ public static class Advice
                 (CardJudge.NamedTrace.TryGetValue("CARD." + card.Name.ToUpperInvariant().Replace(' ', '_'), out string? named) && named != null
                     ? $"  | draft named line: {named}" : ""));
         CardJudge.NamedTrace = null;
+        // What the box may never lead with, whatever the picks model rates it (CardJudge.BarredWhy, as the game calls it).
+        CardCatalog barCatalog = new(cardData);
+        RunFacts barRun = Run(lists, table, barCatalog, character, have, act, ascension, floor, recent) with { PartySize = party };
+        List<CardFacts> offeredFacts = offered.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(text => barCatalog.Facts(Item(text), text.Contains('@') ? int.Parse(text.Split('@')[1]) : 1)).ToList();
+        IReadOnlyDictionary<int, string> barredWhy = CardJudge.BarredWhy(offeredFacts, barRun.Deck.Select(c => c.Id), barRun.Deck, judged, barRun);
+        Console.WriteLine("barred: " + (barredWhy.Count == 0 ? "(none)" :
+            string.Join("; ", barredWhy.OrderBy(b => b.Key).Select(b => $"{judged[b.Key].Name} ({b.Value})"))));
         Console.WriteLine($"skip suggested: {PickReasons.SkipIsGood(act, judged)}");
         if (CardJudge.Solved(Run(lists, table, new CardCatalog(cardData), character, have, act, ascension, floor, recent)) is var sol)
             Console.WriteLine($"solved: block {sol.Block}, damage {sol.Damage}");
@@ -104,6 +112,56 @@ public static class Advice
         (double Took, double Winners)? actDamage = null, bool? encounterFought = null) => new(character, 3, act, floor, ascension,
         have.Where(i => !i.Relic).Select(i => catalog.Facts(i)).ToList(), have.Where(i => i.Relic).ToList(), table,
         lists, actDamage, recent, encounterFought);
+
+    /// <summary>The outline-name decision (<see cref="PickMarks.OutlineName"/>, which the game's Shown only maps to colours):
+    /// every state, the bar levels the player sees (no suggestion, 1, 2, 3 bars, Skip), pick-one or not, red with each red
+    /// policy, and red against a 3-bar green (owner, 2026-12-08: "No bars, no highlighting for sure" on a pick-one screen).
+    /// The tests pass the red policy in, so flipping <see cref="PickMarks.RedOnNoBarRewards"/> never breaks them.</summary>
+    private static bool OutlineNameTest(Action<string, bool> check)
+    {
+        bool ok = true;
+        void C(string what, bool passed) { check(what, passed); ok &= passed; }
+        Suggestion Sug(int card, int bars) => new(card, bars, 0.5, [], 0.1, 0);
+        static bool Favoured(PickState st) => st is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data;
+        string? Name(PickState st, Suggestion? sug, int index, bool pickOne, bool red, bool never = false, bool late = false) =>
+            PickMarks.OutlineName(never, late, st, sug, index, pickOne, red);
+        foreach (PickState st in Enum.GetValues<PickState>())
+            foreach (bool red in new[] { true, false })
+            {
+                C($"outline {st}, red policy {red}: shop or grid of 2+, no suggestion: {(Favoured(st) ? "white (yellow)" : "none")}",
+                    Name(st, null, 0, false, red) == (Favoured(st) ? "yellow" : null));
+                C($"outline {st}, red policy {red}: pick-one, no suggestion: no outline and no logged mark", Name(st, null, 0, true, red) == null);
+                foreach (bool pickOne in new[] { false, true })
+                {
+                    foreach (int bars in new[] { 1, 2, 3 })
+                        C($"outline {st}, red policy {red}, pickOne={pickOne}: suggestion of {bars} bars: the suggested card {(bars == 3 ? "is green" : "glows nothing")}, another card none",
+                            Name(st, Sug(1, bars), 1, pickOne, red) == (bars == 3 ? "green" : null) && Name(st, Sug(1, bars), 0, pickOne, red) == null);
+                    C($"outline {st}, red policy {red}, pickOne={pickOne}: Skip suggested at 1, 2 or 3 bars glows no card",
+                        new[] { 1, 2, 3 }.All(bars => Name(st, Sug(-1, bars), 0, pickOne, red) == null && Name(st, Sug(-1, bars), 1, pickOne, red) == null));
+                }
+            }
+        foreach (bool pickOne in new[] { false, true })
+            foreach (PickState st in Enum.GetValues<PickState>())
+            {
+                // With the red policy on, red shows everywhere; off, it goes only from a pick-one screen with no suggestion.
+                C($"outline red {st}, pickOne={pickOne}: policy on, never suggested and late all-enemy are red with or without a suggestion",
+                    Name(st, null, 0, pickOne, true, never: true) == "red" && Name(st, Sug(1, 3), 0, pickOne, true, never: true) == "red" &&
+                    Name(st, null, 0, pickOne, true, late: true) == "red");
+                C($"outline red {st}, pickOne={pickOne}: policy off, red {(pickOne ? "goes with no suggestion but stays under one" : "stays")}",
+                    Name(st, Sug(1, 3), 0, pickOne, false, never: true) == "red" &&
+                    Name(st, null, 0, pickOne, false, never: true) == (pickOne ? null : "red") &&
+                    Name(st, null, 0, pickOne, false, late: true) == (pickOne ? null : "red"));
+                // Red against a sure green: another card's red does not take the green, the suggested card's own red wins.
+                C($"outline red {st}, pickOne={pickOne}: 3-bar green on card 1 stays green when card 0 is red, and red wins on the same card",
+                    Name(st, Sug(1, 3), 1, pickOne, true) == "green" && Name(st, Sug(1, 3), 0, pickOne, true, never: true) == "red" &&
+                    Name(st, Sug(1, 3), 1, pickOne, true, never: true) == "red" && Name(st, Sug(1, 3), 1, pickOne, true, late: true) == "red");
+            }
+        C("outline: the game's red policy is the constant, so the tests above hold for either value",
+            PickMarks.OutlineName(true, false, PickState.Plain, null, 0, true, PickMarks.RedOnNoBarRewards) == (PickMarks.RedOnNoBarRewards ? "red" : null));
+        C("outline: dropping the pick-one flag would fail (a favoured card on a pick-one screen is yellow without it, none with it)",
+            Name(PickState.Strong, null, 0, false, true) == "yellow" && Name(PickState.Strong, null, 0, true, true) == null);
+        return ok;
+    }
 
     public static int SelfTest()
     {
@@ -303,11 +361,38 @@ public static class Advice
             Synergy.SadnessStarved(sad, Sd("ANGUISH"), twoMakersTwoRemovers, 3) &&
             !Synergy.SadnessStarved(sad, Sd("ANGUISH"), [Sd("JEST"), Sd("JEST"), Sd("RUMMAGE")], 3) &&
             !Synergy.SadnessStarved(sad, Sd("JEST"), [], 3) && !Synergy.SadnessStarved(sad, Sd("RUMMAGE"), [], 3));
+        // Owner, 2026-12-09, two Regent screens whose Stars all came from starters (Venerate, Falling Star, Divine Right): Royal Gamble
+        // "synergizes with Venerate, Divine Right, Falling Star", then Child of the Stars "synergizes with Falling Star": "I have no stars
+        // yet". A link resting on starters alone names nothing; one added maker brings the link back, starters named beside it.
+        JsonObject regentStart = JsonNode.Parse("""
+            {"basic":["FALL","VEN"],
+             "synergy":{"cards":{"FALL":[["star spending","star-cost cards"],["stars"]],"VEN":[["star gain","stars"],[]],
+                                 "GLOW":[["star gain","stars"],[]],"CHILD":[["block scaling"],["star spending"]],
+                                 "GAMBLE":[["star gain","star spending","star-cost cards","stars"],["stars"]]},
+                        "relics":{"RELIC.DIVINE_RIGHT":[["star gain","stars"],[]]}}}
+            """)!.AsObject();
+        SynergyItem divine = new("RELIC.DIVINE_RIGHT", "divine", Relic: true);
+        List<string> StartNamed(string id, params SynergyItem[] owned) =>
+            Synergy.Of(regentStart, "REGENT", RC(id), owned, PickReasons.NotALink) is { } syn
+                ? syn.Wants.Concat(syn.Gives).SelectMany(l => l.Names).Distinct().Order().ToList() : [];
+        Check("starters: a link resting on starter cards and relics alone names nothing; an added card brings it back with the starters beside it",
+            PickReasons.StarterRelics.Contains("RELIC.DIVINE_RIGHT") &&
+            StartNamed("GAMBLE", RC("FALL"), RC("VEN"), divine) is [] && StartNamed("CHILD", RC("FALL"), RC("VEN"), divine) is [] &&
+            string.Join(",", StartNamed("GAMBLE", RC("FALL"), RC("VEN"), RC("GLOW"), divine)) == "divine,glow,ven");
+        Check("starved: an unmarked row the rules call Star- or X-starved is barred, so the model never leads with it",
+            CardJudge.BarredWhy([new CardFacts(RC("GAMBLE"), "gamble", "Skill", "Uncommon", false, 0, 5, false, true, false,
+                    new HashSet<string>(), new Dictionary<string, int>())], [],
+                rules: [new CardReasons("gamble", [], [], PickState.Plain, "x") { Starved = true }]) is { Count: 1 } bar &&
+            bar[0] == CardJudge.WhyStarved);
         Check("stars: a Star-cost card is starved once Star-cost cards outnumber Star makers, relics counted",
             Synergy.StarStarved(regent, RC("SMITH"), [RC("FALL"), RC("GAMMA"), RC("VEN"), right]) &&
             !Synergy.StarStarved(regent, RC("GAMMA"), [RC("FALL"), RC("VEN"), right]) &&
             !Synergy.StarStarved(regent, RC("SMITH"), [RC("FALL"), RC("GAMMA"), RC("VEN"), RC("SOLAR"), right]) &&
-            Synergy.StarStarved(regent, RC("FALL"), []) && !Synergy.StarStarved(regent, RC("GAMBLE"), []) &&
+            Synergy.StarStarved(regent, RC("FALL"), []) &&
+            // Royal Gamble makes Stars but costs them up front (owner, 2026-12-09): starved with no makers or with
+            // Venerate and Divine Right (5 >= 2 x 2), not with a third maker.
+            Synergy.StarStarved(regent, RC("GAMBLE"), [], 5) && Synergy.StarStarved(regent, RC("GAMBLE"), [RC("FALL"), RC("VEN"), right], 5) &&
+            !Synergy.StarStarved(regent, RC("GAMBLE"), [RC("FALL"), RC("VEN"), RC("SOLAR"), right], 5) &&
             !Synergy.StarStarved(regent, RC("VEN"), []) &&
             Synergy.StarStarved(regent, RC("SMITH"), [RC("VEN"), RC("SOLAR"), right], 6) &&
             !Synergy.StarStarved(regent, RC("SMITH"), [RC("VEN"), RC("SOLAR"), right], 5) &&
@@ -517,9 +602,9 @@ public static class Advice
             none is { Green: false, Lean: false } && none.State is not PickState.BarelyFed &&
             none3 is { Lean: false, State: PickState.TooLate } && SlyBarred(["CARD.BLUR"], "CARD.UNTOUCHABLE", 3));
         CardReasons planner = SlyOffer("SILENT", ["CARD.SURVIVOR"], "CARD.MASTER_PLANNER");
-        Check("sly lean: a Sly Power with 1 discard source is barely fed and still barred",
-            planner.State == PickState.BarelyFed && planner.Detail == PickReasons.DiscardOne &&
-            SlyBarred(["CARD.SURVIVOR"], "CARD.MASTER_PLANNER"));
+        // Survivor is a starter: alone it is no discard source (owner, 2026-12-08), so Master Planner reads as with none at all.
+        Check("sly lean: a Sly Power whose only discard source is the starter Survivor is unmarked, as with no source",
+            planner.State == PickState.Plain && planner.Detail == null && !planner.Green);
         CardReasons trick = SlyOffer("SILENT", ["CARD.SURVIVOR", "CARD.PREPARED"], "CARD.HAND_TRICK");
         Check("sly lean: Hand Trick with Survivor and Prepared is still yellow (it needs 3) with its own line",
             trick is { Green: false, Lean: false, State: PickState.BarelyFed } && trick.Detail == "only 2 cards in your deck discard");
@@ -557,7 +642,7 @@ public static class Advice
              "CARD.NAIL":{"type":"Attack","rarity":"Common","energy":1,"keywords":[],"vars":{"Damage":6}},
              "CARD.WAH":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}},
              "CARD.CHO_KI":{"type":"Skill","rarity":"Common","energy":1,"keywords":[],"vars":{}}}
-            """)!.AsObject());
+            """)!.AsObject(), readTags: false);
         SolveLists arrowLists = SolveLists.Parse(Encoding.UTF8.GetBytes(
             "{\"v\":2,\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[],\"stars\":[],\"multi\":[\"CARD.RAIN_SHOT\"],\"attack\":[\"CARD.NAIL\"],\"relics\":{\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[]},\"strong\":[],\"costly\":[]}"))!;
         CardReasons ArrowOffer(string[] deck, string offered, int actNo = 2, string who = "FOOL")
@@ -600,7 +685,7 @@ public static class Advice
         string[] fillerIds = ["GROW", "AOE1", "AOE2", "ATK1", "ATK2", "ATK3", "BLK1", "BLK2", "BLK3", "BLK4", "BLK5", "BLK6"];
         string melodyCatalogText = "{" + string.Join(",", melodyIds.Concat(fillerIds).Select(i =>
             $"\"CARD.{i}\":{{\"type\":\"{(i.StartsWith("BLK") || i.StartsWith("CHO") || i == "WAH_TOUCH" ? "Skill" : "Attack")}\",\"rarity\":\"Common\",\"energy\":1,\"keywords\":[],\"vars\":{{{(i.StartsWith("BLK") || (i.StartsWith("CHO") && i != "CHO_READY") ? "\"Block\":5" : "\"Damage\":6")}}}}}")) + "}";
-        CardCatalog melodyCatalog = new(JsonNode.Parse(melodyCatalogText)!.AsObject());
+        CardCatalog melodyCatalog = new(JsonNode.Parse(melodyCatalogText)!.AsObject(), readTags: false);
         JsonObject melodyTable = JsonNode.Parse("{\"basic\":[],\"synergy\":{\"cards\":{},\"relics\":{}}}")!.AsObject();
         SolveLists melodyLists = SolveLists.Parse(Encoding.UTF8.GetBytes(
             "{\"v\":2,\"damage\":[\"CARD.GROW\"],\"block\":[\"CARD.BLK1\",\"CARD.BLK2\",\"CARD.BLK3\",\"CARD.BLK4\",\"CARD.BLK5\",\"CARD.BLK6\"],\"energy\":[],\"draw\":[],\"stars\":[]," +
@@ -908,7 +993,8 @@ public static class Advice
             fitCall.SurePick == 0 && !fitCall.SureSkip && Math.Abs(fitCall.Take[0] - 1 / (1 + Math.Exp(-2))) < 1e-12 &&
             Math.Abs(fitCall.Take[1] - 1 / (1 + Math.Exp(2))) < 1e-12 &&
             noCall.SurePick == -1 && noCall.SureSkip && picks.Gate("SILENT") == (0.7, 0.6) && picks.Gate("DEFECT") == (0, 0));
-        // Aim, impale and Arrows: every Fool fight starts with an Arrow, so no Shot waits on a feeder, but a new card names the starters it links with; Quiver
+        // Aim, impale and Arrows: every Fool fight starts with an Arrow, so no Shot waits on a feeder. A link that rests on starters alone
+        // (Foolish Shot, Song Bow) names nothing; a starter is named only beside an added card (owner, 2026-12-08, replacing 2026-12-02); Quiver
         // (Arrows, no dislodge) also lodges Arrows and spends Aim.
         JsonObject arrows = JsonNode.Parse("""
             {"basic":["FSHOT"],
@@ -922,7 +1008,7 @@ public static class Advice
             Synergy.Of(arrows, "X", Card(id), owned, PickReasons.NotALink)?.Wants.Concat(
                 Synergy.Of(arrows, "X", Card(id), owned, PickReasons.NotALink)!.Gives).SelectMany(l => l.Names)
                 .Distinct().Order().ToList() ?? [];
-        Check("arrows: a Shot is never unfed (the starting Arrow), nor barely fed by Quiver; a new card names starters' Aim and impale",
+        Check("arrows: a Shot is never unfed (the starting Arrow), nor barely fed by Quiver; a link to starters alone names nothing",
             !Synergy.Unfed(arrows, Card("QSHOT"), [bow, Card("FSHOT")], PickReasons.Boost, PickReasons.NotALink) &&
             !Synergy.Unfed(arrows, Card("QSHOT"), [], PickReasons.Boost, PickReasons.NotALink) &&
             !Synergy.Unfed(arrows, Card("QSHOT"), [Card("QUIVER")], PickReasons.Boost, PickReasons.NotALink) &&
@@ -930,12 +1016,11 @@ public static class Advice
             !Synergy.IsPayoff(arrows, Card("QSHOT"), PickReasons.Boost, PickReasons.NotALink) &&
             Synergy.Users(arrows, Card("QUIVER"), [Card("QSHOT")], PickReasons.Boost, PickReasons.NotALink) == 1 &&
             !Synergy.Unfed(arrows, Card("NAIL"), [], PickReasons.Boost, PickReasons.NotALink) &&
-            string.Join(",", Named("QSHOT", bow, Card("FSHOT"))) == "bow" &&
-            string.Join(",", Named("NAIL", Card("FSHOT"))) == "fshot" &&
-            string.Join(",", Named("BRACE", Card("FSHOT"))) == "fshot" &&
-            Named("FSHOT", Card("FSHOT"), bow) is ["bow"]);
-        Check("arrows: Quiver pairs with Aim and impale cards, a dislodge card does not lodge",
-            string.Join(",", Named("QUIVER", Card("NAIL"), Card("BRACE"), Card("FSHOT"), bow)) == "bow,brace,fshot,nail" &&
+            Named("QSHOT", bow, Card("FSHOT")) is [] && Named("NAIL", Card("FSHOT")) is [] &&
+            Named("BRACE", Card("FSHOT")) is [] && Named("FSHOT", Card("FSHOT"), bow) is [] &&
+            string.Join(",", Named("QSHOT", bow, Card("BRACE"), Card("FSHOT"))) == "bow,brace");
+        Check("arrows: Quiver pairs with added Aim and impale cards (Song Bow named beside Brace), not with Foolish Shot alone; a dislodge card does not lodge",
+            string.Join(",", Named("QUIVER", Card("NAIL"), Card("BRACE"), Card("FSHOT"), bow)) == "bow,brace,nail" &&
             !Named("WREST", Card("NAIL")).Contains("nail"));
         // Draft rule, for the owner to approve (owner, 2026-12-03): a second Shoot card shares the Fool's one Arrow, so it is
         // yellow when the deck has no Arrow help (arrows, dislodge) and no multi-hit Attack; it lifts green and no mark only.
@@ -973,6 +1058,79 @@ public static class Advice
             PickReasons.ShareArrowWords(true, ["A", "B", "C", "D"], false, false) == "shares your one Arrow with A, B, C +1" &&
             PickReasons.ShareArrowWords(false, ["A"], false, false) == null && PickReasons.ShareArrowWords(true, [], false, false) == null &&
             PickReasons.ShareArrowWords(true, ["A"], true, false) == null && PickReasons.ShareArrowWords(true, ["A"], false, true) == null);
+        // Arrow balance (owner-approved rule 2026-12-10; both lines owner-approved): shooters (CardTag.Shoot) against freeing power
+        // (Recall, Uproot, Wrest, Quiver 1 each, plus the hits of every non-shooter Attack / 3).
+        CardFacts Balance(string id, string type = "Attack", bool shooter = false, int hits = 0, string rarity = "Common") =>
+            new(new SynergyItem(id, id), id, type, rarity, false, 1, -1, false, false, false, new HashSet<string>(),
+                hits > 0 ? new Dictionary<string, int> { ["HitCount"] = hits } : [], Shoot: shooter);
+        CardFacts[] Strikes(int n) => Enumerable.Range(0, n).Select(_ => Balance("CARD.STRIKE_FOOL", rarity: "Basic")).ToArray();
+        CardReasons BalanceOffer(string offer, string type, bool shooter, bool tagged, params CardFacts[] deck) => CardJudge.Judge(
+            new RunFacts("FOOL", 3, 2, 20, 0, tagged ? deck : deck.Select(c => c with { Shoot = false }).ToList(), [], shoot, null, null, null),
+            [Balance(offer, type, shooter && tagged)])[0];
+        CardFacts[] hotsauce = [Balance("CARD.FOOLISH_SHOT", shooter: true, rarity: "Basic"), Balance("CARD.RAIN_SHOT", shooter: true),
+            Balance("CARD.MELODIC_SHOT", shooter: true), Balance("CARD.STRIKE_FOOL", rarity: "Basic"), Balance("CARD.BOW_SMACK"),
+            Balance("CARD.WAH_TOUCH"), Balance("CARD.KI_WHIP")];
+        CardReasons twinOver = BalanceOffer("CARD.TWIN_SHOT", "Attack", true, true, hotsauce);
+        Check("arrow balance: hotsauce deck (3 shooters, freeing 4/3) offered Twin Shot: no suggestion, an unmarked row with its reason, barred",
+            twinOver is { State: PickState.Plain, Green: false, ArrowOver: true, Detail: "would make 4 cards that Shoot, more than ways to free your Arrow" } &&
+            CardJudge.BarredWhy([Balance("CARD.TWIN_SHOT", shooter: true)], hotsauce.Select(c => c.Id), hotsauce, [twinOver])
+                .GetValueOrDefault(0) == CardJudge.WhyArrowBalance);
+        CardReasons uprootGuess = BalanceOffer("CARD.UPROOT", "Skill", false, true, hotsauce);
+        Check("arrow balance: the same deck offered Uproot: a guess mark (2 bars at most through Lean), never green, not barred",
+            uprootGuess is { State: PickState.SoftNeed, Green: false, Lean: true, Keeps: true, ArrowOver: false,
+                Detail: "3 cards that Shoot in your deck and too few ways to free your Arrow" } &&
+            CardJudge.BarredWhy([Balance("CARD.UPROOT", "Skill")], hotsauce.Select(c => c.Id), hotsauce, [uprootGuess]).Count == 0);
+        foreach (string freer in new[] { "CARD.RECALL", "CARD.WREST", "CARD.QUIVER" })
+            Check($"arrow balance: {freer} offered to the over-shot deck is a guess too",
+                BalanceOffer(freer, freer == "CARD.QUIVER" ? "Power" : "Skill", false, true, hotsauce) is { State: PickState.SoftNeed, Lean: true });
+        CardFacts[] balanced = [Balance("CARD.FOOLISH_SHOT", shooter: true, rarity: "Basic"), .. Strikes(6)];
+        foreach ((string what, CardReasons on, CardReasons off) in new[] {
+            ("1 shooter, 6 Strikes (freeing 2) offered Rain Shot", BalanceOffer("CARD.RAIN_SHOT", "Attack", true, true, balanced), BalanceOffer("CARD.RAIN_SHOT", "Attack", true, false, balanced)),
+            ("1 shooter, 3 Strikes (even) offered Uproot", BalanceOffer("CARD.UPROOT", "Skill", false, true, [balanced[0], .. Strikes(3)]), BalanceOffer("CARD.UPROOT", "Skill", false, false, [balanced[0], .. Strikes(3)])) })
+            Check($"arrow balance: at even nothing changes ({what})",
+                !on.ArrowOver && !on.Lean && on.State == off.State && on.Detail == off.Detail && on.Green == off.Green && on.Keeps == off.Keeps);
+        CardReasons strikesFour = BalanceOffer("CARD.RAIN_SHOT", "Attack", true, true, [balanced[0], .. Strikes(4)]);
+        Check("arrow balance: 1 shooter + 4 Strikes (freeing 4/3) offered Rain Shot: taking it makes 2 shooters above 4/3, so no suggestion (by the rule as written)",
+            strikesFour.ArrowOver);
+        Check("arrow balance: multi-hit Attacks count each hit, a shooter's own hits and a Skill count nothing, a third is not rounded",
+            PickReasons.ArrowBalanceOf(true, false, 1, 0, 3) == PickReasons.ArrowBalance.ShooterOver &&   // 2 shooters, 1 free
+            PickReasons.ArrowBalanceOf(true, false, 1, 0, 5) == PickReasons.ArrowBalance.ShooterOver &&
+            PickReasons.ArrowBalanceOf(true, false, 1, 0, 6) == PickReasons.ArrowBalance.None &&
+            PickReasons.ArrowBalanceOf(true, false, 1, 1, 0) == PickReasons.ArrowBalance.ShooterOver && PickReasons.ArrowBalanceOf(true, false, 1, 2, 0) == PickReasons.ArrowBalance.None &&
+            PickReasons.ArrowBalanceOf(false, true, 2, 0, 5) == PickReasons.ArrowBalance.FreeingNeeded && PickReasons.ArrowBalanceOf(false, true, 2, 0, 6) == PickReasons.ArrowBalance.None);
+        CardReasons multiBalance = BalanceOffer("CARD.QUICK_SHOT", "Attack", true, true,
+            [Balance("CARD.FOOLISH_SHOT", shooter: true, rarity: "Basic"), Balance("CARD.WHIRL", hits: 5), Balance("CARD.STRIKE_FOOL", rarity: "Basic")]);
+        Check("arrow balance: a 5-hit Attack and a Strike (6 hits, freeing 2) let a second shooter through", !multiBalance.ArrowOver);
+        // Owner, 2026-12-10: a shooter that fills the open all-enemy need (Rain Shot) keeps its normal verdict past the Arrow line; once the
+        // deck holds an all-enemy card the rule applies again.
+        SolveLists balanceLists = SolveLists.Parse(Encoding.UTF8.GetBytes(
+            "{\"v\":2,\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[],\"stars\":[],\"multi\":[\"CARD.RAIN_SHOT\",\"CARD.AOE_CARD\",\"CARD.AOE_CARD2\"],\"attack\":[],\"relics\":{\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[]},\"strong\":[],\"costly\":[]}"))!;
+        CardReasons RainAt(int act, params CardFacts[] deck) => CardJudge.Judge(
+            new RunFacts("FOOL", 3, act, 5, 0, deck, [], shoot, balanceLists, null, null), [Balance("CARD.RAIN_SHOT", "Attack", true)])[0];
+        CardFacts[] pastEven = [Balance("CARD.FOOLISH_SHOT", shooter: true, rarity: "Basic"), Balance("CARD.QUICK_SHOT", shooter: true),
+            Balance("CARD.SKY_SHOT", shooter: true), Balance("CARD.STRIKE_FOOL", rarity: "Basic"), Balance("CARD.BOW_SMACK")];
+        foreach (int actNo in new[] { 1, 2 })
+        {
+            CardReasons rainOpen = RainAt(actNo, pastEven), rainClosed = RainAt(actNo, [.. pastEven, Balance("CARD.AOE_CARD"), Balance("CARD.AOE_CARD2")]);
+            Check($"arrow balance: act {actNo}, past even and no all-enemy card, Rain Shot keeps its normal verdict (the open all-enemy need)",
+                !rainOpen.ArrowOver && rainOpen is { State: PickState.Need, Green: true } &&
+                CardJudge.BarredWhy([Balance("CARD.RAIN_SHOT", shooter: true)], pastEven.Select(c => c.Id), pastEven, [rainOpen]).Count == 0);
+            Check($"arrow balance: act {actNo}, past even and the all-enemy need filled (the act's target held), Rain Shot gets no suggestion",
+                rainClosed.ArrowOver && rainClosed.State == PickState.Plain);
+        }
+        Check("arrow balance: a shooter on no all-enemy list (Twin Shot) gets no exemption with the need open",
+            CardJudge.Judge(new RunFacts("FOOL", 3, 1, 5, 0, pastEven, [], shoot, balanceLists, null, null), [Balance("CARD.TWIN_SHOT", "Attack", true)])[0].ArrowOver);
+        Check("arrow balance: a non-Fool deck is never touched", CardJudge.Judge(new RunFacts("IRONCLAD", 3, 2, 20, 0, hotsauce, [], shoot, null, null, null),
+            [Balance("CARD.TWIN_SHOT", shooter: true)])[0] is { ArrowOver: false });
+        if (Directory.Exists(CardCatalog.DefaultSource))
+        {
+            CardCatalog tags = new(null);
+            string[] shooters = ["BLOSSOM_SHOT", "DIVINE_SHOT", "FOOLISH_SHOT", "HEAVY_SHOT", "HOBBLING_SHOT", "MELODIC_SHOT", "QUICK_SHOT", "RAIN_SHOT",
+                "REPEAT_SHOT", "SKY_SHOT", "THE_SHOT", "TRICK_SHOT", "TWIN_SHOT"];
+            Check("arrow balance: the probe reads CardTag.Shoot from the decompile, the 13 shooters and no others (Blot Out the Sky only reads the tag)",
+                shooters.All(n => tags.Facts(new SynergyItem("CARD." + n, n)).Shoot) &&
+                !tags.Facts(new SynergyItem("CARD.BLOT_OUT_THE_SKY", "x")).Shoot && !tags.Facts(new SynergyItem("CARD.RECALL", "x")).Shoot);
+        }
         // Owner, 2026-12-02: Reptile Trinket's Strength is conditional (a potion, that turn), so it feeds no Strength card;
         // Dominate needs the Vulnerable it makes, so Bash and Uppercut feed it and it never waits on "users".
         JsonObject strength = JsonNode.Parse("""
@@ -1847,6 +2005,11 @@ public static class Advice
             PickReasons.Judge("Calcify", ["Unleash"], ["block"], false, true, false, true, 2, users: 1).State == PickState.BarelyUsed &&
             PickReasons.Judge("Calcify", ["Unleash"], [], false, true, false, true, 2, users: 1).State == PickState.BarelyUsed &&
             PickReasons.Judge("Wah Sweep", ["Wah"], [SolveLists.Multi, "block"], false, true, false, true, 2, users: 1).State == PickState.Need);
+        // Owner, 2026-12-09 ("Yes, exempt Stars"): Shining Strike on a deck short on Star makers, with Falling Star its one Star spender.
+        Check("stars need: an open Stars need with exactly 1 user stays a need (strong pick for Stars), not barely used",
+            PickReasons.Judge("Shining Strike", [], [SolveLists.Stars], false, true, false, true, 1, users: 1).State == PickState.Need &&
+            PickReasons.Judge("Shining Strike", ["Falling Star"], [SolveLists.Stars], false, true, false, true, 1, users: 1).State == PickState.Need &&
+            PickReasons.Judge("Shining Strike", ["Falling Star"], [], false, true, false, true, 1, users: 1).State == PickState.BarelyUsed);
         Check("batch 1: the shared-Arrow yellow does not replace an all-enemy need green, but still replaces other greens",
             PickReasons.Judge("Rain Shot", ["Quick Shot"], [SolveLists.Multi], false, true, false, true, 2, arrowShare: "shares").State == PickState.Need &&
             PickReasons.Judge("Quick Shot", ["Archery"], ["block"], false, true, false, true, 2, arrowShare: "shares").State == PickState.BarelyFed &&
@@ -1931,8 +2094,8 @@ public static class Advice
             XOfferAct(2, "CARD.WHIRLWIND", 12, "CARD.E1", "CARD.E2", "CARD.E3").State == PickState.Speculative &&
             XOfferAct(2, "CARD.WHIRLWIND", 12, "CARD.E1", "CARD.E2").State == PickState.Plain &&
             XOfferAct(2, "CARD.CASCADE", 20, "CARD.E1", "CARD.E2", "CARD.E3").State == PickState.Speculative);
-        Check("batch 3: Aim for Repeat Shot (the Song Bow relic counts) and Focus for Tempest pass the stat path; Cascade (no stat) is not helped by Strength makers",
-            XOffer("CARD.REPEAT_SHOT", 12, "RELIC.SONG_BOW") is { Green: true } && XOffer("CARD.REPEAT_SHOT", 12).State == PickState.Plain &&
+        Check("batch 3: Song Bow (a starter) alone gives Repeat Shot no Aim (owner, 2026-12-08); Focus for Tempest passes the stat path; Cascade (no stat) is not helped by Strength makers",
+            XOffer("CARD.REPEAT_SHOT", 12, "RELIC.SONG_BOW").State == PickState.Plain && XOffer("CARD.REPEAT_SHOT", 12).State == PickState.Plain &&
             XOffer("CARD.TEMPEST", 12, "CARD.DEFRAGMENT") is { Green: true } && XOffer("CARD.TEMPEST", 12).State == PickState.Plain &&
             XOffer("CARD.CASCADE", 12, "CARD.INFLAME", "CARD.RUPTURE").State == PickState.Plain);
         Check("batch 3: verdict: energy passes -> never starved; no stat -> starved; 1 short of the bar -> soft; a missing number turns the stat path off",
@@ -2173,8 +2336,10 @@ public static class Advice
             PickReasons.StretchEnoughWords([]) == null && SolveLists.StretchGiversEnough == 2);
         ok &= AdviceFileTest.Run(Check);
         JobGateTest.Run(Check);
+        SourceGateTest.Run(Check);
         ok &= CondJobsTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
+        ok &= OutlineNameTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
         return ok ? 0 : 1;
     }

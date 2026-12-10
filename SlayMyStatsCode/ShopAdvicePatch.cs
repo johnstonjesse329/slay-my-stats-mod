@@ -28,13 +28,18 @@ public static class ShopAdvicePatch
     {
         try
         {
-            if (CardAdvicePatch.Solves == null && LiveRun.Pack?.Synergy == null) return;
+            bool noData = CardAdvicePatch.Solves == null && LiveRun.Pack?.Synergy == null;
             // Every card still in stock, each with its own entry for the cost (a sale is already taken off, MerchantCardEntry.cs:121-124).
             List<MerchantCardEntry> Stock() => inventory.CharacterCardEntries.Concat(inventory.ColorlessCardEntries)
                 .Where(e => e.CreationResult != null).ToList();
             List<CardModel> OnSale() => Stock().Select(e => e.CreationResult!.Card).ToList();
             if (!inventory.CharacterCardEntries.Concat(inventory.ColorlessCardEntries).Any() &&
                 inventory.CardRemovalEntry == null) return;
+            if (noData)
+            {
+                CardAdvicePatch.NoteOpen("shop", OnSale, false, false, noData: "no-data");
+                return;
+            }
             RemovalMark mark = new(__instance, inventory);
             List<CardReasons> Budget(RunFacts run, IReadOnlyList<CardFacts> facts, List<CardReasons> rules)
             {
@@ -44,7 +49,7 @@ public static class ShopAdvicePatch
                 mark.Allowed = budget.Removal;
                 return [.. budget.Cards];
             }
-            CardAdvicePatch.Offer(__instance, "shop", () => __instance.IsOpen, OnSale,
+            CardAdvicePatch.Offer(__instance, "shop", () => __instance.IsOpen, OnSale, pickOne: false,
                 CardAdvicePatch.Painter(() => __instance.GetAllSlots().OfType<NMerchantCard>()
                     .Select(slot => Traverse.Create(slot).Field("_cardNode").GetValue<NCard?>()).OfType<NCard>()),
                 mark.Words, mark.Paint, Budget);

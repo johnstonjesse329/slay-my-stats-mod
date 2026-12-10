@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Godot;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
@@ -22,15 +23,31 @@ public static class CardGridAdvicePatch
     /// <summary>Draws the outlines again for a grid after a pick; only while the suggestions are shown.</summary>
     private static readonly ConditionalWeakTable<NSimpleCardSelectScreen, Action> Redraw = new();
 
+    /// <summary>The screen's selection rules (its private "_prefs"). Throws, and the caller logs it, when the game's field is
+    /// renamed or retyped; it never reads as "pick 0".</summary>
+    private static CardSelectorPrefs Prefs(NSimpleCardSelectScreen screen)
+    {
+        try { return AccessTools.FieldRefAccess<NSimpleCardSelectScreen, CardSelectorPrefs>("_prefs")(screen); }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Advice: can't read the card grid's selection rules (_prefs); its outlines are off: {e}");
+            throw;
+        }
+    }
+
     [HarmonyPostfix]
     public static void Postfix(NSimpleCardSelectScreen __instance)
     {
         try
         {
-            if (CardAdvicePatch.Solves == null && LiveRun.Pack?.Synergy == null) return;
             Traverse screen = Traverse.Create(__instance);
             // Only a grid of new cards carries these; a grid of the deck's own cards doesn't.
             if (screen.Field("_cardResults").GetValue<List<CardCreationResult>>() is not { Count: > 0 } offered) return;
+            if (CardAdvicePatch.Solves == null && LiveRun.Pack?.Synergy == null)
+            {
+                CardAdvicePatch.NoteOpen("grid", () => offered.Select(o => o.Card).ToList(), false, false, noData: "no-data");
+                return;
+            }
             Control prompt = screen.Field("_bottomTextContainer").GetValue<Control>();
             NCardGrid grid = screen.Field("_grid").GetValue<NCardGrid>();
             HashSet<CardModel> picked = screen.Field("_selectedCards").GetValue<HashSet<CardModel>>();
@@ -48,7 +65,10 @@ public static class CardGridAdvicePatch
                     if (grid.GetCardNode(card) is { } node) node.CardHighlight.AnimShow();
             }
             Redraw.AddOrUpdate(__instance, () => { if (shown != null) Paint(shown); });
-            CardAdvicePatch.Offer(__instance, "grid", () => prompt.Visible, () => cards, Paint);
+            // A grid that takes one card (Brain Leech's Share Knowledge) is a pick-one like a card reward; a bigger pick keeps its outlines.
+            // Read as the field itself, so a renamed field or property stops the build or throws here (logged below) and never reads as 0.
+            bool pickOne = Prefs(__instance).MaxSelect == 1;
+            CardAdvicePatch.Offer(__instance, "grid", () => prompt.Visible, () => cards, pickOne, Paint);
         }
         catch (Exception e)
         {

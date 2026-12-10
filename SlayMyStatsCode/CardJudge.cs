@@ -18,9 +18,13 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// <param name="Level">The card's upgrade level (CurrentUpgradeLevel); the pick model reads it. The probe leaves it 0.</param>
 /// <param name="PlayCost">The cost to play it now with its upgrade but no combat modifiers (EnergyCost.GetWithModifiers(None));
 /// negative when unknown, then <paramref name="Cost"/> stands in. <see cref="CardJudge.Unplayable"/> reads it.</param>
+/// <param name="Colorless">The card is of the colorless pool (the game's CardModel.VisualCardPool.IsColorless, what Heirloom Hammer may copy; the
+/// probe reads the card data's pool); <see cref="JobGate"/> counts it toward the "colorless" requirement.</param>
+/// <param name="Shoot">The card carries the game's CardTag.Shoot (a shooter: it lodges the Fool's Arrow; CardPile.Add checks the same tag);
+/// the probe reads the tag from the decompiled class. <see cref="PickReasons.ArrowBalanceWords"/> counts them.</param>
 public sealed record CardFacts(SynergyItem Item, string Name, string Type, string Rarity, bool CostsX, int Cost,
     int StarCost, bool GainsBlock, bool SelfTarget, bool AllEnemies, IReadOnlySet<string> Keywords,
-    IReadOnlyDictionary<string, int> Vars, int Level = 0, int PlayCost = -1)
+    IReadOnlyDictionary<string, int> Vars, int Level = 0, int PlayCost = -1, bool Colorless = false, bool Shoot = false)
 {
     /// <summary>What it costs to play: <see cref="PlayCost"/> when known, else <see cref="Cost"/>.</summary>
     public int ToPlay => PlayCost >= 0 ? PlayCost : Cost;
@@ -37,7 +41,9 @@ public sealed record CardFacts(SynergyItem Item, string Name, string Type, strin
 /// <param name="Floor">The run's total floor.</param>
 /// <param name="Deck">The deck now.</param>
 /// <param name="Relics">The relics now, as synergy items.</param>
-/// <param name="Table">The synergy table; null when there is none.</param>
+/// <param name="Table">The synergy table; null when there is none. After <see cref="JobGate.Effective"/> it is the deck's copy, with the
+/// made tags the deck has not earned taken off (<see cref="SourceGate"/>).</param>
+/// <param name="Source">The table as the file gave it, set once <see cref="Table"/> has been replaced by the deck's copy; null before.</param>
 /// <param name="Lists">The solves lists; null when there are none.</param>
 /// <param name="ActDamage">This act's damage taken and what winners took on the same fights (the top-bar panel's
 /// "Act total" row); null when there is no reading.</param>
@@ -51,7 +57,7 @@ public sealed record CardFacts(SynergyItem Item, string Name, string Type, strin
 public sealed record RunFacts(string Character, int MaxEnergy, int Act, int Floor, int Ascension,
     IReadOnlyList<CardFacts> Deck, IReadOnlyList<SynergyItem> Relics, JsonObject? Table, SolveLists? Lists,
     (double Took, double Winners)? ActDamage, RecentFights? Recent, bool? EncounterFought = null, int PlayEnergy = 0,
-    bool Gated = false, IReadOnlySet<string>? Usable = null, int PartySize = 1);
+    bool Gated = false, IReadOnlySet<string>? Usable = null, int PartySize = 1, JsonObject? Source = null);
 
 /// <summary>
 /// The one place the card suggestions' rules are wired to a deck and an offer. The game (CardAdvicePatch) and the
@@ -121,7 +127,8 @@ public static class CardJudge
 
     /// <summary>The reason codes <see cref="BarredWhy"/> gives, as the help log records them.</summary>
     public const string WhyUnplayable = "unplayable", WhyNever = "never", WhyOwnedPower = "owned-power", WhyNoCostly = "no-costly",
-        WhyUnfed = "unfed", WhyTooLate = "too-late", WhyBarelyFed = "barely-fed", WhyUnmetJob = "unmet-job", WhyCopies = "copies";
+        WhyUnfed = "unfed", WhyTooLate = "too-late", WhyBarelyFed = "barely-fed", WhyUnmetJob = "unmet-job", WhyCopies = "copies", WhyStarved = "starved",
+        WhyArrowBalance = "arrow-balance";
 
     /// <summary><see cref="Barred"/> with the reason code of each barred index (the first rule that barred it).</summary>
     public static IReadOnlyDictionary<int, string> BarredWhy(IReadOnlyList<CardFacts> offered, IEnumerable<string> deckIds,
@@ -161,6 +168,9 @@ public static class CardJudge
             else if (run != null && rules != null && i < rules.Count && Unreasoned(rules[i]) && JobGate.UnmetFor(run, c).Count > 0) barred[i] = WhyUnmetJob;
             // Too many copies by the rules' own verdict (CardReasons.ManyCopies): never the suggestion, whatever the model rates it.
             // Stacking scalers (each copy adds more) and a second copy the rules left a soft row for are excepted.
+            else if (rules != null && i < rules.Count && rules[i].Starved) barred[i] = WhyStarved;
+            // More shooters than ways to free the Arrow once this one is taken (PickReasons.ArrowBalanceOf).
+            else if (rules != null && i < rules.Count && rules[i].ArrowOver) barred[i] = WhyArrowBalance;
             else if (rules != null && i < rules.Count && rules[i].ManyCopies && !PickReasons.StackingScalers.Contains(c.Id) && !secondOk)
                 barred[i] = WhyCopies;
         }
@@ -310,6 +320,26 @@ public static class CardJudge
         int floor = run.Floor;
         int act = run.Act;
         JsonObject? table = run.Table;
+        // Which table each verdict input reads (owner, 2026-12-08: a deck holding an unfed source must not read as having plenty of that tag).
+        // `table` is the deck's copy (JobGate.Effective): only the tags the deck has earned. `whole` is the table as the file gave it (Source).
+        //  (a) Suppresses because the deck has a LOT of something: reads `table`, so only real sources count.
+        //      - blockScalers / goodBlock (FewGoodBlock: enough good Block cards silence the warning)
+        //      - supply (Synergy.Supply, PickReasons.Enough: "enough" when every link has EnoughSources makers; Vulnerable's own bar)
+        //      - the real Block scalers named beside a Block-scaling payoff (the `real` list: Barricade's "stone armors")
+        //  (b) Suppresses because the card has FEW partners: reads `whole`, so thinning the deck's copy never lifts a negative verdict.
+        //      - Synergy.Users in the Judge call ("barely used": exactly 1 user; thinned to 0 it would skip the verdict and let a pairing mark it)
+        //      - wholeLinks (which links exist, in the order supply counts them: wants count 0 and never read "enough"; also the named "enough" line)
+        //  (c) Both or neither, split by what it measures:
+        //      - plans (PlanTags / PerCardTags): counts held cards that NEED a tag (the gate only drops made tags, so those counts do not change);
+        //        its link set is wholeLinks (b). More payoffs only ever keeps a card from reading "enough", it is not a count of sources.
+        //      - the engine check (Synergy.MakesBesides in EngineWords): whether the OFFERED card is an engine (its own row makes something),
+        //        not what the deck has; the deck's side (feederCards) already reads `table`. Gating the offered card's own tags took the engine
+        //        line off Child of the Stars and others (replay, 2026-12-08), so it reads `whole`.
+        //      - arrowHelp and otherShots (ShareArrowWords): the Arrow-share warning says the deck has other Shoot cards and nothing to bring the
+        //        Arrow back. A Fool starts every fight with an Arrow and its Foolish Shot (a starter, never a source for a requirement) is what
+        //        impales it (Synergy.OnHand), so Arrow makers waiting on impale are help the Fool has; gated, every such deck warned and the
+        //        warning pushed other cards' marks around (PickReasons.OneKind). Both read `whole`.
+        JsonObject? whole = run.Source ?? table;
         int attacks = cards.Count(c => c.Is("Attack"));
         int costlyAttacks = cards.Count(c => c.Is("Attack") && !c.CostsX && c.Cost >= SolveLists.CostlyAttack);
         // Stampede counts Attacks costing 2 or more (owner, 2026-12-02), a lower bar than the big Attacks above.
@@ -399,10 +429,14 @@ public static class CardJudge
         int goodBlock = cards.Count(c => c.Rarity != "Basic" && (c.GainsBlock || blockScalers.Contains(c.Id)));
         // Shoot cards in the deck (rows that make "shots"), the raw rows for Arrow help (no card or relic makes arrows or
         // dislodge), and any multi-hit Attack held: the inputs of PickReasons.ShareArrowWords.
+        // Arrow balance inputs (PickReasons.ArrowBalanceOf): shooters held, Recall/Uproot/Wrest/Quiver held, hits of every non-shooter Attack
+        // (its HitCount var when it has one, else 1; an X-cost Attack counts 1).
+        int arrowShooters = cards.Count(c => c.Shoot), arrowFreeing = cards.Count(c => PickReasons.ArrowFreeingCards.Contains(c.Id)),
+            arrowHits = cards.Where(c => c.Is("Attack") && !c.Shoot).Sum(c => Math.Max(1, c.Vars.GetValueOrDefault("HitCount")));
         HashSet<string> shootKeys = [PickReasons.ShootKey];
-        List<string> otherShots = table == null ? [] : Synergy.Makers(table, owned, shootKeys)
+        List<string> otherShots = whole == null ? [] : Synergy.Makers(whole, owned, shootKeys)
             .Select(m => cards.First(c => c.Id == m.Id).Name).Distinct().ToList();
-        bool arrowHelp = table != null && Synergy.Makers(table, [.. owned, .. run.Relics], PickReasons.ArrowHelpKeys).Count > 0;
+        bool arrowHelp = whole != null && Synergy.Makers(whole, [.. owned, .. run.Relics], PickReasons.ArrowHelpKeys).Count > 0;
         bool deckMultiHit = cards.Any(c => PickReasons.MultiHit(c.Is("Attack"), c.CostsX, c.Vars.GetValueOrDefault("HitCount"),
             PickReasons.GrowsPerHpLoss(c.Is("Attack"), c.HasVar("CalculatedHits"), c.HasVar("Repeat"))));
         // The deck's open deficits, for the Melody nudges: Block, and damage (not solved, all-enemy cards included).
@@ -453,6 +487,11 @@ public static class CardJudge
             if (SolveLists.WeakDamage(recent) && solves?.OnList(SolveLists.DamageList, id) == true)
                 needs = [.. needs, SolveLists.SlowKey(recent!)];
             Synergy? links = table != null ? Synergy.Of(table, character, item, held, PickReasons.NotALink) : null;
+            // The links behind the few-partners verdicts (bucket b, see the table choice above JudgeCards' first lines): read from the table the
+            // file gave, so taking a made tag off the deck's copy never lifts a "barely used" or starter-only verdict (replay of 22,924
+            // screens, 2026-12-08: Recall paired with Foolish Shot once its own arrows no longer counted as used). The counts that say the
+            // deck has plenty (supply, the good-Block count, the real Block scalers) read the deck's copy, so only real sources count.
+            Synergy? wholeLinks = whole != null ? Synergy.Of(whole, character, item, held, PickReasons.NotALink) : null;
             // A card that pays out on the kill also pairs with what grows its own hit.
             IReadOnlyList<string> with = PickReasons.With(links)
                 .Concat(solves?.KillHelpers(id, held, table) ?? []).Distinct().ToList();
@@ -482,8 +521,8 @@ public static class CardJudge
             // for the permanent-Strength rule once the deck feeds it well; unfed it may hit once, so it does not count.
             bool strengthFed = strengthSolve || (strengthMakers.Count > 0 && card.Is("Attack") && card.HasVar("CalculatedHits") && fedPayoff);
             // A deck built around a resource (2 payoffs, copies counted) or holding a per-card payoff of it keeps wanting more.
-            HashSet<string> plans = table != null ? Synergy.PlanTags(table, links, owned, id, PickReasons.PlanPayoffs) : [];
-            if (table != null) plans.UnionWith(Synergy.PerCardTags(links, owned, PickReasons.PerCardPayoffs));
+            HashSet<string> plans = table != null ? Synergy.PlanTags(whole!, wholeLinks, owned, id, PickReasons.PlanPayoffs) : [];
+            if (table != null) plans.UnionWith(Synergy.PerCardTags(wholeLinks, owned, PickReasons.PerCardPayoffs));
             int fed = table != null ? Synergy.Feeders(table, item, held, PickReasons.Boost, PickReasons.NotALink) : -1;
             if (allSides >= 0) fed = allSides;
             if (stretched) fed = Math.Max(fed, PickReasons.FedSources);
@@ -520,8 +559,8 @@ public static class CardJudge
             // A card that gains Block, gains energy or draws does its job with nothing pairing with it.
             bool ownJob = card.GainsBlock || AddsEnergyOrDraw(card, solves) != null;
             // The pairing "enough" verdict and the lines of the rows that come back unmarked (PickReasons.BareWords).
-            IReadOnlyList<int> supply = table != null ? Synergy.Supply(table, links, owned) : [];
-            bool pairEnough = table != null && PickReasons.Enough(supply, links, plans);
+            IReadOnlyList<int> supply = table != null ? Synergy.Supply(table, wholeLinks, owned) : [];
+            bool pairEnough = table != null && PickReasons.Enough(supply, wholeLinks, plans);
             bool plentyMulti = solves?.PlentyMulti(id, deck, card.Rarity == "Common") ?? false;
             bool attackSurplus = solves?.AttackSurplus(id, card.Is("Attack"), deck, act, fedPayoff || plans.Count > 0) ?? false;
             int enoughCount = pairEnough ? supply.Min() : plentyMulti ? deck.Count(solves!.Cards(SolveLists.Multi).Contains) :
@@ -529,9 +568,9 @@ public static class CardJudge
             bool starShort = table != null && Synergy.StarStarved(table, item, held, card.StarCost, SolveLists.StarsPerMaker);
             // What the "enough" count counted: the tag behind the smallest supply and the held cards it feeds (draft named line).
             string? enoughNamed = null;
-            if (pairEnough && Synergy.FewestSupply(links, supply) is { } fewest)
+            if (pairEnough && Synergy.FewestSupply(wholeLinks, supply) is { } fewest)
                 enoughNamed = PickReasons.EnoughNamedWords(fewest.Link.Tag, fewest.Count, fewest.Link.Names);
-            if (table != null && NamedTrace != null && links != null && Synergy.FewestSupply(links, supply) is { Count: > 0 } traced)
+            if (table != null && NamedTrace != null && wholeLinks != null && Synergy.FewestSupply(wholeLinks, supply) is { Count: > 0 } traced)
                 NamedTrace[id] = PickReasons.EnoughNamedWords(traced.Link.Tag, traced.Count, traced.Link.Names);
             BareLines bare = PickReasons.BareWords(deck.Count(c => c == id), solves?.EnergySources(deck, relics) ?? 0, starShort, enoughCount, enoughNamed);
             string? leanLine = table != null && card.Has("Sly") && !PickReasons.Hungry.ContainsKey(id)
@@ -586,7 +625,7 @@ public static class CardJudge
                 PickReasons.DoomWords(AppliesDoom(card), doomCards) ??
                 PickReasons.CurseWords(solves?.OnList(SolveLists.Cleanse, id) ?? false, curseCards) ??
                 PickReasons.FetchWords(solves?.OnList(SolveLists.Fetch, id) ?? false, wellBuilt) ??
-                PickReasons.EngineWords(card.Is("Power") && !deck.Contains(id) && table != null && Synergy.MakesBesides(table, item, _ => false) &&
+                PickReasons.EngineWords(card.Is("Power") && !deck.Contains(id) && table != null && Synergy.MakesBesides(whole, item, _ => false) &&
                     !Synergy.UniversalOnly(table, item, PickReasons.Boost, PickReasons.UniversalTriggers, PickReasons.NotALink),
                     feedCards, cards.Count) ??
                 SolveLists.OverWinnersWords((solves?.OnList("block", id) ?? false) && !waitsOnDeck,
@@ -597,7 +636,7 @@ public static class CardJudge
                 PickReasons.OrbSlots.Contains(id) ||
                 (table != null && PickReasons.DoomAgain(
                     PickReasons.DoomWords(AppliesDoom(card), doomCards),
-                    Synergy.MakesBesides(table, item, k => PickReasons.DoomKey(k) || PickReasons.Boost(k) || PickReasons.NotALink.Contains(k)))),
+                    Synergy.MakesBesides(whole, item, k => PickReasons.DoomKey(k) || PickReasons.Boost(k) || PickReasons.NotALink.Contains(k)))),
                 table != null
                     ? PickReasons.SlotPlentyWords(id, Synergy.OrbCards(table, item, held), deck.Count(c => c == id)) : null,
                 PickReasons.UproarWords(id, act, costlyAttacks, deck.Count(c => c == PickReasons.Claw), deck.Count(c => c == PickReasons.Uproar)) ?? solves?.DrawWords(id, deck, relics),
@@ -607,7 +646,9 @@ public static class CardJudge
                 // A strong energy card is green for the first copy only, as other strong cards are (owner, 2026-12-02: "Yes,
                 // apply it"; winners hold two of most energy cards no more often than of other cards). A held one is yellow.
                 (solves?.IsStrong(id) ?? false) && !deck.Contains(id),
-                table != null && !(id == PickReasons.ExpectAFight && expectAttacks >= PickReasons.ExpectCheapAttacks) ? Synergy.Users(table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1,
+                // Users read the table the file gave: "barely used" (exactly 1 user) is a negative verdict, and gating the card's own made tags
+                // would drop its users to 0, which skips the verdict and lets a pairing mark the card (replay of 22,924 screens, 2026-12-08).
+                table != null && !(id == PickReasons.ExpectAFight && expectAttacks >= PickReasons.ExpectCheapAttacks) ? Synergy.Users(run.Source ?? table, item, owned, PickReasons.Boost, PickReasons.NotALink) : -1,
                 PickReasons.SummonEnergyWords(card.HasVar("Summon"), energyPerTurn),
                 feedCardsForMark,
                 cards.Count,
@@ -637,11 +678,30 @@ public static class CardJudge
                     otherShots, arrowHelp, deckMultiHit), power: card.Is("Power") && allSides < 0,
                 secondCopyOk: act > PickReasons.SecondCopyWarnUntilAct && deck.Count(c => c == id) == 1, bare: bare,
                     allSidesUnfed: allSides == 0)))), strikes, curses, costly, cards.Count);
+            // The rules' own "can't fuel it" verdict (too few Star makers, X-cost with nothing to pay for it) left the row unmarked:
+            // the box never leads with it either, whatever the model rates it (owner, 2026-12-09, Royal Gamble and Child of the
+            // Stars on a deck whose Stars all came from starters: "I have no stars yet").
+            if ((starShort || xStarved) && !judged.Green && judged.State == PickState.Plain) judged = judged with { Starved = true };
             // A card at its own copy limit (advice file MaxCopies) gets the rules' too-many-copies verdict whatever else marked it: no mark,
             // the held count as the line, barred. Stacking scalers keep their rule.
             if (PickReasons.MaxCopies.TryGetValue(id, out int copyCap) && copyCap > 0 && deck.Count(c => c == id) >= copyCap &&
                 !PickReasons.StackingScalers.Contains(id))
                 return new CardReasons(card.Name, [], [], PickState.Plain, bare.Many) { ManyCopies = true };
+            // Arrow balance (owner, 2026-12-10): a shooter that would put the deck's shooters above its freeing power gets no suggestion
+            // (an unmarked row with the reason, barred); a freeing card offered while the shooters already exceed it is a guess, 2 bars at
+            // most, never green. The Fool's rule only; copies the rules already limited keep their own verdict.
+            if (run.Character == "FOOL" && !judged.ManyCopies && !judged.Starved)
+            {
+                PickReasons.ArrowBalance balance = PickReasons.ArrowBalanceOf(card.Shoot, PickReasons.ArrowFreeingCards.Contains(id),
+                    arrowShooters, arrowFreeing, arrowHits);
+                // Exception (owner, 2026-12-10): a shooter that fills the open all-enemy need (the solves "multi" list, from the game's
+                // targeting and damage calls: only Rain Shot of the shooters) keeps its normal verdict; once the deck holds an
+                // all-enemy card the need is closed and the rule applies again.
+                if (balance == PickReasons.ArrowBalance.ShooterOver && !needs.Contains(SolveLists.Multi))
+                    return new CardReasons(card.Name, [], [], PickState.Plain, PickReasons.ArrowBalanceWords(balance, arrowShooters)) { Keeps = true, ArrowOver = true };
+                if (balance == PickReasons.ArrowBalance.FreeingNeeded)
+                    return new CardReasons(card.Name, [], [], PickState.SoftNeed, PickReasons.ArrowBalanceWords(balance, arrowShooters)) { Keeps = true, Lean = true };
+            }
             // Arrow caps (owner, 2026-12-06: "You CAN take arrow things and when you do you want to rotate them frequently, not
             // have a ton of it. You can't mitigate damage with them so they don't stand on their own like melodies do."):
             // an Arrow card the deck holds enough of gets an unmarked row with the cap line, and the model may only suggest it

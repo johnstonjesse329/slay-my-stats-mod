@@ -39,6 +39,9 @@ public sealed class SolveLists
     /// <summary>The list of attacks that hit every enemy; a file may leave it out.</summary>
     public const string Multi = "multi";
 
+    /// <summary>The Regent's Stars need (one of <see cref="Gaps"/>).</summary>
+    public const string Stars = "stars";
+
     // Draft numbers from the four hard multi-enemy elites (owner, 2026-11-30): how many the deck holds before the
     // need is met in acts 1, 2 and 3.
     private static int[] MultiTarget => Advice.Ints("multiTarget");
@@ -635,6 +638,15 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
     /// flag, so <see cref="CardJudge.Barred"/> never reads the displayed text.</summary>
     public bool ManyCopies { get; init; }
 
+    /// <summary>The rules' "can't fuel it" verdict on an unmarked row: too few Star makers (<see cref="Synergy.StarStarved"/>) or an
+    /// X-cost card with nothing to pay for it. Barred like <see cref="ManyCopies"/> (<see cref="CardJudge.BarredWhy"/>), read as a flag,
+    /// never from the displayed text.</summary>
+    public bool Starved { get; init; }
+
+    /// <summary>The Arrow balance verdict on an offered shooter (<see cref="PickReasons.ArrowBalance.ShooterOver"/>): an unmarked row with
+    /// the reason as its line, barred (<see cref="CardJudge.BarredWhy"/>) so the box never leads with it.</summary>
+    public bool ArrowOver { get; init; }
+
     /// <summary>The held relic's id when the row is green with an owner-rule relic pairing in it (<see cref="PickReasons.RelicFit"/>,
     /// <see cref="PickReasons.ChemicalXFit"/>); null otherwise. Such a card may lead the suggestion at 2 bars (<see cref="PickMarks.Compose"/>).</summary>
     public string? RelicPair { get; init; }
@@ -727,6 +739,42 @@ public static class PickReasons
     /// <param name="multiHit">The deck holds a multi-hit Attack (<see cref="MultiHit"/>).</param>
     public static string? ShareArrowWords(bool shoot, IReadOnlyList<string> otherShots, bool arrowHelp, bool multiHit) =>
         shoot && otherShots.Count > 0 && !arrowHelp && !multiHit ? string.Format(ShareArrowLine, FetchNames(otherShots)) : null;
+
+    // Arrow balance (owner-approved rule, 2026-12-10, "Arrow balance"; both lines owner-approved as written, 2026-12-10). Every
+    // shooter (a card with the game's CardTag.Shoot) wants the Fool's one Arrow, and only some cards free it again: Recall, Uproot,
+    // Wrest and Quiver count 1 each (ArrowFreeingCards), every hit of every non-shooter Attack counts 1 per ArrowHitsPerFree (3: the
+    // Arrow returns after 3 hits on an enemy; a Strike is 1 hit, a multi-hit card its HitCount). Even is fine; a shooter whose pick
+    // would put the deck's shooters above the freeing power gets no suggestion, and when the deck already holds more shooters than that,
+    // an offered freeing card gets a guess mark (2 bars at most, never green). Compared as whole numbers (shooters * per-free vs
+    // freeing cards * per-free + hits), so a third is never rounded.
+    public static HashSet<string> ArrowFreeingCards => Advice.Set("ArrowFreeingCards");
+
+    /// <summary>What the Arrow balance says about one offered card.</summary>
+    public enum ArrowBalance { None, ShooterOver, FreeingNeeded }
+
+    /// <summary>The Arrow balance verdict: <see cref="ArrowBalance.ShooterOver"/> for an offered shooter whose pick would make the deck's
+    /// shooters exceed its freeing power; <see cref="ArrowBalance.FreeingNeeded"/> for an offered freeing card while the deck's shooters
+    /// already exceed it; else none. A missing or non-positive ArrowHitsPerFree turns the rule off.</summary>
+    /// <param name="shooters">Shooters held (copies each).</param>
+    /// <param name="freeingCards">Held Recall, Uproot, Wrest and Quiver (copies each).</param>
+    /// <param name="hits">Total hits of every held non-shooter Attack.</param>
+    public static ArrowBalance ArrowBalanceOf(bool offeredShooter, bool offeredFreeing, int shooters, int freeingCards, int hits)
+    {
+        int per = Advice.Int("ArrowHitsPerFree");
+        if (per <= 0) return ArrowBalance.None;
+        int freeing = freeingCards * per + hits;
+        if (offeredShooter && (shooters + 1) * per > freeing) return ArrowBalance.ShooterOver;
+        if (offeredFreeing && shooters * per > freeing) return ArrowBalance.FreeingNeeded;
+        return ArrowBalance.None;
+    }
+
+    /// <summary>The line of an Arrow balance verdict (<paramref name="shooters"/> held; one more for an offered shooter); null for none.</summary>
+    public static string? ArrowBalanceWords(ArrowBalance verdict, int shooters) => verdict switch
+    {
+        ArrowBalance.ShooterOver => string.Format(Advice.Line("ArrowBalanceShooterLine"), shooters + 1),
+        ArrowBalance.FreeingNeeded => string.Format(Advice.Line("ArrowBalanceFreeingLine"), shooters),
+        _ => null,
+    };
 
     private static string FetchNames(IReadOnlyList<string> names) =>
         string.Join(", ", names.Take(MaxNames)) + (names.Count > MaxNames ? $" +{names.Count - MaxNames}" : "");
@@ -1626,8 +1674,11 @@ public static class PickReasons
         // synergy but it's also what the card does on its own for us too.").
         // So does an open Block need (owner, 2026-12-07, Jest suggested over Cho Barbs with the deck short on Block and one Cho
         // user held: "Why jest and not cho"): the card's own Block fills it, whatever uses its Melody.
+        // So does an open Stars need (owner, 2026-12-09, Shining Strike "only 1 card in your deck uses it" on a deck whose
+        // Stars all came from starters: "Shining Strike should count as a Star source"; "Yes, exempt Stars"): a deck short on
+        // Star makers is short whatever spends them yet.
         if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0) && !needs.Contains(SolveLists.Attack) &&
-            !needs.Contains(SolveLists.Multi) && !needs.Any(SolveLists.BlockNeed))
+            !needs.Contains(SolveLists.Multi) && !needs.Any(SolveLists.BlockNeed) && !needs.Contains(SolveLists.Stars))
             return new(name, [], [], PickState.BarelyUsed);
         // A card that needs every side (<see cref="AllSidesFeeders"/>) with one side missing is unfed whatever need it would fill,
         // though other sides' cards make a pairing.

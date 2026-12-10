@@ -101,6 +101,9 @@ public static class UploadResultTest
             });
             HelpLog.Card("shop", 12, [O("CARD.A"), O("CARD.D")], false, deck);
             HelpLog.Card("grid", 13, [O("CARD.E")], false, deck);
+            HelpLog.Card("shop", 16, [O("CARD.F")], false, deck, null, 1, asked: false, error: "NullReferenceException");
+            HelpLog.Card("card", 17, [O("CARD.A", 0, "green"), O("CARD.B")], false, deck, call with { Card = 0, Bars = 3 }, 1, asked: false);
+            HelpLog.Card("card", 17, [O("CARD.A", 0, "green"), O("CARD.B")], false, deck, call with { Card = 1, Bars = 1 });
             HelpLog.Map(14, 1, [(5, 2), (5, 4)], (5, 4), (5, 2), [(7, 3, "red"), (8, 3, "yellow")], shop: (5, 2));
             HelpLog.Moved(1, 5, 2);
             HelpLog.Resolve(deck, moved: true);
@@ -120,7 +123,9 @@ public static class UploadResultTest
 
                 bad.Clear();
                 Walk(note, "slay_my_stats_mod");
-                bool pass = hasHelp && bad.Count == 0;
+                string sentHelp = note?["help"]?.ToJsonString() ?? "";
+                bool pass = hasHelp && bad.Count == 0 && !sentHelp.Contains("_had") && sentHelp.Contains("\"asked\":false") &&
+                    sentHelp.Contains("\"askedDiffers\"") && sentHelp.Contains("\"error\":\"NullReferenceException\"");
                 Console.WriteLine(pass
                     ? $"ok   {kind} advice (rules \"{label}\"): every string and key in the help log matches the site's rule"
                     : $"FAIL {kind} advice (rules \"{label}\"): help log written: {hasHelp}; not accepted by the site: {string.Join("; ", bad.Distinct())}");
