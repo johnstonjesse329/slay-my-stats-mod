@@ -1932,6 +1932,11 @@ public static class Advice
             PickReasons.Judge("Calcify", ["Unleash"], ["block"], false, true, false, true, 2, users: 1).State == PickState.BarelyUsed &&
             PickReasons.Judge("Calcify", ["Unleash"], [], false, true, false, true, 2, users: 1).State == PickState.BarelyUsed &&
             PickReasons.Judge("Wah Sweep", ["Wah"], [SolveLists.Multi, "block"], false, true, false, true, 2, users: 1).State == PickState.Need);
+        // Owner, 2026-12-09 ("Yes, exempt Stars"): Shining Strike on a deck short on Star makers, with Falling Star its one Star spender.
+        Check("stars need: an open Stars need with exactly 1 user stays a need (strong pick for Stars), not barely used",
+            PickReasons.Judge("Shining Strike", [], [SolveLists.Stars], false, true, false, true, 1, users: 1).State == PickState.Need &&
+            PickReasons.Judge("Shining Strike", ["Falling Star"], [SolveLists.Stars], false, true, false, true, 1, users: 1).State == PickState.Need &&
+            PickReasons.Judge("Shining Strike", ["Falling Star"], [], false, true, false, true, 1, users: 1).State == PickState.BarelyUsed);
         Check("batch 1: the shared-Arrow yellow does not replace an all-enemy need green, but still replaces other greens",
             PickReasons.Judge("Rain Shot", ["Quick Shot"], [SolveLists.Multi], false, true, false, true, 2, arrowShare: "shares").State == PickState.Need &&
             PickReasons.Judge("Quick Shot", ["Archery"], ["block"], false, true, false, true, 2, arrowShare: "shares").State == PickState.BarelyFed &&

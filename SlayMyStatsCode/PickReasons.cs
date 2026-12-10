@@ -39,6 +39,9 @@ public sealed class SolveLists
     /// <summary>The list of attacks that hit every enemy; a file may leave it out.</summary>
     public const string Multi = "multi";
 
+    /// <summary>The Regent's Stars need (one of <see cref="Gaps"/>).</summary>
+    public const string Stars = "stars";
+
     // Draft numbers from the four hard multi-enemy elites (owner, 2026-11-30): how many the deck holds before the
     // need is met in acts 1, 2 and 3.
     private static int[] MultiTarget => Advice.Ints("multiTarget");
@@ -1631,8 +1634,11 @@ public static class PickReasons
         // synergy but it's also what the card does on its own for us too.").
         // So does an open Block need (owner, 2026-12-07, Jest suggested over Cho Barbs with the deck short on Block and one Cho
         // user held: "Why jest and not cho"): the card's own Block fills it, whatever uses its Melody.
+        // So does an open Stars need (owner, 2026-12-09, Shining Strike "only 1 card in your deck uses it" on a deck whose
+        // Stars all came from starters: "Shining Strike should count as a Star source"; "Yes, exempt Stars"): a deck short on
+        // Star makers is short whatever spends them yet.
         if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0) && !needs.Contains(SolveLists.Attack) &&
-            !needs.Contains(SolveLists.Multi) && !needs.Any(SolveLists.BlockNeed))
+            !needs.Contains(SolveLists.Multi) && !needs.Any(SolveLists.BlockNeed) && !needs.Contains(SolveLists.Stars))
             return new(name, [], [], PickState.BarelyUsed);
         // A card that needs every side (<see cref="AllSidesFeeders"/>) with one side missing is unfed whatever need it would fill,
         // though other sides' cards make a pairing.

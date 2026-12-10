@@ -11,6 +11,12 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (stars-need-exempt branch, 2026-12-09)
+
+Advice rev 23. No new wording: "strong pick for Stars" already existed.
+
+- An open Stars need beats "only 1 card in your deck uses it", as the early-damage, all-enemy and Block needs already did. Owner, 2026-12-09, on Shining Strike unmarked with that line on a Regent deck whose Stars all came from starters: "Shining Strike should count as a Star source"; "Yes, exempt Stars". The one user (Falling Star, a starter) still counts: a starter that spends what a card makes is a real use ("You do need to use stars for it").
+
 ## Unreleased (starter-star-fix branch, 2026-12-09)
 
 Advice rev 22. No new wording: "not enough Star makers in your deck" already existed.
