@@ -38,6 +38,9 @@ public sealed class SolveLists
     /// <summary>The list of attacks that hit every enemy; a file may leave it out.</summary>
     public const string Multi = "multi";
 
+    /// <summary>The Regent's Stars need (one of <see cref="Gaps"/>).</summary>
+    public const string Stars = "stars";
+
     // Draft numbers from the four hard multi-enemy elites: how many the deck holds before the
     // need is met in acts 1, 2 and 3.
     private static int[] MultiTarget => Advice.Ints("multiTarget");
@@ -1519,10 +1522,13 @@ public static class PickReasons
             return new(name, [], [], PickState.TooLate);
         // A card that needs nothing itself and has a single owned card to pay it off is speculative, whatever need or
         // pairing would make it green.
-        // The act 1 early damage need stands on its own: a single owned payoff doesn't make it speculative:
-        // the card's own Block fills it, whatever uses its Melody.
+        // The act 1 early damage need stands on its own: a single owned payoff doesn't make it speculative.
+        // So does the all-enemy need.
+        // So does an open Block need: the card's own Block fills it, whatever uses its Melody.
+        // So does an open Stars need: a deck short on
+        // Star makers is short whatever spends them yet.
         if (users == UsersEnough - 1 && (needs.Count > 0 || with.Count > 0) && !needs.Contains(SolveLists.Attack) &&
-            !needs.Contains(SolveLists.Multi) && !needs.Any(SolveLists.BlockNeed))
+            !needs.Contains(SolveLists.Multi) && !needs.Any(SolveLists.BlockNeed) && !needs.Contains(SolveLists.Stars))
             return new(name, [], [], PickState.BarelyUsed);
         // A card that needs every side (<see cref="AllSidesFeeders"/>) with one side missing is unfed whatever need it would fill,
         // though other sides' cards make a pairing.
