@@ -357,7 +357,11 @@ public static class Advice
             Synergy.StarStarved(regent, RC("SMITH"), [RC("FALL"), RC("GAMMA"), RC("VEN"), right]) &&
             !Synergy.StarStarved(regent, RC("GAMMA"), [RC("FALL"), RC("VEN"), right]) &&
             !Synergy.StarStarved(regent, RC("SMITH"), [RC("FALL"), RC("GAMMA"), RC("VEN"), RC("SOLAR"), right]) &&
-            Synergy.StarStarved(regent, RC("FALL"), []) && !Synergy.StarStarved(regent, RC("GAMBLE"), []) &&
+            Synergy.StarStarved(regent, RC("FALL"), []) &&
+            // Royal Gamble makes Stars but costs them up front (owner, 2026-12-09): starved with no makers or with
+            // Venerate and Divine Right (5 >= 2 x 2), not with a third maker.
+            Synergy.StarStarved(regent, RC("GAMBLE"), [], 5) && Synergy.StarStarved(regent, RC("GAMBLE"), [RC("FALL"), RC("VEN"), right], 5) &&
+            !Synergy.StarStarved(regent, RC("GAMBLE"), [RC("FALL"), RC("VEN"), RC("SOLAR"), right], 5) &&
             !Synergy.StarStarved(regent, RC("VEN"), []) &&
             Synergy.StarStarved(regent, RC("SMITH"), [RC("VEN"), RC("SOLAR"), right], 6) &&
             !Synergy.StarStarved(regent, RC("SMITH"), [RC("VEN"), RC("SOLAR"), right], 5) &&
