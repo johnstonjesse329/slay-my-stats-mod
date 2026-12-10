@@ -694,7 +694,10 @@ public static class CardJudge
             {
                 PickReasons.ArrowBalance balance = PickReasons.ArrowBalanceOf(card.Shoot, PickReasons.ArrowFreeingCards.Contains(id),
                     arrowShooters, arrowFreeing, arrowHits);
-                if (balance == PickReasons.ArrowBalance.ShooterOver)
+                // Exception (owner, 2026-12-10): a shooter that fills the open all-enemy need (the solves "multi" list, from the game's
+                // targeting and damage calls: only Rain Shot of the shooters) keeps its normal verdict; once the deck holds an
+                // all-enemy card the need is closed and the rule applies again.
+                if (balance == PickReasons.ArrowBalance.ShooterOver && !needs.Contains(SolveLists.Multi))
                     return new CardReasons(card.Name, [], [], PickState.Plain, PickReasons.ArrowBalanceWords(balance, arrowShooters)) { Keeps = true, ArrowOver = true };
                 if (balance == PickReasons.ArrowBalance.FreeingNeeded)
                     return new CardReasons(card.Name, [], [], PickState.SoftNeed, PickReasons.ArrowBalanceWords(balance, arrowShooters)) { Keeps = true, Lean = true };

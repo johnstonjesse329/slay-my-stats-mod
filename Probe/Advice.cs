@@ -1101,6 +1101,25 @@ public static class Advice
         CardReasons multiBalance = BalanceOffer("CARD.QUICK_SHOT", "Attack", true, true,
             [Balance("CARD.FOOLISH_SHOT", shooter: true, rarity: "Basic"), Balance("CARD.WHIRL", hits: 5), Balance("CARD.STRIKE_FOOL", rarity: "Basic")]);
         Check("arrow balance: a 5-hit Attack and a Strike (6 hits, freeing 2) let a second shooter through", !multiBalance.ArrowOver);
+        // Owner, 2026-12-10: a shooter that fills the open all-enemy need (Rain Shot) keeps its normal verdict past the Arrow line; once the
+        // deck holds an all-enemy card the rule applies again.
+        SolveLists balanceLists = SolveLists.Parse(Encoding.UTF8.GetBytes(
+            "{\"v\":2,\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[],\"stars\":[],\"multi\":[\"CARD.RAIN_SHOT\",\"CARD.AOE_CARD\",\"CARD.AOE_CARD2\"],\"attack\":[],\"relics\":{\"damage\":[],\"block\":[],\"energy\":[],\"draw\":[]},\"strong\":[],\"costly\":[]}"))!;
+        CardReasons RainAt(int act, params CardFacts[] deck) => CardJudge.Judge(
+            new RunFacts("FOOL", 3, act, 5, 0, deck, [], shoot, balanceLists, null, null), [Balance("CARD.RAIN_SHOT", "Attack", true)])[0];
+        CardFacts[] pastEven = [Balance("CARD.FOOLISH_SHOT", shooter: true, rarity: "Basic"), Balance("CARD.QUICK_SHOT", shooter: true),
+            Balance("CARD.SKY_SHOT", shooter: true), Balance("CARD.STRIKE_FOOL", rarity: "Basic"), Balance("CARD.BOW_SMACK")];
+        foreach (int actNo in new[] { 1, 2 })
+        {
+            CardReasons rainOpen = RainAt(actNo, pastEven), rainClosed = RainAt(actNo, [.. pastEven, Balance("CARD.AOE_CARD"), Balance("CARD.AOE_CARD2")]);
+            Check($"arrow balance: act {actNo}, past even and no all-enemy card, Rain Shot keeps its normal verdict (the open all-enemy need)",
+                !rainOpen.ArrowOver && rainOpen is { State: PickState.Need, Green: true } &&
+                CardJudge.BarredWhy([Balance("CARD.RAIN_SHOT", shooter: true)], pastEven.Select(c => c.Id), pastEven, [rainOpen]).Count == 0);
+            Check($"arrow balance: act {actNo}, past even and the all-enemy need filled (the act's target held), Rain Shot gets no suggestion",
+                rainClosed.ArrowOver && rainClosed.State == PickState.Plain);
+        }
+        Check("arrow balance: a shooter on no all-enemy list (Twin Shot) gets no exemption with the need open",
+            CardJudge.Judge(new RunFacts("FOOL", 3, 1, 5, 0, pastEven, [], shoot, balanceLists, null, null), [Balance("CARD.TWIN_SHOT", "Attack", true)])[0].ArrowOver);
         Check("arrow balance: a non-Fool deck is never touched", CardJudge.Judge(new RunFacts("IRONCLAD", 3, 2, 20, 0, hotsauce, [], shoot, null, null, null),
             [Balance("CARD.TWIN_SHOT", shooter: true)])[0] is { ArrowOver: false });
         if (Directory.Exists(CardCatalog.DefaultSource))
