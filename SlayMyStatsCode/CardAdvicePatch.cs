@@ -103,7 +103,7 @@ public static class CardAdvicePatch
         c.EnergyCost.CostsX, c.EnergyCost.Canonical, c.BaseStarCost, c.GainsBlock, c.TargetType == TargetType.Self,
         c.TargetType == TargetType.AllEnemies, c.Keywords.Select(k => k.ToString()).ToHashSet(),
         c.DynamicVars.ToDictionary(v => v.Key, v => v.Value.IntValue), c.CurrentUpgradeLevel,
-        c.EnergyCost.GetWithModifiers(CostModifiers.None), c.VisualCardPool.IsColorless);
+        c.EnergyCost.GetWithModifiers(CostModifiers.None), c.VisualCardPool.IsColorless, c.Tags.Contains(CardTag.Shoot));
 
     /// <summary>These cards against the deck and relics as they are now; null outside a run. The rules live in
     /// <see cref="CardJudge"/>, shared with the probe's replay. <paramref name="oneKind"/> keeps one kind of mark

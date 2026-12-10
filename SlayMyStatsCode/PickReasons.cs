@@ -643,6 +643,10 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
     /// never from the displayed text.</summary>
     public bool Starved { get; init; }
 
+    /// <summary>The Arrow balance verdict on an offered shooter (<see cref="PickReasons.ArrowBalance.ShooterOver"/>): an unmarked row with
+    /// the reason as its line, barred (<see cref="CardJudge.BarredWhy"/>) so the box never leads with it.</summary>
+    public bool ArrowOver { get; init; }
+
     /// <summary>The held relic's id when the row is green with an owner-rule relic pairing in it (<see cref="PickReasons.RelicFit"/>,
     /// <see cref="PickReasons.ChemicalXFit"/>); null otherwise. Such a card may lead the suggestion at 2 bars (<see cref="PickMarks.Compose"/>).</summary>
     public string? RelicPair { get; init; }
@@ -735,6 +739,42 @@ public static class PickReasons
     /// <param name="multiHit">The deck holds a multi-hit Attack (<see cref="MultiHit"/>).</param>
     public static string? ShareArrowWords(bool shoot, IReadOnlyList<string> otherShots, bool arrowHelp, bool multiHit) =>
         shoot && otherShots.Count > 0 && !arrowHelp && !multiHit ? string.Format(ShareArrowLine, FetchNames(otherShots)) : null;
+
+    // Arrow balance (owner-approved rule, 2026-12-10, "Arrow balance"; both lines owner-approved as written, 2026-12-10). Every
+    // shooter (a card with the game's CardTag.Shoot) wants the Fool's one Arrow, and only some cards free it again: Recall, Uproot,
+    // Wrest and Quiver count 1 each (ArrowFreeingCards), every hit of every non-shooter Attack counts 1 per ArrowHitsPerFree (3: the
+    // Arrow returns after 3 hits on an enemy; a Strike is 1 hit, a multi-hit card its HitCount). Even is fine; a shooter whose pick
+    // would put the deck's shooters above the freeing power gets no suggestion, and when the deck already holds more shooters than that,
+    // an offered freeing card gets a guess mark (2 bars at most, never green). Compared as whole numbers (shooters * per-free vs
+    // freeing cards * per-free + hits), so a third is never rounded.
+    public static HashSet<string> ArrowFreeingCards => Advice.Set("ArrowFreeingCards");
+
+    /// <summary>What the Arrow balance says about one offered card.</summary>
+    public enum ArrowBalance { None, ShooterOver, FreeingNeeded }
+
+    /// <summary>The Arrow balance verdict: <see cref="ArrowBalance.ShooterOver"/> for an offered shooter whose pick would make the deck's
+    /// shooters exceed its freeing power; <see cref="ArrowBalance.FreeingNeeded"/> for an offered freeing card while the deck's shooters
+    /// already exceed it; else none. A missing or non-positive ArrowHitsPerFree turns the rule off.</summary>
+    /// <param name="shooters">Shooters held (copies each).</param>
+    /// <param name="freeingCards">Held Recall, Uproot, Wrest and Quiver (copies each).</param>
+    /// <param name="hits">Total hits of every held non-shooter Attack.</param>
+    public static ArrowBalance ArrowBalanceOf(bool offeredShooter, bool offeredFreeing, int shooters, int freeingCards, int hits)
+    {
+        int per = Advice.Int("ArrowHitsPerFree");
+        if (per <= 0) return ArrowBalance.None;
+        int freeing = freeingCards * per + hits;
+        if (offeredShooter && (shooters + 1) * per > freeing) return ArrowBalance.ShooterOver;
+        if (offeredFreeing && shooters * per > freeing) return ArrowBalance.FreeingNeeded;
+        return ArrowBalance.None;
+    }
+
+    /// <summary>The line of an Arrow balance verdict (<paramref name="shooters"/> held; one more for an offered shooter); null for none.</summary>
+    public static string? ArrowBalanceWords(ArrowBalance verdict, int shooters) => verdict switch
+    {
+        ArrowBalance.ShooterOver => string.Format(Advice.Line("ArrowBalanceShooterLine"), shooters + 1),
+        ArrowBalance.FreeingNeeded => string.Format(Advice.Line("ArrowBalanceFreeingLine"), shooters),
+        _ => null,
+    };
 
     private static string FetchNames(IReadOnlyList<string> names) =>
         string.Join(", ", names.Take(MaxNames)) + (names.Count > MaxNames ? $" +{names.Count - MaxNames}" : "");

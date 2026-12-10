@@ -11,6 +11,17 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (fool-arrow-balance branch, 2026-12-10)
+
+Advice rev 24. Two new lines, approved by the owner as written (`ArrowBalanceShooterLine`, `ArrowBalanceFreeingLine` in `data/advice.json`).
+
+- Fool "Arrow balance", owner-approved rule. Shooters are the cards with the game's `CardTag.Shoot` (`CardFacts.Shoot`, read from `CardModel.Tags`; the probe reads the tag from the decompiled class). Freeing power: 1 each for Recall, Uproot, Wrest and Quiver (`ArrowFreeingCards`), plus the hits of every non-shooter Attack divided by `ArrowHitsPerFree` (3): a Strike is 1 hit, a multi-hit card its `HitCount`, an X-cost Attack 1. Held copies count each. Compared in whole numbers, so a third is never rounded.
+- A shooter whose pick would put the deck's shooters above the freeing power gets no suggestion: an unmarked row with the reason as its line, barred (help-log reason "arrow-balance", `CardReasons.ArrowOver`). Even is fine.
+- A Recall, Uproot, Wrest or Quiver offered while the deck's shooters already exceed the freeing power gets a guess mark: a soft row, 2 bars at most through `Lean`, never green. At or under even nothing changes. Fool decks only.
+- Exception (owner, 2026-12-10): a shooter that fills the open all-enemy need keeps its normal verdict past the Arrow line. It reads the existing need (`needs` holds the solves "multi" list entry, per act target 1, 2, 2), not a card name; of the 13 shooters only Rain Shot is on that list. Once the deck holds the act's all-enemy cards the rule applies again.
+- Lines (owner-approved as written): "would make {0} cards that Shoot, more than ways to free your Arrow" and "{0} cards that Shoot in your deck and too few ways to free your Arrow".
+- Probe `advice`: the hotsauce deck (3 shooters, freeing 4/3) offered Twin Shot (no suggestion) and Uproot (guess, never green); a deck at even unchanged; multi-hit counting; the 13 tagged cards. The older Arrow and melody tests read their catalogs without the tag (`readTags: false`) so they keep testing their own rules.
+
 ## Unreleased (stars-need-exempt branch, 2026-12-09)
 
 Advice rev 23. No new wording: "strong pick for Stars" already existed.
