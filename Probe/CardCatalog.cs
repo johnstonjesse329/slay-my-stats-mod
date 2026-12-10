@@ -15,7 +15,7 @@ public sealed class CardCatalog
     /// <summary>Where the decompiled card classes are; the SMST_CARD_SOURCE environment variable overrides it.</summary>
     public const string DefaultSource = @"E:\GitHub repos\sts2-history-dashboard\pck_recover_full\src\Core\Models\Cards";
 
-    private sealed record Source(string Target, bool GainsBlock);
+    private sealed record Source(string Target, bool GainsBlock, bool Shoot);
 
     private readonly JsonObject? _data;
     private readonly Dictionary<string, Source> _source = [];
@@ -23,7 +23,9 @@ public sealed class CardCatalog
     /// <summary>How many cards the decompile gave a target and GainsBlock for.</summary>
     public int FromSource => _source.Count;
 
-    public CardCatalog(JsonObject? data, string? sourceDir = null)
+    /// <param name="readTags">Read CardTag.Shoot from the decompiled classes (<see cref="CardFacts.Shoot"/>); the older Arrow tests turn it
+    /// off so they keep testing the rules they were written for, not the Arrow balance.</param>
+    public CardCatalog(JsonObject? data, string? sourceDir = null, bool readTags = true)
     {
         _data = data;
         sourceDir ??= Environment.GetEnvironmentVariable("SMST_CARD_SOURCE") ?? DefaultSource;
@@ -35,7 +37,8 @@ public sealed class CardCatalog
                 Regex.Match(text, @"base\(\s*-?\d+\s*,\s*CardType\.\w+\s*,\s*CardRarity\.\w+\s*,\s*TargetType\.(\w+)") is not { Success: true } ctor)
                 continue;
             string id = "CARD." + Regex.Replace(name.Groups[1].Value, "(?<!^)(?=[A-Z])", "_").ToUpperInvariant();
-            _source[id] = new Source(ctor.Groups[1].Value, text.Contains("GainsBlock => true"));
+            _source[id] = new Source(ctor.Groups[1].Value, text.Contains("GainsBlock => true"),
+                readTags && Regex.IsMatch(text, @"CanonicalTags[^;]*CardTag\.Shoot"));
         }
     }
 
@@ -56,6 +59,6 @@ public sealed class CardCatalog
         bool gainsBlock = src?.GainsBlock ?? vars.ContainsKey("Block");
         return new CardFacts(item, item.Name, (string?)data?["type"] ?? "", (string?)data?["rarity"] ?? "", costsX,
             costsX ? 0 : (int)(data?["energy"] ?? cost), (int)(data?["stars"] ?? -1), gainsBlock, target == "Self",
-            target == "AllEnemies", keywords, vars);
+            target == "AllEnemies", keywords, vars, Colorless: (string?)data?["pool"] == "colorless", Shoot: src?.Shoot ?? false);
     }
 }

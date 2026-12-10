@@ -155,7 +155,7 @@ public static class ShopScreenTest
         RunFacts reward = Run(deck);
         CardReasons g = CardJudge.Judge(reward, [_catalog!.Facts(Item("CARD.ENFEEBLING_TOUCH"))])[0];
         Console.WriteLine($"  -- g. card reward: {g.State}, needs [{string.Join(",", g.Solves)}], line {PickReasons.Words([g]).Replace("\n", " | ")}");
-        Check("g: card reward with an open Block need marks the damage-cutting card, with the Block-need line", g.Green && g.Solves.Contains(SolveLists.FewBlock));
+        Check("g: card reward with an open Block need is rules green for the damage-cutting card, with the Block-need line", g.Green && g.Solves.Contains(SolveLists.FewBlock));
         Check("g: it does not count toward the deck's Block cards (a second damage-cutting card still fills the open Block need with two held)",
             CardJudge.Judge(Run([.. deck, "CARD.ENFEEBLING_TOUCH", "CARD.ENFEEBLING_TOUCH"]), [_catalog!.Facts(Item("CARD.DEATHBRINGER"))])[0].Solves.Contains(SolveLists.FewBlock));
 

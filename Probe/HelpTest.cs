@@ -13,6 +13,13 @@ public static class HelpTest
 
     private static string Json(JsonNode? n) => n?.ToJsonString() ?? "null";
 
+    private static JsonNode? CleanProbe()
+    {
+        HelpLog.Reset();
+        HelpLog.Card("grid", 1, [O("CARD.A")], false, _ => 0, null, 1, asked: false, error: "a b/c");
+        return HelpLog.Take()?[0];
+    }
+
     public static int SelfTest()
     {
         bool ok = true;
@@ -25,6 +32,7 @@ public static class HelpTest
         // Every entry says which advice file the suggestions came from.
         Rules.Use(null);
         string rules = Rules.Rules;
+        Check("build: every entry carries the advice fingerprint, as a short safe string", AdviceIdentity.Build.Length == 12 && AdviceIdentity.Build.All(Uri.IsHexDigit));
         Check("rules: the built-in file reads built-in.<rev>", rules == $"built-in.{Rules.Builtin.Rev}" && rules.StartsWith("built-in."));
 
         Dictionary<string, int> deck = new() { ["CARD.A"] = 1 };
@@ -38,7 +46,7 @@ public static class HelpTest
         JsonArray? sent = HelpLog.Take();
         string first = Json(sent);
         Check("card: option shape and skip flag",
-            first == """[{"kind":"card","floor":12,"options":["CARD.A",{"id":"CARD.B","upgrade":1,"mark":"green"},{"id":"CARD.C","mark":"yellow"}],"rules":"RULES","party":1,"skip":true}]""".Replace("RULES", rules));
+            first == """[{"kind":"card","floor":12,"options":["CARD.A",{"id":"CARD.B","upgrade":1,"mark":"green"},{"id":"CARD.C","mark":"yellow"}],"rules":"RULES","build":"BUILD","commit":"COMMIT","party":1,"asked":true,"skip":true}]""".Replace("RULES", rules).Replace("BUILD", AdviceIdentity.Build).Replace("COMMIT", BuildCommit.Value));
         Check("card: _had is kept in the checkpoint form and stripped from the upload",
             Json(HelpLog.Snapshot()).Contains("_had") && !first.Contains("_had"));
 
@@ -87,7 +95,7 @@ public static class HelpTest
         deck["CARD.A"] = 2;
         Check("shop: asking again after a purchase is a new entry", HelpLog.Card("shop", 20, [O("CARD.B")], false, Deck(deck)));
         Check("shop: a card bought is taken, skip is never sent",
-            Json(HelpLog.Take()?[0]) == """{"kind":"shop","floor":20,"options":["CARD.A","CARD.B"],"rules":"RULES","party":1,"taken":["CARD.A"]}""".Replace("RULES", rules));
+            Json(HelpLog.Take()?[0]) == """{"kind":"shop","floor":20,"options":["CARD.A","CARD.B"],"rules":"RULES","build":"BUILD","commit":"COMMIT","party":1,"asked":true,"taken":["CARD.A"]}""".Replace("RULES", rules).Replace("BUILD", AdviceIdentity.Build).Replace("COMMIT", BuildCommit.Value));
         HelpLog.Resolve(Deck(deck));
         Check("shop: nothing bought is [], not SKIP", Json(HelpLog.Take()?[1]).Contains("\"taken\":[]"));
 
@@ -123,7 +131,7 @@ public static class HelpTest
         Check("map: first ask is added",
             HelpLog.Map(12, 0, [(5, 2), (5, 4)], (5, 4), (5, 2), [(7, 3, "red")]));
         Check("map: shape",
-            Json(HelpLog.Take()) == """[{"kind":"map","floor":12,"act":0,"options":[[5,2],[5,4]],"rules":"RULES","elites":[5,4],"safe":[5,2],"warned":[[7,3,"red"]]}]""".Replace("RULES", rules));
+            Json(HelpLog.Take()) == """[{"kind":"map","floor":12,"act":0,"options":[[5,2],[5,4]],"rules":"RULES","build":"BUILD","commit":"COMMIT","elites":[5,4],"safe":[5,2],"warned":[[7,3,"red"]]}]""".Replace("RULES", rules).Replace("BUILD", AdviceIdentity.Build).Replace("COMMIT", BuildCommit.Value));
         Check("map: a second ask on the same floor and act adds nothing",
             !HelpLog.Map(12, 0, [(5, 2)], null, null, []));
         Check("map: the same floor in another act is new", HelpLog.Map(12, 1, [(1, 1)], null, null, []));
@@ -224,20 +232,100 @@ public static class HelpTest
         Check("call: the new keys survive Snapshot, Restore and ForUpload",
             Json(HelpLog.ForUpload(HelpLog.Snapshot())?[2]?["call"]).Contains("\"barred\":[[0,\"copies\"],[2,\"unfed\"]]"));
 
+        // Every screen is logged when it opens ("asked": false); a click flips it, and its call is checked against the stored one.
+        HelpLog.Reset();
+        Suggestion open = new(1, 3, 0.9, [0.1, 0.8], 0.1, 1700000000);
+        Check("open: an unasked entry is added", HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B", 0, "green")], false, Deck(deck), open, 1, asked: false));
+        string unasked = Json(HelpLog.Take()?[0]);
+        Check("open: asked is false, with its marks and call", unasked.Contains("\"asked\":false") && unasked.Contains("\"mark\":\"green\"") && unasked.Contains("\"pick\":1,\"bars\":3,"));
+        Check("open: opening the same screen again adds nothing", !HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B", 0, "green")], false, Deck(deck), open, 1, asked: false));
+        List<string> alarms = [];
+        Check("click: the same screen flips to asked and adds no second entry",
+            HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B", 0, "green")], false, Deck(deck), open, 1, onDiffer: alarms.Add) && HelpLog.Take()?.Count == 1);
+        string flipped = Json(HelpLog.Take()?[0]);
+        Check("click: asked is true, no askedDiffers, no alarm", flipped.Contains("\"asked\":true") && !flipped.Contains("askedDiffers") && alarms.Count == 0);
+        Check("click: a second click changes nothing", !HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B", 0, "green")], false, Deck(deck), open, 1, onDiffer: alarms.Add));
+
+        HelpLog.Reset();
+        HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B", 0, "green")], false, Deck(deck), open, 1, asked: false);
+        HelpLog.Card("card", 4, [O("CARD.A", 0, "yellow"), O("CARD.B")], false, Deck(deck), open with { Card = 0, Bars = 2 }, 1, onDiffer: alarms.Add);
+        JsonObject? differing = HelpLog.Take()?[0] as JsonObject;
+        Check("differs: the stored marks and call stay", Json(differing?["options"]) == """["CARD.A",{"id":"CARD.B","mark":"green"}]""" &&
+            (int?)differing?["call"]?["pick"] == 1 && (int?)differing?["call"]?["bars"] == 3);
+        Check("differs: the click's marks, pick, bars and path are in askedDiffers",
+            Json(differing?["askedDiffers"]) == """{"marks":["yellow",null],"pick":0,"bars":2,"path":"model"}""" && (bool?)differing?["asked"] == true);
+        Check("differs: an error line was raised, once", alarms.Count == 1);
+
+        HelpLog.Reset();
+        Check("error: judging failed at open, the entry is still made", HelpLog.Card("shop", 9, [O("CARD.A"), O("CARD.B", 1)], false, Deck(deck), null, 1, asked: false, error: "NullReferenceException"));
+        string failed = Json(HelpLog.Take()?[0]);
+        Check("error: options, asked false and the error, no call", failed.Contains("\"error\":\"NullReferenceException\"") && failed.Contains("\"asked\":false") &&
+            failed.Contains("\"upgrade\":1") && !failed.Contains("\"call\""));
+        Check("error: an unsafe reason is made site-safe", Json(CleanProbe()).Contains("\"error\":\"a_b_c\""));
+        HelpLog.Reset();
+        HelpLog.Card("shop", 9, [O("CARD.A")], false, Deck(deck), null, 1, asked: false, error: "X");
+        Check("upload: error is kept through ForUpload and _had is stripped",
+            Json(HelpLog.ForUpload(HelpLog.Snapshot())?[0]).Contains("\"error\":\"X\"") && !Json(HelpLog.ForUpload(HelpLog.Snapshot())).Contains("_had"));
+
         // Caps.
         HelpLog.Reset();
         List<HelpOption> many = Enumerable.Range(0, 20).Select(i => O($"CARD.{i}")).ToList();
         HelpLog.Card("card", 1, many, false, Deck(deck));
         Check("cap: at most 12 options", (HelpLog.Take()?[0]?["options"] as JsonArray)?.Count == 12);
         HelpLog.Reset();
-        for (int floor = 0; floor < 305; floor++) HelpLog.Card("card", floor, [O("CARD.A")], false, Deck(deck));
-        Check("cap: at most 300 entries", HelpLog.Take()?.Count == 300);
+        for (int floor = 0; floor < 405; floor++) HelpLog.Card("card", floor, [O("CARD.A")], false, Deck(deck));
+        Check("cap: at most 400 entries", HelpLog.Take()?.Count == 400);
         Check("cap: further asks of either kind are dropped",
             !HelpLog.Card("shop", 999, [O("CARD.Z")], false, Deck(deck)) &&
             !HelpLog.Map(999, 0, [(1, 1)], null, null, []));
 
+        // pick1: the pick-one flag goes into the entry as given, and is left out when not given.
+        HelpLog.Reset();
+        HelpLog.Card("card", 30, [O("CARD.A")], false, Deck(deck), null, 1, asked: false, pickOne: true);
+        HelpLog.Card("shop", 31, [O("CARD.A")], false, Deck(deck), null, 1, asked: false, pickOne: false);
+        HelpLog.Card("grid", 32, [O("CARD.A")], false, Deck(deck), null, 1, asked: false);
+        JsonArray? pk = HelpLog.Take();
+        Check("pick1: true and false are logged, and absent when not given",
+            (bool?)pk?[0]?["pick1"] == true && (bool?)pk?[1]?["pick1"] == false && pk?[2]?["pick1"] == null);
+
+        ok &= LocalLogs(Check);
         HelpLog.Reset();
         Console.WriteLine(ok ? "help: all ok" : "help: FAILED");
         return ok ? 0 : 1;
+    }
+
+    /// <summary>The first rules rev with the pick-one rule; a pick-one entry at or after it with no suggestion has no "yellow" mark.</summary>
+    private const int PickOneRev = 19;
+
+    /// <summary>The help logs the mod saved on this machine (map-checkpoints/*/profile*/*.json): no entry at rules rev
+    /// <see cref="PickOneRev"/> or later with "pick1" true, no "call" and a "yellow" mark. Earlier entries, and entries with
+    /// no "pick1" or no readable rev (a downloaded rules file), are skipped. Passes when there are no logs.</summary>
+    private static bool LocalLogs(Action<string, bool> check)
+    {
+        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SlayTheSpire2", "SlayMyStats", "map-checkpoints");
+        List<string> bad = [];
+        int files = 0, seen = 0, skipped = 0;
+        foreach (string file in Directory.Exists(root) ? Directory.EnumerateFiles(root, "*.json", SearchOption.AllDirectories) : [])
+        {
+            JsonArray? help;
+            try { help = CheckpointFile.Read(file).Help; }
+            catch (Exception e) { Console.WriteLine($"     skipped {Path.GetFileName(file)}: {e.GetType().Name}"); continue; }
+            files++;
+            foreach (JsonNode? e in help ?? [])
+            {
+                string? label = (string?)e?["rules"];
+                if (label == null || !label.StartsWith("built-in.") || !int.TryParse(label["built-in.".Length..], out int rev) || rev < PickOneRev || (bool?)e?["pick1"] != true)
+                {
+                    skipped++;
+                    continue;
+                }
+                seen++;
+                bool yellow = (e?["options"] as JsonArray ?? []).Any(o => (string?)o?["mark"] == "yellow");
+                if (e?["call"] == null && yellow) bad.Add($"{Path.GetFileName(file)} floor {(int?)e?["floor"]} {(string?)e?["kind"]}");
+            }
+        }
+        Console.WriteLine($"     local help logs: {files} files, {seen} pick-one entries at rules rev {PickOneRev}+, {skipped} skipped");
+        check($"local logs: no pick-one entry at rules rev {PickOneRev}+ with no suggestion has a yellow mark{(bad.Count == 0 ? "" : " (" + string.Join("; ", bad) + ")")}", bad.Count == 0);
+        return bad.Count == 0;
     }
 }
