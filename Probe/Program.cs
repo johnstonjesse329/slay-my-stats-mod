@@ -9,6 +9,10 @@ namespace SlayMyStats.Probe;
 ///   SlayMyStatsProbe config <folder>
 ///       Read the upload settings (config.json) in the folder as the mod does, creating it if missing.
 ///
+///   SlayMyStatsProbe storage
+///       Self-test of where the mod keeps its files (ModFiles), against an in-memory stand-in for the game's ModStorage.
+///       Needs no game or Steam.
+///
 ///   SlayMyStatsProbe health
 ///       Self-test of the debug health checks (RunHealth) on made-up event logs. Needs no game or Steam.
 ///
@@ -88,6 +92,7 @@ public static class Program
             return 0;
         }
 
+        if (args is ["storage"]) return StorageTest.SelfTest();
         if (args is ["health"]) return Health();
 
         if (args is ["configedit"]) return ConfigEdit();

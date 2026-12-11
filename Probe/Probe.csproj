@@ -14,6 +14,7 @@
     <!-- The very code the mod runs, so what the probe proves about uploading holds for the mod. -->
     <ItemGroup>
         <Compile Include="..\SlayMyStatsCode\Uploader.cs" Link="Uploader.cs"/>
+        <Compile Include="..\SlayMyStatsCode\ModFiles.cs" Link="ModFiles.cs"/>
         <Compile Include="..\SlayMyStatsCode\SteamTicket.cs" Link="SteamTicket.cs"/>
         <Compile Include="..\SlayMyStatsCode\UploadSettings.cs" Link="UploadSettings.cs"/>
         <Compile Include="..\SlayMyStatsCode\ModConfig.cs" Link="ModConfig.cs"/>

@@ -51,12 +51,32 @@ public partial class MainFile : Node
         }
 
         List<string> sites = [];
+        try
+        {
+            Uploader.InstalledGameVersion = ModHelper.GetGameVersion();
+        }
+        catch (Exception e)
+        {
+            Logger.Error($"Couldn't read the installed game version: {e.Message}");
+        }
+
+        // Where the mod keeps its own files: the game's per-mod storage. Anything the mod kept in the old
+        // folder is copied in once (never moved or deleted).
+        try
+        {
+            ModFiles.Use(GameStore.Open(ModId));
+            ModFiles.MigrateFrom(Path.Combine(OS.GetUserDataDir(), ModId), message => Logger.Info(message));
+        }
+        catch (Exception e)
+        {
+            Logger.Error($"The mod's storage isn't available: {e}");
+        }
 
         // Nothing below may stop the game from loading.
         try
         {
             string modDir = ModDir();
-            string userDir = Path.Combine(OS.GetUserDataDir(), ModId);
+            string userDir = ModFiles.UserRoot;
             // Reads (and, if missing, creates) the player's upload settings now, so a mistake in them is reported at launch.
             UploadSettings.Read(userDir, message => Logger.Info(message));
             ModConfig? config = ModConfig.Load(userDir, modDir, message => Logger.Info(message));
@@ -120,7 +140,7 @@ public partial class MainFile : Node
     private static void StartStats()
     {
         string modDir = ModDir();
-        string userDir = Path.Combine(OS.GetUserDataDir(), ModId);
+        string userDir = ModFiles.UserRoot;
         Action<string> log = message => Logger.Info(message);
         DisplaySettings Settings() => DisplaySettings.Read(userDir, log);
 
@@ -157,9 +177,11 @@ public partial class MainFile : Node
         return into.ToArray();
     }
 
-    /// <summary>The folder this mod was installed to: where its .dll, manifest and config sit.</summary>
+    /// <summary>The folder this mod was installed to: where its .dll, manifest and config sit. In the game this is
+    /// the stand-in <see cref="ModFiles.ShippedRoot"/>, read through the game's mod storage.</summary>
     internal static string ModDir()
     {
+        if (ModFiles.Store != null) return ModFiles.ShippedRoot;
         string? dir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         if (!string.IsNullOrEmpty(dir)) return dir;
 
@@ -172,7 +194,7 @@ public partial class MainFile : Node
     {
         try
         {
-            return JsonNode.Parse(File.ReadAllText(Path.Combine(modDir, $"{ModId}.json")))?["version"]?.ToString() ?? "unknown";
+            return JsonNode.Parse(ModFiles.ReadAllText(Path.Combine(modDir, $"{ModId}.json")))?["version"]?.ToString() ?? "unknown";
         }
         catch (Exception)
         {

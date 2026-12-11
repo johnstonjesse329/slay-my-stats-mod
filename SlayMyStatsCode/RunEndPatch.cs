@@ -37,14 +37,13 @@ public static class RunEndPatch
             (string? checkpoint, Task written) = RunCheckpoint.Detach(history.StartTime);
             MainFile.Logger.Info($"Run ended: {history.StartTime}.run win={history.Win} abandoned={history.WasAbandoned}.");
 
-            string steamDir = Path.Combine(Godot.OS.GetUserDataDir(), "steam");
+            // The history file the game just wrote went to the profile being played; no need to search the disk for it.
+            string? profile = ProfileOf();
             long start = history.StartTime;
             _ = Task.Run(() =>
             {
                 try
                 {
-                    // The game has just written the history file; its folder says which profile played it.
-                    string? profile = ProfileOf(steamDir, start);
                     if (!MainFile.Uploaders.Any(u => u.Wants(profile)))
                         MainFile.Logger.Info($"Run {start} (profile {profile ?? "unknown"}) isn't on the config's profile list; not uploading it.");
                     foreach (Uploader uploader in MainFile.Uploaders.Where(u => u.Wants(profile)))
@@ -75,25 +74,18 @@ public static class RunEndPatch
         }
     }
 
-    /// <summary>The profile ("profile1") whose history folder holds <paramref name="start"/>.run, standard or modded.</summary>
-    private static string? ProfileOf(string steamDir, long start)
+    /// <summary>The profile ("profile1") being played, standard or modded: the game saves a run's history under it.</summary>
+    private static string? ProfileOf()
     {
         try
         {
-            foreach (string file in Directory.GetFiles(steamDir, $"{start}.run", SearchOption.AllDirectories))
-            {
-                if (Path.GetFileName(Path.GetDirectoryName(file)) != "history") continue;
-                // …\<profile>\saves\history\<start>.run
-                string? profile = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(file))));
-                if (profile != null && profile.StartsWith("profile", StringComparison.OrdinalIgnoreCase)) return profile;
-            }
+            return $"profile{SaveManager.Instance.CurrentProfileId}";
         }
         catch (Exception e)
         {
-            MainFile.Logger.Error($"Couldn't tell which profile run {start} was played on: {e.Message}");
+            MainFile.Logger.Error($"Couldn't tell which profile the run was played on: {e.Message}");
+            return null;
         }
-
-        return null;
     }
 
     /// <summary>

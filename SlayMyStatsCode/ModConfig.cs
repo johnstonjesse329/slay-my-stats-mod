@@ -7,7 +7,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
 /// SlayMyStats.config.json, shipped next to the mod's .dll, with the player's own config.json in
-/// %APPDATA%\SlayTheSpire2\SlayMyStats laid over it: each key the player sets replaces the shipped one, so
+/// %APPDATA%\SlayTheSpire2\mod_data\slaymystats-9acc95b6b7835a12 laid over it: each key the player sets replaces the shipped one, so
 /// {"enabled": false} on its own turns uploads off and keeps the shipped endpoints. The player's file lives
 /// apart because Steam replaces the mod's folder on every Workshop update. Without either, or with
 /// "enabled": false, the mod sends nothing.
@@ -76,8 +76,8 @@ public sealed class ModConfig
         {
             try
             {
-                if (File.Exists(file) &&
-                    JsonNode.Parse(File.ReadAllText(file), documentOptions: Lenient) is JsonObject layer &&
+                if (ModFiles.Exists(file) &&
+                    JsonNode.Parse(ModFiles.ReadAllText(file), documentOptions: Lenient) is JsonObject layer &&
                     layer[key] is JsonValue value && value.TryGetValue(out T? found) && found != null)
                     setting = found;
             }
@@ -97,13 +97,13 @@ public sealed class ModConfig
     public static ModConfig? Load(string userFolder, string modFolder, Action<string> log, bool forFeedback = false)
     {
         string[] paths = [Path.Combine(modFolder, FileName), Path.Combine(userFolder, UserFileName)];
-        string[] found = paths.Where(File.Exists).ToArray();
+        string[] found = paths.Where(ModFiles.Exists).ToArray();
         if (found.Length == 0)
         {
-            log($"No {string.Join(" or ", paths)}; uploads are off.");
+            log($"No {string.Join(" or ", paths.Select(ModFiles.Show))}; uploads are off.");
             return null;
         }
-        string path = string.Join(" + ", found);
+        string path = string.Join(" + ", found.Select(ModFiles.Show));
         log($"Reading {path}.");
 
         ModConfig? config;
@@ -115,7 +115,7 @@ public sealed class ModConfig
                 JsonObject? layer;
                 try
                 {
-                    layer = JsonNode.Parse(File.ReadAllText(file), documentOptions: Lenient) as JsonObject;
+                    layer = JsonNode.Parse(ModFiles.ReadAllText(file), documentOptions: Lenient) as JsonObject;
                     if (layer == null) throw new JsonException($"{file} isn't a JSON object");
                 }
                 catch (JsonException e) when (file == paths[1])

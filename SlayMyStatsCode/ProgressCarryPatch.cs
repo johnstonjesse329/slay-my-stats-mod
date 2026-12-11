@@ -32,7 +32,7 @@ public static class ProgressCarryPatch
         MainFile.Logger.Info("Carry-over: progress loaded, checking the standard profile.");
         try
         {
-            string userDir = Path.Combine(OS.GetUserDataDir(), MainFile.ModId);
+            string userDir = ModFiles.UserRoot;
             if (!ModConfig.CarryProgressEnabled(userDir, MainFile.ModDir()))
             {
                 MainFile.Logger.Info("Carry-over is turned off in the config.");
@@ -126,12 +126,12 @@ public static class ProgressCarryPatch
             if (File.Exists(moddedFile))
             {
                 string backups = Path.Combine(userDir, "backups", $"modded-profile{profile}");
-                Directory.CreateDirectory(backups);
+                // The game's own save is only read; the dated copy goes into the mod's storage.
                 // Two launches in the same second must not overwrite each other's copy.
                 string stamp = Path.Combine(backups, $"progress-{DateTime.Now:yyyyMMdd-HHmmss}");
                 copy = stamp + ".save";
-                for (int n = 2; File.Exists(copy); n++) copy = $"{stamp}-{n}.save";
-                File.Copy(moddedFile, copy);
+                for (int n = 2; ModFiles.Exists(copy); n++) copy = $"{stamp}-{n}.save";
+                ModFiles.WriteAllBytes(copy, File.ReadAllBytes(moddedFile));
             }
 
             foreach (var c in characters)
@@ -154,7 +154,7 @@ public static class ProgressCarryPatch
             // reveal it in. Loading the merged state back through the game's own code does exactly that.
             __instance.Progress = ProgressState.FromSerializable(progress.ToSerializable(), new DeserializationContext());
             __instance.SaveProgress();
-            if (copy != null) MainFile.Logger.Info($"Carry-over: the profile before the change is kept at {copy}.");
+            if (copy != null) MainFile.Logger.Info($"Carry-over: the profile before the change is kept at {ModFiles.Show(copy)}.");
             MainFile.Logger.Info($"Carried over from standard profile {profile} into modded profile {profile}: {characters.Count} characters raised, {epochs.Count} unlocks" +
                 (raiseMp ? $", multiplayer ascension {mpMax}." : "."));
         }
