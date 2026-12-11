@@ -41,7 +41,7 @@ internal static class ModFeedback
     {
         string modDir = MainFile.ModDir();
         string version = MainFile.Version(modDir);
-        var config = ModConfig.Load(Path.Combine(OS.GetUserDataDir(), MainFile.ModId), modDir, _ => {}, forFeedback: true);
+        var config = ModConfig.Load(ModFiles.UserRoot, modDir, _ => {}, forFeedback: true);
         string site = config?.FeedbackSite ?? (config?.Endpoints.ContainsKey("prod") == true ? "prod" : "gamma");
         string? url = config?.Endpoints.GetValueOrDefault(site);
         Uri? endpoint = null;

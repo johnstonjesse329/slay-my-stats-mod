@@ -13,9 +13,13 @@ Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all 
 
 ## Unreleased (empty-bars branch, 2026-12-10)
 
+Advice rev 26. No change to any suggestion or line: PickStore (in the advice fingerprint) now keeps its cache in the mod's ModStorage through ModFiles, so the rev and fingerprint moved.
+
 Advice rev 25. No new wording. In the card tip, a row with no bars (too late, barred, a second copy of an owned costly Power) now shows the three-bar image with none lit.
 
 ## Unreleased (fool-arrow-balance branch, 2026-12-10)
+
+Advice rev 25. No change to any suggestion or line: PickStore (in the advice fingerprint) now keeps its cache in the mod's ModStorage through ModFiles, so the rev and fingerprint moved.
 
 Advice rev 24. Two new lines, approved by the owner as written (`ArrowBalanceShooterLine`, `ArrowBalanceFreeingLine` in `data/advice.json`).
 

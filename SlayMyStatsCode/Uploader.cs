@@ -49,6 +49,10 @@ public sealed class Uploader
     private const string SentFile = "sent.txt";
     private const string ProfileKey = "slay_my_stats_profile";
 
+    /// <summary>The game's version as installed on this computer (<c>ModHelper.GetGameVersion()</c>), sent with each run as
+    /// "installed_game_version". The run's own build_id stays what the game wrote; null (the probe) sends none.</summary>
+    public static string? InstalledGameVersion { get; set; }
+
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
 
     // The site's own address (not the ingest function's), where each upload's result file is read from; null reads none.
@@ -80,7 +84,7 @@ public sealed class Uploader
         _getTicket = getTicket;
         _log = log;
         _modVersion = modVersion;
-        Directory.CreateDirectory(_queueDir);
+        ModFiles.CreateDirectory(_queueDir);
     }
 
     /// <summary>
@@ -113,12 +117,14 @@ public sealed class Uploader
             run["telemetry"] = telemetry.DeepClone();
         }
 
+        // Next to build_id, never in place of it: the version the player has installed now, which for a run
+        // played before an update is not the one it was played on.
+        if (!string.IsNullOrEmpty(InstalledGameVersion)) run["installed_game_version"] = InstalledGameVersion;
+
         string name = run["start_time"]?.ToString() ?? Guid.NewGuid().ToString("N");
 
-        // Written whole or not at all, so a crash mid-write can't leave half a run to be sent.
-        string path = Path.Combine(_queueDir, $"{name}.json");
-        File.WriteAllText(path + ".tmp", run.ToJsonString());
-        File.Move(path + ".tmp", path, overwrite: true);
+        // Written whole or not at all (ModFiles does that), so a crash mid-write can't leave half a run to be sent.
+        ModFiles.WriteAllText(Path.Combine(_queueDir, $"{name}.json"), run.ToJsonString());
     }
 
     /// <summary>
@@ -247,8 +253,8 @@ public sealed class Uploader
         (string steamId, HashSet<long> have) = await SiteRunsAsync();
 
         string sentPath = Path.Combine(_queueDir, SentFile);
-        HashSet<string> skip = File.Exists(sentPath) ? File.ReadAllLines(sentPath).ToHashSet() : [];
-        string[] queued = Directory.GetFiles(_queueDir, "*.json");
+        HashSet<string> skip = ModFiles.Exists(sentPath) ? ModFiles.ReadAllLines(sentPath).ToHashSet() : [];
+        string[] queued = ModFiles.GetFiles(_queueDir, "*.json");
         skip.UnionWith(queued.Select(f => Path.GetFileNameWithoutExtension(f)));
 
         string accountDir = Path.Combine(steamDir, steamId);
@@ -292,8 +298,8 @@ public sealed class Uploader
     {
         if (_checkpointRoot == null || !Directory.Exists(accountDir)) return;
         string root = Path.Combine(_checkpointRoot, Path.GetFileName(accountDir));
-        if (!Directory.Exists(root)) return;
-        foreach (string path in Directory.EnumerateFiles(root, "*.json", SearchOption.AllDirectories))
+        if (!ModFiles.DirectoryExists(root)) return;
+        foreach (string path in ModFiles.GetFiles(root, "*.json", recursive: true))
         {
             if (!long.TryParse(Path.GetFileNameWithoutExtension(path), out long start)) continue;
             string profile = Path.GetFileName(Path.GetDirectoryName(path))!;
@@ -305,7 +311,7 @@ public sealed class Uploader
                     _checkpointQueued?.Invoke(path, profile, start);
                     continue;
                 }
-                if (Directory.GetFiles(_queueDir, "*.json").Length >= MaxQueuedRuns) break;
+                if (ModFiles.GetFiles(_queueDir, "*.json").Length >= MaxQueuedRuns) break;
                 CheckpointFile.Saved checkpoint = CheckpointFile.Read(path);
                 if (checkpoint.Mods is not JsonArray mods) continue;
                 string? history = Directory.EnumerateFiles(accountDir, $"{start}.run", SearchOption.AllDirectories)
@@ -327,8 +333,8 @@ public sealed class Uploader
     {
         string name = start.ToString();
         string sentPath = Path.Combine(_queueDir, SentFile);
-        return File.Exists(Path.Combine(_queueDir, $"{name}.json"))
-            || (File.Exists(sentPath) && File.ReadLines(sentPath).Contains(name));
+        return ModFiles.Exists(Path.Combine(_queueDir, $"{name}.json"))
+            || (ModFiles.Exists(sentPath) && ModFiles.ReadAllLines(sentPath).Contains(name));
     }
 
     /// <summary>The profile folder a history file sits in ("profile1"), or null for one the mod can't place.</summary>
@@ -364,11 +370,14 @@ public sealed class Uploader
     /// <summary>The oldest queued runs, after dropping any beyond what the queue is allowed to hold.</summary>
     private List<string> NextBatch()
     {
-        List<string> queued = Directory.GetFiles(_queueDir, "*.json").OrderBy(File.GetCreationTimeUtc).ToList();
+        // Oldest first: a run's file is named by its start time (or, if it has none, a random id, which goes last).
+        List<string> queued = ModFiles.GetFiles(_queueDir, "*.json")
+            .OrderBy(f => long.TryParse(Path.GetFileNameWithoutExtension(f), out long start) ? start : long.MaxValue)
+            .ThenBy(f => f, StringComparer.Ordinal).ToList();
         while (queued.Count > MaxQueuedRuns)
         {
             _log($"Queue is full; dropping {Path.GetFileName(queued[0])}. Its .run file is still in the game's history.");
-            File.Delete(queued[0]);
+            ModFiles.Delete(queued[0]);
             queued.RemoveAt(0);
         }
 
@@ -412,7 +421,7 @@ public sealed class Uploader
             foreach (string path in batch)
             {
                 string? line = Prepare(path, settings, ticket.SteamId);
-                if (line == null) File.Delete(path);
+                if (line == null) ModFiles.Delete(path);
                 else runs.Add((path, line));
             }
             batch.Clear();
@@ -442,7 +451,7 @@ public sealed class Uploader
             if (body.Length > maxBytes)
             {
                 _log($"{Path.GetFileName(batch[0])} is {body.Length} bytes compressed, over the limit. Dropping it.");
-                File.Delete(batch[0]);
+                ModFiles.Delete(batch[0]);
                 return Outcome.Sent;
             }
 
@@ -454,8 +463,8 @@ public sealed class Uploader
                 return Outcome.Retry;
             }
 
-            File.AppendAllLines(Path.Combine(_queueDir, SentFile), batch.Select(p => Path.GetFileNameWithoutExtension(p)));
-            foreach (string path in batch) File.Delete(path);
+            ModFiles.AppendAllLines(Path.Combine(_queueDir, SentFile), batch.Select(p => Path.GetFileNameWithoutExtension(p)));
+            foreach (string path in batch) ModFiles.Delete(path);
             string uploadId = auth["uploadId"]!.GetValue<string>();
             _log($"Uploaded {batch.Count} run(s), {body.Length} bytes, as upload {uploadId}.");
             // In the background: the next upload never waits for the site to finish with this one.
@@ -521,7 +530,7 @@ public sealed class Uploader
     /// </summary>
     private static string? Prepare(string path, UploadSettings settings, string steamId)
     {
-        JsonObject run = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        JsonObject run = JsonNode.Parse(ModFiles.ReadAllText(path))!.AsObject();
         string? profile = run[ProfileKey]?.GetValue<string>();
         run.Remove(ProfileKey);
         if (!settings.Allows(profile)) return null;
