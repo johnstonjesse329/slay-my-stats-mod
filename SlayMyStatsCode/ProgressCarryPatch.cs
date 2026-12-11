@@ -59,6 +59,7 @@ public static class ProgressCarryPatch
             // never costs the player an ascension or an unlock.
             var characters = new List<(ModelId Id, int Max, int Preferred, int[]? Wins, int[]? Losses)>();
             int? schema = standard["schema_version"] is JsonValue sv && sv.TryGetValue(out int sver) ? sver : null;
+            MainFile.Logger.Info($"Carry-over: profile {profile}, unmodded schema_version {(schema?.ToString() ?? "unreadable")}.");
             foreach (JsonNode? entry in standard["character_stats"]?.AsArray() ?? [])
             {
                 string? id = entry?["id"]?.GetValue<string>();
@@ -66,11 +67,12 @@ public static class ProgressCarryPatch
 
                 CarryCounts.Entry read = CarryCounts.Read(entry!, id, schema, m => MainFile.Logger.Warn(m));
                 int max = read.Max;
-                if (!read.Has) continue;
 
                 ModelId model = ModelId.Deserialize(id);
                 CharacterStats? stats = progress.GetStatsForCharacter(model);
                 int haveMax = stats?.MaxAscension ?? 0;
+                int[]? haveWins = stats == null ? null : ModeArray(stats, m => m.TotalWins);
+                int[]? haveLosses = stats == null ? null : ModeArray(stats, m => m.TotalLosses);
                 bool raiseMax = haveMax < max;
                 // Only a character with no runs on record here takes the standard counts. Some unlocks
                 // depend on having played (the game opens the Fool once Defect has a run), but counts a
@@ -79,6 +81,8 @@ public static class ProgressCarryPatch
                 (int[] Wins, int[] Losses)? counts = stats == null ? CarryCounts.Plan(read, new int[6], new int[6])
                     : CarryCounts.Plan(read, ModeArray(stats, m => m.TotalWins), ModeArray(stats, m => m.TotalLosses));
                 bool takeCounts = counts != null;
+                MainFile.Logger.Info(CarryCounts.Describe(id, read, schema, haveMax, haveWins, haveLosses, takeCounts, raiseMax));
+                if (!read.Has) continue;
                 if (!raiseMax && !takeCounts) continue;
                 // The player's chosen ascension stays; a character the profile hasn't touched takes the
                 // standard one.
@@ -105,6 +109,8 @@ public static class ProgressCarryPatch
             int mpPreferred = raiseMp && progress.MaxMultiplayerAscension == 0 && progress.PreferredMultiplayerAscension == 0
                 ? standard["preferred_multiplayer_ascension"]?.GetValue<int>() ?? mpMax : -1;
 
+            MainFile.Logger.Info($"Carry-over: {epochs.Count} unlocks to add, multiplayer max here {progress.MaxMultiplayerAscension} vs standard {mpMax} -> " +
+                (raiseMp ? $"raise to {mpMax}." : "unchanged."));
             if (characters.Count + epochs.Count == 0 && !raiseMp)
             {
                 MainFile.Logger.Info($"Carry-over: nothing to add from standard profile {profile}.");
