@@ -30,6 +30,9 @@ namespace SlayMyStats.Probe;
 ///   SlayMyStatsProbe help
 ///       Self-test of the help log (HelpLog), what the question mark asks are recorded as. Needs no game or Steam.
 ///
+///   SlayMyStatsProbe carry
+///       Self-test of how the carry-over reads the standard profile's win/loss counts (CarryCounts), old and new shape. Needs no game or Steam.
+///
 ///   SlayMyStatsProbe adviceid
 ///       Guard: fails when advice code or rules changed without a new advice rev and fingerprint (AdviceIdentity).
 ///
@@ -103,6 +106,7 @@ public static class Program
         if (args is ["shop"]) return ShopTest.SelfTest() | ShopScreenTest.SelfTest(false);
         if (args is ["shop", "dump"]) return ShopScreenTest.SelfTest(true);
         if (args is ["help"]) return HelpTest.SelfTest();
+        if (args is ["carry"]) return CarryTest.SelfTest();
         if (args is ["adviceid"]) return AdviceIdentityTest.SelfTest();
         if (args is ["uploadresult"]) return UploadResultTest.Result();
         if (args is ["sitesafe"]) return UploadResultTest.SiteSafe_();

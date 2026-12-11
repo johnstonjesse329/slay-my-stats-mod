@@ -151,9 +151,9 @@ public static class CondJobsTest
             f22.After.Suggestion is { Card: 0, Bars: 2 } fs && fs.Confidence == 0.523 && fs.ModelBars == 3);
         Played f33 = Play([.. Base, .. Enumerable.Repeat("CARD.PAGESTORM", 3)], [], screens[2].Offer, screens[2].Take, screens[2].Skip, 3, 33, 2);
         Console.WriteLine($"info floor 33 tip after: {f33.Tip.Replace("\n", " | ")}");
-        Check("fallback: floor 33 (act 3) the next card has 0.234, under the likely cut: 1 bar, 'No clear pick here.', and Pagestorm+ gets no bars",
+        Check("fallback: floor 33 (act 3) the next card has 0.234, under the likely cut: 1 bar, 'No clear pick here.', and Pagestorm+ gets empty bars",
             f33.After.Suggestion is { Card: 1, Bars: 1 } && f33.Tip.StartsWith("No clear pick here.", StringComparison.Ordinal) &&
-            f33.Tip.Contains("[gold]PAGESTORM+[/gold]") && !f33.Tip.Contains("bars> [gold]PAGESTORM+"));
+            f33.Tip.Contains("[gold]PAGESTORM+[/gold]") && f33.Tip.Contains("<0bars> [gold]PAGESTORM+"));
 
         // ---- MaxCopies is what bars below the general rule: a limit of 1 bars the second copy; other cards are not touched.
         JsonObject capOne = (JsonObject)JsonNode.Parse(Rules.Builtin.Root.ToJsonString())!;
