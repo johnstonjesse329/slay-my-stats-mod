@@ -156,9 +156,7 @@ public partial class MainFile : Node
         store.Load();
         // store.Load picked the advice file (downloaded or built in); CardAdvicePatch.Solves reads it from there.
         if (CardAdvicePatch.Solves == null) log("Advice: no usable solves in the advice file; card suggestions only show synergy.");
-        // PickStore is part of the advice fingerprint (AdviceIdentity.Files), so moving its cache into ModFiles needs an
-        // advice rev bump (TUNING.md); until then it keeps its own folder, as before.
-        PickStore picks = new(Path.Combine(OS.GetUserDataDir(), ModId, "cache"), Bundled, log);
+        PickStore picks = new(Path.Combine(userDir, "cache"), Bundled, log);
         picks.Load();
         CardAdvicePatch.Picks = picks;
         LiveRun.Watch(store, Settings);

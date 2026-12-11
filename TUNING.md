@@ -13,6 +13,8 @@ Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all 
 
 ## Unreleased (fool-arrow-balance branch, 2026-12-10)
 
+Advice rev 25. No change to any suggestion or line: PickStore (in the advice fingerprint) now keeps its cache in the mod's ModStorage through ModFiles, so the rev and fingerprint moved.
+
 Advice rev 24. Two new lines, approved by the owner as written (`ArrowBalanceShooterLine`, `ArrowBalanceFreeingLine` in `data/advice.json`).
 
 - Fool "Arrow balance", owner-approved rule. Shooters are the cards with the game's `CardTag.Shoot` (`CardFacts.Shoot`, read from `CardModel.Tags`; the probe reads the tag from the decompiled class). Freeing power: 1 each for Recall, Uproot, Wrest and Quiver (`ArrowFreeingCards`), plus the hits of every non-shooter Attack divided by `ArrowHitsPerFree` (3): a Strike is 1 hit, a multi-hit card its `HitCount`, an X-cost Attack 1. Held copies count each. Compared in whole numbers, so a third is never rounded.
