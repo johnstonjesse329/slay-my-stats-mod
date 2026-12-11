@@ -11,6 +11,12 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (empty-bars branch, 2026-12-10)
+
+Advice rev 26. No change to any suggestion or line: PickStore (in the advice fingerprint) now keeps its cache in the mod's ModStorage through ModFiles, so the rev and fingerprint moved.
+
+Advice rev 25. No new wording. In the card tip, a row with no bars (too late, barred, a second copy of an owned costly Power) now shows the three-bar image with none lit.
+
 ## Unreleased (fool-arrow-balance branch, 2026-12-10)
 
 Advice rev 25. No change to any suggestion or line: PickStore (in the advice fingerprint) now keeps its cache in the mod's ModStorage through ModFiles, so the rev and fingerprint moved.
