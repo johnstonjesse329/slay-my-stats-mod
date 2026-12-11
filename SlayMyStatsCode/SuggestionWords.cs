@@ -16,12 +16,12 @@ public static class SuggestionWords
     /// other cards in the order offered, then Skip (first when Skip is the suggestion). A row is the bars image, the name
     /// and, when there is one, ": why". An option's bars come from its own chance by the suggestion's tier rule
     /// (<see cref="PickMarks.TierBars"/>), never above the suggested row's and, for Skip, at most
-    /// <see cref="PickMarks.MaxSkipBars"/>. A card the rules mark too late, or a barred one, gets no bars.</summary>
-    /// <param name="barsMarkup">Bars count (1 to 3) to the tip markup for that image; null leaves the image out.</param>
+    /// <see cref="PickMarks.MaxSkipBars"/>. A card the rules mark too late, or a barred one, gets empty bars (the image with none lit).</summary>
+    /// <param name="barsMarkup">Bars count (0 to 3) to the tip markup for that image; null leaves the image out.</param>
     /// <param name="cards">What the rules say about each offered card, in the order offered.</param>
     /// <param name="links">The deck cards the suggested card links to, titled, with the keys they share (<see cref="PickModel.Links"/>).</param>
     /// <param name="barred">Offered indexes that can never be the suggestion (<see cref="CardJudge.Barred"/>): the row is the
-    /// name and the rules' words, with no bars.</param>
+    /// name and the rules' words, with empty bars.</param>
     /// <summary>The Skip row's name, and the name it takes when the screen has Pael's Wing's Sacrifice button.</summary>
     public const string Skip = "Skip", Sacrifice = "Sacrifice";
 
@@ -62,7 +62,7 @@ public static class SuggestionWords
 
     private static string Row(Func<int, string?> barsMarkup, int bars, string name, string? why)
     {
-        string? image = bars > 0 ? barsMarkup(bars) : null;
+        string? image = barsMarkup(bars);
         string text = why is { Length: > 0 } ? $"{name}: {why}" : name;
         return image == null ? text : $"{image} {text}";
     }
