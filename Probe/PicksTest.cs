@@ -523,13 +523,16 @@ public static class PicksTest
                 "[b3] [gold]Arrow[/gold]: synergizes with x",
                 "[b2] [gold]Brick[/gold]: " + PickReasons.SpeculativeLine, "[b1] Skip"]));
         string[] late = Words(Sg(0, 2, 0.55, [0.55, 0.3], 0.1), [Plain("Arrow"), R("Brick", PickState.TooLate)]);
-        Check("tip: a too-late card row has no bars and says 'Late in run for this'",
-            late[2] == "[gold]Brick[/gold]: Late in run for this" && PickReasons.TooLateLine == "Late in run for this" &&
+        Check("tip: a too-late card row has empty bars and says 'Late in run for this'",
+            late[2] == "[b0] [gold]Brick[/gold]: Late in run for this" && late[2].StartsWith(bars(0)!) && PickReasons.TooLateLine == "Late in run for this" &&
             late.SequenceEqual(["Winning runs took Arrow about 6 in 10 with a deck like yours.", "[b2] [gold]Arrow[/gold]",
-                "[gold]Brick[/gold]: Late in run for this", "[b1] Skip"]));
-        Check("tip: a suggested card the rules call too late also gets no bars",
+                "[b0] [gold]Brick[/gold]: Late in run for this", "[b1] Skip"]));
+        Check("tip: a suggested card the rules call too late also gets empty bars",
             Words(Sg(1, 2, 0.55, [0.3, 0.55], 0.1), [Plain("Arrow"), R("Brick", PickState.TooLate)])[1] ==
-            "[gold]Brick[/gold]: Late in run for this");
+            "[b0] [gold]Brick[/gold]: Late in run for this");
+        Check("tip: a barred or too-late row's line starts with the 0-lit bars markup",
+            late[2].StartsWith(bars(0)!, StringComparison.Ordinal) &&
+            SuggestionWords.Lines(Sg(0, 2, 0.5, [0.5, 0.2], 0.1), bars, two, noLinks, new HashSet<int> { 1 }).Split('\n')[2].StartsWith(bars(0)!, StringComparison.Ordinal));
         string[] capped = Words(Sg(0, 2, 0.55, [0.55, 0.95], 0.95), two);
         Check("tip: another option never shows more bars than the suggested row",
             capped.SequenceEqual(["Winning runs took Arrow about 6 in 10 with a deck like yours.",
@@ -554,16 +557,16 @@ public static class PicksTest
             !SuggestionWords.Lines(Sg(0, 2, 0.5, [0.5, 0.2], 0.1), bars, [Plain("Arrow"), R("Brick", PickState.EnoughBlock)], noLinks)
                 .Contains(PickReasons.Nothing));
 
-        // The tip with a barred card: its row has no bars and no "Works with" line; the 'power:' key loses its prefix.
+        // The tip with a barred card: its row has empty bars and no "Works with" line; the 'power:' key loses its prefix.
         IReadOnlySet<int> bar0 = new HashSet<int> { 0 }, bar1 = new HashSet<int> { 1 };
         string[] barTip = SuggestionWords.Lines(Sg(0, 2, 0.5, [0.5, 0.2], 0.1), bars, two, [("Recall", ["shiv"])], bar0).Split('\n');
-        Check("tip: a barred card's row is its name only (no bars, no 'Works with'); the others as before",
+        Check("tip: a barred card's row is its name and empty bars (no 'Works with'); the others as before",
             barTip.SequenceEqual(["Winning runs took Arrow about 5 in 10 with a deck like yours.",
-                "[gold]Arrow[/gold]", "[b1] [gold]Brick[/gold]", "[b1] Skip"]));
+                "[b0] [gold]Arrow[/gold]", "[b1] [gold]Brick[/gold]", "[b1] Skip"]));
         string[] barOther = SuggestionWords.Lines(Sg(0, 2, 0.5, [0.5, 0.2], 0.1), bars,
             [Plain("Arrow"), R("Brick", PickState.Speculative)], noLinks, bar1).Split('\n');
-        Check("tip: a barred card that is not the suggestion keeps the rules' words, with no bars",
-            barOther[2] == "[gold]Brick[/gold]: " + PickReasons.SpeculativeLine);
+        Check("tip: a barred card that is not the suggestion keeps the rules' words, with empty bars",
+            barOther[2] == "[b0] [gold]Brick[/gold]: " + PickReasons.SpeculativeLine);
         CardReasons danseRow = new("Danse Macabre", [], [], PickState.FewCostly, "no cards in your deck cost 2 or more");
         Marked danseBar = Bar(on, shivDeck, [0], danseRow, Plain("B"));
         Suggestion dsg = danseBar.Suggestion!;
@@ -572,9 +575,9 @@ public static class PicksTest
             SuggestionWords.Lines(Sg(-1, 2, 0.5, [0.2], 0.5), _ => null, [Plain("Arrow")], noLinks).Split((char)10)[1] == "Skip");
         string danseTip = SuggestionWords.Lines(Sg(1, 2, 0.5, [0.5, 0.2], 0.1), bars, [danseRow, Plain("Brick")], noLinks, bar0);
         Console.WriteLine("danse tip rows: " + danseTip.Replace("\n", " | "));
-        Check("barred: with the model preferring a barred Danse Macabre the suggestion is another card or Skip, and its row has the line and no bars",
+        Check("barred: with the model preferring a barred Danse Macabre the suggestion is another card or Skip, and its row has the line and empty bars",
             dsg.Card != 0 && danseBar.Cards[0].State == PickState.FewCostly && !danseBar.Skip &&
-            danseTip.Split('\n').Contains("[gold]Danse Macabre[/gold]: no cards in your deck cost 2 or more"));
+            danseTip.Split('\n').Contains("[b0] [gold]Danse Macabre[/gold]: no cards in your deck cost 2 or more"));
         string[] doomTip = Words(Sg(0, 3, 0.9, [0.9, 0.2], 0.05), two,
             [("Death's Door", ["Doom application", "power:Doom"]), ("Shroud", ["Doom application", "power:Doom"])]);
         Check("tip: the 'power:' prefix is not shown, and a repeat is dropped",

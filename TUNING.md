@@ -11,6 +11,10 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (empty-bars branch, 2026-12-10)
+
+Advice rev 25. No new wording. In the card tip, a row with no bars (too late, barred, a second copy of an owned costly Power) now shows the three-bar image with none lit.
+
 ## Unreleased (fool-arrow-balance branch, 2026-12-10)
 
 Advice rev 24. Two new lines, approved by the owner as written (`ArrowBalanceShooterLine`, `ArrowBalanceFreeingLine` in `data/advice.json`).
