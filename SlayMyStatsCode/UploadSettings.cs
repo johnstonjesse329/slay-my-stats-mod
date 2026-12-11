@@ -52,14 +52,14 @@ public sealed record UploadSettings(bool Enabled, HashSet<string>? Profiles, boo
         _errorPath = errorFile;
         try
         {
-            if (!File.Exists(path))
+            if (!ModFiles.Exists(path))
             {
-                Directory.CreateDirectory(userFolder);
-                File.WriteAllText(path, Defaults);
-                log($"No {path}; created it with the defaults.");
+                ModFiles.CreateDirectory(userFolder);
+                ModFiles.WriteAllText(path, Defaults);
+                log($"No {ModFiles.Show(path)}; created it with the defaults.");
             }
 
-            JsonObject root = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions
+            JsonObject root = JsonNode.Parse(ModFiles.ReadAllText(path), documentOptions: new JsonDocumentOptions
                 { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject
                 ?? throw new JsonException("the file isn't a JSON object");
 
@@ -79,7 +79,7 @@ public sealed record UploadSettings(bool Enabled, HashSet<string>? Profiles, boo
         }
         catch (Exception e)
         {
-            string error = $"{path}: {e.Message}";
+            string error = $"{ModFiles.Show(path)}: {e.Message}";
             _error = error;
             if (_loggedError != error)
             {
@@ -88,7 +88,7 @@ public sealed record UploadSettings(bool Enabled, HashSet<string>? Profiles, boo
             }
             try
             {
-                File.WriteAllText(errorFile, $"Slay My Stats can't use its config, so nothing is uploading.\n\n{error}\n\n" +
+                ModFiles.WriteAllText(errorFile, $"Slay My Stats can't use its config, so nothing is uploading.\n\n{error}\n\n" +
                     "Fix the file (or delete it to get the defaults back). This note goes away once the file parses.\n");
             }
             catch (Exception)
@@ -105,7 +105,7 @@ public sealed record UploadSettings(bool Enabled, HashSet<string>? Profiles, boo
         _loggedError = null;
         try
         {
-            if (File.Exists(errorFile)) File.Delete(errorFile);
+            if (ModFiles.Exists(errorFile)) ModFiles.Delete(errorFile);
         }
         catch (Exception)
         {

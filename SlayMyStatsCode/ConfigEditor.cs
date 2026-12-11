@@ -19,8 +19,8 @@ public static class ConfigEditor
     {
         try
         {
-            if (!File.Exists(path)) return new JsonObject();
-            return JsonNode.Parse(File.ReadAllText(path), documentOptions: Lenient) as JsonObject;
+            if (!ModFiles.Exists(path)) return new JsonObject();
+            return JsonNode.Parse(ModFiles.ReadAllText(path), documentOptions: Lenient) as JsonObject;
         }
         catch (Exception)
         {
@@ -34,17 +34,14 @@ public static class ConfigEditor
         try
         {
             if (Read(path) == null) return false;
-            byte[] bytes = File.Exists(path) ? File.ReadAllBytes(path) : "{\n}\n"u8.ToArray();
+            byte[] bytes = ModFiles.Exists(path) ? ModFiles.ReadAllBytes(path) : "{\n}\n"u8.ToArray();
             bool bom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
             byte[] json = bom ? bytes[Encoding.UTF8.Preamble.Length..] : bytes;
             byte[] edited = Edit(json, key, value);
             if (JsonNode.Parse(Encoding.UTF8.GetString(edited), documentOptions: Lenient) is not JsonObject check
                 || check[key]?.GetValue<bool>() != value) return false;
 
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            string temp = path + ".tmp";
-            File.WriteAllBytes(temp, bom ? [.. Encoding.UTF8.Preamble, .. edited] : edited);
-            File.Move(temp, path, overwrite: true);
+            ModFiles.WriteAllBytes(path, bom ? [.. Encoding.UTF8.Preamble, .. edited] : edited);
             return true;
         }
         catch (Exception)

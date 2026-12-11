@@ -110,7 +110,7 @@ public sealed class PackStore
         if (bytes != null && pack == null)
         {
             Quarantine(PackFile, PackFile + ".bad", "pack");
-            File.Delete(Path.Combine(_folder, EtagFile));
+            ModFiles.Delete(Path.Combine(_folder, EtagFile));
             return (null, null);
         }
         return (pack, bytes);
@@ -121,7 +121,7 @@ public sealed class PackStore
     {
         try
         {
-            File.Move(Path.Combine(_folder, name), Path.Combine(_folder, badName), overwrite: true);
+            ModFiles.Move(Path.Combine(_folder, name), Path.Combine(_folder, badName), overwrite: true);
             if (!_healed.Contains(kind)) _healed.Add(kind);
             _logError($"Stats: the downloaded {kind} file {name} was unusable; moved aside as {badName}, using what is shipped.");
         }
@@ -165,7 +165,7 @@ public sealed class PackStore
     {
         try
         {
-            Directory.CreateDirectory(_folder);
+            ModFiles.CreateDirectory(_folder);
             Write(HealthFile, System.Text.Encoding.UTF8.GetBytes(new JsonObject
             {
                 ["failures"] = _failures, ["kind"] = _kind, ["status"] = _status, ["error"] = _error
@@ -269,7 +269,7 @@ public sealed class PackStore
             TimeSpan limit = timeout ?? TimeSpan.FromSeconds(10);
             try
             {
-                Directory.CreateDirectory(_folder);
+                ModFiles.CreateDirectory(_folder);
                 PackData? cached = ReadCachedPack().Item1;
                 // Without a good copy the ETag is worthless: the site would answer "not changed" for good.
                 string? etag = cached == null ? null : ReadEtag();
@@ -292,7 +292,7 @@ public sealed class PackStore
                         byte[] body = await ReadLimited(response.Content, stop.Token);
                         cached = Parse(body, "the download") ?? throw new InvalidDataException("the download isn't usable");
                         // The old ETag goes first, so it is never left beside a newer pack.
-                        File.Delete(Path.Combine(_folder, EtagFile));
+                        ModFiles.Delete(Path.Combine(_folder, EtagFile));
                         Write(PackFile, body);
                         if (response.Headers.ETag is { } newTag) Write(EtagFile, System.Text.Encoding.UTF8.GetBytes(newTag.ToString()));
                         fresh = true;
@@ -345,7 +345,7 @@ public sealed class PackStore
         _log($"Stats: downloaded {name}.");
         // Only the one in use is kept.
         foreach (string old in CachedSynergies().Where(f => Path.GetFileName(f) != name))
-            File.Delete(old);
+            ModFiles.Delete(old);
     }
 
     /// <summary>Downloads the named advice file unless it is here already. Any trouble is one log line and leaves
@@ -366,7 +366,7 @@ public sealed class PackStore
             _log($"Advice: downloaded {name}.");
             // Only the one in use is kept.
             foreach (string old in CachedAdvices().Where(f => Path.GetFileName(f) != name))
-                File.Delete(old);
+                ModFiles.Delete(old);
         }
         catch (Exception e)
         {
@@ -408,8 +408,8 @@ public sealed class PackStore
     {
         try
         {
-            return Directory.Exists(_folder)
-                ? Directory.GetFiles(_folder, "synergy.*.json").Where(f => SynergyName.IsMatch(Path.GetFileName(f)))
+            return ModFiles.DirectoryExists(_folder)
+                ? ModFiles.GetFiles(_folder, "synergy.*.json").Where(f => SynergyName.IsMatch(Path.GetFileName(f)))
                     .ToArray()
                 : [];
         }
@@ -423,8 +423,8 @@ public sealed class PackStore
     {
         try
         {
-            return Directory.Exists(_folder)
-                ? Directory.GetFiles(_folder, "advice.*.json").Where(f => AdviceName.IsMatch(Path.GetFileName(f)))
+            return ModFiles.DirectoryExists(_folder)
+                ? ModFiles.GetFiles(_folder, "advice.*.json").Where(f => AdviceName.IsMatch(Path.GetFileName(f)))
                     .ToArray()
                 : [];
         }
@@ -540,8 +540,10 @@ public sealed class PackStore
     {
         try
         {
-            FileInfo file = new(Path.Combine(_folder, name));
-            return file.Exists && file.Length <= MaxDownload ? File.ReadAllBytes(file.FullName) : null;
+            string file = Path.Combine(_folder, name);
+            if (!ModFiles.Exists(file)) return null;
+            byte[] bytes = ModFiles.ReadAllBytes(file);
+            return bytes.Length <= MaxDownload ? bytes : null;
         }
         catch (Exception)
         {
@@ -552,13 +554,11 @@ public sealed class PackStore
     private string? ReadEtag() =>
         ReadCached(EtagFile) is { } bytes ? System.Text.Encoding.UTF8.GetString(bytes).Trim() : null;
 
-    /// <summary>Whole or not at all: written beside the file, then moved over it.</summary>
+    /// <summary>Whole or not at all (ModFiles writes it that way).</summary>
     private void Write(string name, byte[] bytes)
     {
         string path = Path.Combine(_folder, name);
-        string temp = $"{path}.{Environment.ProcessId}.tmp";
-        File.WriteAllBytes(temp, bytes);
-        File.Move(temp, path, overwrite: true);
+        ModFiles.WriteAllBytes(path, bytes);
     }
 
     private static string Date(long built) =>
