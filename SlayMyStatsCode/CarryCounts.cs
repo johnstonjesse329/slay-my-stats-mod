@@ -39,6 +39,8 @@ public static class CarryCounts
         public int Preferred = -1;
         public int[]? Wins;
         public int[]? Losses;
+        /// <summary>Which shape the entry was read as: flat, nested, both or none (for the log).</summary>
+        public string Shape = "none";
         public bool Has => Max > 0 || (Wins != null && (Wins.Any(w => w > 0) || Losses!.Any(l => l > 0)));
     }
 
@@ -72,6 +74,7 @@ public static class CarryCounts
         bool nested = Modes.Any(m => obj.ContainsKey(m));
         bool flat = FlatKeys.Any(k => obj.ContainsKey(k));
         bool flatWins = flat;
+        result.Shape = nested && flat ? "both" : flat ? "flat" : nested ? "nested" : "none";
         if (nested && flat)
         {
             // The game's migration only runs on a file older than schema 27, and then it replaces
@@ -132,6 +135,35 @@ public static class CarryCounts
         if (source.Wins == null || source.Losses == null) return null;
         if (source.Wins.All(w => w == 0) && source.Losses.All(l => l == 0)) return null;
         return GateOpen(destWins, destLosses) ? (source.Wins, source.Losses) : null;
+    }
+
+    /// <summary>The one log line for a character: what was read, what the modded profile holds and what was decided.
+    /// <paramref name="haveWins"/>/<paramref name="haveLosses"/> are the modded profile's six modes (null when it has no
+    /// record of the character). Pure, so the probe can test the text.</summary>
+    public static string Describe(string id, Entry read, int? schema, int haveMax, int[]? haveWins, int[]? haveLosses, bool takeCounts, bool raiseMax)
+    {
+        string source;
+        if (read.Wins == null || read.Losses == null) source = "counts unreadable";
+        else
+        {
+            var parts = new List<string>();
+            for (int i = 0; i < Modes.Length; i++)
+                if (read.Wins[i] != 0 || read.Losses[i] != 0) parts.Add($"{Modes[i].Replace("_stats", "")} {read.Wins[i]}W/{read.Losses[i]}L");
+            source = parts.Count == 0 ? "counts all 0" : string.Join(", ", parts) + ", others 0";
+        }
+
+        string here = haveWins == null || haveLosses == null ? "no record"
+            : "modes " + string.Join(",", Enumerable.Range(0, Modes.Length).Select(i => $"{haveWins[i]}/{haveLosses[i]}"));
+
+        string counts;
+        if (takeCounts) counts = "take counts";
+        else if (read.Wins == null || read.Losses == null) counts = "keep counts (source unreadable, see warning)";
+        else if (read.Wins.All(w => w == 0) && read.Losses.All(l => l == 0)) counts = "keep counts (source has none)";
+        else counts = "keep counts (this profile has runs)";
+        string max = raiseMax ? $"raise max to {read.Max}" : "max unchanged";
+        string decision = !read.Has ? "skipped (no ascension and no counts to carry)" : $"{counts}, {max}";
+
+        return $"Carry-over: {id} read {read.Shape} (schema {(schema?.ToString() ?? "unknown")}): max {read.Max}, {source} | here max {haveMax}, {here} -> {decision}";
     }
 
     private static int? Int(JsonObject obj, string key, string id, string path, Action<string> warn, out bool ok)
