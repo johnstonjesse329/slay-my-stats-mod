@@ -63,8 +63,10 @@ public static class ProgressCarryPatch
                 if (id == null) continue;
 
                 int max = entry?["max_ascension"]?.GetValue<int>() ?? 0;
-                int wins = entry?["total_wins"]?.GetValue<int>() ?? 0;
-                int losses = entry?["total_losses"]?.GetValue<int>() ?? 0;
+                // Since v0.115 the win and loss counts sit under "standard_stats"; older files have them on the entry.
+                JsonNode? counts = entry?["standard_stats"] ?? entry;
+                int wins = counts?["total_wins"]?.GetValue<int>() ?? 0;
+                int losses = counts?["total_losses"]?.GetValue<int>() ?? 0;
                 if (max <= 0 && wins <= 0 && losses <= 0) continue;
 
                 ModelId model = ModelId.Deserialize(id);
@@ -74,7 +76,7 @@ public static class ProgressCarryPatch
                 // Only a character with no runs on record here takes the standard counts. Some unlocks
                 // depend on having played (the game opens the Fool once Defect has a run), but counts a
                 // profile has already built up are its own and are left alone.
-                bool takeCounts = (stats?.TotalWins ?? 0) + (stats?.TotalLosses ?? 0) == 0 && wins + losses > 0;
+                bool takeCounts = (stats?.StandardStats?.TotalWins ?? 0) + (stats?.StandardStats?.TotalLosses ?? 0) == 0 && wins + losses > 0;
                 if (!raiseMax && !takeCounts) continue;
                 // The player's chosen ascension stays; a character the profile hasn't touched takes the
                 // standard one.
@@ -126,7 +128,12 @@ public static class ProgressCarryPatch
                 CharacterStats stats = progress.GetOrCreateCharacterStats(c.Id);
                 if (c.Preferred >= 0) stats.PreferredAscension = c.Preferred;
                 if (c.Max >= 0) stats.MaxAscension = c.Max;
-                if (c.Wins >= 0) { stats.TotalWins = c.Wins; stats.TotalLosses = c.Losses; }
+                if (c.Wins >= 0)
+                {
+                    CharacterModeStats modeStats = stats.StandardStats ??= new CharacterModeStats();
+                    modeStats.TotalWins = c.Wins;
+                    modeStats.TotalLosses = c.Losses;
+                }
             }
             foreach (var e in epochs) progress.ObtainEpochOverride(e.Id, e.State);
             if (mpPreferred >= 0) progress.PreferredMultiplayerAscension = mpPreferred;

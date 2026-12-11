@@ -49,7 +49,7 @@ By default the mod uploads every run from every profile, exactly as the game sav
 
 ### Changing a setting
 
-1. Press Win+R, paste `%APPDATA%\SlayTheSpire2\SlayMyStats` and press Enter.
+1. Press Win+R, paste `%APPDATA%\SlayTheSpire2\mod_data\slaymystats-9acc95b6b7835a12` and press Enter.
 2. Open `config.json` in Notepad. The mod creates it with the defaults the first time it runs; if it isn't there yet, start the game once with the mod on.
 3. Change a value and save.
 
@@ -97,7 +97,7 @@ To turn this off, set `"carry_progress"` to `false` in `config.json` (see [Chang
 
 ### Backups
 
-Backups of your modded progress are in `%APPDATA%\SlayTheSpire2\SlayMyStats\backups\modded-profileN\`, where N is the profile number. Each is named `progress-<date>-<time>.save` and is a copy of the profile as it was just before the mod changed it. The mod only makes one when it is about to change something, and it never deletes any of your files.
+Backups of your modded progress are in `%APPDATA%\SlayTheSpire2\mod_data\slaymystats-9acc95b6b7835a12\backups\modded-profileN\`, where N is the profile number. Each is named `progress-<date>-<time>.save` and is a copy of the profile as it was just before the mod changed it. The mod only makes one when it is about to change something, and it never deletes any of your files.
 
 To restore one:
 

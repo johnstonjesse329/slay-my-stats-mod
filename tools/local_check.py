@@ -100,12 +100,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--worktree", required=True, help="mod worktree whose build output the installed dll should match")
     ap.add_argument("--mods", help="the installed mod folder, <game>\\mods\\SlayMyStats")
-    ap.add_argument("--userdir", help="the mod's user folder (default %%APPDATA%%\\SlayTheSpire2\\SlayMyStats)")
+    ap.add_argument("--userdir", help="the mod's user folder (default %%APPDATA%%\\SlayTheSpire2\\mod_data\\slaymystats-9acc95b6b7835a12)")
     ap.add_argument("--no-network", action="store_true")
     args = ap.parse_args()
     problems = []
 
-    user = Path(args.userdir) if args.userdir else Path(os.environ.get("APPDATA", "")) / "SlayTheSpire2" / MOD_ID
+    user = Path(args.userdir) if args.userdir else Path(os.environ.get("APPDATA", "")) / "SlayTheSpire2" / "mod_data" / "slaymystats-9acc95b6b7835a12"
     print(f"user folder: {user}")
 
     # 1. config overrides

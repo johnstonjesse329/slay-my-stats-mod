@@ -80,7 +80,7 @@ public sealed class PickStore
         TimeSpan limit = timeout ?? TimeSpan.FromSeconds(10);
         try
         {
-            Directory.CreateDirectory(_folder);
+            ModFiles.CreateDirectory(_folder);
             PickModel? cached = Parse(ReadCached(PicksFile), "the downloaded model");
             // Without a good copy the ETag is worthless: the site would answer "not changed" for good.
             string? etag = cached == null ? null : ReadEtag();
@@ -102,7 +102,7 @@ public sealed class PickStore
                 byte[] body = await PackStore.ReadLimited(response.Content, stop.Token);
                 PickModel fresh = Parse(body, "the download") ?? throw new InvalidDataException("the download isn't usable");
                 // The old ETag goes first, so it is never left beside a newer file.
-                File.Delete(Path.Combine(_folder, EtagFile));
+                ModFiles.Delete(Path.Combine(_folder, EtagFile));
                 Write(PicksFile, body);
                 if (response.Headers.ETag is { } newTag) Write(EtagFile, System.Text.Encoding.UTF8.GetBytes(newTag.ToString()));
                 _log($"Picks: downloaded the model built {Date(fresh.Built)}.");
@@ -120,8 +120,10 @@ public sealed class PickStore
     {
         try
         {
-            FileInfo file = new(Path.Combine(_folder, name));
-            return file.Exists && file.Length <= PackStore.MaxDownload ? File.ReadAllBytes(file.FullName) : null;
+            string file = Path.Combine(_folder, name);
+            if (!ModFiles.Exists(file)) return null;
+            byte[] bytes = ModFiles.ReadAllBytes(file);
+            return bytes.Length <= PackStore.MaxDownload ? bytes : null;
         }
         catch (Exception)
         {
@@ -136,9 +138,7 @@ public sealed class PickStore
     private void Write(string name, byte[] bytes)
     {
         string path = Path.Combine(_folder, name);
-        string temp = $"{path}.{Environment.ProcessId}.tmp";
-        File.WriteAllBytes(temp, bytes);
-        File.Move(temp, path, overwrite: true);
+        ModFiles.WriteAllBytes(path, bytes);
     }
 
     private static string Date(long built) => built <= 0
