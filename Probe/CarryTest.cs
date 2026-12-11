@@ -83,6 +83,15 @@ public static class CarryTest
         Check("second launch after a carry: no change", CarryCounts.Plan(src, src.Wins!, src.Losses!) == null);
         Check("source with no counts: nothing planned", CarryCounts.Plan(Read("""{"id":"x","max_ascension":2}""", 27).E, Zero, Zero) == null);
 
+        // The log line: shape, schema, what was read, what is here and the decision.
+        var flat = Read("""{"id":"CHARACTER.IRONCLAD","max_ascension":10,"total_wins":118,"total_losses":313}""", 24).E;
+        string line = CarryCounts.Describe("CHARACTER.IRONCLAD", flat, 24, 10, A(28, 0, 0, 0, 0, 0), A(33, 0, 0, 0, 0, 0), false, false);
+        Check("log line: shape, schema, read counts, here and decision", line == "Carry-over: CHARACTER.IRONCLAD read flat (schema 24): max 10, standard 118W/313L, others 0 | here max 10, modes 28/33,0/0,0/0,0/0,0/0,0/0 -> keep counts (this profile has runs), max unchanged");
+        string take = CarryCounts.Describe("x", src, 27, 2, null, null, true, true);
+        Check("log line: nested read, no record here, take counts and raise max", take.Contains("read nested (schema 27)") && take.Contains("here max 2, no record") && take.EndsWith("-> take counts, raise max to 4"));
+        string skip = CarryCounts.Describe("x", Read("""{"id":"x","standard_stats":{"total_wins":"3"}}""", 27).E, 27, 0, null, null, false, false);
+        Check("log line: unreadable counts are named, entry skipped", skip.Contains("counts unreadable") && skip.EndsWith("-> skipped (no ascension and no counts to carry)"));
+
         Console.WriteLine(ok ? "carry self-test passed" : "carry self-test FAILED");
         return ok ? 0 : 1;
     }
