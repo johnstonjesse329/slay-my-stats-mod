@@ -53,6 +53,8 @@
          every name a downloaded advice file lacks. -->
     <ItemGroup>
         <EmbeddedResource Include="data/advice.json" LogicalName="advice.json"/>
+        <!-- The bot's scores for Neow and Ancient relic screens. -->
+        <EmbeddedResource Include="data/ancients.json" LogicalName="ancients.json"/>
     </ItemGroup>
 
     <!-- The mod's own art. -->

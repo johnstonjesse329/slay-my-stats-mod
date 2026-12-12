@@ -28,6 +28,7 @@ public static class AdviceIdentity
         (27, "242b0896a4b4"),
         (28, "7a3a821c6b87"),
         (29, "c76174fe9002"),
+        (30, "f8bbaf1266c7"),
     ];
 
     /// <summary>The fingerprint of the advice code and rules in this build (the newest history entry).</summary>
@@ -42,6 +43,9 @@ public static class AdviceIdentity
     public static readonly IReadOnlyList<string> Files =
     [
         "data/advice.json",
+        "data/ancients.json",
+        "SlayMyStatsCode/AncientAdvicePatch.cs",
+        "SlayMyStatsCode/AncientPick.cs",
         "SlayMyStatsCode/ActReadingTip.cs",
         "SlayMyStatsCode/Advice.cs",
         "SlayMyStatsCode/CardAdvicePatch.cs",

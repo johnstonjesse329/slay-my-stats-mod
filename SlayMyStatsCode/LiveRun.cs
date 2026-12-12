@@ -256,6 +256,7 @@ public static class LiveRun
             {
                 MainFile.Logger.Error($"Stats: couldn't start the retry: {e.Message}");
             }
+            AncientAdvicePatch.Clear();
             _pack = store.Current;
             SnapshotHealth.PinForRun();
             _finishedRecords = null;

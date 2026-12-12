@@ -1,0 +1,187 @@
+using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Events;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Blitz;
+using MegaCrit.Sts2.Core.Nodes.Events;
+using MegaCrit.Sts2.Core.Runs;
+
+namespace SlayMyStats.SlayMyStatsCode;
+
+/// <summary>
+/// The bot's pick on Neow and Ancient relic screens (<see cref="AncientPick"/>), offered to the top bar's question mark
+/// (<see cref="AdviceButton"/>) and shown only after a click. Nothing is drawn on the options. The offer is made when the
+/// layout gets its option buttons (<c>NEventLayout.AddOptions</c>), only for an <see cref="AncientEventModel"/> in a solo run
+/// without modifiers or Blitz where every option is a relic, and only when there is a suggestion.
+///
+/// An offer is bound to the event instance and the exact options it was made for. It goes when the layout clears or
+/// refills its options (every page change), when the event finishes, when a chosen option is seen, when the layout leaves
+/// the tree, when a run starts or loads (<see cref="Clear"/>), and the button goes dark while the suggestions are switched off,
+/// so an old relic can never show on the next screen or be logged as taken.
+/// </summary>
+[HarmonyPatch(typeof(NEventLayout), nameof(NEventLayout.AddOptions))]
+public static class AncientAdvicePatch
+{
+    /// <summary>The offer the screen holds now, if any.</summary>
+    private sealed class Bound(NEventLayout layout, EventModel ev, IReadOnlyList<EventOption> options, string encounter,
+        int floor, IReadOnlyList<string> ids, AncientCall call)
+    {
+        public NEventLayout Layout { get; } = layout;
+        public EventModel Event { get; } = ev;
+        public IReadOnlyList<EventOption> Options { get; } = options;
+        public string Encounter { get; } = encounter;
+        public int Floor { get; } = floor;
+        public IReadOnlyList<string> Ids { get; } = ids;
+        public AncientCall Call { get; } = call;
+        public bool Settled { get; set; }
+    }
+
+    private static Bound? _current;
+
+    /// <summary>The player's switch for suggestions, as the card screens read it.</summary>
+    private static bool SwitchedOff => CardAdvicePatch.SwitchedOff;
+
+    [HarmonyPostfix]
+    public static void Postfix(NEventLayout __instance, IEnumerable<EventOption> options)
+    {
+        try
+        {
+            // A new set of options always ends the last offer, whatever the new page is.
+            Settle();
+            Clear(__instance);
+            Make(__instance, options.ToList());
+        }
+        catch (Exception e)
+        {
+            Clear(__instance);
+            MainFile.Logger.Error($"Bot's pick: couldn't offer the pick on the relic screen: {e}");
+        }
+    }
+
+    /// <summary>Takes the offer away when the layout empties its options (a page change or a rebuild).</summary>
+    [HarmonyPatch(typeof(NEventLayout), nameof(NEventLayout.ClearOptions))]
+    public static class ClearPatch
+    {
+        [HarmonyPrefix]
+        public static void Prefix(NEventLayout __instance)
+        {
+            try
+            {
+                Settle();
+                Clear(__instance);
+            }
+            catch (Exception e)
+            {
+                MainFile.Logger.Error($"Bot's pick: couldn't put the pick away: {e}");
+            }
+        }
+    }
+
+    /// <summary>Forgets the current offer (a run started or was loaded). Nothing is logged for it.</summary>
+    internal static void Clear() => _current = null;
+
+    private static void Clear(NEventLayout layout)
+    {
+        _current = null;
+        AdviceButton.Withdraw(layout);
+    }
+
+    private static void Make(NEventLayout layout, List<EventOption> options)
+    {
+        if (SwitchedOff || AncientPick.Builtin is not { } table) return;
+        if (Traverse.Create(layout).Field("_event").GetValue<EventModel>() is not AncientEventModel ev) return;
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) is not { } me) return;
+        List<string?> relics = options.Select(o => o.Relic?.Id.Entry).ToList();
+        bool modifiers = state.Modifiers.Count > 0 || state.RunModels.OfType<BlitzRunModel>().Any();
+        if (AncientPick.SkipReason(state.Players.Count, modifiers, relics) != null) return;
+        List<string> ids = relics.Select(r => r!).ToList();
+        string encounter = ev.Id.Entry;
+        AncientCall call = table.Decide(encounter, me.Character.Id.Entry, ids);
+        Bound bound = new(layout, ev, options, encounter, state.TotalFloor, ids, call);
+        NoteOpen(bound);
+        // No suggestion, no button.
+        if (!call.Suggests) return;
+        _current = bound;
+
+        string? words = null;
+        AdviceButton.Offer(layout, AncientPick.TipTitle,
+            () => Live(bound),
+            () =>
+            {
+                // A second click puts the words away again.
+                if (words != null)
+                {
+                    words = null;
+                    return null;
+                }
+                if (!Live(bound)) return null;
+                string name = options[call.Pick].Relic!.Title.GetFormattedText();
+                words = AncientPick.Row(StrengthMarkPatch.ConfidenceTipBars, name);
+                NoteAsk(bound);
+                return words;
+            },
+            () => words = null);
+    }
+
+    /// <summary>The offer still belongs to what is on screen: the same event instance, unfinished, the same option objects
+    /// not yet chosen, in a layout that is showing, and the suggestions are on. Anything else drops it.</summary>
+    private static bool Live(Bound bound)
+    {
+        if (_current != bound) return false;
+        if (SwitchedOff)
+        {
+            _current = null;
+            return false;
+        }
+        if (bound.Options.Any(o => o.WasChosen))
+        {
+            Settle();
+            return false;
+        }
+        bool same = GodotObject.IsInstanceValid(bound.Layout) && bound.Layout.IsVisibleInTree() && !bound.Event.IsFinished &&
+            bound.Layout.OptionButtons.Select(b => b.Option).SequenceEqual(bound.Options);
+        if (!same) _current = null;
+        return same;
+    }
+
+    /// <summary>The game confirmed an option: the relic of the option actually chosen goes in the help log as taken (the
+    /// suggestion is never used for it). Done once per offer, then the offer is gone.</summary>
+    private static void Settle()
+    {
+        if (_current is not { } bound || bound.Settled) return;
+        bound.Settled = true;
+        _current = null;
+        try
+        {
+            EventOption? chosen = bound.Options.FirstOrDefault(o => o.WasChosen);
+            if (chosen?.Relic?.Id.Entry is not { } relic) return;
+            RunCheckpoint.EnsureLoaded();
+            if (HelpLog.AncientTaken(bound.Floor, bound.Encounter, bound.Ids, relic)) RunCheckpoint.Save();
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Help log couldn't note the relic taken: {e}");
+        }
+    }
+
+    private static void NoteOpen(Bound bound) => Note(bound, asked: false);
+
+    private static void NoteAsk(Bound bound) => Note(bound, asked: true);
+
+    private static void Note(Bound bound, bool asked)
+    {
+        try
+        {
+            RunCheckpoint.EnsureLoaded();
+            AncientCall call = bound.Call;
+            if (HelpLog.Ancient(bound.Floor, bound.Encounter, bound.Ids, call.Suggests ? bound.Ids[call.Pick] : null,
+                    call.Reason, call.Weight, asked))
+                RunCheckpoint.Save();
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Help log couldn't note the relic screen: {e}");
+        }
+    }
+}
