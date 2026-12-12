@@ -37,10 +37,14 @@ public static class AncientsTest
         Check($"a character's offsets move the weights ({plain:0.000} vs {b.Weights[2]:0.000})", Math.Abs(plain - b.Weights[2]) > 1e-6);
 
         AncientCall tie = table.Decide("NEOW", "FOOL", ["GOLDEN_PEARL", "WINGED_BOOTS", "NEW_LEAF"]);
-        Check($"a screen whose top weight is under 0.70 gives none, \"tie\" ({tie.Weight:0.000})", !tie.Suggests && tie.Reason == "tie" && tie.Weight < 0.70);
+        Check($"a screen whose top weight is under 0.70 still gives its top option, belowCut ({tie.Pick}, {tie.Weight:0.000})",
+            tie.Suggests && tie.Reason == null && tie.BelowCut && tie.Weight < 0.70 && tie.Weight >= tie.Weights.Max() - 1e-9);
+        Check("a clear screen is not belowCut", !a.BelowCut && !b.BelowCut && !c.BelowCut);
 
         AncientCall unknown = table.Decide("NEOW", "SILENT", ["SMALL_CAPSULE", "NOT_A_RELIC", "HEFTY_TABLET"]);
-        Check("a screen with a relic the table lacks gives none, \"unknown\"", !unknown.Suggests && unknown.Reason == "unknown");
+        Check("a screen with a relic the table lacks gives none, \"unknown\", naming the missing id",
+            !unknown.Suggests && unknown.Reason == "unknown" && unknown.Missing is ["NOT_A_RELIC"] && !unknown.UnknownEncounter);
+        Check("an encounter the table lacks is unknown and says so", table.Decide("NOBODY_HOME", "SILENT", ["X"]) is { Suggests: false, UnknownEncounter: true, Missing: ["X"] });
         Check("a relic scored for another Ancient is unknown here", table.Decide("PAEL", "SILENT", ["PAELS_BLOOD", "SMALL_CAPSULE"]).Reason == "unknown");
 
         // Skips that need no game.
@@ -64,7 +68,8 @@ public static class AncientsTest
         Check("taken is the relic chosen", HelpLog.AncientTaken(3, "NEOW", ids, "LOST_COFFER"));
         Check("taken is set once", !HelpLog.AncientTaken(3, "NEOW", ids, "SMALL_CAPSULE"));
         Check("another screen's options never take it", !HelpLog.AncientTaken(3, "NEOW", ["A", "B"], "A"));
-        HelpLog.Ancient(4, "PAEL", ["PAELS_EYE", "PAELS_CLAW"], null, "unknown", 0, asked: false);
+        HelpLog.Ancient(4, "PAEL", ["PAELS_EYE", "PAELS_CLAW"], null, "unknown", 0, asked: false, missing: ["PAELS_EYE"]);
+        HelpLog.Ancient(5, "NEOW", ["GOLDEN_PEARL", "WINGED_BOOTS", "NEW_LEAF"], "GOLDEN_PEARL", null, tie.Weight, asked: false, belowCut: true, weights: tie.Weights);
         JsonArray? log = HelpLog.Snapshot();
         JsonObject? first = log?.OfType<JsonObject>().FirstOrDefault(e => (int?)e["floor"] == 3);
         JsonObject? second = log?.OfType<JsonObject>().FirstOrDefault(e => (int?)e["floor"] == 4);
@@ -72,8 +77,13 @@ public static class AncientsTest
             first != null && (string?)first["kind"] == "ancient" && (string?)first["encounter"] == "NEOW" &&
             (first["options"] as JsonArray)?.Count == 3 && (string?)first["suggestion"] == "SMALL_CAPSULE" && first["weight"] != null &&
             (int?)first["bars"] == 1 && (string?)first["source"] == "bot" && (bool?)first["asked"] == true && (string?)first["taken"] == "LOST_COFFER");
-        Check("an entry with no suggestion has null and the reason, not asked",
-            second != null && second["suggestion"] == null && (string?)second["reason"] == "unknown" && (bool?)second["asked"] == false && second["taken"] == null);
+        Check("an entry with no suggestion has null and the reason, not asked, and the missing ids",
+            second != null && second["suggestion"] == null && (string?)second["reason"] == "unknown" && (bool?)second["asked"] == false && second["taken"] == null &&
+            (second["missing"] as JsonArray)?.Count == 1 && (string?)second["missing"]![0] == "PAELS_EYE");
+        JsonObject? third = log?.OfType<JsonObject>().FirstOrDefault(e => (int?)e["floor"] == 5);
+        Check("a near-tie entry has its suggestion, belowCut true and all weights; a clear one has no belowCut",
+            third != null && (string?)third["suggestion"] == "GOLDEN_PEARL" && (bool?)third["belowCut"] == true && (third["weights"] as JsonArray)?.Count == 3 &&
+            first != null && first["belowCut"] == null);
         HelpLog.Reset();
 
         Console.WriteLine(ok ? "ancients: all passed" : "ancients: FAILED");
