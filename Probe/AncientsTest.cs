@@ -30,6 +30,11 @@ public static class AncientsTest
         Check($"Neow, Defect: Stone Humidifier, the last option ({b.Pick}, {b.Weight:0.000})", b is { Pick: 2 } && b.Weight >= 0.75);
         AncientCall c = table.Decide("PAEL", "IRONCLAD", ["PAELS_EYE", "PAELS_CLAW", "PAELS_BLOOD"]);
         Check($"Pael, Ironclad: Pael's Blood ({c.Pick}, {c.Weight:0.000})", c is { Pick: 2 } && c.Weight >= 0.95);
+        // Relics added by the refit: Sea Glass (one option per character in the game, all the same id) and Lava Rock.
+        AncientCall sea = table.Decide("OROBAS", "SILENT", ["SEA_GLASS", "ELECTRIC_SHRYMP", "ARCHAIC_TOOTH"]);
+        Check($"Orobas with Sea Glass gets a row: Archaic Tooth ({sea.Pick}, {sea.Weight:0.000})", sea.Suggests && sea.Pick == 2 && sea.Reason == null);
+        AncientCall lava = table.Decide("NEOW", "IRONCLAD", ["LAVA_ROCK", "LOST_COFFER", "HEFTY_TABLET"]);
+        Check($"Neow with Lava Rock gets a row: Lava Rock ({lava.Pick}, {lava.Weight:0.000})", lava.Suggests && lava.Pick == 0 && lava.Reason == null);
         Check("a suggestion has no reason", a.Reason == null && a.Suggests);
 
         // The character's offset moves a score: the same screen with and without it.
