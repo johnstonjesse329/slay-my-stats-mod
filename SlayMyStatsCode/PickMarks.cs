@@ -301,6 +301,10 @@ public static class PickMarks
                     pairingOnly = true;
                     continue;
                 }
+                // "EarlyAttackNoSwap" (default off): the early-attack need does not swap one Attack for another.
+                if (PickReasons.EarlyAttackNoSwap && suggestion!.Card >= 0 && i != suggestion.Card && rules[suggestion.Card].IsAttack &&
+                    same[i].Solves.Contains(SolveLists.Attack) && !same[i].Solves.Contains(SolveLists.Multi))
+                    continue;
                 if (same[i].Green && (!multiOpen || same[i].Solves.Contains(SolveLists.Multi)) &&
                     (led < 0 || suggestion!.Take[i] > suggestion.Take[led]))
                 {
