@@ -626,6 +626,31 @@ public static class PicksTest
         Check("grid tip: without a bars image a row is the name and reason",
             SuggestionWords.GridLines(shape, _ => null, gridCards).Split('\n')[1] == "[gold]Arrow[/gold]: " + PickReasons.SpeculativeLine);
 
+        // The shop (ShopValues, ShopLines): the cards the gold limit kept, ranked among themselves, 1 or 2 bars each, never 3.
+        CardReasons Kept(string n) => R(n, PickState.Strong);
+        CardReasons Dropped(string n) => Plain(n);
+        GridCall Shop(PickModel? m, CardReasons[] rules, int[]? barredIdx = null, int[]? neverIdx = null, List<(string, int)>? offeredIds = null) =>
+            PickMarks.ShopValues(m, "SILENT", 0, 1, 5, shivDeck, offeredIds ?? offer, rules, barredIdx?.ToHashSet(), neverIdx?.ToHashSet());
+        Check("shop: kept cards at or above the cut get 2 bars, below it 1 (a rules-liked card below the cut is 1 bar even when first); never 3",
+            string.Join(",", Shop(lowCut, [Kept("A"), Kept("B")]).Bars) == "2,2" && string.Join(",", Shop(highCut, [Kept("A"), Kept("B")]).Bars) == "1,1" &&
+            Shop(on, [Kept("A"), Kept("B")]).Bars.All(b => b is 1 or 2));
+        Check("shop: a card the gold limit dropped has 0 bars and takes no top place (N is the cards kept)",
+            string.Join(",", Shop(lowCut, [Dropped("A"), Kept("B")]).Bars) == "0,2" && Shop(lowCut, [Dropped("A"), Kept("B")]).Need == 1 &&
+            string.Join(",", Shop(lowCut, [Dropped("A"), Dropped("B")]).Bars) == "0,0");
+        Check("shop: a red (never-suggested or late) or barred card has 0 bars",
+            string.Join(",", Shop(lowCut, [Kept("A"), Kept("B")], neverIdx: [0]).Bars) == "0,2" &&
+            string.Join(",", Shop(lowCut, [Kept("A"), Kept("B")], barredIdx: [1]).Bars) == "2,0");
+        Check("shop: a kept card with no model score (or no model at all) has 1 bar",
+            string.Join(",", Shop(null, [Kept("A"), Kept("B")]).Bars) == "1,1" &&
+            string.Join(",", Shop(lowCut, [Kept("Z1"), Kept("Z2")], offeredIds: [("Z1", 0), ("Z2", 0)]).Bars) is "1,1" or "2,2" or "1,2" or "2,1" &&
+            string.Join(",", Shop(highCut, [Kept("Z1"), Kept("Z2")], offeredIds: [("Z1", 0), ("Z2", 0)]).Bars) == "1,1");
+        GridCall shopShape = new([0.2, 0.5, 0.3, 0.2], [1, 2, 0, 1], 5, 0.4, 3);
+        string[] shopTip = SuggestionWords.ShopLines(shopShape, bars, [R("Arrow", PickState.Strong), Plain("Brick"), Plain("Cairn"), Plain("Dart")])
+            .Split('\n');
+        Check("shop tip: kept cards by take chance with their bars; a dropped card with no reason has no row",
+            shopTip.Length == 3 && shopTip[0].StartsWith("[b2] [gold]Brick[/gold]") && shopTip[1].StartsWith("[b1] [gold]Arrow[/gold]") &&
+            shopTip[2].StartsWith("[b1] [gold]Dart[/gold]") && !string.Join("\n", shopTip).Contains("Cairn"));
+
         try { Directory.Delete(root, true); } catch (IOException) { }
         return ok;
     }

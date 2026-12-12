@@ -168,6 +168,32 @@ public static class PickMarks
         return new GridCall(call.Take.ToList(), bars, model.Built, model.Likely, need);
     }
 
+    /// <summary>The bars of the shop's cards. <paramref name="rules"/> is what the rules say after the gold limit
+    /// (<see cref="ShopBudget"/>), so a card it dropped has no mark and takes no place. Kept cards are the marked ones that are not barred,
+    /// never-suggested (<paramref name="never"/>) or too late; N is how many are kept. A kept card gets 1 bar, or 2 when it is among the top N
+    /// kept cards by the model's take chance and at or above the model's "likely" cut (a rules-liked card below the cut stays 1 bar even
+    /// if first; a card with no model score stays 1). Every other card has 0 bars. Never 3. Pure; with no model every kept card has 1 bar
+    /// and the take chances are 0.</summary>
+    public static GridCall ShopValues(PickModel? model, string character, int ascension, int act, int floor,
+        IReadOnlyList<(string Id, int Level)> deck, IReadOnlyList<(string Id, int Level)> offered,
+        IReadOnlyList<CardReasons> rules, IReadOnlySet<int>? barred, IReadOnlySet<int>? never)
+    {
+        int n = offered.Count;
+        bool[] kept = Enumerable.Range(0, n).Select(i => i < rules.Count && rules[i].Green && barred?.Contains(i) != true &&
+            never?.Contains(i) != true).ToArray();
+        int count = kept.Count(k => k);
+        double[] take = new double[n];
+        double likely = model?.Likely ?? double.PositiveInfinity;
+        if (model != null && n > 0 && count > 0)
+        {
+            PickCall call = model.Call(character, ascension, act, floor, deck, offered);
+            if (call.Take.Count == n) take = call.Take.Select(t => double.IsFinite(t) ? t : 0).ToArray();
+        }
+        HashSet<int> top = Enumerable.Range(0, n).Where(i => kept[i]).OrderByDescending(i => take[i]).ThenBy(i => i).Take(count).ToHashSet();
+        int[] bars = Enumerable.Range(0, n).Select(i => !kept[i] ? 0 : top.Contains(i) && take[i] >= likely ? 2 : 1).ToArray();
+        return new GridCall(take, bars, model?.Built ?? 0, model?.Likely ?? 0, count);
+    }
+
     /// <summary>The <see cref="Suggestion.Path"/> values.</summary>
     public const string PathModel = "model", PathOwnerRule = "owner-rule", PathBarredFallback = "barred-fallback";
 
@@ -374,23 +400,18 @@ public static class PickMarks
     public const bool RedOnNoBarRewards = true;
 
     /// <summary>The help-log colour name of the outline one offered card gets, null for none (<paramref name="redOnNoBar"/> is the
-    /// red policy; the game passes <see cref="RedOnNoBarRewards"/>): "green" (the model's sure pick),
-    /// "red" (never suggested, or late all-enemy; see <see cref="RedOnNoBarRewards"/>) or "yellow" (the rules favour it, drawn
-    /// white). With a suggestion only its card glows, and only when sure (<see cref="Glows"/>); the rules' outlines are put
-    /// away. With none, a shop or a grid of 2 or more marks the states the rules favour and a pick-one
-    /// screen marks none.</summary>
+    /// red policy; the game passes <see cref="RedOnNoBarRewards"/>): "green" (the model's sure pick, 3 bars) or "red" (never
+    /// suggested, or late all-enemy; see <see cref="RedOnNoBarRewards"/>). There is no white or "yellow" outline: bars 1 to 3 are the
+    /// only confidence scale and only a sure card glows. With a suggestion only its card glows, and only when sure
+    /// (<see cref="Glows"/>). A screen that takes 2 or more cards (the shop, a grid; <paramref name="pickOne"/> false) never reaches
+    /// 3 bars, so it glows nothing and only red stays.</summary>
     public static string? OutlineName(bool neverSuggested, bool lateAllEnemy, PickState state, Suggestion? suggestion, int index, bool pickOne, bool redOnNoBar)
     {
         // Red is kept for the cards never worth suggesting.
         if ((neverSuggested || lateAllEnemy) && (redOnNoBar || !pickOne || suggestion != null)) return "red";
-        if (suggestion is not { } s) return RulesMark(state, pickOne);
+        if (!pickOne || suggestion is not { } s) return null;
         return index == s.Card && Glows(s, index) ? "green" : null;
     }
-
-    /// <summary>The help-log colour name of the rules' own outline for a card when no suggestion is on the screen, null for none:
-    /// "yellow" for the states the rules favour on a shop or a grid of 2 or more, none on a pick-one screen.</summary>
-    public static string? RulesMark(PickState state, bool pickOne) => !pickOne && state is
-        PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data ? "yellow" : null;
 
     /// <summary>Whether the suggested card glows on a reward screen: only the model's sure pick (3 bars, green). A best guess
     /// (2 bars) and "no clear pick" glow nothing.</summary>

@@ -206,6 +206,17 @@ public static class ShopScreenTest
         Screen shopBury2 = Shop(costly, [new("CARD.BURY", 60), new("CARD.BORROWED_TIME", 60)], 100, null);
         Check("h2: with gold for one of them, Bury stays unmarked", !shopBury2.Marked("CARD.BURY"));
 
+        // i: the bars of a screen (PickMarks.ShopValues, no model: every kept card 1 bar) follow the gold limit and the real price.
+        int[] Bars(Screen sc) => PickMarks.ShopValues(null, "NECROBINDER", 0, 1, 6, [], sc.Rows.Select(r => (r.Id, 0)).ToList(),
+            sc.Rows.Select(r => r.Shown).ToList(), null, null).Bars.ToArray();
+        Screen noSale = Shop(deck, [new("CARD.ENFEEBLING_TOUCH", 60)], 40, null), onSale = Shop(deck, [new("CARD.ENFEEBLING_TOUCH", 37, true)], 40, null);
+        Check("i: a sale that makes the card affordable gives it a row with a bar, the full price (too dear) gives none",
+            Bars(onSale).SequenceEqual([1]) && Bars(noSale).SequenceEqual([0]));
+        Check("i: every card the budget kept has 1 or 2 bars, every dropped one 0 and no row",
+            a.Rows.All(r => Bars(a)[a.Rows.ToList().IndexOf(r)] == (r.Shown.Green ? 1 : 0)) && a.Rows.Any(r => r.Alone.Green && !r.Shown.Green) &&
+            a.Rows.Where(r => !r.Shown.Green).All(r => PickReasons.LineText(r.Shown) is null or ""));
+        Check("i: the removal line is the same as before the bars (still on at 131 gold, same text)", a.Removal == (a.RemovalLine != null));
+
         if (dump) Console.WriteLine("(dump mode: the rows above are every screen)");
         Console.WriteLine(ok ? "Shop screens self-test passed." : "FAIL");
         return ok ? 0 : 1;

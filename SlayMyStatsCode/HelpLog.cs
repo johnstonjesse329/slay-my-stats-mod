@@ -32,8 +32,8 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 /// each barred offered card ("copies", "unfed", "too-late", "barely-fed", "unplayable", "never", "owned-power", "no-costly", "unmet-job", "starved"),
 /// rule: "size-skip", "late-bar" or "owner-rule" when one produced the final call, trigger: "relic-pair.&lt;relic id&gt;" or
 /// "barred.&lt;reason code&gt;" for the rule that triggered a path other than the model's }, numbers to 3 decimals, kept so the confidence tiers can be tuned later.
-/// A grid entry has no "call" but, made at screen open when the pick model is loaded, "values": { model: the model file's build time, need: how many
-/// cards the screen takes, take: the model's take chance per option, bars: 0 to 2 per option (<see cref="PickMarks.GridValues"/>) }, the two arrays
+/// A grid or shop entry has no "call" but, made at screen open when the pick model is loaded, "values": { model: the model file's build time, need: how many
+/// cards the screen takes, take: the model's take chance per option, bars: 0 to 2 per option (<see cref="PickMarks.GridValues"/>, the shop's <see cref="PickMarks.ShopValues"/>; "need" is the cards kept there) }, the two arrays
 /// index-aligned with "options". It is fixed at open and never compared or rewritten by a click. "taken" is the card taken (["SKIP"] on a reward when none was), or every
 /// offered card the deck gained on a shop or grid screen (maybe none). The game says nothing about what was taken,
 /// so it is worked out from the deck: each entry keeps how many of every offered card the deck held when it was
@@ -165,7 +165,7 @@ public static class HelpLog
             if (call.Rule != null) entry["call"]!["rule"] = call.Rule;
             if (call.Trigger != null) entry["call"]!["trigger"] = call.Trigger;
         }
-        if (values != null && kind == "grid")
+        if (values != null && kind is "grid" or "shop")
         {
             static double R(double v) => Math.Round(v, 3);
             entry["values"] = new JsonObject

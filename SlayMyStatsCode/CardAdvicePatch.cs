@@ -86,16 +86,17 @@ public static class CardAdvicePatch
     /// (<see cref="PickModel.Links"/>); empty for Skip or when there is no suggestion.</param>
     /// <param name="PickOne">A pick-one choice: a card reward screen, or a grid that takes one card (a pick of one). With no suggestion it gets no white
     /// outlines from the rules; the red outline is governed by
-    /// <see cref="PickMarks.RedOnNoBarRewards"/>. A shop or a grid that takes 2 or more keeps its white outlines.</param>
+    /// <see cref="PickMarks.RedOnNoBarRewards"/>. A shop or a grid that takes 2 or more has no white outline either; only red stays.</param>
     internal sealed record Judged(int Act, IReadOnlyList<(CardModel Card, CardReasons Reasons)> Cards, bool Skip,
         Suggestion? Suggestion, IReadOnlyList<(string Title, IReadOnlyList<string> Keys)>? Links,
-        IReadOnlySet<int>? Barred, bool Sacrifice, IReadOnlyList<string>? ActLines, bool PickOne, GridCall? Grid = null)
+        IReadOnlySet<int>? Barred, bool Sacrifice, IReadOnlyList<string>? ActLines, bool PickOne, GridCall? Grid = null, bool Shop = false)
     {
         /// <summary>The tip's words: led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>),
         /// else the rules' words for each card.</summary>
         public string Words => (ActLines is { Count: > 0 } act ? string.Join("\n", act) + "\n" : "") + (Suggestion is { } s
             ? SuggestionWords.Lines(s, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList(), Links ?? [], Barred, Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
-            : Grid is { } grid ? SuggestionWords.GridLines(grid, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList())
+            : Grid is { } grid ? (Shop ? SuggestionWords.ShopLines(grid, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList())
+                : SuggestionWords.GridLines(grid, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList()))
             : PickReasons.Words(Cards.Select(c => c.Reasons)));
     }
 
@@ -112,7 +113,8 @@ public static class CardAdvicePatch
     /// <see cref="PickMarks.Compose"/>, as in the probe's replay; the model only reads a card reward after a fight.
     /// <paramref name="pickOne"/> is whether the screen takes one card, which decides the rules' outlines (<see cref="PickMarks.OutlineName"/>).
     /// <paramref name="gridNeed"/> is how many cards a card grid takes (0 for any other screen): a grid also gets the model's
-    /// per-card values (<see cref="PickMarks.GridValues"/>), for its tip and the help log; its outlines are unchanged.</summary>
+    /// per-card values (<see cref="PickMarks.GridValues"/>), for its tip and the help log. The shop (<paramref name="shopBudget"/> given) gets
+    /// its bars from <see cref="PickMarks.ShopValues"/> on the cards the gold limit kept. Neither draws a white outline or a glow.</summary>
     private static Judged? Judge(List<CardModel> cards, bool oneKind, bool reward, bool pickOne, Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget, int gridNeed = 0)
     {
         if (Run() is not { } run) return null;
@@ -146,7 +148,16 @@ public static class CardAdvicePatch
             actLines = ActReadingTip.Lines(marked.Suggestion?.Bars ?? 0, available, read, StrengthMarkPatch.VerdictTipBars);
         }
         GridCall? grid = null;
-        if (gridNeed > 0)
+        if (shopBudget != null)
+        {
+            // The cards the gold limit kept (marked.Cards is after it) are ranked among themselves; red ones and dropped ones get 0 bars.
+            HashSet<int> never = Enumerable.Range(0, cards.Count).Where(i => PickReasons.NeverSuggested.Contains(cards[i].Id.ToString())
+                || PickReasons.LateAllEnemy(marked.Cards[i])).ToHashSet();
+            grid = PickMarks.ShopValues(Picks?.Current, run.Character, run.Ascension, run.Act, run.Floor,
+                run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
+                marked.Cards, barred, never);
+        }
+        else if (gridNeed > 0)
         {
             // Never-suggested and late all-enemy cards: the same test Shown uses for the red outline.
             HashSet<int> never = Enumerable.Range(0, cards.Count).Where(i => PickReasons.NeverSuggested.Contains(cards[i].Id.ToString())
@@ -155,7 +166,7 @@ public static class CardAdvicePatch
                 run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
                 marked.Cards, barred, never, gridNeed);
         }
-        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred, sacrifice, actLines, pickOne, grid);
+        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred, sacrifice, actLines, pickOne, grid, shopBudget != null);
     }
 
     /// <summary>The run as the rules read it now; null outside a run.</summary>
@@ -288,11 +299,6 @@ public static class CardAdvicePatch
             });
     }
 
-    /// <summary>The "some confidence" colour for the rules' outlines where no suggestion is made (the shop, other card picks):
-    /// white, because the game's gold highlight disappears on the Fool's gold card frames. Not drawn on a
-    /// pick-one screen with no suggestion.</summary>
-    internal static readonly Color Guess = new(1f, 1f, 1f, NCardHighlight.gold.A);
-
     /// <summary>The Skip button's colour: green only for a sure Skip (3 bars, which no rule gives today), none otherwise.
     /// A best-guess Skip and the rules' "Skip is good" are no longer lit.</summary>
     private static Color? SkipColour(Judged judged) =>
@@ -302,9 +308,8 @@ public static class CardAdvicePatch
     /// only the suggested
     /// card glows, green when the model is sure (3 bars). A best guess (2 bars) and a 1-bar guess
     /// glow nothing, card or Skip; the tip and its bars say how sure. The rules' red "too late"
-    /// stays on other cards and their other outlines are put away, so one card stands out. Without a suggestion the
-    /// rules' white outlines show on a shop or a grid of 2 or more as before, but not on a pick-one screen;
-    /// the red outline stays (<see cref="PickMarks.RedOnNoBarRewards"/>).</summary>
+    /// stays on other cards and their other outlines are put away, so one card stands out. Without a suggestion
+    /// no card glows: there is no white outline; the red outline stays (<see cref="PickMarks.RedOnNoBarRewards"/>).</summary>
     internal static (Color? Colour, string? Name) Shown(Judged judged, int index)
     {
         // The decision is PickMarks.OutlineName (tested in the probe); this only turns its name into a colour.
@@ -315,7 +320,6 @@ public static class CardAdvicePatch
         {
             "red" => (NCardHighlight.red, name),
             "green" => (new Color(StsColors.green, NCardHighlight.gold.A), name),
-            "yellow" => (Guess, name),
             _ => (null, null),
         };
     }
