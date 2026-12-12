@@ -23,6 +23,8 @@ public static class AdviceIdentity
         (22, "d166ef634b6c"),
         (23, "57918c606143"),
         (24, "1bd081d1f2e8"),
+        (25, "3467bfa0b60a"),
+        (26, "7e53cd623665"),
     ];
 
     /// <summary>The fingerprint of the advice code and rules in this build (the newest history entry).</summary>

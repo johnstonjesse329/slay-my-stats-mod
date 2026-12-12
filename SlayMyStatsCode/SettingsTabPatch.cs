@@ -96,7 +96,7 @@ public static class SettingsTabPatch
         PackedScene tickboxScene = GD.Load<PackedScene>("res://scenes/screens/settings_tickbox.tscn");
         Node label = generalContent.GetNode("Screenshake/Label");
         Node divider = generalContent.GetNode("ScreenshakeDivider");
-        string path = Path.Combine(OS.GetUserDataDir(), MainFile.ModId, ModConfig.UserFileName);
+        string path = Path.Combine(ModFiles.UserRoot, ModConfig.UserFileName);
         List<ModTickbox> boxes = [];
         foreach ((string key, string text, string hint) in Rows)
         {

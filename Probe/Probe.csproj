@@ -14,6 +14,7 @@
     <!-- The very code the mod runs, so what the probe proves about uploading holds for the mod. -->
     <ItemGroup>
         <Compile Include="..\SlayMyStatsCode\Uploader.cs" Link="Uploader.cs"/>
+        <Compile Include="..\SlayMyStatsCode\ModFiles.cs" Link="ModFiles.cs"/>
         <Compile Include="..\SlayMyStatsCode\SteamTicket.cs" Link="SteamTicket.cs"/>
         <Compile Include="..\SlayMyStatsCode\UploadSettings.cs" Link="UploadSettings.cs"/>
         <Compile Include="..\SlayMyStatsCode\ModConfig.cs" Link="ModConfig.cs"/>
@@ -48,6 +49,7 @@
         <Compile Include="..\SlayMyStatsCode\HelpLog.cs" Link="HelpLog.cs"/>
         <Compile Include="..\SlayMyStatsCode\Advice.cs" Link="Advice.cs"/>
         <Compile Include="..\SlayMyStatsCode\AdviceIdentity.cs" Link="AdviceIdentity.cs"/>
+        <Compile Include="..\SlayMyStatsCode\CarryCounts.cs" Link="CarryCounts.cs"/>
         <!-- The same built-in advice file the mod carries. -->
         <EmbeddedResource Include="..\data\advice.json" LogicalName="advice.json"/>
         <!-- An act 2 map of a real run, for the path hints test. -->

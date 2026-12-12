@@ -17,7 +17,7 @@ internal static class RunCheckpoint
     private static readonly System.Reflection.FieldInfo? StartTime =
         AccessTools.Field(typeof(RunManager), "_startTime");
 
-    internal static string Root => Path.Combine(OS.GetUserDataDir(), MainFile.ModId, "map-checkpoints");
+    internal static string Root => Path.Combine(ModFiles.UserRoot, "map-checkpoints");
     private static string? _path;
     private static string? _lastFight;
     private static Task _writes = Task.CompletedTask;
@@ -39,7 +39,7 @@ internal static class RunCheckpoint
         _path = path;
         _lastFight = null;
         _lastMeta = null;
-        if (!File.Exists(path)) return;
+        if (!ModFiles.Exists(path)) return;
 
         try
         {

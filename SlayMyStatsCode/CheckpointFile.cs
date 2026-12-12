@@ -24,9 +24,9 @@ public static class CheckpointFile
 
     public static Saved Read(string path)
     {
-        JsonNode? meta = JsonNode.Parse(File.ReadAllText(path));
+        JsonNode? meta = JsonNode.Parse(ModFiles.ReadAllText(path));
         string log = LogPath(path);
-        bool own = File.Exists(log);
+        bool own = ModFiles.Exists(log);
         JsonObject? telemetry = own
             ? ReadLog(log, (bool?)meta?["truncated"] ?? false)
             : meta?["telemetry"]?.DeepClone() as JsonObject;
@@ -42,7 +42,7 @@ public static class CheckpointFile
     {
         JsonArray entries = [];
         long last = long.MinValue;
-        foreach (string line in File.ReadLines(log))
+        foreach (string line in ModFiles.ReadAllLines(log))
         {
             if (line.Length == 0) continue;
             JsonObject? e;
@@ -59,38 +59,28 @@ public static class CheckpointFile
     /// <paramref name="whole"/>, then writes the small file. An empty log is no file at all.</summary>
     public static void Write(string path, string meta, string lines, bool whole)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string log = LogPath(path);
         if (whole && lines.Length == 0)
         {
-            File.Delete(log);
+            ModFiles.Delete(log);
         }
         else if (whole)
         {
-            File.WriteAllText(log + ".tmp", lines);
-            File.Move(log + ".tmp", log, overwrite: true);
+            ModFiles.WriteAllText(log, lines);
         }
         else if (lines.Length > 0)
         {
-            using FileStream f = new(log, FileMode.OpenOrCreate, FileAccess.ReadWrite);
-            // A write a crash cut short leaves a line with no end; start on a fresh line so it costs only itself.
-            if (f.Length > 0)
-            {
-                f.Seek(-1, SeekOrigin.End);
-                if (f.ReadByte() != '\n') f.WriteByte((byte)'\n');
-            }
-            f.Seek(0, SeekOrigin.End);
-            f.Write(Encoding.UTF8.GetBytes(lines));
+            // A write a crash cut short leaves a line with no end; AppendLog starts on a fresh line so it costs only itself.
+            ModFiles.AppendLog(log, lines);
         }
 
-        File.WriteAllText(path + ".tmp", meta);
-        File.Move(path + ".tmp", path, overwrite: true);
+        ModFiles.WriteAllText(path, meta);
     }
 
     /// <summary>Both files, once the run they hold is queued or sent.</summary>
     public static void Delete(string path)
     {
-        File.Delete(path);
-        File.Delete(LogPath(path));
+        ModFiles.Delete(path);
+        ModFiles.Delete(LogPath(path));
     }
 }
