@@ -15,6 +15,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// (it is hidden while peeking). Grids that pick from the deck or a pile offer nothing.
 /// The outlines use the card glow the game also uses to mark a picked card, so a picked card keeps the game's glow
 /// and the outlines are drawn again on each pick.
+/// The tip and the help log also carry the pick model's value per card (<see cref="PickMarks.GridValues"/>: 1 bar, 2 for a
+/// top-need card the model likes, never 3); the outlines don't use it.
 /// </summary>
 [HarmonyPatch(typeof(NSimpleCardSelectScreen), nameof(NSimpleCardSelectScreen._Ready))]
 public static class CardGridAdvicePatch
@@ -66,8 +68,9 @@ public static class CardGridAdvicePatch
             Redraw.AddOrUpdate(__instance, () => { if (shown != null) Paint(shown); });
             // A grid that takes one card (Brain Leech's Share Knowledge) is a pick-one like a card reward; a bigger pick keeps its outlines.
             // Read as the field itself, so a renamed field or property stops the build or throws here (logged below) and never reads as 0.
-            bool pickOne = Prefs(__instance).MaxSelect == 1;
-            CardAdvicePatch.Offer(__instance, "grid", () => prompt.Visible, () => cards, pickOne, Paint);
+            int maxSelect = Prefs(__instance).MaxSelect;
+            bool pickOne = maxSelect == 1;
+            CardAdvicePatch.Offer(__instance, "grid", () => prompt.Visible, () => cards, pickOne, Paint, gridNeed: Math.Max(1, maxSelect));
         }
         catch (Exception e)
         {
