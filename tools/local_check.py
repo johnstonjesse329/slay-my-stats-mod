@@ -96,16 +96,25 @@ def md5(path):
     return hashlib.md5(path.read_bytes()).hexdigest()
 
 
+def default_userdir():
+    steam = Path(os.environ.get("APPDATA", "")) / "SlayTheSpire2" / "steam"
+    found = sorted(steam.glob("*/mod_data/slaymystats-9acc95b6b7835a12/data"))
+    if len(found) != 1:
+        sys.exit(f"--userdir needed: found {len(found)} Steam ID folders with the mod's data under {steam}"
+                 + "".join(f"\n  {p}" for p in found))
+    return found[0]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--worktree", required=True, help="mod worktree whose build output the installed dll should match")
     ap.add_argument("--mods", help="the installed mod folder, <game>\\mods\\SlayMyStats")
-    ap.add_argument("--userdir", help="the mod's user folder (default %%APPDATA%%\\SlayTheSpire2\\mod_data\\slaymystats-9acc95b6b7835a12)")
+    ap.add_argument("--userdir", help="the mod's user folder (default %%APPDATA%%\\SlayTheSpire2\\steam\\<Steam ID>\\mod_data\\slaymystats-9acc95b6b7835a12\\data, the one Steam ID folder that has it)")
     ap.add_argument("--no-network", action="store_true")
     args = ap.parse_args()
     problems = []
 
-    user = Path(args.userdir) if args.userdir else Path(os.environ.get("APPDATA", "")) / "SlayTheSpire2" / "mod_data" / "slaymystats-9acc95b6b7835a12"
+    user = Path(args.userdir) if args.userdir else default_userdir()
     print(f"user folder: {user}")
 
     # 1. config overrides
