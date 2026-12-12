@@ -191,6 +191,7 @@ public static class Serve
             ["suggestion"] = s == null ? null : new JsonObject
             {
                 ["card"] = s.Card, ["bars"] = s.Bars, ["confidence"] = s.Confidence, ["rule"] = s.Rule, ["path"] = SourcePath(s),
+                ["fallback"] = s.Fallback, ["fallbackFrom"] = s.FallbackFrom,
             },
             ["rulesLed"] = s?.RulesLed ?? false,
             ["ruleReason"] = RuleReason(s, judged),
@@ -204,7 +205,7 @@ public static class Serve
     /// <summary>The real source of the suggestion: the compose path (owner rule, barred fallback), else the rules' green card that led
     /// ("rules-green"), the deck-size Skip, the rising bar, or the model.</summary>
     private static string SourcePath(Suggestion s) =>
-        s.Path == PickMarks.PathOwnerRule ? s.Path : s.RulesLed ? (s.Path == PickMarks.PathBarredFallback ? "barred-fallback+rules-green" : "rules-green") : s.Path != PickMarks.PathModel ? s.Path
+        s.Fallback != null ? "fallback-" + s.Fallback : s.Path == PickMarks.PathOwnerRule ? s.Path : s.RulesLed ? (s.Path == PickMarks.PathBarredFallback ? "barred-fallback+rules-green" : "rules-green") : s.Path != PickMarks.PathModel ? s.Path
         : s.Rule == PickMarks.SizeSkipRule ? "size-skip" : s.Rule == PickMarks.LateBarRule ? "late-bar" : PickMarks.PathModel;
 
     /// <summary>What decided the screen, null with no suggestion: for a rules-led card "&lt;branch&gt;:&lt;state of the card&gt;"
