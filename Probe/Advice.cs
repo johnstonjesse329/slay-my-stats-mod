@@ -77,6 +77,7 @@ public static class Advice
         // What the box may never lead with, whatever the picks model rates it (CardJudge.BarredWhy, as the game calls it).
         CardCatalog barCatalog = new(cardData);
         RunFacts barRun = Run(lists, table, barCatalog, character, have, act, ascension, floor, recent) with { PartySize = party };
+        List<string> offeredIds = offered.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(t => Item(t).Id).ToList();
         List<CardFacts> offeredFacts = offered.Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Select(text => barCatalog.Facts(Item(text), text.Contains('@') ? int.Parse(text.Split('@')[1]) : 1)).ToList();
         IReadOnlyDictionary<int, string> barredWhy = CardJudge.BarredWhy(offeredFacts, barRun.Deck.Select(c => c.Id), barRun.Deck, judged, barRun);
@@ -86,6 +87,19 @@ public static class Advice
         if (CardJudge.Solved(Run(lists, table, new CardCatalog(cardData), character, have, act, ascension, floor, recent)) is var sol)
             Console.WriteLine($"solved: block {sol.Block}, damage {sol.Damage}");
         Console.WriteLine(PickReasons.Words(judged));
+        // SMST_GRID="<picks.json>|<cards taken>": also print the card-grid tip (GridValues) for this deck and offer, as the game would.
+        if (Environment.GetEnvironmentVariable("SMST_GRID")?.Split('|') is [var picksFile, var takes])
+        {
+            PickModel? gridModel = PickModel.Parse(JsonNode.Parse(File.ReadAllText(picksFile)) as JsonObject);
+            IReadOnlySet<int> never = Enumerable.Range(0, judged.Count)
+                .Where(i => PickReasons.NeverSuggested.Contains("CARD." + judged[i].Name.ToUpperInvariant().Replace(' ', '_')) || PickReasons.LateAllEnemy(judged[i])).ToHashSet();
+            GridCall? grid = PickMarks.GridValues(gridModel, character, ascension, act, floor,
+                have.Where(i => !i.Relic).Select(i => (i.Id, 0)).ToList(), offeredIds.Select(id => (id, 0)).ToList(),
+                judged, barredWhy.Keys.ToHashSet(), never, int.Parse(takes));
+            Console.WriteLine(grid == null ? "grid tip: (none: no model or no cards)"
+                : $"grid tip (model {grid.ModelBuilt}, need {grid.Need}, likely {grid.Likely:0.###}, take {string.Join(" ", grid.Take.Select(t => t.ToString("0.000")))}):\n" +
+                  SuggestionWords.GridLines(grid, n => $"[{n}]", judged));
+        }
         if (cardData == null) Console.WriteLine("(no card_data.json given: card types, costs, keywords and vars are unknown)");
         return 0;
     }
