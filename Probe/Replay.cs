@@ -16,9 +16,9 @@ namespace SlayMyStats.Probe;
 /// </summary>
 public static class Replay
 {
-    private sealed record Screen(string Run, string Character, int Ascension, int Act, int Floor,
+    internal sealed record Screen(string Run, string Character, int Ascension, int Act, int Floor,
         IReadOnlyList<string> Offered, IReadOnlyList<PickState> States, IReadOnlyList<bool> Picked, bool SkipGood, IReadOnlyList<string> Why,
-        JsonObject State, Marked? Composed = null, int Stage = 0)
+        JsonObject State, Marked? Composed = null, int Stage = 0, string Kind = "fight_reward", string PointType = "")
     {
         public bool Took => Picked.Any(p => p);
         public bool AnyGreen => States.Any(Green);
@@ -28,9 +28,17 @@ public static class Replay
 
     private static bool Green(PickState s) => s is PickState.Need or PickState.PaysOff or PickState.ThinStrong or PickState.Strong or PickState.Data;
 
-    /// <summary>Rooms whose card offer is a combat reward. Shops log their stock as an offer too; price decides
-    /// there, so they are left out.</summary>
-    private static readonly HashSet<string> Rewards = ["monster", "elite", "boss"];
+    /// <summary>What kind of screen a map point's card choices were: a combat reward (any fight room, an event's fight too), a shop's stock,
+    /// or "event" (an event or ancient's card reward or grid, told apart by the picks in the loop).</summary>
+    internal static string KindOf(JsonObject point)
+    {
+        List<string> rooms = (point["rooms"] as JsonArray)?.Select(r => (string?)r?["room_type"] ?? "").ToList() ?? [];
+        string type = (string?)point["map_point_type"] ?? "";
+        if (rooms.Count == 0) rooms.Add(type);
+        if (rooms.Any(r => r is "monster" or "elite" or "boss")) return "fight_reward";
+        if (rooms.Contains("shop")) return "shop";
+        return "event";
+    }
 
     public static int Run(string solvesFile, string synergyFile, string cardDataFile, string packFile, string outFile,
         IReadOnlyList<string> folders, bool any = false, string? picksFile = null, bool lateBarOff = false)
@@ -63,6 +71,7 @@ public static class Replay
         CardCatalog catalog = new(cardData);
         if (catalog.FromSource == 0)
             Console.WriteLine("note: no decompiled card classes found (set SMST_CARD_SOURCE); GainsBlock and targets are approximated");
+        Cover.Reset();
         int files = 0, solo = 0, wins = 0, op = 0, broken = 0, notSolo = 0, notWon = 0, notOp = 0;
         Dictionary<DropReason, List<string>> drops = [];
         List<string> inexactRuns = [], reorderedRuns = [];
@@ -89,6 +98,7 @@ public static class Replay
             if (found == null)
             {
                 broken++;
+                Cover.Dropped(JsonNode.Parse(text)!.AsObject(), dropped);
                 if (!drops.TryGetValue(dropped ?? DropReason.StarterDeckCheckFailed, out List<string>? names)) drops[dropped ?? DropReason.StarterDeckCheckFailed] = names = [];
                 names.Add(runName);
             }
@@ -104,11 +114,12 @@ public static class Replay
                           (any ? $"{op} replayed (any result)" : $"{op} rated OP") +
                           (broken > 0 ? $" ({broken} left out: the deck could not be rebuilt)" : ""));
         ReportUnwind(files, notSolo, notWon, notOp, op, broken, drops, inexactRuns, reorderedRuns);
-        Report(screens);
-        if (model != null) ReportComposed(screens);
+        Cover.Report();
+        Report(screens.Where(s => s.Kind == "fight_reward").ToList());
+        if (model != null) ReportComposed(screens.Where(s => s.Kind == "fight_reward").ToList());
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outFile))!);
         string extra = model == null ? "" : "\tcomposed offer (* taken)\tcomposed green\tcomposed skip\toverridden\tsuggested\tbars\tconfidence\tstage\trule";
-        File.WriteAllLines(outFile, new[] { "run\trating\tcharacter\tascension\tact\tfloor\tagree\tskip suggested\toffer (* taken)\twhy" + extra + "\tadvice_rev\tadvice_build\tprobe_commit" }
+        File.WriteAllLines(outFile, new[] { "run\trating\tcharacter\tascension\tact\tfloor\tagree\tskip suggested\toffer (* taken)\twhy" + extra + "\tadvice_rev\tadvice_build\tprobe_commit\tscreen\tpoint_type" }
             .Concat(screens.Select(s => string.Join('\t', s.Run, ratings[s.Run], s.Character, s.Ascension, s.Act, s.Floor,
                 s.Agree ? "yes" : "NO", s.SkipGood ? "yes" : "",
                 string.Join(", ", s.Offered.Select((c, i) => $"{(s.Picked[i] ? "*" : "")}{c}={s.States[i]}")), string.Join(" ## ", s.Why)) +
@@ -119,7 +130,7 @@ public static class Replay
                     c.Suggestion?.Bars.ToString() ?? "",
                     c.Suggestion?.Confidence.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) ?? "",
                     s.Stage, c.Suggestion?.Rule ?? "")) +
-                $"\t{AdviceIdentity.Rev}\t{AdviceIdentity.Build}\t{BuildCommit.Value}")));
+                $"\t{AdviceIdentity.Rev}\t{AdviceIdentity.Build}\t{BuildCommit.Value}\t{s.Kind}\t{s.PointType}")));
         File.WriteAllLines(outFile + ".state.jsonl", screens.Select(s =>
         {
             s.State["rating"] = ratings[s.Run];
@@ -158,7 +169,7 @@ public static class Replay
     /// <summary>The run's combat reward screens, judged; null (with the reason in <paramref name="dropped"/>) when undoing the
     /// run's logged changes from the final deck does not end at a starter deck, so the decks in between can't be trusted.
     /// <paramref name="inexact"/>: kept, but another copy of a card stood in where none had the logged level.</summary>
-    private static List<Screen>? Screens(string name, JsonObject run, RunRecord record, SolveLists lists,
+    internal static List<Screen>? Screens(string name, JsonObject run, RunRecord record, SolveLists lists,
         JsonObject table, CardCatalog catalog, RulerData demand, PickModel? model, out DropReason? dropped, out bool inexact, out bool reordered)
     {
         JsonObject player = run["players"]![0]!.AsObject();
@@ -183,16 +194,28 @@ public static class Replay
         if (unwound.Before == null) return null;
 
         List<Screen> screens = [];
+        int removalsUsed = 0;
+        Dictionary<int, int> removalsBefore = [];
+        foreach ((int _, int f, JsonObject p) in points)
+        {
+            removalsBefore[f] = removalsUsed;
+            if (KindOf(p) == "shop") removalsUsed += (p["player_stats"]?[0]?["cards_removed"] as JsonArray)?.Count ?? 0;
+        }
         foreach ((int act, int at, JsonObject point) in Enumerable.Reverse(points))
         {
             if (point["player_stats"]?[0] is not JsonObject stats) continue;
             List<Held> deck = unwound.Before[at - 1];
-            if (stats["card_choices"] is not JsonArray choices || choices.Count == 0 ||
-                !Rewards.Contains((string?)point["map_point_type"] ?? "")) continue;
+            if (stats["card_choices"] is not JsonArray choices || choices.Count == 0) continue;
+            int pickedCount = choices.Count(c => (bool)c!["was_picked"]!);
+            string pointType = (string?)point["map_point_type"] ?? "";
+            string kind = KindOf(point);
+            if (kind == "event") kind = pickedCount >= 2 ? "grid" : "event_reward";
             List<(string Id, int Floor)> heldRelics = relics.Where(r => r.Floor < at).ToList();
             List<SynergyItem> have = deck.Select(c => Item(c)).Concat(heldRelics
                 .Select(r => new SynergyItem(r.Id, r.Id[(r.Id.IndexOf('.') + 1)..], Relic: true))).ToList();
             List<Held> offered = choices.Select(c => Card(c!["card"]!)).ToList();
+            bool fightReward = kind == "fight_reward";
+            if (fightReward && pickedCount >= 2) Cover.Note("fight_reward", "several reward screens merged in one list (2+ picks), judged as one screen");
 
             // The run as the game's record has it on this reward screen: every floor up to this one.
             RunRecord sofar = new()
@@ -204,40 +227,93 @@ public static class Replay
                 Acts = record.Acts!.Select((a, i) => a.Take(Math.Max(0, Math.Min(a.Count, at - record.Acts!.Take(i).Sum(x => x.Count)))).ToList())
                     .Where(a => a.Count > 0).ToList(),
             };
-            (double, double)? actDamage = Strength.Of(sofar, demand, act - 1, 0) is { } strength && strength.Current.Act == act - 1
-                ? (strength.Current.Taken, strength.Current.WinTaken) : null;
-            RecentFights? recent = Ruler.Recent(Ruler.RunFights(sofar), demand, f => f.Taken, SolveLists.HurtFights);
+            // The fight inputs the rules get (RunFacts.Recent, ActDamage, EncounterFought), read as the game's LiveRun reads them.
+            List<Fight> fightsSoFar = Ruler.RunFights(sofar);
+            Strength? strength = Strength.Of(sofar, demand, act - 1, 0);
+            (double, double)? actDamage = strength is { } st && st.Current.Act == act - 1 ? (st.Current.Taken, st.Current.WinTaken) : null;
+            RecentFights? recent = Ruler.Recent(fightsSoFar, demand, f => f.Taken, SolveLists.HurtFights);
             // Whether the Decimillipede elite is fought by this screen (its own reward counts: the fight is behind the player, as live).
             string until = PickReasons.AllEnemyUntilEncounter;
             bool encounterFought = points.Any(p => p.Floor <= at &&
                 (p.Point["rooms"]?.AsArray().Any(r => (string?)r?["model_id"] == until) ?? false));
+            string? recentWhy = recent != null ? null : Cover.WhyNoRecent(sofar, fightsSoFar, demand);
+            string? actWhy = actDamage != null ? null : strength == null ? "no readable fight yet (run strength is null)"
+                : "no fight read in this act yet (the reading is of an earlier act)";
+            Cover.Inputs(kind, recent != null, recentWhy, actDamage != null, actWhy);
+            RunFacts runFacts = Advice.Run(lists, table, catalog, character, have, act, ascension, at, recent, actDamage, encounterFought);
+            List<CardFacts> offeredFacts = offered.Select(c => catalog.Facts(Item(c), 1)).ToList();
             List<CardReasons> raw = Advice.Judge(lists, table, catalog, character, have,
                 offered.Select(c => (Item(c), 1)).ToList(), act, ascension, at, recent, actDamage, encounterFought);
-            List<CardReasons> judged = PickReasons.OneKind(raw);
-            // With a model, the marks the game would show: the one function the game's card screen calls too.
-            IReadOnlySet<int> barred = CardJudge.Barred(offered.Select(c => catalog.Facts(Item(c), 1)).ToList(), deck.Select(c => c.Id),
-                deck.Select(c => catalog.Facts(Item(c), 1)).ToList(), raw,
-                Advice.Run(lists, table, catalog, character, have, act, ascension, at, recent, actDamage, encounterFought));
-            // How far through the act's map rows the floor is, as the game reads it live (LateBar.Stage).
+
+            // The shop: the gold limit on the marks and the removal line, as the shop patch runs them (ShopBudget, ShopRules). Price
+            // and gold are not in the run file, so they are estimated (see ShopCosts); the removal is always taken as on offer.
+            JsonObject? shop = null;
+            List<CardReasons> rules = raw;
+            if (kind == "shop")
+            {
+                ShopEstimate est = Cover.Shop(runFacts, offeredFacts, raw, deck.Select(c => catalog.Facts(Item(c), 1)).ToList(),
+                    heldRelics.Select(r => r.Id).ToList(), points.Select(p => (p.Floor, p.Point)).ToList(), at, removalsBefore[at]);
+                rules = est.Budget.Cards.ToList();
+                shop = est.Json;
+            }
+            // Deck-size skip and the barred cards' reasons, as the game passes them to Compose.
+            IReadOnlyDictionary<int, string> barredWhy = CardJudge.BarredWhy(offeredFacts, deck.Select(c => c.Id),
+                deck.Select(c => catalog.Facts(Item(c), 1)).ToList(), rules, runFacts);
+            IReadOnlySet<int> barred = barredWhy.Keys.ToHashSet();
+            bool oneKind = kind != "shop";
+            List<CardReasons> judged = oneKind ? PickReasons.OneKind(rules).ToList() : rules;
+            // How far through the act's map rows the floor is, as the game reads it live (LateBar.Stage); only a combat reward has one.
             int actStart = points.Count(p => p.Act < act), actLength = points.Count(p => p.Act == act);
-            int stage = LateBar.Stage(act, at - 1 - actStart, actLength);
-            Marked? composed = model == null ? null : PickMarks.Compose(model, true, character, ascension, act, at,
-                deck.Select(c => (c.Id, c.Level)).ToList(), offered.Select(c => (c.Id, c.Level)).ToList(), raw, oneKind: true, barred,
-                stage: stage);
+            int stage = fightReward ? LateBar.Stage(act, at - 1 - actStart, actLength) : 0;
+            // With a model, the marks the game would show: the one function the game's card screen calls too.
+            Marked? composed = model == null ? null : PickMarks.Compose(model, fightReward, character, ascension, act, at,
+                deck.Select(c => (c.Id, c.Level)).ToList(), offered.Select(c => (c.Id, c.Level)).ToList(), rules, oneKind, barred,
+                CardJudge.SizeSkip(runFacts), stage, barredWhy);
             // What the rules alone show once a barred card's green is put away (the fallback PickMarks.Compose uses).
-            IReadOnlyList<CardReasons> unbarred = PickReasons.OneKind(raw.Select((c, i) =>
-                c.Green && barred.Contains(i) ? new CardReasons(c.Name, [], []) : c).ToList());
+            IReadOnlyList<CardReasons> unbarred = oneKind ? PickReasons.OneKind(rules.Select((c, i) =>
+                c.Green && barred.Contains(i) ? new CardReasons(c.Name, [], []) : c).ToList()) : rules;
+            // A grid has no Skip and takes the model's per-card values (PickMarks.GridValues).
+            GridCall? grid = null;
+            if (kind == "grid" && model != null && composed != null)
+            {
+                HashSet<int> never = Enumerable.Range(0, offered.Count).Where(i => PickReasons.NeverSuggested.Contains(offered[i].Id)
+                    || PickReasons.LateAllEnemy(composed.Cards[i])).ToHashSet();
+                grid = PickMarks.GridValues(model, character, ascension, act, at, deck.Select(c => (c.Id, c.Level)).ToList(),
+                    offered.Select(c => (c.Id, c.Level)).ToList(), composed.Cards, barred, never, Math.Max(1, pickedCount));
+            }
+            // What the player took: the card picked, or for a shop the cards bought here.
+            List<string> bought = kind == "shop"
+                ? (stats["cards_gained"] as JsonArray)?.Select(c => (string)c!["id"]!).ToList() ?? [] : [];
+            List<bool> took = kind == "shop"
+                ? offered.Select(c => bought.Remove(c.Id)).ToList()
+                : choices.Select(c => (bool)c!["was_picked"]!).ToList();
+            JsonObject inputs = new()
+            {
+                ["recentPresent"] = recent != null, ["recentWhy"] = recentWhy,
+                ["recent"] = recent == null ? null : new JsonObject { ["took"] = recent.Took, ["winners"] = recent.Winners, ["turns"] = recent.Turns, ["winTurns"] = recent.WinTurns },
+                ["actDamagePresent"] = actDamage != null, ["actDamageWhy"] = actWhy,
+                ["actDamage"] = actDamage == null ? null : new JsonObject { ["taken"] = actDamage.Value.Item1, ["winTaken"] = actDamage.Value.Item2 },
+                ["encounterFought"] = encounterFought, ["fightsSoFar"] = fightsSoFar.Count, ["hurtFights"] = SolveLists.HurtFights,
+                ["sizeSkip"] = CardJudge.SizeSkip(runFacts), ["playEnergy"] = runFacts.PlayEnergy,
+            };
+            Cover.Judged(kind);
             screens.Add(new Screen(name, character, ascension, act, at, judged.Select(j => j.Name).ToList(),
-                judged.Select(j => j.State).ToList(), choices.Select(c => (bool)c!["was_picked"]!).ToList(),
+                judged.Select(j => j.State).ToList(), took,
                 PickReasons.SkipIsGood(act, judged),
                 judged.Select(j => string.Join(';', j.With) + "|" + string.Join(';', j.Solves) + "|" + j.Detail).ToList(),
                 // The screen as the game would know it: what the pick model reads (PickModel) and trains on.
                 new JsonObject
                 {
                     ["run"] = name, ["character"] = character, ["ascension"] = ascension, ["act"] = act, ["floor"] = at,
+                    ["screen"] = kind, ["pointType"] = pointType, ["inputs"] = inputs, ["shop"] = shop,
+                    ["grid"] = grid == null ? null : new JsonObject
+                    {
+                        ["need"] = grid.Need, ["take"] = new JsonArray(grid.Take.Select(t => (JsonNode)t).ToArray()),
+                        ["bars"] = new JsonArray(grid.Bars.Select(b => (JsonNode)b).ToArray()),
+                    },
                     ["deck"] = new JsonArray(deck.Select(c => (JsonNode)new JsonArray(c.Id, c.Level)).ToArray()),
                     ["offered"] = new JsonArray(offered.Select((c, i) =>
-                        (JsonNode)new JsonArray(c.Id, c.Level, (bool)choices[i]!["was_picked"]!)).ToArray()),
+                        (JsonNode)new JsonArray(c.Id, c.Level, took[i])).ToArray()),
                     ["states"] = new JsonArray(judged.Select(j => (JsonNode)j.State.ToString()).ToArray()),
                     ["needs"] = new JsonArray(judged.Select(j => (JsonNode)string.Join(';', j.Solves)).ToArray()),
                     ["raw"] = new JsonArray(raw.Select(j => (JsonNode)j.State.ToString()).ToArray()),
@@ -245,7 +321,7 @@ public static class Replay
                     ["rulesStates"] = new JsonArray(unbarred.Select(j => (JsonNode)j.State.ToString()).ToArray()),
                     ["rulesGreen"] = new JsonArray(unbarred.Select(j => (JsonNode)j.Green).ToArray()),
                     ["rulesSkip"] = PickReasons.SkipIsGood(act, unbarred),
-                }, composed, stage));
+                }, composed, stage, kind, pointType));
         }
 
         screens.Reverse();

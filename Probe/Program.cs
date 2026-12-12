@@ -33,6 +33,9 @@ namespace SlayMyStats.Probe;
 ///   SlayMyStatsProbe unwind
 ///       Self-test of the replay's deck rebuild (DeckUnwind): gain and upgrade undo at exact levels, same-floor order, inexact and dropped runs.
 ///
+///   SlayMyStatsProbe replaycover
+///       Self-test that the replay judges an event card reward, a card grid and a shop as well as fight rewards, each with its screen kind and fight inputs.
+///
 ///   SlayMyStatsProbe carry
 ///       Self-test of the carry-over's merge of the standard profile's progress into the modded one (CarryMerge, CarryFields), on the game's save
 ///       objects. Needs no game running or Steam. Fails when the game's save has a field the carry-over rulebook doesn't list.
@@ -113,6 +116,7 @@ public static class Program
         if (args is ["shop", "dump"]) return ShopScreenTest.SelfTest(true);
         if (args is ["help"]) return HelpTest.SelfTest();
         if (args is ["unwind"]) return DeckUnwindTest.SelfTest();
+        if (args is ["replaycover"]) return ReplayCoverTest.SelfTest();
         if (args is ["carry"]) return CarryTest.SelfTest();
         if (args is ["carry", "replay", var cSrc, var cDest]) return CarryTest.Replay(cSrc, cDest);
         if (args is ["adviceid"]) return AdviceIdentityTest.SelfTest();
