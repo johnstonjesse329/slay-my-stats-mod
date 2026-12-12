@@ -185,15 +185,38 @@ public static class Serve
             ["outlines"] = new JsonArray(outlines.Select(o => (JsonNode?)o).ToArray()),
             ["states"] = new JsonArray(marked.Cards.Select(c => (JsonNode)c.State.ToString()).ToArray()),
             ["rulesStates"] = new JsonArray(judged.Select(c => (JsonNode)c.State.ToString()).ToArray()),
+            ["rulesSolves"] = new JsonArray(judged.Select(c => (JsonNode)new JsonArray(c.Solves.Select(x => (JsonNode)x).ToArray())).ToArray()),
             ["barred"] = new JsonArray(barred.Order().Select(i => (JsonNode)i).ToArray()),
             ["composedSkip"] = marked.Skip,
             ["suggestion"] = s == null ? null : new JsonObject
             {
-                ["card"] = s.Card, ["bars"] = s.Bars, ["confidence"] = s.Confidence, ["rule"] = s.Rule, ["path"] = s.Path,
+                ["card"] = s.Card, ["bars"] = s.Bars, ["confidence"] = s.Confidence, ["rule"] = s.Rule, ["path"] = SourcePath(s),
             },
+            ["rulesLed"] = s?.RulesLed ?? false,
+            ["ruleReason"] = RuleReason(s, judged),
+            ["take"] = s == null ? null : new JsonArray(s.Take.Select(t => (JsonNode)t).ToArray()),
+            ["skipChance"] = s?.Skip,
             ["inputs"] = inputs,
         };
         return answer;
+    }
+
+    /// <summary>The real source of the suggestion: the compose path (owner rule, barred fallback), else the rules' green card that led
+    /// ("rules-green"), the deck-size Skip, the rising bar, or the model.</summary>
+    private static string SourcePath(Suggestion s) =>
+        s.Path == PickMarks.PathOwnerRule ? s.Path : s.RulesLed ? (s.Path == PickMarks.PathBarredFallback ? "barred-fallback+rules-green" : "rules-green") : s.Path != PickMarks.PathModel ? s.Path
+        : s.Rule == PickMarks.SizeSkipRule ? "size-skip" : s.Rule == PickMarks.LateBarRule ? "late-bar" : PickMarks.PathModel;
+
+    /// <summary>What decided the screen, null with no suggestion: for a rules-led card "&lt;branch&gt;:&lt;state of the card&gt;"
+    /// (branch from <see cref="Suggestion.LedBy"/>, state from the rules' own row), for the other rules "size-skip" or "late-bar", a
+    /// barred fallback "barred-fallback", else "model".</summary>
+    private static string? RuleReason(Suggestion? s, IReadOnlyList<CardReasons> judged)
+    {
+        if (s == null) return null;
+        if (s.RulesLed && s.Card >= 0)
+            return $"{s.LedBy}:{judged[s.Card].State}" + (s.LedBy == PickMarks.OwnerRule ? $":{judged[s.Card].RelicPair}" : "");
+        return s.Path == PickMarks.PathBarredFallback ? PickMarks.PathBarredFallback
+            : s.Rule is PickMarks.SizeSkipRule or PickMarks.LateBarRule ? s.Rule : "model";
     }
 
     /// <summary>The run's map points as the fights so far make them: an act per act number, a point per fight (or per floor, when the

@@ -26,11 +26,12 @@ public sealed record Marked(IReadOnlyList<CardReasons> Cards, bool Skip, int Ove
 /// <param name="ModelCard">The model's own pick before any barring or owner rule (-1 Skip); null when not recorded (read as <paramref name="Card"/>).</param>
 /// <param name="ModelBars">The bars of that model-only suggestion; null when not recorded (read as <paramref name="Bars"/>).</param>
 /// <param name="BarredWhy">The barred offered indexes with a reason code each (<see cref="CardJudge.BarredWhy"/>).</param>
+/// <param name="LedBy">Which branch of <see cref="PickMarks.Compose"/> put a rules green in the lead (set only with <paramref name="RulesLed"/>; read by the probe, not the game): "all-enemy-need", "over-skip", "no-clear-pick" or "owner-rule".</param>
 /// <param name="Trigger">The rule that triggered a path other than the model's: "relic-pair.&lt;relic id&gt;" or "barred.&lt;reason code&gt;"; null otherwise.</param>
 public sealed record Suggestion(int Card, int Bars, double Confidence, IReadOnlyList<double> Take, double Skip, long ModelBuilt,
     double SkipMargin = 0, double Likely = PickModel.DefaultLikely, bool RulesLed = false, string? Rule = null,
     string Path = PickMarks.PathModel, int? ModelCard = null, int? ModelBars = null,
-    IReadOnlyList<(int Index, string Why)>? BarredWhy = null, string? Trigger = null);
+    IReadOnlyList<(int Index, string Why)>? BarredWhy = null, string? Trigger = null, string? LedBy = null);
 
 /// <summary>The model's per-card value on a card grid screen (an event's "choose 2 cards"), from <see cref="PickMarks.GridValues"/>.</summary>
 /// <param name="Take">The model's take chance per offered card.</param>
@@ -237,7 +238,7 @@ public static class PickMarks
             {
                 List<CardReasons> plain = rules.Select((c, i) => c.Green && barred?.Contains(i) == true ? new CardReasons(c.Name, [], []) : c).ToList();
                 return new(oneKind ? PickReasons.OneKind(plain) : plain, false, 0,
-                    cur with { Card = lead, Bars = RulesBars, Confidence = cur.Take[lead], RulesLed = true, Rule = OwnerRule });
+                    cur with { Card = lead, Bars = RulesBars, Confidence = cur.Take[lead], RulesLed = true, Rule = OwnerRule, LedBy = OwnerRule });
             }
         }
         if (suggestion is { Bars: <= 1 } or { Card: < 0 } || multiOpen)
@@ -268,7 +269,8 @@ public static class PickMarks
                 }
             }
             if (led >= 0)
-                return new(same, false, 0, suggestion! with { Card = led, Bars = RulesBars, Confidence = suggestion!.Take[led], RulesLed = true });
+                return new(same, false, 0, suggestion! with { Card = led, Bars = RulesBars, Confidence = suggestion!.Take[led], RulesLed = true,
+                    LedBy = multiOpen ? "all-enemy-need" : suggestion.Card < 0 ? "over-skip" : "no-clear-pick" });
             if (lateBlocked && !pairingOnly && suggestion is { Card: >= 0, Bars: <= 1 })
                 return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion with { Rule = LateBarRule });
             if (pairingOnly)
