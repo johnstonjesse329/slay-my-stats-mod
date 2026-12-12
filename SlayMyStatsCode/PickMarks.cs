@@ -202,7 +202,27 @@ public static class PickMarks
     /// ("no-clear-pick" or "over-skip") shows at most this many bars. Null when off.</summary>
     public static int? PaysOffMaxBars => Advice.TopNumber("PaysOffMaxBars") is var v and >= 0 ? (int)Math.Round(v) : null;
 
-    private static Marked ApplyBarCaps(Marked marked, IReadOnlyList<CardReasons> rules)
+    private static Marked ApplyBarCaps(Marked marked, IReadOnlyList<CardReasons> rules) =>
+        CalibrateBars(ApplyOldBarCaps(marked, rules));
+
+    /// <summary>The "CalibratedBars" switch (probe experiment, absent = off): {"cardTake2", "skipMax", "rulesLedMax"}, applied after the other
+    /// caps. A model card suggestion (not rules-led) keeps 2 bars only when its model take is at least cardTake2, else 1; a Skip suggestion
+    /// shows at most skipMax bars; a rules-led one at most rulesLedMax. 3-bar cards, the suggestion itself, and a missing key are left alone.</summary>
+    private static Marked CalibrateBars(Marked marked)
+    {
+        if (marked.Suggestion is not { } s) return marked;
+        Dictionary<string, double> cal = Advice.NumberMap("CalibratedBars");
+        if (cal.Count == 0) return marked;
+        int bars = s.Bars;
+        if (s.Card >= 0 && !s.RulesLed && bars == 2 && cal.TryGetValue("cardTake2", out double t2) &&
+            s.Card < s.Take.Count && s.Take[s.Card] < t2)
+            bars = 1;
+        if (s.Card < 0 && cal.TryGetValue("skipMax", out double sm) && bars > (int)Math.Round(sm)) bars = (int)Math.Round(sm);
+        if (s.RulesLed && cal.TryGetValue("rulesLedMax", out double rm) && bars > (int)Math.Round(rm)) bars = (int)Math.Round(rm);
+        return bars == s.Bars ? marked : marked with { Suggestion = s with { Bars = bars } };
+    }
+
+    private static Marked ApplyOldBarCaps(Marked marked, IReadOnlyList<CardReasons> rules)
     {
         if (marked.Suggestion is not { } s) return marked;
         if (SkipMinChance is double min && s.Card < 0 && s.Bars >= 2 && s.Rule != SizeSkipRule && s.Skip < min)
