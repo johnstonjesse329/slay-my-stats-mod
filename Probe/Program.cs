@@ -30,6 +30,9 @@ namespace SlayMyStats.Probe;
 ///   SlayMyStatsProbe help
 ///       Self-test of the help log (HelpLog), what the question mark asks are recorded as. Needs no game or Steam.
 ///
+///   SlayMyStatsProbe unwind
+///       Self-test of the replay's deck rebuild (DeckUnwind): gain and upgrade undo at exact levels, same-floor order, inexact and dropped runs.
+///
 ///   SlayMyStatsProbe carry
 ///       Self-test of the carry-over's merge of the standard profile's progress into the modded one (CarryMerge, CarryFields), on the game's save
 ///       objects. Needs no game running or Steam. Fails when the game's save has a field the carry-over rulebook doesn't list.
@@ -109,6 +112,7 @@ public static class Program
         if (args is ["shop"]) return ShopTest.SelfTest() | ShopScreenTest.SelfTest(false);
         if (args is ["shop", "dump"]) return ShopScreenTest.SelfTest(true);
         if (args is ["help"]) return HelpTest.SelfTest();
+        if (args is ["unwind"]) return DeckUnwindTest.SelfTest();
         if (args is ["carry"]) return CarryTest.SelfTest();
         if (args is ["carry", "replay", var cSrc, var cDest]) return CarryTest.Replay(cSrc, cDest);
         if (args is ["adviceid"]) return AdviceIdentityTest.SelfTest();

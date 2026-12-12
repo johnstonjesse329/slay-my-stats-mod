@@ -63,7 +63,9 @@ public static class Replay
         CardCatalog catalog = new(cardData);
         if (catalog.FromSource == 0)
             Console.WriteLine("note: no decompiled card classes found (set SMST_CARD_SOURCE); GainsBlock and targets are approximated");
-        int files = 0, solo = 0, wins = 0, op = 0, broken = 0;
+        int files = 0, solo = 0, wins = 0, op = 0, broken = 0, notSolo = 0, notWon = 0, notOp = 0;
+        Dictionary<DropReason, List<string>> drops = [];
+        List<string> inexactRuns = [], reorderedRuns = [];
         List<Screen> screens = [];
         Dictionary<string, string> ratings = [];
         foreach (string file in folders.SelectMany(f => Directory.EnumerateFiles(f, "*.run")).Order())
@@ -71,25 +73,37 @@ public static class Replay
             files++;
             string text = File.ReadAllText(file);
             RunRecord? record = JsonSerializer.Deserialize<RunRecord>(text);
-            if (record?.Players is not { Count: 1 } || record.GameMode is not (null or "standard")) continue;
+            if (record?.Players is not { Count: 1 } || record.GameMode is not (null or "standard")) { notSolo++; continue; }
             solo++;
-            if (!any && !record.Win) continue;
+            if (!any && !record.Win) { notWon++; continue; }
             if (record.Win) wins++;
             RunReading? reading = Ruler.ReadRun(Ruler.ActReadings(Ruler.RunFights(record), demand, f => f.Taken,
                 min: Ruler.ActMin), demand.Cuts);
-            if (!any && reading is not { Op: true }) continue;
+            if (!any && reading is not { Op: true }) { notOp++; continue; }
             ratings[Path.GetFileNameWithoutExtension(file)] = reading == null ? "" : reading.Op ? "OP"
                 : reading.Verdict == Ruler.Ahead ? "Hype" : reading.Verdict == Ruler.Behind ? "Rough" : "Mid";
             op++;
             List<Screen>? found = Screens(Path.GetFileNameWithoutExtension(file), JsonNode.Parse(text)!.AsObject(),
-                record, lists, table, catalog, demand, model);
-            if (found == null) broken++;
-            else screens.AddRange(found);
+                record, lists, table, catalog, demand, model, out DropReason? dropped, out bool inexact, out bool reordered);
+            string runName = Path.GetFileNameWithoutExtension(file);
+            if (found == null)
+            {
+                broken++;
+                if (!drops.TryGetValue(dropped ?? DropReason.StarterDeckCheckFailed, out List<string>? names)) drops[dropped ?? DropReason.StarterDeckCheckFailed] = names = [];
+                names.Add(runName);
+            }
+            else
+            {
+                screens.AddRange(found);
+                if (inexact) inexactRuns.Add(runName);
+                if (reordered) reorderedRuns.Add(runName);
+            }
         }
 
         Console.WriteLine($"{files} run files, {solo} solo standard, {wins} won, " +
                           (any ? $"{op} replayed (any result)" : $"{op} rated OP") +
                           (broken > 0 ? $" ({broken} left out: the deck could not be rebuilt)" : ""));
+        ReportUnwind(files, notSolo, notWon, notOp, op, broken, drops, inexactRuns, reorderedRuns);
         Report(screens);
         if (model != null) ReportComposed(screens);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outFile))!);
@@ -141,17 +155,15 @@ public static class Replay
         return 0;
     }
 
-    private sealed record Held(string Id, int Level);
-
-    /// <summary>The run's combat reward screens, judged; null when undoing the run's logged changes from the final
-    /// deck does not end at a starter deck, so the decks in between can't be trusted.</summary>
+    /// <summary>The run's combat reward screens, judged; null (with the reason in <paramref name="dropped"/>) when undoing the
+    /// run's logged changes from the final deck does not end at a starter deck, so the decks in between can't be trusted.
+    /// <paramref name="inexact"/>: kept, but another copy of a card stood in where none had the logged level.</summary>
     private static List<Screen>? Screens(string name, JsonObject run, RunRecord record, SolveLists lists,
-        JsonObject table, CardCatalog catalog, RulerData demand, PickModel? model)
+        JsonObject table, CardCatalog catalog, RulerData demand, PickModel? model, out DropReason? dropped, out bool inexact, out bool reordered)
     {
         JsonObject player = run["players"]![0]!.AsObject();
         string character = ((string)player["character"]!).Split('.')[^1];
         int ascension = (int)(run["ascension"] ?? 0);
-        List<Held> deck = player["deck"]!.AsArray().Select(c => Card(c!)).ToList();
         List<(string Id, int Floor)> relics = player["relics"]!.AsArray()
             .Select(r => ((string)r!["id"]!, (int)(r["floor_added_to_deck"] ?? 0))).ToList();
 
@@ -163,41 +175,18 @@ public static class Replay
             foreach (JsonNode? point in act!.AsArray()) points.Add((actNumber, ++floor, point!.AsObject()));
         }
 
-        bool lost = false;
-        void Take(string id, int? level = null)
-        {
-            int at = level is { } l ? deck.FindIndex(c => c.Id == id && c.Level == l) : -1;
-            if (at < 0) at = deck.FindIndex(c => c.Id == id);
-            if (at < 0) lost = true;
-            else deck.RemoveAt(at);
-        }
-        void Level(string id, int by)
-        {
-            int at = by < 0 ? deck.FindIndex(c => c.Id == id && c.Level > 0) : deck.FindIndex(c => c.Id == id);
-            if (at < 0) lost = true;
-            else deck[at] = deck[at] with { Level = deck[at].Level + by };
-        }
+        // Backwards from the final deck: the deck as it stood on arriving at each floor (see DeckUnwind).
+        Unwound unwound = DeckUnwind.Run(run, id => catalog.Facts(Item(new Held(id, 0))).Rarity == "Basic");
+        dropped = unwound.Dropped;
+        inexact = unwound.Inexact;
+        reordered = unwound.Reordered;
+        if (unwound.Before == null) return null;
 
-        // Backwards from the final deck: undo each floor's changes to get the deck as it stood on arriving there.
         List<Screen> screens = [];
         foreach ((int act, int at, JsonObject point) in Enumerable.Reverse(points))
         {
             if (point["player_stats"]?[0] is not JsonObject stats) continue;
-            foreach (JsonNode? id in stats["downgraded_cards"]?.AsArray() ?? []) Level((string)id!, 1);
-            foreach (JsonNode? id in stats["upgraded_cards"]?.AsArray() ?? []) Level((string)id!, -1);
-            foreach (JsonNode? change in stats["cards_transformed"]?.AsArray() ?? [])
-            {
-                Held final = Card(change!["final_card"]!);
-                Take(final.Id, final.Level);
-                deck.Add(Card(change["original_card"]!));
-            }
-            foreach (JsonNode? card in stats["cards_removed"]?.AsArray() ?? []) deck.Add(Card(card!));
-            foreach (JsonNode? card in stats["cards_gained"]?.AsArray() ?? [])
-            {
-                Held gained = Card(card!);
-                Take(gained.Id, card!["current_upgrade_level"] == null ? null : gained.Level);
-            }
-
+            List<Held> deck = unwound.Before[at - 1];
             if (stats["card_choices"] is not JsonArray choices || choices.Count == 0 ||
                 !Rewards.Contains((string?)point["map_point_type"] ?? "")) continue;
             List<(string Id, int Floor)> heldRelics = relics.Where(r => r.Floor < at).ToList();
@@ -259,11 +248,27 @@ public static class Replay
                 }, composed, stage));
         }
 
-        // What is left is the deck the run began with. The log misses a change when a card added later is still
-        // there or a card is missing; a starter deck is all Basic cards, give or take what the first floor adds.
-        if (lost || deck.Count(c => catalog.Facts(Item(c)).Rarity != "Basic") > 2) return null;
         screens.Reverse();
         return screens;
+    }
+
+    /// <summary>The loud guard for the deck rebuild: every run file ends in exactly one named, counted line, so a new kind of failure shows up here.</summary>
+    private static void ReportUnwind(int files, int notSolo, int notWon, int notOp, int tried, int broken,
+        Dictionary<DropReason, List<string>> drops, List<string> inexactRuns, List<string> reorderedRuns)
+    {
+        Console.WriteLine($"Run files by outcome (add up to {files}):");
+        Console.WriteLine($"  other filter, not a solo standard run: {notSolo}");
+        Console.WriteLine($"  other filter, not won: {notWon}");
+        Console.WriteLine($"  other filter, not rated OP: {notOp}");
+        foreach (DropReason reason in Enum.GetValues<DropReason>())
+        {
+            List<string> names = drops.GetValueOrDefault(reason) ?? [];
+            Console.WriteLine($"  dropped, {reason}: {names.Count}" + (names.Count == 0 ? "" : " (" + string.Join(", ", names) + ")"));
+        }
+        Console.WriteLine($"  replayed: {tried - broken} ({inexactRuns.Count} inexact, {reorderedRuns.Count} needed another same-floor undo order)");
+        Console.WriteLine($"  check: {notSolo + notWon + notOp + broken + (tried - broken)} = {files}");
+        if (inexactRuns.Count > 0) Console.WriteLine("  inexact runs (another copy of the card stood in for a missing level): " + string.Join(", ", inexactRuns));
+        if (reorderedRuns.Count > 0) Console.WriteLine("  reordered runs: " + string.Join(", ", reorderedRuns));
     }
 
     private static void ReportComposed(List<Screen> screens)
