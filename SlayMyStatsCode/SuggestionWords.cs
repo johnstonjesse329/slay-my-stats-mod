@@ -53,6 +53,22 @@ public static class SuggestionWords
         return string.Join("\n", lines);
     }
 
+    /// <summary>The tip on a card grid (<see cref="GridCall"/>): one row per offered card, no sentence or heading. The
+    /// scored cards come first by take chance, highest first (ties in the order offered), then the 0-bar cards in the
+    /// order offered. A row is the bars image, the name and, when there is one, ": why" (the rules' reason).</summary>
+    /// <param name="barsMarkup">Bars count (0 to 3) to the tip markup for that image; null leaves the image out.</param>
+    /// <param name="cards">What the rules say about each offered card, in the order offered.</param>
+    public static string GridLines(GridCall call, Func<int, string?> barsMarkup, IReadOnlyList<CardReasons> cards)
+    {
+        IEnumerable<int> all = Enumerable.Range(0, cards.Count);
+        IEnumerable<int> order = all.Where(i => call.Bars[i] > 0).OrderByDescending(i => call.Take[i]).ThenBy(i => i)
+            .Concat(all.Where(i => call.Bars[i] == 0));
+        return string.Join("\n", order.Select(i => CardRow(barsMarkup, cards[i], call.Bars[i])));
+    }
+
+    private static string CardRow(Func<int, string?> barsMarkup, CardReasons card, int bars) =>
+        Row(barsMarkup, bars, $"[gold]{card.Name}[/gold]", PickReasons.LineText(card));
+
     private static int OwnBars(Suggestion suggestion, double chance, int cap) =>
         Math.Min(Math.Min(PickMarks.TierBars(chance, suggestion.Likely), cap), suggestion.Bars);
 

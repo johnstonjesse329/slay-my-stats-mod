@@ -89,12 +89,13 @@ public static class CardAdvicePatch
     /// <see cref="PickMarks.RedOnNoBarRewards"/>. A shop or a grid that takes 2 or more keeps its white outlines.</param>
     internal sealed record Judged(int Act, IReadOnlyList<(CardModel Card, CardReasons Reasons)> Cards, bool Skip,
         Suggestion? Suggestion, IReadOnlyList<(string Title, IReadOnlyList<string> Keys)>? Links,
-        IReadOnlySet<int>? Barred, bool Sacrifice, IReadOnlyList<string>? ActLines, bool PickOne)
+        IReadOnlySet<int>? Barred, bool Sacrifice, IReadOnlyList<string>? ActLines, bool PickOne, GridCall? Grid = null)
     {
         /// <summary>The tip's words: led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>),
         /// else the rules' words for each card.</summary>
         public string Words => (ActLines is { Count: > 0 } act ? string.Join("\n", act) + "\n" : "") + (Suggestion is { } s
             ? SuggestionWords.Lines(s, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList(), Links ?? [], Barred, Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
+            : Grid is { } grid ? SuggestionWords.GridLines(grid, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList())
             : PickReasons.Words(Cards.Select(c => c.Reasons)));
     }
 
@@ -109,8 +110,10 @@ public static class CardAdvicePatch
     /// <see cref="CardJudge"/>, shared with the probe's replay. <paramref name="oneKind"/> keeps one kind of mark
     /// on the screen (<see cref="PickReasons.OneKind"/>). The rules' answer and the pick model's are put together by
     /// <see cref="PickMarks.Compose"/>, as in the probe's replay; the model only reads a card reward after a fight.
-    /// <paramref name="pickOne"/> is whether the screen takes one card, which decides the rules' outlines (<see cref="PickMarks.OutlineName"/>).</summary>
-    private static Judged? Judge(List<CardModel> cards, bool oneKind, bool reward, bool pickOne, Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget)
+    /// <paramref name="pickOne"/> is whether the screen takes one card, which decides the rules' outlines (<see cref="PickMarks.OutlineName"/>).
+    /// <paramref name="gridNeed"/> is how many cards a card grid takes (0 for any other screen): a grid also gets the model's
+    /// per-card values (<see cref="PickMarks.GridValues"/>), for its tip and the help log; its outlines are unchanged.</summary>
+    private static Judged? Judge(List<CardModel> cards, bool oneKind, bool reward, bool pickOne, Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget, int gridNeed = 0)
     {
         if (Run() is not { } run) return null;
         List<CardFacts> facts = cards.Select(Facts).ToList();
@@ -143,7 +146,17 @@ public static class CardAdvicePatch
             (bool available, ActRead? read) = LiveRun.ActNow();
             actLines = ActReadingTip.Lines(marked.Suggestion?.Bars ?? 0, available, read, StrengthMarkPatch.VerdictTipBars);
         }
-        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred, sacrifice, actLines, pickOne);
+        GridCall? grid = null;
+        if (gridNeed > 0)
+        {
+            // Never-suggested and late all-enemy cards: the same test Shown uses for the red outline.
+            HashSet<int> never = Enumerable.Range(0, cards.Count).Where(i => PickReasons.NeverSuggested.Contains(cards[i].Id.ToString())
+                || PickReasons.LateAllEnemy(marked.Cards[i])).ToHashSet();
+            grid = PickMarks.GridValues(Picks?.Current, run.Character, run.Ascension, run.Act, run.Floor,
+                run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
+                marked.Cards, barred, never, gridNeed);
+        }
+        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred, sacrifice, actLines, pickOne, grid);
     }
 
     /// <summary>The run as the rules read it now; null outside a run.</summary>
@@ -210,7 +223,7 @@ public static class CardAdvicePatch
             .Select((c, i) => new HelpOption(c.Id.ToString(), c.CurrentUpgradeLevel, judged == null ? null : Shown(judged, i).Name))
             .ToList();
         if (HelpLog.Card(kind, state.TotalFloor, options, judged?.Skip ?? false, deck, judged?.Suggestion, state.Players.Count,
-                asked, error, msg => MainFile.Logger.Error($"Help log: {msg}"), pickOne))
+                asked, error, msg => MainFile.Logger.Error($"Help log: {msg}"), pickOne, judged?.Grid))
             RunCheckpoint.Save();
     }
 
@@ -218,8 +231,9 @@ public static class CardAdvicePatch
     /// mark; nothing is drawn. The same judging as the click's, so the log matches what a click would show. When judging
     /// fails (or there is no data), the entry is still made, with the reason as its "error". Never throws.</summary>
     /// <param name="noData">A reason to log with no judging at all ("no-data"), or null to judge.</param>
+    /// <param name="gridNeed">How many cards a card grid takes; 0 for any other screen.</param>
     internal static void NoteOpen(string kind, Func<List<CardModel>> cards, bool reward, bool pickOne,
-        Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null, string? noData = null)
+        Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null, string? noData = null, int gridNeed = 0)
     {
         try
         {
@@ -232,7 +246,7 @@ public static class CardAdvicePatch
             {
                 try
                 {
-                    judged = Judge(offered, oneKind: kind != "shop", reward, pickOne, shopBudget);
+                    judged = Judge(offered, oneKind: kind != "shop", reward, pickOne, shopBudget, gridNeed);
                     if (judged == null) error = "no-run";
                 }
                 catch (Exception e)
@@ -353,12 +367,13 @@ public static class CardAdvicePatch
     /// <param name="paintExtra">Draws the extra's mark: true after <paramref name="extra"/> gave words, false to take it away.</param>
     /// <param name="shopBudget">The shop's gold limit on the marks (<see cref="ShopBudget"/>), applied to the rules' answer; null elsewhere.</param>
     /// <param name="pickOne">The screen takes one card: true for a card reward and for a grid with a maximum pick of 1.</param>
+    /// <param name="gridNeed">How many cards a card grid takes (its maximum pick, at least 1); 0 for a reward or shop.</param>
     internal static void Offer(Control screen, string kind, Func<bool>? live, Func<List<CardModel>> cards, bool pickOne,
         Action<Judged?>? paint = null, Func<string?>? extra = null, Action<bool>? paintExtra = null,
-        Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null)
+        Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null, int gridNeed = 0)
     {
         // The call is logged now, at screen open; a click only flips it to asked (HelpLog).
-        NoteOpen(kind, cards, reward: kind == "card", pickOne, shopBudget);
+        NoteOpen(kind, cards, reward: kind == "card", pickOne, shopBudget, gridNeed: gridNeed);
         string? words = null;
         AdviceButton.Offer(screen, PickReasons.TipTitle,
             () => !SwitchedOff && screen.IsVisibleInTree() && (live?.Invoke() ?? true),
@@ -367,7 +382,7 @@ public static class CardAdvicePatch
                 // A second click puts the words away again.
                 bool putAway = words != null;
                 List<CardModel> offered = putAway ? [] : cards();
-                Judged? judged = putAway || offered.Count == 0 ? null : Judge(offered, oneKind: kind != "shop", reward: kind == "card", pickOne, shopBudget);
+                Judged? judged = putAway || offered.Count == 0 ? null : Judge(offered, oneKind: kind != "shop", reward: kind == "card", pickOne, shopBudget, gridNeed);
                 string? more = putAway ? null : extra?.Invoke();
                 string? cardWords = judged?.Words;
                 if (cardWords == PickReasons.Nothing && more != null) cardWords = null;

@@ -11,7 +11,8 @@ public sealed record PickCall(IReadOnlyList<double> Take, double Skip, int SureP
 
 /// <summary>
 /// Draft, for the owner to approve: the downloaded pick model (picks.json, trained on winning OP and Hype runs by
-/// work/model/train.py in the site repo). It reads only what the game knows on a reward screen: character,
+/// work/model/train.py in the site repo). It is trained and validated on fight rewards only (card grids use its take chances
+/// with a lower bar cap, <see cref="PickMarks.GridValues"/>). It reads only what the game knows on a reward screen: character,
 /// Ascension, act, floor, the deck and the offer. Everything else (card kinds, synergy keys, how often winners took
 /// each card, the decision trees and the bars) comes from the file, so new data needs no mod update. A file with
 /// another version loads as null and the rules carry on alone. No Godot or game code.

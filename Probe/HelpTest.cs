@@ -288,6 +288,31 @@ public static class HelpTest
         Check("pick1: true and false are logged, and absent when not given",
             (bool?)pk?[0]?["pick1"] == true && (bool?)pk?[1]?["pick1"] == false && pk?[2]?["pick1"] == null);
 
+        // grid values: logged at open, index-aligned with the options (cut at MaxOptions), only on a grid, and a click leaves them be.
+        HelpLog.Reset();
+        GridCall gv = new([0.1234, 0.5], [1, 2], 77, 0.4, 2);
+        List<string> gridDiffers = [];
+        Check("grid values: made at open with the values",
+            HelpLog.Card("grid", 50, [O("CARD.A"), O("CARD.B")], false, Deck(deck), null, 1, asked: false, pickOne: false, values: gv));
+        Check("grid values: model, need, take and bars are in the entry, apart from any call",
+            Json(HelpLog.Take()?[0]?["values"]) == """{"model":77,"need":2,"take":[0.123,0.5],"bars":[1,2]}""" && HelpLog.Take()?[0]?["call"] == null);
+        HelpLog.Card("grid", 50, [O("CARD.A"), O("CARD.B")], false, Deck(deck), null, 1, asked: true, onDiffer: gridDiffers.Add);
+        HelpLog.Card("grid", 50, [O("CARD.A"), O("CARD.B")], false, Deck(deck), null, 1, asked: true, onDiffer: gridDiffers.Add, values: new([0.9, 0.9], [0, 0], 1, 0.1, 1));
+        Check("grid values: a click flips asked and neither reports a difference nor changes or drops the values",
+            gridDiffers.Count == 0 && (bool?)HelpLog.Take()?[0]?["asked"] == true && HelpLog.Take()?[0]?["askedDiffers"] == null &&
+            Json(HelpLog.Take()?[0]?["values"]) == """{"model":77,"need":2,"take":[0.123,0.5],"bars":[1,2]}""");
+        HelpLog.Reset();
+        List<HelpOption> gridMany = Enumerable.Range(0, HelpLog.MaxOptions + 2).Select(i => O($"CARD.X{i}")).ToList();
+        HelpLog.Card("grid", 51, gridMany, false, Deck(deck), null, 1, asked: false,
+            values: new(gridMany.Select(_ => 0.2).ToList(), gridMany.Select(_ => 1).ToList(), 1, 0.4, 2));
+        JsonNode? gvm = HelpLog.Take()?[0];
+        Check("grid values: arrays are as long as the stored options",
+            (gvm?["options"] as JsonArray)?.Count == HelpLog.MaxOptions && (gvm?["values"]?["take"] as JsonArray)?.Count == HelpLog.MaxOptions &&
+            (gvm?["values"]?["bars"] as JsonArray)?.Count == HelpLog.MaxOptions);
+        HelpLog.Reset();
+        HelpLog.Card("shop", 52, [O("CARD.A")], false, Deck(deck), null, 1, asked: false, values: gv);
+        Check("grid values: kept for a grid only", HelpLog.Take()?[0]?["values"] == null);
+
         ok &= LocalLogs(Check);
         HelpLog.Reset();
         Console.WriteLine(ok ? "help: all ok" : "help: FAILED");

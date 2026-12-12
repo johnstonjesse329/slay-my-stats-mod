@@ -31,7 +31,10 @@ public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 /// next one stands), model_pick and model_bars: the model's own call before any barring or owner rule, barred: [[index, reason code]] for
 /// each barred offered card ("copies", "unfed", "too-late", "barely-fed", "unplayable", "never", "owned-power", "no-costly", "unmet-job", "starved"),
 /// rule: "size-skip", "late-bar" or "owner-rule" when one produced the final call, trigger: "relic-pair.&lt;relic id&gt;" or
-/// "barred.&lt;reason code&gt;" for the rule that triggered a path other than the model's }, numbers to 3 decimals, kept so the confidence tiers can be tuned later. "taken" is the card taken (["SKIP"] on a reward when none was), or every
+/// "barred.&lt;reason code&gt;" for the rule that triggered a path other than the model's }, numbers to 3 decimals, kept so the confidence tiers can be tuned later.
+/// A grid entry has no "call" but, made at screen open when the pick model is loaded, "values": { model: the model file's build time, need: how many
+/// cards the screen takes, take: the model's take chance per option, bars: 0 to 2 per option (<see cref="PickMarks.GridValues"/>) }, the two arrays
+/// index-aligned with "options". It is fixed at open and never compared or rewritten by a click. "taken" is the card taken (["SKIP"] on a reward when none was), or every
 /// offered card the deck gained on a shop or grid screen (maybe none). The game says nothing about what was taken,
 /// so it is worked out from the deck: each entry keeps how many of every offered card the deck held when it was
 /// made ("_had"), and the next screen of cards asked about, or the next map node entered, compares that with the
@@ -114,9 +117,10 @@ public static class HelpLog
     /// <param name="onDiffer">Called with a message when a click's call differs from the stored one.</param>
     /// <param name="pickOne">Whether the screen takes one card (the rules draw no white outlines there with no suggestion),
     /// recorded as "pick1"; null leaves it out (the probe's made-up entries).</param>
+    /// <param name="values">The model's per-card values on a grid, recorded as "values" (kept for "grid" only; never "call").</param>
     public static bool Card(string kind, int floor, IReadOnlyList<HelpOption> options, bool skip,
         Func<string, int> deckCount, Suggestion? call = null, int party = 1, bool asked = true, string? error = null,
-        Action<string>? onDiffer = null, bool? pickOne = null)
+        Action<string>? onDiffer = null, bool? pickOne = null, GridCall? values = null)
     {
         List<HelpOption> shown = options.Take(MaxOptions).ToList();
         string key = string.Join("|", shown.Select(o => o.Id));
@@ -160,6 +164,16 @@ public static class HelpLog
             if (call.SkipMargin > 0) entry["call"]!["margin"] = R(call.SkipMargin);
             if (call.Rule != null) entry["call"]!["rule"] = call.Rule;
             if (call.Trigger != null) entry["call"]!["trigger"] = call.Trigger;
+        }
+        if (values != null && kind == "grid")
+        {
+            static double R(double v) => Math.Round(v, 3);
+            entry["values"] = new JsonObject
+            {
+                ["model"] = values.ModelBuilt, ["need"] = values.Need,
+                ["take"] = new JsonArray(values.Take.Take(shown.Count).Select(t => (JsonNode)R(t)).ToArray()),
+                ["bars"] = new JsonArray(values.Bars.Take(shown.Count).Select(b => (JsonNode)b).ToArray()),
+            };
         }
         entry[Had] = had;
         Entries.Add(entry);

@@ -11,6 +11,10 @@ Rules for a change to the suggestions (code in `SlayMyStatsCode/` or `data/advic
 
 Entries up to v0.0.10 were filled in from the commit history on 2026-12-06; all of them ran under advice rev 1.
 
+## Unreleased (grid-values branch, 2026-12-12)
+
+Advice rev 27. No new wording. A card grid (an event's "choose 2 cards") now gets the pick model's value per card: the tip shows each card's bars (0 for a barred, never-suggested or too-late card; 1 for the rest; 2 only for a card in the top picks the screen takes that is also at or above the model's "likely" cut; never 3) with the rules' reason beside it, scored cards first by take chance. The help log's grid entry gains `values` ({model, need, take, bars}, aligned with `options`). Reward and shop suggestions and every outline are unchanged.
+
 ## Unreleased (empty-bars branch, 2026-12-10)
 
 Advice rev 26. No change to any suggestion or line: PickStore (in the advice fingerprint) now keeps its cache in the mod's ModStorage through ModFiles, so the rev and fingerprint moved.
