@@ -26,11 +26,14 @@ public sealed record Marked(IReadOnlyList<CardReasons> Cards, bool Skip, int Ove
 /// <param name="ModelCard">The model's own pick before any barring or owner rule (-1 Skip); null when not recorded (read as <paramref name="Card"/>).</param>
 /// <param name="ModelBars">The bars of that model-only suggestion; null when not recorded (read as <paramref name="Bars"/>).</param>
 /// <param name="BarredWhy">The barred offered indexes with a reason code each (<see cref="CardJudge.BarredWhy"/>).</param>
+/// <param name="LedBy">Which branch of <see cref="PickMarks.Compose"/> put a rules green in the lead (set only with <paramref name="RulesLed"/>; read by the probe, not the game): "all-enemy-need", "over-skip", "no-clear-pick" or "owner-rule".</param>
 /// <param name="Trigger">The rule that triggered a path other than the model's: "relic-pair.&lt;relic id&gt;" or "barred.&lt;reason code&gt;"; null otherwise.</param>
+/// <param name="Fallback">The "FallbackMode" ("skip", "green" or "gap") that replaced a suggestion under 2 bars (<see cref="PickMarks.ApplyFallback"/>); null when none did.</param>
+/// <param name="FallbackFrom">What the replaced suggestion was: "late-bar", "barred", "model-low" or "none" (no suggestion at all); null without a fallback.</param>
 public sealed record Suggestion(int Card, int Bars, double Confidence, IReadOnlyList<double> Take, double Skip, long ModelBuilt,
     double SkipMargin = 0, double Likely = PickModel.DefaultLikely, bool RulesLed = false, string? Rule = null,
     string Path = PickMarks.PathModel, int? ModelCard = null, int? ModelBars = null,
-    IReadOnlyList<(int Index, string Why)>? BarredWhy = null, string? Trigger = null);
+    IReadOnlyList<(int Index, string Why)>? BarredWhy = null, string? Trigger = null, string? LedBy = null, string? Fallback = null, string? FallbackFrom = null);
 
 /// <summary>The model's per-card value on a card grid screen (an event's "choose 2 cards"), from <see cref="PickMarks.GridValues"/>.</summary>
 /// <param name="Take">The model's take chance per offered card.</param>
@@ -74,7 +77,7 @@ public static class PickMarks
     {
         Marked marked = ComposeLate(model, combatReward, character, ascension, act, floor, deck, offered, rules, oneKind, barred,
             sizeSkip, stage, ownerRule: true, given);
-        if (marked.Suggestion is not { } s) return marked;
+        if (marked.Suggestion is not { } s) return ApplyFallback(model, combatReward, character, ascension, act, floor, deck, offered, rules, barred, marked, given);
         // What chose the suggestion (help log). The model's own call (model0) is read with the rules' greens put away and nothing barred, no
         // deck-size Skip and no rising bar, so the rules cannot have touched it. The path is the model's unless the owner rule led, or
         // barring changed the outcome of the call the rules and the model made without it.
@@ -87,14 +90,58 @@ public static class PickMarks
             : unbarred != null && (unbarred.Card != s.Card || unbarred.Bars != s.Bars) ? PathBarredFallback : PathModel;
         string? trigger = path == PathOwnerRule ? $"relic-pair.{rules[s.Card].RelicPair}"
             : path == PathBarredFallback && model0 != null && barredWhy != null && barredWhy.TryGetValue(model0.Card, out string? why) ? $"barred.{why}" : null;
-        return marked with
+        return ApplyFallback(model, combatReward, character, ascension, act, floor, deck, offered, rules, barred, marked with
         {
             Suggestion = s with
             {
                 Path = path, ModelCard = model0?.Card ?? s.Card, ModelBars = model0?.Bars ?? s.Bars, Trigger = trigger,
                 BarredWhy = barredWhy?.OrderBy(p => p.Key).Select(p => (p.Key, p.Value)).ToList() ?? [],
             },
+        }, given);
+    }
+
+    /// <summary>The "FallbackMode" switch in the advice file: "skip", "green" or "gap" turns the always-at-least-2-bars fallback on;
+    /// absent, empty or anything else is off (the default, no change to any suggestion).</summary>
+    public static string FallbackMode => Advice.Text("FallbackMode").Trim().ToLowerInvariant() is var m && m is "skip" or "green" or "gap" ? m : "off";
+
+    /// <summary>The always-at-least-2-bars fallback (probe experiment, default off). With a mode on, a fight-reward suggestion that would end under
+    /// 2 bars (<see cref="Suggestion.FallbackFrom"/>: "late-bar" the rising bar's demotion, "barred" a barred-fallback, "model-low" a low-confidence
+    /// model card or Skip, "none" no suggestion) is replaced and shown at exactly 2 bars. "skip": Skip. "green": the rules' green card (the
+    /// same choice as the rules lead: highest model take, offer order on ties; barred and never-suggested cards excluded), none: Skip.
+    /// "gap": among cards that fill an open need (<see cref="PickState.Need"/>) the highest model take; with none, the highest-take card while
+    /// the deck is under the act's <see cref="PickReasons.SkipDeckSize"/> (the deck-size Skip's threshold; no threshold counts as under), else
+    /// Skip. Barred and never-suggested cards are never picked; sure, 2-bar, owner-rule and size-skip suggestions are not touched.</summary>
+    private static Marked ApplyFallback(PickModel? model, bool combatReward, string character, int ascension, int act, int floor,
+        IReadOnlyList<(string Id, int Level)> deck, IReadOnlyList<(string Id, int Level)> offered, IReadOnlyList<CardReasons> rules,
+        IReadOnlySet<int>? barred, Marked marked, PickCall? given)
+    {
+        string mode = FallbackMode;
+        if (mode == "off" || model == null || !combatReward || offered.Count == 0 || offered.Count != rules.Count) return marked;
+        Suggestion? s = marked.Suggestion;
+        if (s is { Bars: >= 2 }) return marked;
+        PickCall? call = s == null ? given ?? model.Call(character, ascension, act, floor, deck, offered) : null;
+        IReadOnlyList<double> take = s?.Take ?? call!.Take;
+        double skipChance = s?.Skip ?? call!.Skip;
+        if (take.Count != offered.Count) return marked;
+        string from = s == null ? "none" : s.Rule == LateBarRule ? "late-bar" : s.Path == PathBarredFallback ? "barred" : "model-low";
+        List<int> eligible = Enumerable.Range(0, offered.Count)
+            .Where(i => barred?.Contains(i) != true && !PickReasons.NeverSuggested.Contains(offered[i].Id)).ToList();
+        int Best(IEnumerable<int> from2) => from2.Aggregate(-1, (b, i) => b < 0 || take[i] > take[b] ? i : b);
+        int pick = -1;
+        if (mode == "green") pick = Best(eligible.Where(i => rules[i].Green));
+        else if (mode == "gap")
+        {
+            pick = Best(eligible.Where(i => rules[i].State == PickState.Need));
+            int cap = PickReasons.SkipDeckSize(act);
+            if (pick < 0 && (cap <= 0 || deck.Count < cap)) pick = Best(eligible);
+        }
+        Suggestion basis = s ?? new Suggestion(-1, 1, skipChance, take, skipChance, model.Built, model.SkipMargin, model.Likely);
+        Suggestion result = basis with
+        {
+            Card = pick, Bars = 2, Confidence = pick < 0 ? skipChance : take[pick], RulesLed = false, Rule = "fallback",
+            Fallback = mode, FallbackFrom = from,
         };
+        return marked with { Suggestion = result };
     }
 
     /// <summary>The model's value of each card on a grid screen that takes <paramref name="need"/> cards and has no Skip. Bars per card:
@@ -144,6 +191,45 @@ public static class PickMarks
         // (30, 15) than the ones it dropped (45, 43).
         if (late > 0 && marked.Suggestion is { Card: >= 0, Bars: 2, RulesLed: false } two)
             return marked with { Suggestion = two with { Bars = 1, RulesLed = false, Rule = LateBarRule } };
+        return ApplyBarCaps(marked, rules);
+    }
+
+    /// <summary>The "SkipMinChance" switch (top-level number; absent = off, probe experiment): a model Skip suggestion keeps 2 or more bars
+    /// only when its skip chance is at least this value, else it drops to 1 bar (it stays the suggestion). Null when off.</summary>
+    public static double? SkipMinChance => Advice.TopNumber("SkipMinChance") is var v and >= 0 ? v : null;
+
+    /// <summary>The "PaysOffMaxBars" switch (absent = off, probe experiment): a rules-led suggestion whose card's state is PaysOff
+    /// ("no-clear-pick" or "over-skip") shows at most this many bars. Null when off.</summary>
+    public static int? PaysOffMaxBars => Advice.TopNumber("PaysOffMaxBars") is var v and >= 0 ? (int)Math.Round(v) : null;
+
+    private static Marked ApplyBarCaps(Marked marked, IReadOnlyList<CardReasons> rules) =>
+        CalibrateBars(ApplyOldBarCaps(marked, rules));
+
+    /// <summary>The "CalibratedBars" switch (probe experiment, absent = off): {"cardTake2", "skipMax", "rulesLedMax"}, applied after the other
+    /// caps. A model card suggestion (not rules-led) keeps 2 bars only when its model take is at least cardTake2, else 1; a Skip suggestion
+    /// shows at most skipMax bars; a rules-led one at most rulesLedMax. 3-bar cards, the suggestion itself, and a missing key are left alone.</summary>
+    private static Marked CalibrateBars(Marked marked)
+    {
+        if (marked.Suggestion is not { } s) return marked;
+        Dictionary<string, double> cal = Advice.NumberMap("CalibratedBars");
+        if (cal.Count == 0) return marked;
+        int bars = s.Bars;
+        if (s.Card >= 0 && !s.RulesLed && bars == 2 && cal.TryGetValue("cardTake2", out double t2) &&
+            s.Card < s.Take.Count && s.Take[s.Card] < t2)
+            bars = 1;
+        if (s.Card < 0 && cal.TryGetValue("skipMax", out double sm) && bars > (int)Math.Round(sm)) bars = (int)Math.Round(sm);
+        if (s.RulesLed && cal.TryGetValue("rulesLedMax", out double rm) && bars > (int)Math.Round(rm)) bars = (int)Math.Round(rm);
+        return bars == s.Bars ? marked : marked with { Suggestion = s with { Bars = bars } };
+    }
+
+    private static Marked ApplyOldBarCaps(Marked marked, IReadOnlyList<CardReasons> rules)
+    {
+        if (marked.Suggestion is not { } s) return marked;
+        if (SkipMinChance is double min && s.Card < 0 && s.Bars >= 2 && s.Rule != SizeSkipRule && s.Skip < min)
+            return marked with { Suggestion = s with { Bars = 1 } };
+        if (PaysOffMaxBars is int max && s.RulesLed && s.Card >= 0 && s.Card < rules.Count && s.LedBy is "no-clear-pick" or "over-skip" &&
+            rules[s.Card].State == PickState.PaysOff && s.Bars > max)
+            return marked with { Suggestion = s with { Bars = max } };
         return marked;
     }
 
@@ -237,7 +323,7 @@ public static class PickMarks
             {
                 List<CardReasons> plain = rules.Select((c, i) => c.Green && barred?.Contains(i) == true ? new CardReasons(c.Name, [], []) : c).ToList();
                 return new(oneKind ? PickReasons.OneKind(plain) : plain, false, 0,
-                    cur with { Card = lead, Bars = RulesBars, Confidence = cur.Take[lead], RulesLed = true, Rule = OwnerRule });
+                    cur with { Card = lead, Bars = RulesBars, Confidence = cur.Take[lead], RulesLed = true, Rule = OwnerRule, LedBy = OwnerRule });
             }
         }
         if (suggestion is { Bars: <= 1 } or { Card: < 0 } || multiOpen)
@@ -254,6 +340,10 @@ public static class PickMarks
                     pairingOnly = true;
                     continue;
                 }
+                // "EarlyAttackNoSwap" (default off): the early-attack need does not swap one Attack for another.
+                if (PickReasons.EarlyAttackNoSwap && suggestion!.Card >= 0 && i != suggestion.Card && rules[suggestion.Card].IsAttack &&
+                    same[i].Solves.Contains(SolveLists.Attack) && !same[i].Solves.Contains(SolveLists.Multi))
+                    continue;
                 if (same[i].Green && (!multiOpen || same[i].Solves.Contains(SolveLists.Multi)) &&
                     (led < 0 || suggestion!.Take[i] > suggestion.Take[led]))
                 {
@@ -268,7 +358,8 @@ public static class PickMarks
                 }
             }
             if (led >= 0)
-                return new(same, false, 0, suggestion! with { Card = led, Bars = RulesBars, Confidence = suggestion!.Take[led], RulesLed = true });
+                return new(same, false, 0, suggestion! with { Card = led, Bars = RulesBars, Confidence = suggestion!.Take[led], RulesLed = true,
+                    LedBy = multiOpen ? "all-enemy-need" : suggestion.Card < 0 ? "over-skip" : "no-clear-pick" });
             if (lateBlocked && !pairingOnly && suggestion is { Card: >= 0, Bars: <= 1 })
                 return new(oneKind ? PickReasons.OneKind(cards) : cards, skip, overridden, suggestion with { Rule = LateBarRule });
             if (pairingOnly)

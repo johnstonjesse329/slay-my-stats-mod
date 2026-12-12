@@ -720,6 +720,6 @@ public static class CardJudge
                 if (PickReasons.StretchEnoughWords(givers) is { } stretchLine) return judged with { Detail = stretchLine };
             }
             return judged;
-        }).ToList();
+        }).Select((r, i) => offered[i].Is("Attack") ? r with { IsAttack = true } : r).ToList();
     }
 }

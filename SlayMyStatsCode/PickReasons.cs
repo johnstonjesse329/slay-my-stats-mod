@@ -506,7 +506,8 @@ public sealed class SolveLists
         // Deep Stretch with enough Stretch already held fills no Block need.
         if (PickReasons.StretchSurplus.Contains(card) && StretchEnough(cards, relics)) open.Remove("block");
         if (DrawCovered(relics)) open.Remove("draw");
-        if (_cards[Multi].Contains(card) && Held(Multi, cards) < MultiTarget[Math.Clamp(act, 1, 3) - 1])
+        // "AllEnemyAct1Only" (default off): the all-enemy need is open in Act 1 only; later acts judge the card on its other merits.
+        if (_cards[Multi].Contains(card) && (act <= 1 || !PickReasons.AllEnemyAct1Only) && Held(Multi, cards) < MultiTarget[Math.Clamp(act, 1, 3) - 1])
             open.Add(Multi);
         if (act == 1 && _cards[Attack].Contains(card) &&
             (addedAttacks >= 0 ? addedAttacks : cards.Count(_cards[Attack].Contains)) < EarlyAttackTarget)
@@ -609,6 +610,9 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
     /// with too few discard sources (<see cref="PickReasons.SlyLeanWords"/>) and for a capped Arrow card
     /// (<see cref="PickReasons.ArrowCapWords"/>, a Plain row with its cap line as the Detail).</summary>
     public bool Lean { get; init; }
+
+    /// <summary>The offered card is an Attack (set by <see cref="CardJudge.Judge"/>; read by the "EarlyAttackNoSwap" rule only).</summary>
+    public bool IsAttack { get; init; }
 
     /// <summary>A rule's own line that the solved-deck line never replaces (<see cref="PickReasons.MelodyShortWords"/>).</summary>
     public bool Keeps { get; init; }
@@ -1827,9 +1831,9 @@ public static class PickReasons
     /// draws. From <see cref="AllEnemyLateAct"/> it is too late whatever else the rules found, and is outlined red
     /// (<see cref="LateAllEnemy"/>); from <see cref="AllEnemyIffyAct"/> the all-enemy need alone no longer marks it.</param>
     public static CardReasons LateActs(int act, bool attackOnly, bool allEnemyOnly, CardReasons found) =>
-        allEnemyOnly && act >= AllEnemyLateAct ? new(found.Name, [], [SolveLists.Multi], PickState.TooLate)
+        (allEnemyOnly && !AllEnemyAct1Only) && act >= AllEnemyLateAct ? new(found.Name, [], [SolveLists.Multi], PickState.TooLate)
         : (found.State == PickState.PaysOff && attackOnly && act > PairingDamageUntilAct) ||
-          (allEnemyOnly && act >= AllEnemyIffyAct && found.State == PickState.Need && found.With.Count == 0 &&
+          ((allEnemyOnly && !AllEnemyAct1Only) && act >= AllEnemyIffyAct && found.State == PickState.Need && found.With.Count == 0 &&
            found.Solves.All(s => s == SolveLists.Multi))
             ? new(found.Name, [], []) : found;
     /// <summary>Winning runs took a card marked for the all-enemy need 8 of 107 times in
@@ -1844,6 +1848,12 @@ public static class PickReasons
         Advice.Flag("AllEnemyNeedEnds") && encounterFought is { } done && (act >= 3 || (act == 2 && done));
     public static string AllEnemyUntilEncounter => Advice.Text("AllEnemyUntilEncounter");
     public static int AllEnemyLateAct => Advice.Int("AllEnemyLateAct");
+    /// <summary>The "AllEnemyAct1Only" switch (default off, probe experiment): the all-enemy need is open in Act 1 only, and from Act 2 an
+    /// all-enemy card gets no need boost and no penalty (no red too-late, no iffy): it is judged like any other card.</summary>
+    public static bool AllEnemyAct1Only => Advice.Flag("AllEnemyAct1Only");
+    /// <summary>The "EarlyAttackNoSwap" switch (default off, probe experiment): the early-attack need never puts a rules-green card in
+    /// place of the model's pick when that pick is itself an Attack (<see cref="PickMarks.Compose"/>).</summary>
+    public static bool EarlyAttackNoSwap => Advice.Flag("EarlyAttackNoSwap");
     /// <summary>The too-late verdict <see cref="LateActs"/> gives an all-enemy Attack: one of the two things outlined red.</summary>
     public static bool LateAllEnemy(CardReasons found) => found.State == PickState.TooLate && found.Solves.Contains(SolveLists.Multi);
     public static CardReasons NotLateYet(string id, int act, CardReasons found) =>

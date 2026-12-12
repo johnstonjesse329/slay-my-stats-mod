@@ -1,6 +1,8 @@
 {
   "v": 1,
-  "rev": 27,
+  "rev": 28,
+  "SkipMinChance": 0.6,
+  "PaysOffMaxBars": 1,
   "LateBar": true,
   "UseEnoughNamedLine": false,
   "AllEnemyNeedEnds": true,

@@ -158,6 +158,13 @@ public static class Advice
     /// <summary>A top-level on/off switch (true or false); false when the file has none.</summary>
     public static bool Flag(string name) => Read(null, name, n => n.GetValue<bool>(), false);
 
+    /// <summary>A top-level number; -1 when the file has none (the probe switches SkipMinChance and PaysOffMaxBars read it).</summary>
+    public static double TopNumber(string name) => Read(null, name, n => n.GetValue<double>(), -1.0);
+
+    /// <summary>A top-level object of name to number (the probe switch CalibratedBars reads it); empty when the file has none.</summary>
+    public static Dictionary<string, double> NumberMap(string name) =>
+        Read(null, name, n => n.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<double>()), new Dictionary<string, double>());
+
     /// <summary>A whole number ("numbers").</summary>
     public static int Int(string name) => (int)Math.Round(Number(name));
 

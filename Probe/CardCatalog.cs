@@ -42,6 +42,13 @@ public sealed class CardCatalog
         }
     }
 
+    /// <summary>The card's pool in card_data ("colorless", a character, "curse", "event"...); "" when unknown.</summary>
+    public string Pool(string id) => (string?)_data?[id]?["pool"] ?? "";
+
+    /// <summary>A card the shop never stocks (curse, status, event, token, quest): the site's rule (run.py _not_shop_card), by pool or rarity.</summary>
+    public bool NotShop(string id) => Pool(id).ToLowerInvariant() is "curse" or "status" or "event" or "token" or "quest"
+        || (string?)_data?[id]?["rarity"] is "Curse" or "Status" or "Event" or "Token" or "Quest";
+
     /// <summary>The facts for a card. <paramref name="cost"/> stands in for the energy cost when card_data has none.</summary>
     public CardFacts Facts(SynergyItem item, int cost = 1)
     {
