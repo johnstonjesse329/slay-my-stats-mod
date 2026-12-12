@@ -72,6 +72,25 @@ namespace SlayMyStats.Probe;
 ///       --picks composes the marks with the pick model (PickMarks, as the game does) and adds columns to the out
 ///       file: composed offer, composed green, composed skip, overridden (a data green over a yellow or red mark).
 ///
+///   SlayMyStatsProbe serve <advice.json> <synergy.json> <card_data.json> <pack.json.gz> <picks.json or .gz>
+///       Long-running: what the mod would SHOW on a card reward screen, asked screen by screen. Reads one JSON object per line on
+///       stdin, writes one JSON line per request on stdout (flushed), exits at end of input; logs go to stderr. Judging is the replay's
+///       (the same fight inputs, CardJudge and PickMarks.Compose as the game); nothing is kept between requests.
+///       Request: {"id":any, "character":"IRONCLAD", "ascension":10, "act":1, "floor":4, "screen":"fight_reward" (or "event_reward"),
+///         "deck":[["CARD.BASH",1],...], "relics":["RELIC.X" or ["RELIC.X", floor added],...], "offered":[["CARD.TAUNT",0],...],
+///         "fights":[{"encounter":"ENCOUNTER.X","act":1,"turns":3,"damageTaken":7,"floor":3 (optional),"kind":"elite" (optional),
+///         "won":true (ignored)},...] (the fights so far this run, in order, this screen's own fight included; may be empty or left out),
+///         "actStartFloor":N and "actLength":N (optional, both: floors before this act and its map rows, which the Act 2 late-bar stage reads)}.
+///       Fight fields the rules read: encounter (the model id), act (1 to 3), turns (a fight with 0 turns is not read), damageTaken
+///       (net of healing at that fight). A relic's floor only matters for Fur Coat (1-turn fights after it are left out); a bare id counts
+///       as held from the start.
+///       Answer: {"id", "ok":true, "show":"card"|"skip"|"rules"|"none", "cards":[offered indexes], "sure":[per card], "bars":[per card],
+///         "skip":{bars,sure,glows}|null, "glows":[per offered: draws green], "outlines":[per offered: green|red|yellow|null],
+///         "states":[per offered, composed], "rulesStates", "barred", "suggestion":{card,bars,confidence,rule,path}|null,
+///         "inputs":{as the replay's state file, with present/absent and why, plus stage}}, or {"id","ok":false,"error"}.
+///       show "card": the suggested card (cards[0]; sure true at 3 bars, which is the only one that glows); "skip": Skip is the suggestion;
+///       "rules": no suggestion but the rules favour the cards listed (the tip says so, nothing glows on a pick-one screen); "none".
+///
 ///   SlayMyStatsProbe strength <pack.json.gz> <file.run>
 ///       The stats tip's fight rows for that run's last act, solo: counted fights, then the fight it was lost in.
 ///
@@ -127,6 +146,8 @@ public static class Program
                 any: rFolders.Contains("--any"),
                 lateBarOff: rFolders.Contains("--no-late-bar"),
                 picksFile: Array.IndexOf(rFolders, "--picks") is var at && at >= 0 && at + 1 < rFolders.Length ? rFolders[at + 1] : null);
+        if (args is ["serve", var vSolves, var vSynergy, var vCards, var vPack, var vPicks])
+            return Serve.Run(vSolves, vSynergy, vCards, vPack, vPicks);
         if (args is ["picks", var pModel, var pState, var pOut]) return Replay.Picks(pModel, pState, pOut);
         if (args is ["advice"]) return Advice.SelfTest();
         if (args is ["advice", var solves]) return Advice.Lists(solves);
