@@ -66,6 +66,17 @@ public static class SuggestionWords
         return string.Join("\n", order.Select(i => CardRow(barsMarkup, cards[i], call.Bars[i])));
     }
 
+    /// <summary>The shop's tip (<see cref="PickMarks.ShopValues"/>): the cards the gold limit kept first, by take chance (ties in the
+    /// order offered), each with its 1 or 2 bars, then the other cards that have a reason line, with 0 bars. A card the rules say nothing
+    /// about has no row. A reason line is the same text as without bars.</summary>
+    public static string ShopLines(GridCall call, Func<int, string?> barsMarkup, IReadOnlyList<CardReasons> cards)
+    {
+        IEnumerable<int> all = Enumerable.Range(0, cards.Count);
+        IEnumerable<int> order = all.Where(i => call.Bars[i] > 0).OrderByDescending(i => call.Take[i]).ThenBy(i => i)
+            .Concat(all.Where(i => call.Bars[i] == 0 && PickReasons.LineText(cards[i]) is { Length: > 0 }));
+        return string.Join("\n", order.Select(i => CardRow(barsMarkup, cards[i], call.Bars[i])));
+    }
+
     private static string CardRow(Func<int, string?> barsMarkup, CardReasons card, int bars) =>
         Row(barsMarkup, bars, $"[gold]{card.Name}[/gold]", PickReasons.LineText(card));
 

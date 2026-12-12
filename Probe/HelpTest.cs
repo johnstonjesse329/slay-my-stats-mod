@@ -311,7 +311,10 @@ public static class HelpTest
             (gvm?["values"]?["bars"] as JsonArray)?.Count == HelpLog.MaxOptions);
         HelpLog.Reset();
         HelpLog.Card("shop", 52, [O("CARD.A")], false, Deck(deck), null, 1, asked: false, values: gv);
-        Check("grid values: kept for a grid only", HelpLog.Take()?[0]?["values"] == null);
+        Check("grid values: kept for a shop", HelpLog.Take()?[0]?["values"] != null);
+        HelpLog.Reset();
+        HelpLog.Card("card", 53, [O("CARD.A")], false, Deck(deck), null, 1, asked: false, values: gv);
+        Check("grid values: not kept for a card reward", HelpLog.Take()?[0]?["values"] == null);
 
         ok &= LocalLogs(Check);
         HelpLog.Reset();
