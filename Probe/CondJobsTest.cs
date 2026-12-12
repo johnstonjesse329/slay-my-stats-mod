@@ -194,8 +194,14 @@ public static class CondJobsTest
         (string, int)[] f42 = [("CARD.BORROWED_TIME", 1), ("CARD.REAP", 0), ("CARD.UNDERWORLD", 0)];
         double[] take42 = [0.327, 0.012, 0.171];
         string[] deck42 = [.. Base, .. Enumerable.Repeat("CARD.PAGESTORM", 4)];
+        // These asserts are about the rules before the bar caps (SkipMinChance, PaysOffMaxBars), so they run with the caps explicitly off;
+        // the caps-on result follows below.
+        Rules.Use(AdviceCaps.Off());
         Played ice = Play(deck42, ["RELIC.ICE_CREAM"], f42, take42, 0.52, 3, 42, 2);
         Played noIce = Play(deck42, [], f42, take42, 0.52, 3, 42, 2);
+        Rules.Use(null);
+        Played iceCaps = Play(deck42, ["RELIC.ICE_CREAM"], f42, take42, 0.52, 3, 42, 2);
+        Played noIceCaps = Play(deck42, [], f42, take42, 0.52, 3, 42, 2);
         Console.WriteLine($"info floor 42 with Ice Cream: before {Show(ice.Before, ice.Rules)}; after {Show(ice.After, ice.Rules)}; row {ice.Rules[0].State} pair={ice.Rules[0].RelicPair}");
         Console.WriteLine($"info floor 42 with Ice Cream tip: {ice.Tip.Replace("\n", " | ")}");
         Console.WriteLine($"info floor 42 without Ice Cream: before {Show(noIce.Before, noIce.Rules)}; after {Show(noIce.After, noIce.Rules)}; row {noIce.Rules[0].State} pair={noIce.Rules[0].RelicPair}");
@@ -209,6 +215,11 @@ public static class CondJobsTest
             ice.Tip.Split('\n')[0].Contains("ICE_CREAM"));
         Check("floor 42: without Ice Cream it is Skip at 2 bars as before, no pairing flag",
             noIce.After.Suggestion is { Card: -1, Bars: 2, Path: PickMarks.PathModel } && noIce.Rules[0].RelicPair == null);
+        Console.WriteLine($"info floor 42 caps on: with Ice Cream {Show(iceCaps.After, iceCaps.Rules)} led by {iceCaps.After.Suggestion?.LedBy}; without {Show(noIceCaps.After, noIceCaps.Rules)}");
+        Check("floor 42 (caps on): the suggestion is unchanged (Ice Cream: the card, rules-led by the owner rule, still 2 bars as that path is not capped; without it Skip), the model's Skip at 0.52 is under SkipMinChance 0.6 so it shows 1 bar",
+            iceCaps.After.Suggestion is { Card: 0, Bars: 2, RulesLed: true, Rule: PickMarks.OwnerRule } && iceCaps.After.Suggestion.Card == ice.After.Suggestion!.Card &&
+            iceCaps.Before.Suggestion is { Card: -1, Bars: 1 } &&
+            noIceCaps.After.Suggestion is { Card: -1, Bars: 1, Path: PickMarks.PathModel } && noIceCaps.After.Suggestion.Card == noIce.After.Suggestion!.Card);
 
         // ---- Chemical X with an X-cost card against a model Skip in the second half of act 2 (rising bar on: the older rules-led path is blocked there; Necrobinder's Eradicate; Underworld and Wisp are unmarked in act 2 here, so the Skip is the model's only rival).
         string[] oneStrike = [.. Starter];
