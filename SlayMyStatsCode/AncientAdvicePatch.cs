@@ -13,7 +13,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// The bot's pick on Neow and Ancient relic screens (<see cref="AncientPick"/>), offered to the top bar's question mark
 /// (<see cref="AdviceButton"/>) and shown only after a click. Nothing is drawn on the options. The offer is made when the
 /// layout gets its option buttons (<c>NEventLayout.AddOptions</c>), only for an <see cref="AncientEventModel"/> in a solo run
-/// without modifiers or Blitz where every option is a relic, and only when there is a suggestion.
+/// without modifiers or Blitz where every option is a relic, and always (the top option, even on a near tie) unless the table lacks the encounter or a relic.
 ///
 /// An offer is bound to the event instance and the exact options it was made for. It goes when the layout clears or
 /// refills its options (every page change), when the event finishes, when a chosen option is seen, when the layout leaves
@@ -100,8 +100,13 @@ public static class AncientAdvicePatch
         AncientCall call = table.Decide(encounter, me.Character.Id.Entry, ids);
         Bound bound = new(layout, ev, options, encounter, state.TotalFloor, ids, call);
         NoteOpen(bound);
-        // No suggestion, no button.
-        if (!call.Suggests) return;
+        // Unknown to the table: no button, but loudly in the game log (the help log entry is made by NoteOpen).
+        if (!call.Suggests)
+        {
+            string what = call.UnknownEncounter ? $"encounter {encounter} is not in the table" : "relics not in the table";
+            MainFile.Logger.Warn($"Ancient relics: no suggestion for {encounter} (floor {state.TotalFloor}): {what}; missing ids: {string.Join(", ", call.Missing ?? [])}");
+            return;
+        }
         _current = bound;
 
         string? words = null;
@@ -176,7 +181,7 @@ public static class AncientAdvicePatch
             RunCheckpoint.EnsureLoaded();
             AncientCall call = bound.Call;
             if (HelpLog.Ancient(bound.Floor, bound.Encounter, bound.Ids, call.Suggests ? bound.Ids[call.Pick] : null,
-                    call.Reason, call.Weight, asked))
+                    call.Reason, call.Weight, asked, call.BelowCut, call.Missing, call.Weights))
                 RunCheckpoint.Save();
         }
         catch (Exception e)

@@ -219,16 +219,16 @@ public static class HelpLog
     }
 
     /// <summary>Notes a Neow or Ancient relic screen: made when the screen opens (<paramref name="asked"/> false), flipped to
-    /// asked by a click on the question mark. "suggestion" is the relic id the bot would take, or null with the reason ("tie" or
-    /// "unknown"); "taken" is filled by <see cref="AncientTaken"/> from the option the game confirmed, never from the suggestion.
+    /// asked by a click on the question mark. "suggestion" is the relic id the bot would take, or null with the reason "unknown"
+    /// (then "missing" lists the encounter or relic ids the table lacks); "belowCut" is true when the top weight is under the threshold; "taken" is filled by <see cref="AncientTaken"/> from the option the game confirmed, never from the suggestion.
     /// Returns whether the log changed.</summary>
     /// <param name="encounter">The Ancient's id, like "NEOW".</param>
     /// <param name="options">The offered relic ids, in the order offered.</param>
     /// <param name="suggestion">The relic id suggested; null for none.</param>
-    /// <param name="reason">Why there is none: "tie" or "unknown".</param>
+    /// <param name="reason">Why there is none: "unknown".</param>
     /// <param name="weight">The top option's softmax weight (0 when a relic is unknown).</param>
     public static bool Ancient(int floor, string encounter, IReadOnlyList<string> options, string? suggestion, string? reason,
-        double weight, bool asked)
+        double weight, bool asked, bool belowCut = false, IReadOnlyList<string>? missing = null, IReadOnlyList<double>? weights = null)
     {
         List<string> shown = options.Take(MaxOptions).ToList();
         string key = string.Join("|", shown);
@@ -249,6 +249,9 @@ public static class HelpLog
             ["asked"] = asked, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
         };
         if (suggestion == null && reason != null) entry["reason"] = reason;
+        if (belowCut) entry["belowCut"] = true;
+        if (missing is { Count: > 0 }) entry["missing"] = new JsonArray(missing.Select(o => (JsonNode)o).ToArray());
+        if (weights is { Count: > 0 }) entry["weights"] = new JsonArray(weights.Take(MaxOptions).Select(w => (JsonNode)Math.Round(w, 3)).ToArray());
         Entries.Add(entry);
         return true;
     }

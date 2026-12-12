@@ -4,10 +4,12 @@ namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>What the bot would take on a Neow or Ancient relic screen (<c>data/ancients.json</c>), as a plain decision with no
 /// game or Godot code: the offered relics are scored from the table, a softmax over the screen gives each its weight, and the
-/// top one is suggested only when its weight reaches the table's threshold.</summary>
-public sealed record AncientCall(int Pick, string? Reason, double Weight, IReadOnlyList<double> Weights)
+/// top one is always suggested. When its weight is under the table's threshold the call is marked <see cref="BelowCut"/> (a
+/// near tie), for the help log only; the screen shows the same row.</summary>
+public sealed record AncientCall(int Pick, string? Reason, double Weight, IReadOnlyList<double> Weights,
+    bool BelowCut = false, IReadOnlyList<string>? Missing = null, bool UnknownEncounter = false)
 {
-    /// <summary>Why nothing is suggested: "tie" (no relic is clearly ahead) or "unknown" (a relic is not in the table); null with a pick.</summary>
+    /// <summary>Whether there is a pick: false only for "unknown" (the encounter or a relic is not in the table).</summary>
     public bool Suggests => Pick >= 0;
 }
 
@@ -87,17 +89,17 @@ public sealed class AncientPick
     /// the offered relic ids like "GOLDEN_PEARL" in the order offered.</summary>
     public AncientCall Decide(string encounter, string character, IReadOnlyList<string> relicIds)
     {
-        if (relicIds.Count == 0 || relicIds.Any(r => !_global.ContainsKey($"{encounter}|{r}")))
-            return new AncientCall(-1, "unknown", 0, []);
+        string[] missing = relicIds.Where(r => !_global.ContainsKey($"{encounter}|{r}")).ToArray();
+        if (relicIds.Count == 0 || missing.Length > 0)
+            return new AncientCall(-1, "unknown", 0, [], Missing: missing,
+                UnknownEncounter: !_global.Keys.Any(k => k.StartsWith(encounter + "|", StringComparison.Ordinal)));
         double[] scores = relicIds.Select(r => _global[$"{encounter}|{r}"] + _char.GetValueOrDefault($"{encounter}|{character}|{r}")).ToArray();
         double top = scores.Max();
         double[] exp = scores.Select(s => Math.Exp(s - top)).ToArray();
         double sum = exp.Sum();
         double[] weights = exp.Select(e => e / sum).ToArray();
         int best = Array.IndexOf(weights, weights.Max());
-        return weights[best] >= Threshold
-            ? new AncientCall(best, null, weights[best], weights)
-            : new AncientCall(-1, "tie", weights[best], weights);
+        return new AncientCall(best, null, weights[best], weights, BelowCut: weights[best] < Threshold);
     }
 
     /// <summary>The one row of the tip: the bars image (null leaves it out) and the relic's in-game name.</summary>
