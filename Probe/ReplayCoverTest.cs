@@ -40,7 +40,7 @@ public static class ReplayCoverTest
 
         string S = "CARD.STRIKE_NECROBINDER", D = "CARD.DEFEND_NECROBINDER";
         JsonArray deck = new();
-        foreach (string id in new[] { S, S, S, S, D, D, D, D, "CARD.BODYGUARD", "CARD.UNLEASH", "CARD.REAVE", "CARD.DEFILE" }) deck.Add(C(id));
+        foreach (string id in new[] { S, S, S, S, D, D, D, D, "CARD.BODYGUARD", "CARD.UNLEASH", "CARD.REAVE", "CARD.DEFILE", "CARD.DREDGE" }) deck.Add(C(id));
         JsonArray act = new()
         {
             Point("unknown", "event", new JsonObject
@@ -55,8 +55,8 @@ public static class ReplayCoverTest
             }),
             Point("shop", "shop", new JsonObject
             {
-                ["card_choices"] = new JsonArray(Choice("CARD.DREDGE", false), Choice("CARD.PAGESTORM", false), Choice("CARD.BURY", false)),
-                ["current_gold"] = 150,
+                ["card_choices"] = new JsonArray(Choice("CARD.PAGESTORM", false), Choice("CARD.BURY", false)),
+                ["cards_gained"] = new JsonArray(C("CARD.DREDGE")), ["current_gold"] = 150,
             }),
         };
         JsonObject run = new()
@@ -76,6 +76,8 @@ public static class ReplayCoverTest
         Replay.Screen? shop = screens.FirstOrDefault(s => s.Kind == "shop");
         Check("screen 3 is a shop, judged, with its costs and gold", shop != null && shop.State["shop"] is JsonObject { } j &&
             j["costs"]!.AsArray().Count == 3 && (int)j["gold"]! == 150 && shop.Offered.Count == 3);
+        Check("the shop's offer is the closing stock plus the card bought, which is marked taken", shop != null && shop.Offered.SequenceEqual(["PAGESTORM", "BURY", "DREDGE"]) &&
+            shop.Picked.SequenceEqual([false, false, true]));
         Check("every screen carries the fight inputs", screens.All(s => s.State["inputs"] is JsonObject i && i["recentPresent"] != null && i["encounterFought"] != null));
         Check("the event reward without fights says why the recent fights are absent", screens.First(s => s.Kind == "event_reward").State["inputs"]!["recentWhy"] is { } w &&
             ((string)w!).StartsWith("no fights yet"));

@@ -19,8 +19,25 @@ internal static class Cover
 
     public static void Reset()
     {
+        shopVisits = shopBought = shopSecond = shopColorlessMismatch = 0; ShopUnplaced.Clear();
         JudgedCount.Clear(); Skipped.Clear(); Noted.Clear(); InputCount.Clear(); RecentWhy.Clear(); ActWhy.Clear(); Excluded.Clear();
     }
+
+    private static int shopVisits, shopBought, shopSecond, shopColorlessMismatch;
+    private static readonly Dictionary<string, int> ShopUnplaced = [];
+
+    /// <summary>One shop visit's gained cards, placed in the offer as bought: the count, how many were colorless, and the file's bought_colorless count.</summary>
+    public static void ShopVisit(int bought, int colorless, int boughtColorless)
+    {
+        shopVisits++;
+        shopBought += bought;
+        if (colorless != boughtColorless) shopColorlessMismatch++;
+    }
+
+    public static void ShopSecondCopy() => shopSecond++;
+
+    /// <summary>A card gained at a shop that was not bought there (a curse, an event card): left out of the offer.</summary>
+    public static void ShopNotPlaced(string id, string pool) => Add(ShopUnplaced, pool == "" ? "unknown pool" : pool + " card");
 
     private static void Add<T>(Dictionary<T, int> d, T key) where T : notnull => d[key] = d.GetValueOrDefault(key) + 1;
 
@@ -130,10 +147,15 @@ internal static class Cover
             foreach (var ((k, why), n) in Noted.Where(x => x.Key.Kind == kind).OrderBy(x => x.Key.Why))
                 Console.WriteLine($"    judged with a limit {n}: {why}");
         }
+        Console.WriteLine($"  shop offers rebuilt as the closing stock + the cards gained there: {shopVisits} visits, {shopBought} bought cards placed in the offer " +
+                          $"({shopSecond} of them also in the closing stock: a second copy)");
+        Console.WriteLine($"    shop visits where bought_colorless differs from the colorless cards gained: {shopColorlessMismatch}");
+        Console.WriteLine($"    gained at a shop but not placed in the offer (not a purchase): {ShopUnplaced.Values.Sum()}" +
+                          (ShopUnplaced.Count == 0 ? "" : " (" + string.Join(", ", ShopUnplaced.Select(p => $"{p.Value} {p.Key}")) + ")"));
         Console.WriteLine("  limits that hold for a whole kind:");
         Console.WriteLine("    event_reward: a grid that takes one card has the same run-file record (one pick); it is judged as an event reward, without the grid's per-card values");
         Console.WriteLine("    grid: how many cards the screen takes is read as the cards picked (the record has no MaxSelect)");
-        Console.WriteLine("    shop: price, sale and gold at the visit's start are estimated, the removal is assumed on offer, cards read as removable and unenchanted");
+        Console.WriteLine("    shop: with The Courier a bought slot is refilled and the new card is in the closing stock though it was not on offer at the start; price, sale and gold at the visit's start are estimated, the removal is assumed on offer, cards read as removable and unenchanted");
         Console.WriteLine("    all kinds: the energy the player has each turn (relics that change it) is not read, so the rules use the character's base 3");
         Console.WriteLine("Fight inputs the rules read (recent fights = took/winners/turns/winTurns; act damage vs winners), judged screens:");
         foreach (string kind in Kinds)

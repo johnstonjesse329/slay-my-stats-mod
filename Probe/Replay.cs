@@ -214,6 +214,29 @@ public static class Replay
             List<SynergyItem> have = deck.Select(c => Item(c)).Concat(heldRelics
                 .Select(r => new SynergyItem(r.Id, r.Id[(r.Id.IndexOf('.') + 1)..], Relic: true))).ToList();
             List<Held> offered = choices.Select(c => Card(c!["card"]!)).ToList();
+            List<bool> took = choices.Select(c => (bool)c!["was_picked"]!).ToList();
+            // A shop writes its stock when it closes (the game's MerchantSynchronizer): the cards left, never the ones bought. What was on offer
+            // is that list plus the cards gained at the shop; a bought card also in the list is a second copy in the stock (checked in 23 of
+            // 2206 real shop visits). A card gained that is neither colorless nor the character's was not bought, and is counted, not placed.
+            if (kind == "shop")
+            {
+                int bought = 0, colorless = 0;
+                foreach (JsonNode? g in stats["cards_gained"] as JsonArray ?? [])
+                {
+                    Held card = Card(g!);
+                    string pool = catalog.Pool(card.Id);
+                    if (pool == "colorless" || pool.Equals(character, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (pool == "colorless") colorless++;
+                        if (offered.Any(o => o.Id == card.Id)) Cover.ShopSecondCopy();
+                        offered.Add(card);
+                        took.Add(true);
+                        bought++;
+                    }
+                    else Cover.ShopNotPlaced(card.Id, pool);
+                }
+                Cover.ShopVisit(bought, colorless, (stats["bought_colorless"] as JsonArray)?.Count ?? 0);
+            }
             bool fightReward = kind == "fight_reward";
             if (fightReward && pickedCount >= 2) Cover.Note("fight_reward", "several reward screens merged in one list (2+ picks), judged as one screen");
 
@@ -281,12 +304,6 @@ public static class Replay
                 grid = PickMarks.GridValues(model, character, ascension, act, at, deck.Select(c => (c.Id, c.Level)).ToList(),
                     offered.Select(c => (c.Id, c.Level)).ToList(), composed.Cards, barred, never, Math.Max(1, pickedCount));
             }
-            // What the player took: the card picked, or for a shop the cards bought here.
-            List<string> bought = kind == "shop"
-                ? (stats["cards_gained"] as JsonArray)?.Select(c => (string)c!["id"]!).ToList() ?? [] : [];
-            List<bool> took = kind == "shop"
-                ? offered.Select(c => bought.Remove(c.Id)).ToList()
-                : choices.Select(c => (bool)c!["was_picked"]!).ToList();
             JsonObject inputs = new()
             {
                 ["recentPresent"] = recent != null, ["recentWhy"] = recentWhy,
