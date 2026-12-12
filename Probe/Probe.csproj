@@ -49,7 +49,10 @@
         <Compile Include="..\SlayMyStatsCode\HelpLog.cs" Link="HelpLog.cs"/>
         <Compile Include="..\SlayMyStatsCode\Advice.cs" Link="Advice.cs"/>
         <Compile Include="..\SlayMyStatsCode\AdviceIdentity.cs" Link="AdviceIdentity.cs"/>
-        <Compile Include="..\SlayMyStatsCode\CarryCounts.cs" Link="CarryCounts.cs"/>
+        <Compile Include="..\SlayMyStatsCode\CarryFields.cs" Link="CarryFields.cs"/>
+        <Compile Include="..\SlayMyStatsCode\CarryMerge.cs" Link="CarryMerge.cs"/>
+        <Compile Include="..\SlayMyStatsCode\CarrySeeded.cs" Link="CarrySeeded.cs"/>
+        <Compile Include="..\SlayMyStatsCode\CarryLoad.cs" Link="CarryLoad.cs"/>
         <!-- The same built-in advice file the mod carries. -->
         <EmbeddedResource Include="..\data\advice.json" LogicalName="advice.json"/>
         <!-- An act 2 map of a real run, for the path hints test. -->
@@ -58,6 +61,14 @@
 
     <!-- Outside the game nothing is loaded yet, so the probe carries its own copies of the game's Steam libraries. -->
     <ItemGroup>
+        <!-- The game's save types (plain data, no Godot needed to build or fill them) for the carry-over's merge test. The
+             game's migrations and ProgressState need Godot and are not run here. -->
+        <Reference Include="sts2">
+            <HintPath>$(Sts2DataDir)/sts2.dll</HintPath>
+        </Reference>
+        <Reference Include="GodotSharp">
+            <HintPath>$(Sts2DataDir)/GodotSharp.dll</HintPath>
+        </Reference>
         <Reference Include="Steamworks.NET">
             <HintPath>$(Sts2DataDir)/Steamworks.NET.dll</HintPath>
         </Reference>
