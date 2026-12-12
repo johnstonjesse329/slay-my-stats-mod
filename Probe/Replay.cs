@@ -215,27 +215,36 @@ public static class Replay
                 .Select(r => new SynergyItem(r.Id, r.Id[(r.Id.IndexOf('.') + 1)..], Relic: true))).ToList();
             List<Held> offered = choices.Select(c => Card(c!["card"]!)).ToList();
             List<bool> took = choices.Select(c => (bool)c!["was_picked"]!).ToList();
-            // A shop writes its stock when it closes (the game's MerchantSynchronizer): the cards left, never the ones bought. What was on offer
-            // is that list plus the cards gained at the shop; a bought card also in the list is a second copy in the stock (checked in 23 of
-            // 2206 real shop visits). A card gained that is neither colorless nor the character's was not bought, and is counted, not placed.
+            // A shop writes its stock when it closes (the game's MerchantSynchronizer): the cards left, with a bought slot cleared, but the
+            // game sometimes still flags a bought card was_picked. The site's rule (run.py shop_buys): a flagged entry claims one matching
+            // buy; the buys left over are offers of their own, added taken; an unflagged entry with a bought card's id is a separate,
+            // unbought copy. A card gained that the shop never stocks (curse, status, event, token, quest) is counted, not placed.
             if (kind == "shop")
             {
-                int bought = 0, colorless = 0;
+                Dictionary<string, int> buys = [];
+                List<Held> buyCards = [];
+                int colorless = 0, flagged = 0, extra = 0;
                 foreach (JsonNode? g in stats["cards_gained"] as JsonArray ?? [])
                 {
                     Held card = Card(g!);
-                    string pool = catalog.Pool(card.Id);
-                    if (pool == "colorless" || pool.Equals(character, StringComparison.OrdinalIgnoreCase))
+                    if (catalog.NotShop(card.Id)) { Cover.ShopNotPlaced(card.Id, catalog.Pool(card.Id)); continue; }
+                    buys[card.Id] = buys.GetValueOrDefault(card.Id) + 1;
+                    buyCards.Add(card);
+                    if (catalog.Pool(card.Id) == "colorless") colorless++;
+                }
+                for (int i = 0; i < offered.Count; i++)
+                    if (took[i] && buys.GetValueOrDefault(offered[i].Id) > 0) { buys[offered[i].Id]--; flagged++; }
+                foreach (Held card in buyCards)
+                    if (buys.GetValueOrDefault(card.Id) > 0)
                     {
-                        if (pool == "colorless") colorless++;
-                        if (offered.Any(o => o.Id == card.Id)) Cover.ShopSecondCopy();
+                        buys[card.Id]--;
+                        // The bought copy and an unflagged copy of it still on the shelf: the stock held two.
+                        if (Enumerable.Range(0, offered.Count).Any(i => !took[i] && offered[i].Id == card.Id)) Cover.ShopSecondCopy();
                         offered.Add(card);
                         took.Add(true);
-                        bought++;
+                        extra++;
                     }
-                    else Cover.ShopNotPlaced(card.Id, pool);
-                }
-                Cover.ShopVisit(bought, colorless, (stats["bought_colorless"] as JsonArray)?.Count ?? 0);
+                Cover.ShopVisit(extra, flagged, colorless, (stats["bought_colorless"] as JsonArray)?.Count ?? 0);
             }
             bool fightReward = kind == "fight_reward";
             if (fightReward && pickedCount >= 2) Cover.Note("fight_reward", "several reward screens merged in one list (2+ picks), judged as one screen");

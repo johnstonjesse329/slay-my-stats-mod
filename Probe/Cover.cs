@@ -19,18 +19,19 @@ internal static class Cover
 
     public static void Reset()
     {
-        shopVisits = shopBought = shopSecond = shopColorlessMismatch = 0; ShopUnplaced.Clear();
+        shopVisits = shopBought = shopFlagged = shopSecond = shopColorlessMismatch = 0; ShopUnplaced.Clear();
         JudgedCount.Clear(); Skipped.Clear(); Noted.Clear(); InputCount.Clear(); RecentWhy.Clear(); ActWhy.Clear(); Excluded.Clear();
     }
 
-    private static int shopVisits, shopBought, shopSecond, shopColorlessMismatch;
+    private static int shopVisits, shopBought, shopFlagged, shopSecond, shopColorlessMismatch;
     private static readonly Dictionary<string, int> ShopUnplaced = [];
 
     /// <summary>One shop visit's gained cards, placed in the offer as bought: the count, how many were colorless, and the file's bought_colorless count.</summary>
-    public static void ShopVisit(int bought, int colorless, int boughtColorless)
+    public static void ShopVisit(int extra, int flagged, int colorless, int boughtColorless)
     {
         shopVisits++;
-        shopBought += bought;
+        shopBought += extra;
+        shopFlagged += flagged;
         if (colorless != boughtColorless) shopColorlessMismatch++;
     }
 
@@ -147,8 +148,8 @@ internal static class Cover
             foreach (var ((k, why), n) in Noted.Where(x => x.Key.Kind == kind).OrderBy(x => x.Key.Why))
                 Console.WriteLine($"    judged with a limit {n}: {why}");
         }
-        Console.WriteLine($"  shop offers rebuilt as the closing stock + the cards gained there: {shopVisits} visits, {shopBought} bought cards placed in the offer " +
-                          $"({shopSecond} of them also in the closing stock: a second copy)");
+        Console.WriteLine($"  shop offers rebuilt as the closing stock + the cards gained there: {shopVisits} visits, {shopFlagged} bought cards already on the shelf flagged picked, " +
+                          $"{shopBought} bought cards added to the offer ({shopSecond} of them with an unflagged copy still on the shelf: a second copy)");
         Console.WriteLine($"    shop visits where bought_colorless differs from the colorless cards gained: {shopColorlessMismatch}");
         Console.WriteLine($"    gained at a shop but not placed in the offer (not a purchase): {ShopUnplaced.Values.Sum()}" +
                           (ShopUnplaced.Count == 0 ? "" : " (" + string.Join(", ", ShopUnplaced.Select(p => $"{p.Value} {p.Key}")) + ")"));
