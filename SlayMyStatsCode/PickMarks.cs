@@ -191,6 +191,25 @@ public static class PickMarks
         // (30, 15) than the ones it dropped (45, 43).
         if (late > 0 && marked.Suggestion is { Card: >= 0, Bars: 2, RulesLed: false } two)
             return marked with { Suggestion = two with { Bars = 1, RulesLed = false, Rule = LateBarRule } };
+        return ApplyBarCaps(marked, rules);
+    }
+
+    /// <summary>The "SkipMinChance" switch (top-level number; absent = off, probe experiment): a model Skip suggestion keeps 2 or more bars
+    /// only when its skip chance is at least this value, else it drops to 1 bar (it stays the suggestion). Null when off.</summary>
+    public static double? SkipMinChance => Advice.TopNumber("SkipMinChance") is var v and >= 0 ? v : null;
+
+    /// <summary>The "PaysOffMaxBars" switch (absent = off, probe experiment): a rules-led suggestion whose card's state is PaysOff
+    /// ("no-clear-pick" or "over-skip") shows at most this many bars. Null when off.</summary>
+    public static int? PaysOffMaxBars => Advice.TopNumber("PaysOffMaxBars") is var v and >= 0 ? (int)Math.Round(v) : null;
+
+    private static Marked ApplyBarCaps(Marked marked, IReadOnlyList<CardReasons> rules)
+    {
+        if (marked.Suggestion is not { } s) return marked;
+        if (SkipMinChance is double min && s.Card < 0 && s.Bars >= 2 && s.Rule != SizeSkipRule && s.Skip < min)
+            return marked with { Suggestion = s with { Bars = 1 } };
+        if (PaysOffMaxBars is int max && s.RulesLed && s.Card >= 0 && s.Card < rules.Count && s.LedBy is "no-clear-pick" or "over-skip" &&
+            rules[s.Card].State == PickState.PaysOff && s.Bars > max)
+            return marked with { Suggestion = s with { Bars = max } };
         return marked;
     }
 
