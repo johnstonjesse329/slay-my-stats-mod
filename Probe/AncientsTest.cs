@@ -53,7 +53,7 @@ public static class AncientsTest
         // The row: bars, then the relic's name.
         Check("the row is bars then the name", AncientPick.Row(n => $"<{n}>", "Stone Humidifier") == "<1> [gold]Stone Humidifier[/gold]" &&
             AncientPick.Row(_ => null, "X") == "[gold]X[/gold]");
-        Check("the title is the draft constant", AncientPick.TipTitle == "Bot's pick");
+        Check("the title is the approved wording", AncientPick.TipTitle == "Relic suggestions");
 
         // The help log: taken is the game's confirmed choice, not the suggestion.
         HelpLog.Reset();

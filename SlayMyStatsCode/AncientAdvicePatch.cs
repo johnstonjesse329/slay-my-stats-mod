@@ -55,7 +55,7 @@ public static class AncientAdvicePatch
         catch (Exception e)
         {
             Clear(__instance);
-            MainFile.Logger.Error($"Bot's pick: couldn't offer the pick on the relic screen: {e}");
+            MainFile.Logger.Error($"Ancient relics: couldn't offer the pick on the relic screen: {e}");
         }
     }
 
@@ -73,7 +73,7 @@ public static class AncientAdvicePatch
             }
             catch (Exception e)
             {
-                MainFile.Logger.Error($"Bot's pick: couldn't put the pick away: {e}");
+                MainFile.Logger.Error($"Ancient relics: couldn't put the pick away: {e}");
             }
         }
     }

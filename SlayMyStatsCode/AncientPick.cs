@@ -15,8 +15,8 @@ public sealed record AncientCall(int Pick, string? Reason, double Weight, IReadO
 /// option needs.</summary>
 public sealed class AncientPick
 {
-    /// <summary>The words over the tip. DRAFT wording.</summary>
-    public const string TipTitle = "Bot's pick";
+    /// <summary>The words over the tip.</summary>
+    public const string TipTitle = "Relic suggestions";
 
     /// <summary>The bars the suggestion shows: always one (a bot's pick is never a sure call).</summary>
     public const int Bars = 1;
