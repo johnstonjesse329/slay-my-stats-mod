@@ -586,6 +586,34 @@ public static class PicksTest
             "[b3] [gold]Arrow[/gold]: Works with your Recall: Doom.");
 
 
+        // Card grids (GridValues, GridLines): the model's take chances as 0 to 2 bars, never 3, no Skip.
+        PickModel Tier(string likely) => PickStore.Read(Zip(Model(5, 0.7, 30, 0.7, 30, "\"tiers\":{\"likely\":" + likely + "},")))!;
+        PickModel lowCut = Tier("0.001"), highCut = Tier("0.999");
+        CardReasons[] gridRules = [Plain("A"), Plain("B")];
+        GridCall? Grid(PickModel? m, IReadOnlyList<CardReasons> rules, int[]? barredIdx = null, int[]? neverIdx = null, int need = 1, List<(string, int)>? offeredIds = null) =>
+            PickMarks.GridValues(m, "SILENT", 0, 1, 5, shivDeck, offeredIds ?? offer, rules, barredIdx?.ToHashSet(), neverIdx?.ToHashSet(), need);
+        PickCall gridCall = lowCut.Call("SILENT", 0, 1, 5, shivDeck, offer);
+        Check("grid: the take chances are the model's own, the build time and cut come with them",
+            Grid(lowCut, gridRules, need: 1) is { } g0 && g0.Take.SequenceEqual(gridCall.Take) && g0.ModelBuilt == 5 && g0.Likely == lowCut.Likely && g0.Need == 1 &&
+            gridCall.Take[0] > gridCall.Take[1]);
+        Check("grid: top need at or above the cut gets 2 bars, the rest 1; never 3",
+            string.Join(",", Grid(lowCut, gridRules, need: 1)!.Bars) == "2,1" && string.Join(",", Grid(lowCut, gridRules, need: 2)!.Bars) == "2,2" &&
+            string.Join(",", Grid(lowCut, gridRules, need: 0)!.Bars) == "2,1" && Grid(lowCut, gridRules, need: 0)!.Need == 1 &&
+            string.Join(",", Grid(highCut, gridRules, need: 2)!.Bars) == "1,1" && Grid(on, gridRules, need: 2)!.Bars.All(b => b <= 2));
+        Check("grid: a barred, never-suggested or too-late card has 0 bars and does not take a top place",
+            string.Join(",", Grid(lowCut, gridRules, [0], need: 1)!.Bars) == "0,2" && string.Join(",", Grid(lowCut, gridRules, null, [0], 1)!.Bars) == "0,2" &&
+            string.Join(",", Grid(lowCut, [R("A", PickState.TooLate), Plain("B")], need: 1)!.Bars) == "0,2" &&
+            string.Join(",", Grid(lowCut, gridRules, [0, 1], need: 2)!.Bars) == "0,0");
+        Check("grid: no model, nothing offered or mismatched counts gives null",
+            Grid(null, gridRules) == null && Grid(lowCut, [], offeredIds: []) == null && Grid(lowCut, [Plain("A")]) == null);
+        CardReasons[] gridCards = [R("Arrow", PickState.Speculative), Plain("Brick"), Plain("Cairn"), Plain("Dart")];
+        GridCall shape = new([0.2, 0.5, 0.3, 0.2], [1, 2, 0, 1], 5, 0.4, 1);
+        string[] gridTip = SuggestionWords.GridLines(shape, bars, gridCards).Split('\n');
+        Check("grid tip: scored cards by take chance (ties in the order offered), then the 0-bar cards; each row is bars, gold name and the rules' reason; no top line",
+            gridTip.SequenceEqual(["[b2] [gold]Brick[/gold]", "[b1] [gold]Arrow[/gold]: " + PickReasons.SpeculativeLine, "[b1] [gold]Dart[/gold]", "[b0] [gold]Cairn[/gold]"]));
+        Check("grid tip: without a bars image a row is the name and reason",
+            SuggestionWords.GridLines(shape, _ => null, gridCards).Split('\n')[1] == "[gold]Arrow[/gold]: " + PickReasons.SpeculativeLine);
+
         try { Directory.Delete(root, true); } catch (IOException) { }
         return ok;
     }

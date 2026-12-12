@@ -32,6 +32,14 @@ public sealed record Suggestion(int Card, int Bars, double Confidence, IReadOnly
     string Path = PickMarks.PathModel, int? ModelCard = null, int? ModelBars = null,
     IReadOnlyList<(int Index, string Why)>? BarredWhy = null, string? Trigger = null);
 
+/// <summary>The model's per-card value on a card grid screen (an event's "choose 2 cards"), from <see cref="PickMarks.GridValues"/>.</summary>
+/// <param name="Take">The model's take chance per offered card.</param>
+/// <param name="Bars">Bars per offered card, 0 to 2 (never 3).</param>
+/// <param name="ModelBuilt">When the model file was built (epoch seconds).</param>
+/// <param name="Likely">The model's cut between 2 bars and 1.</param>
+/// <param name="Need">How many cards the screen takes.</param>
+public sealed record GridCall(IReadOnlyList<double> Take, IReadOnlyList<int> Bars, long ModelBuilt, double Likely, int Need);
+
 /// <summary>
 /// Draft, for the owner to approve: how the rules and the pick model (<see cref="PickModel"/>) share the marks on one
 /// screen. The game (CardAdvicePatch) and the probe's replay both call <see cref="Compose"/>, so they cannot drift.
@@ -44,7 +52,7 @@ public sealed record Suggestion(int Card, int Bars, double Confidence, IReadOnly
 public static class PickMarks
 {
     /// <param name="model">The loaded pick model, or null.</param>
-    /// <param name="combatReward">True for a card reward after a fight; the model only reads those.</param>
+    /// <param name="combatReward">True for a card reward after a fight; the model only reads those (a grid has its own simpler path, <see cref="GridValues"/>).</param>
     /// <param name="rules">What <see cref="CardJudge.Judge"/> said, one per offered card, before one-kind trimming.</param>
     /// <param name="oneKind">Keep one kind of mark per screen (<see cref="PickReasons.OneKind"/>); not for the shop.</param>
     /// <param name="barred">Offered indexes that can never be the suggestion (<see cref="CardJudge.Barred"/>). A barred sure
@@ -87,6 +95,30 @@ public static class PickMarks
                 BarredWhy = barredWhy?.OrderBy(p => p.Key).Select(p => (p.Key, p.Value)).ToList() ?? [],
             },
         };
+    }
+
+    /// <summary>The model's value of each card on a grid screen that takes <paramref name="need"/> cards and has no Skip. Bars per card:
+    /// 0 for a barred card, a never-suggested or late all-enemy one (<paramref name="never"/>) or one the rules mark too late; else 1,
+    /// except 2 for a card that is both among the top <paramref name="need"/> scored cards by take chance and at or above the model's
+    /// "likely" cut. Never 3. Why: the model was trained and validated on fight rewards only, so on a grid nothing is "sure" (owner rule:
+    /// a guess must not read as a sure pick; Codex review 2026-12-12 asked for a flat 1-bar cap, kept 2 only for the top need). Only the
+    /// take chances are used, never the model's Skip or sure pick. Null when there is no model, nothing offered or the counts differ.
+    /// Pure; the reward logic of <see cref="Compose"/> is untouched.</summary>
+    public static GridCall? GridValues(PickModel? model, string character, int ascension, int act, int floor,
+        IReadOnlyList<(string Id, int Level)> deck, IReadOnlyList<(string Id, int Level)> offered,
+        IReadOnlyList<CardReasons> rules, IReadOnlySet<int>? barred, IReadOnlySet<int>? never, int need)
+    {
+        if (model == null || offered.Count == 0 || offered.Count != rules.Count) return null;
+        PickCall call = model.Call(character, ascension, act, floor, deck, offered);
+        if (call.Take.Count != offered.Count) return null;
+        need = Math.Max(1, need);
+        bool[] zero = Enumerable.Range(0, offered.Count)
+            .Select(i => barred?.Contains(i) == true || never?.Contains(i) == true || rules[i].State == PickState.TooLate).ToArray();
+        HashSet<int> top = Enumerable.Range(0, offered.Count).Where(i => !zero[i])
+            .OrderByDescending(i => call.Take[i]).ThenBy(i => i).Take(need).ToHashSet();
+        int[] bars = Enumerable.Range(0, offered.Count)
+            .Select(i => zero[i] ? 0 : top.Contains(i) && call.Take[i] >= model.Likely ? 2 : 1).ToArray();
+        return new GridCall(call.Take.ToList(), bars, model.Built, model.Likely, need);
     }
 
     /// <summary>The <see cref="Suggestion.Path"/> values.</summary>
