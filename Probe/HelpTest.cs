@@ -320,8 +320,16 @@ public static class HelpTest
                     continue;
                 }
                 seen++;
-                bool yellow = (e?["options"] as JsonArray ?? []).Any(o => (string?)o?["mark"] == "yellow");
-                if (e?["call"] == null && yellow) bad.Add($"{Path.GetFileName(file)} floor {(int?)e?["floor"]} {(string?)e?["kind"]}");
+                try
+                {
+                    // Options are card ids (strings), card objects with a mark, or map coordinates (arrays): only objects carry a mark.
+                    bool yellow = (e?["options"] as JsonArray ?? []).OfType<JsonObject>().Any(o => (string?)o["mark"] == "yellow");
+                    if (e?["call"] == null && yellow) bad.Add($"{Path.GetFileName(file)} floor {(int?)e?["floor"]} {(string?)e?["kind"]}");
+                }
+                catch (Exception ex)
+                {
+                    bad.Add($"{Path.GetFileName(file)} floor {e?["floor"]?.ToJsonString()} {e?["kind"]?.ToJsonString()} unreadable ({ex.GetType().Name})");
+                }
             }
         }
         Console.WriteLine($"     local help logs: {files} files, {seen} pick-one entries at rules rev {PickOneRev}+, {skipped} skipped");
