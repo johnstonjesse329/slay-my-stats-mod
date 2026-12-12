@@ -134,6 +134,7 @@ public static class Program
         if (args is ["shop"]) return ShopTest.SelfTest() | ShopScreenTest.SelfTest(false);
         if (args is ["shop", "dump"]) return ShopScreenTest.SelfTest(true);
         if (args is ["help"]) return HelpTest.SelfTest();
+        if (args is ["ancients"]) return AncientsTest.SelfTest();
         if (args is ["unwind"]) return DeckUnwindTest.SelfTest();
         if (args is ["replaycover"]) return ReplayCoverTest.SelfTest();
         if (args is ["carry"]) return CarryTest.SelfTest();

@@ -218,6 +218,53 @@ public static class HelpLog
         return changed;
     }
 
+    /// <summary>Notes a Neow or Ancient relic screen: made when the screen opens (<paramref name="asked"/> false), flipped to
+    /// asked by a click on the question mark. "suggestion" is the relic id the bot would take, or null with the reason ("tie" or
+    /// "unknown"); "taken" is filled by <see cref="AncientTaken"/> from the option the game confirmed, never from the suggestion.
+    /// Returns whether the log changed.</summary>
+    /// <param name="encounter">The Ancient's id, like "NEOW".</param>
+    /// <param name="options">The offered relic ids, in the order offered.</param>
+    /// <param name="suggestion">The relic id suggested; null for none.</param>
+    /// <param name="reason">Why there is none: "tie" or "unknown".</param>
+    /// <param name="weight">The top option's softmax weight (0 when a relic is unknown).</param>
+    public static bool Ancient(int floor, string encounter, IReadOnlyList<string> options, string? suggestion, string? reason,
+        double weight, bool asked)
+    {
+        List<string> shown = options.Take(MaxOptions).ToList();
+        string key = string.Join("|", shown);
+        JsonObject? same = Entries.FirstOrDefault(e => (string?)e["kind"] == "ancient" && (int?)e["floor"] == floor &&
+            (string?)e["encounter"] == encounter && Key(e) == key);
+        if (same != null)
+        {
+            if (!asked || same["asked"] is JsonValue v && v.TryGetValue(out bool was) && was) return false;
+            same["asked"] = true;
+            return true;
+        }
+        if (Entries.Count >= MaxEntries) return false;
+        JsonObject entry = new()
+        {
+            ["kind"] = "ancient", ["floor"] = floor, ["encounter"] = encounter,
+            ["options"] = new JsonArray(shown.Select(o => (JsonNode)o).ToArray()),
+            ["suggestion"] = suggestion, ["weight"] = Math.Round(weight, 3), ["bars"] = AncientPick.Bars, ["source"] = "bot",
+            ["asked"] = asked, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
+        };
+        if (suggestion == null && reason != null) entry["reason"] = reason;
+        Entries.Add(entry);
+        return true;
+    }
+
+    /// <summary>The game confirmed an option of the Ancient screen noted for these options: records the relic taken. Only the
+    /// matching entry with no answer yet is filled. Returns whether it was.</summary>
+    public static bool AncientTaken(int floor, string encounter, IReadOnlyList<string> options, string relic)
+    {
+        string key = string.Join("|", options.Take(MaxOptions));
+        JsonObject? entry = Entries.LastOrDefault(e => (string?)e["kind"] == "ancient" && (int?)e["floor"] == floor &&
+            (string?)e["encounter"] == encounter && Key(e) == key);
+        if (entry == null || entry["taken"] != null) return false;
+        entry["taken"] = relic;
+        return true;
+    }
+
     /// <summary>Notes that help was asked for on the map. Returns false when this floor of this act has an entry
     /// already, or the run's entries are full.</summary>
     /// <param name="options">The nodes the player can move to, as (row, col).</param>
