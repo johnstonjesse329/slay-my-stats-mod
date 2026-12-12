@@ -49,7 +49,7 @@ By default the mod uploads every run from every profile, exactly as the game sav
 
 ### Changing a setting
 
-1. Press Win+R, paste `%APPDATA%\SlayTheSpire2\mod_data\slaymystats-9acc95b6b7835a12` and press Enter.
+1. Press Win+R, paste `%APPDATA%\SlayTheSpire2\steam` and press Enter. Open the folder named with your Steam ID, then `mod_data\slaymystats-9acc95b6b7835a12\data`.
 2. Open `config.json` in Notepad. The mod creates it with the defaults the first time it runs; if it isn't there yet, start the game once with the mod on.
 3. Change a value and save.
 
@@ -91,13 +91,13 @@ If the file can't be read, **nothing uploads** until it is fixed. The main menu 
 
 ## Your saves
 
-With any mod loaded, the game keeps its saves in a separate "modded" folder, and it starts empty. So that you don't have to replay ascensions or unlock everything again, Slay My Stats lifts each modded profile to your normal profile in the same slot. Each character's highest ascension, your highest multiplayer ascension, any wins and losses the modded profile doesn't have yet, and your unlocks all carry over. It only ever raises things, and it never changes your normal saves.
+With any mod loaded, the game keeps its saves in a separate "modded" folder, and it starts empty. So that you don't have to replay ascensions or unlock everything again, Slay My Stats lifts each modded profile to your normal profile in the same slot. Each character's highest ascension, your highest multiplayer ascension, your unlocks, finished tutorials, and what you've discovered in the Compendium and Bestiary all carry over. A new modded profile also gets your wins and losses and run stats. It only ever raises things, and it never changes your normal saves.
 
 To turn this off, set `"carry_progress"` to `false` in `config.json` (see [Changing a setting](#changing-a-setting)). Unsubscribe and the game goes back to your normal saves.
 
 ### Backups
 
-Backups of your modded progress are in `%APPDATA%\SlayTheSpire2\mod_data\slaymystats-9acc95b6b7835a12\backups\modded-profileN\`, where N is the profile number. Each is named `progress-<date>-<time>.save` and is a copy of the profile as it was just before the mod changed it. The mod only makes one when it is about to change something, and it never deletes any of your files.
+Backups of your modded progress are in `%APPDATA%\SlayTheSpire2\steam\<your Steam ID>\mod_data\slaymystats-9acc95b6b7835a12\data\backups\modded-profileN\`, where N is the profile number. Each is named `progress-<date>-<time>.save` and is a copy of the profile as it was just before the mod changed it. The mod only makes one when it is about to change something, and it never deletes any of your files.
 
 To restore one:
 

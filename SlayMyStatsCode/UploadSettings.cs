@@ -5,7 +5,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
 /// What the player lets the mod upload, from three keys in their own config.json (in
-/// %APPDATA%\SlayTheSpire2\mod_data\slaymystats-9acc95b6b7835a12, beside the carry_progress key):
+/// %APPDATA%\SlayTheSpire2\steam\<your Steam ID>\mod_data\slaymystats-9acc95b6b7835a12\data, beside the carry_progress key):
 ///
 ///   uploadsEnabled       true; false stops every upload (anything skipped goes once it's turned back on)
 ///   profiles             "all", or a list such as ["profile1"]; only these profiles' runs upload

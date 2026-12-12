@@ -6,7 +6,7 @@
 #
 # The .dll carries the day's stats snapshot and pick model (bundle\, downloaded from prod).
 # content\ gets the release .dll, the manifest and a SlayMyStats.config.json pointing at prod only (gamma stays
-# yours, through install.ps1). A player's own %APPDATA%\SlayTheSpire2\mod_data\slaymystats-9acc95b6b7835a12\config.json overrides it, and
+# yours, through install.ps1). A player's own %APPDATA%\SlayTheSpire2\steam\<your Steam ID>\mod_data\slaymystats-9acc95b6b7835a12\data\config.json overrides it, and
 # survives updates; this one doesn't, since Steam replaces the mod's folder each time.
 #
 # Then, with Steam running and signed in to the account that owns the Workshop item:
