@@ -226,6 +226,8 @@ public static class PicksTest
             wideSkip.Suggestion is { Card: 0 } && wideSkip.Suggestion.Confidence == wideSkip.Suggestion.Take[0]);
         Check("suggest: no model, or not a combat reward, gives none",
             none1.Suggestion == null && shop.Suggestion == null);
+        // The next check is about the rules before the bar caps (SkipMinChance, PaysOffMaxBars): caps explicitly off, caps-on result after it.
+        Rules.Use(AdviceCaps.Off());
         Marked oneBar = Go(strictOff, true, 1, shivDeck, Plain("A"), R("B", PickState.Need, SolveLists.Multi));
         Marked oneBarGreen = Go(strictOff, true, 2, shivDeck, Plain("A"), R("B", PickState.PaysOff));
         Marked oneBarBarred = PickMarks.Compose(strictOff, true, "SILENT", 0, 2, 5, shivDeck, offer,
@@ -238,6 +240,11 @@ public static class PicksTest
             Go(strictOff, true, 2, shivDeck, Plain("A"), R("B", PickState.Speculative)).Suggestion is { Bars: 1, RulesLed: false } &&
             Go(strictOff, true, 2, shivDeck, R("A", PickState.Strong), R("B", PickState.Strong)).Suggestion is { RulesLed: true, Card: var ledCard } ledBoth &&
             ledBoth.Take[ledCard] == ledBoth.Take.Max());
+        Rules.Use(null);
+        Marked oneBarGreenCaps = Go(strictOff, true, 2, shivDeck, Plain("A"), R("B", PickState.PaysOff));
+        Check("suggest (caps on): the same screen with a pays-off green keeps the suggestion (card 1, rules-led) but shows at most PaysOffMaxBars (1) bar; a Need green keeps 2 bars",
+            PickMarks.PaysOffMaxBars == 1 && oneBarGreenCaps.Suggestion is { Card: 1, Bars: 1, RulesLed: true } &&
+            Go(strictOff, true, 1, shivDeck, Plain("A"), R("B", PickState.Need, SolveLists.Multi)).Suggestion is { Card: 1, Bars: 2, RulesLed: true });
         Marked guessA = Go(fewScreens, true, 2, shivDeck, Plain("A"), Plain("B"));
         Check("suggest: a best-guess card (2 bars) gives way to a card filling an open all-enemy need, not to another green; a sure pick (3 bars) stays",
             guessA.Suggestion is { Card: 0, Bars: 2 } &&
@@ -267,11 +274,17 @@ public static class PicksTest
         Check("size skip: a card that fills a live need (or is strong) still leads over the Skip",
             sizeNeedElse.Suggestion is { Card: 1, Bars: 2, RulesLed: true } &&
             Big(fewScreens, plainDeck, true, Plain("A"), R("B", PickState.Strong)).Suggestion is { Card: 1, Bars: 2, RulesLed: true });
+        // Caps explicitly off for this check (it is about the size rule, not the bar caps); caps-on result after it.
+        Rules.Use(AdviceCaps.Off());
         Marked pairSkipBelow = Big(fewScreens, plainDeck, false, Plain("A"), R("B", PickState.PaysOff)),
             pairSkipAt = Big(fewScreens, plainDeck, true, Plain("A"), R("B", PickState.PaysOff));
         Check("size skip: Skip suggested (skip 0.88 vs card 0.12) and a pairing-only green: below the cap the green replaces Skip as before, at the cap Skip stays at 2 bars",
             pairSkipBelow.Suggestion is { Card: 1, Bars: 2, RulesLed: true, Rule: null } &&
             pairSkipAt.Suggestion is { Card: -1, Bars: 2, Rule: "size-skip", RulesLed: false } && States(pairSkipAt) == "Plain,Plain");
+        Rules.Use(null);
+        Check("size skip (caps on): the pairing-only green that replaces Skip below the cap shows 1 bar (PaysOffMaxBars); at the cap Skip is the size rule's and keeps 2 bars (SkipMinChance does not apply to it)",
+            Big(fewScreens, plainDeck, false, Plain("A"), R("B", PickState.PaysOff)).Suggestion is { Card: 1, Bars: 1, RulesLed: true, Rule: null } &&
+            Big(fewScreens, plainDeck, true, Plain("A"), R("B", PickState.PaysOff)).Suggestion is { Card: -1, Bars: 2, Rule: "size-skip" });
         Marked pairNoClear = Big(strictOff, shivDeck, true, Plain("A"), R("B", PickState.PaysOff));
         Check("size skip: with no clear pick (1 bar) a pairing-only green gives way to Skip at 2 bars at the cap; a Skip already suggested at 2 bars stays one",
             pairNoClear.Suggestion is { Card: -1, Bars: 2, Rule: "size-skip" } &&
