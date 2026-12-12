@@ -340,7 +340,7 @@ public static class StrengthMarkPatch
     /// suggested card's glow. Never red: red means the rules' "too late", not a weak suggestion.</summary>
     internal static Color ConfidenceColor(int bars) => bars >= 3 ? Win : Mid;
 
-    /// <summary>Three rising bars, <paramref name="lit"/> of them in the confidence colour, as an inline tip image
+    /// <summary>Three rising bars, <paramref name="lit"/> of them in the confidence colour (none lit for 0: all three faint), as an inline tip image
     /// ("[img]...[/img]"); null if the image can't be made.</summary>
     internal static string? ConfidenceTipBars(int lit)
     {
