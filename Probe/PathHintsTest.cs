@@ -218,6 +218,17 @@ public static class PathHintsTest
         Check("moderate shop min: with no shop visited this run, the first shop stays free under 100 gold",
             M(Green(lone, 99, visited: false)) == "a,s,end" && M(Green(lone, 99, visited: true)) == "a,u,end" &&
             M(Green(lone, 99, "s", visited: false)).Length > 0);
+        HintGraph Near(int k) => new(
+        [
+            N("a", HintKind.Other, k > 1 ? "o1" : "s", "u"), .. Enumerable.Range(1, Math.Max(0, k - 1)).Select(i =>
+                N($"o{i}", HintKind.Other, i < k - 1 ? $"o{i + 1}" : "s")),
+            N("s", HintKind.Shop, "end"), N("u", HintKind.Unknown, "end"), N("end", HintKind.Boss),
+        ], ["a"]);
+        Check("moderate broke: at 0 gold a shop within 5 steps costs a fight even with no shop visited; further, the usual rules",
+            PathHints.BrokeShopFloors == 5 &&
+            M(Green(Near(2), 0, "a", visited: false)) == "a,u,end" && M(Green(Near(5), 0, "a", visited: false)) == "a,u,end" &&
+            M(Green(Near(6), 0, "a", visited: false)) == "a,o1,o2,o3,o4,o5,s,end" &&
+            M(Green(Near(2), 1, "a", visited: false)) == "a,o1,s,end");
         // s3 follows the penalized s2, so it costs a fight too.
         HintGraph chain = new(
         [
