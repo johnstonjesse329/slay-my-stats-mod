@@ -271,6 +271,7 @@ public static class MapAdvicePatch
             me.Creature.MaxHp, me.Deck.Cards.Select(c => c.Id.ToString()), me.Relics.Select(r => r.Id.ToString()),
             solves.Cards(SolveLists.Multi), graph, state.CurrentMapPoint is { } here ? Id(here) : null,
             state.Odds.UnknownMapPoint.MonsterOdds,
-            PathHints.PlanningGold(me.Gold, me.Potions.Select(p => p.Id.ToString())));
+            PathHints.PlanningGold(me.Gold, me.Potions.Select(p => p.Id.ToString())),
+            state.MapPointHistory.SelectMany(act => act).Any(point => point.MapPointType == MapPointType.Shop));
     }
 }

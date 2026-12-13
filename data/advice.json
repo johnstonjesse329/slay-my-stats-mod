@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "rev": 32,
+  "rev": 33,
   "SkipMinChance": 0.6,
   "PaysOffMaxBars": 1,
   "AllEnemyAct1Only": false,
@@ -2343,6 +2343,8 @@
     "PathHints.FoulPotionGold": 100,
     "PathHints.TwoShopGold": 500,
     "PathHints.ShopSlack": 1,
+    "PathHints.ShopPairGold": 200,
+    "PathHints.BrokeShopFloors": 5,
     "PathHints.ShopSpendGold": 400,
     "PathHints.ShopPairSteps": 3
   },
