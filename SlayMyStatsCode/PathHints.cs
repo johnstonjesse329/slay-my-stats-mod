@@ -298,6 +298,10 @@ public static class PathHints
     /// route, shop visited or not (steps are counted along the route, the first point ahead being step 1).</summary>
     public static int BrokeShopFloors => Advice.Int("PathHints.BrokeShopFloors");
 
+    /// <summary>On the moderate route, from this much planning gold a shop after an earlier shop is free again;
+    /// <see cref="ShopSpendGold"/> stays the gold route's number.</summary>
+    public static int ShopPairGold => Advice.Int("PathHints.ShopPairGold");
+
     public static int ShopMinGold => Advice.Int("PathHints.ShopMinGold");
     public static int ShopPairSteps => Advice.Int("PathHints.ShopPairSteps");
 
@@ -438,7 +442,7 @@ public static class PathHints
     /// being a fight, which starts at <paramref name="mysteryFight"/> and goes up by <see cref="MysteryStep"/> for each
     /// mystery room already on the route. A shop costs 0 fights, except one after an earlier shop on the route (or after
     /// the shop the player stands on, <paramref name="onShop"/>), however many steps apart, while <paramref name="gold"/>
-    /// (planning gold) is below <see cref="ShopSpendGold"/>: it costs 1, as the gold is spent at the first. Below
+    /// (planning gold) is below <see cref="ShopPairGold"/>: it costs 1, as the gold is spent at the first. Below
     /// <see cref="ShopMinGold"/>, once the run has visited a shop (<paramref name="visited"/>), every shop, the first
     /// included, costs 1. At 0 gold a shop within <see cref="BrokeShopFloors"/> steps of the player costs 1 too, shop
     /// visited or not. When every
@@ -450,9 +454,9 @@ public static class PathHints
     {
         Dictionary<(string, bool, bool, int, bool, bool, int), Tail?> memo = [];
         HashSet<string> open = [];
-        // Shops after the first only matter below ShopSpendGold, so at or above it they are never tracked; below
+        // Shops after the first only matter below ShopPairGold, so at or above it they are never tracked; below
         // ShopMinGold even the first one costs a fight once the run has visited a shop.
-        bool track = gold < ShopSpendGold, broke = gold < ShopMinGold && visited,
+        bool track = gold < ShopPairGold, broke = gold < ShopMinGold && visited,
             penniless = gold <= 0;
         int floors = BrokeShopFloors;
 
