@@ -427,20 +427,18 @@ public static class PathHints
     /// not dangerous (<see cref="Step"/>), ties going to more rest sites, then to fewer expected fights, then to the
     /// first found. An enemy or elite counts 1 fight (the boss is on every route); a mystery room counts its chance of
     /// being a fight, which starts at <paramref name="mysteryFight"/> and goes up by <see cref="MysteryStep"/> for each
-    /// mystery room already on the route. A shop costs 0 fights, except one within <see cref="ShopPairSteps"/> steps
-    /// after an earlier shop on the route (or after the shop the player stands on, <paramref name="onShop"/>) while
-    /// <paramref name="gold"/> (planning gold) is below <see cref="ShopSpendGold"/>: it costs 1, as the gold is spent at
-    /// the first. Every shop resets that distance. When every route is dangerous: the fewest dangerous elites, then the
-    /// fewest elites, then the same ties. Worked out once per point, danger state, mystery rooms passed and steps since
-    /// the last shop, so the many routes of a map are not walked one by one.</summary>
+    /// mystery room already on the route. A shop costs 0 fights, except one after an earlier shop on the route (or after
+    /// the shop the player stands on, <paramref name="onShop"/>), however many steps apart, while <paramref name="gold"/>
+    /// (planning gold) is below <see cref="ShopSpendGold"/>: it costs 1, as the gold is spent at the first. When every
+    /// route is dangerous: the fewest dangerous elites, then the fewest elites, then the same ties. Worked out once per
+    /// point, danger state, mystery rooms passed and whether a shop is already on the route, so the many routes of a
+    /// map are not walked one by one.</summary>
     private static (int Elites, int Rests, List<string> Path) ModerateRoute(Dictionary<string, HintNode> nodes,
         List<string> entries, HpBand band, double mysteryFight, int gold, bool onShop)
     {
-        Dictionary<(string, bool, bool, int, bool, int), Tail?> memo = [];
+        Dictionary<(string, bool, bool, int, bool, bool), Tail?> memo = [];
         HashSet<string> open = [];
-        // Steps since the last shop (1 = the next point after it); noShop = none within ShopPairSteps. Shop pairs only
-        // matter below ShopSpendGold, so at or above it the distance is never tracked.
-        int pairSteps = ShopPairSteps, noShop = pairSteps + 1;
+        // Shops after the first only matter below ShopSpendGold, so at or above it they are never tracked.
         bool track = gold < ShopSpendGold;
 
         static bool Better(Tail a, Tail b, bool free)
@@ -452,9 +450,9 @@ public static class PathHints
         }
 
         // free: only routes with no dangerous step. mysteries: the mystery rooms passed on the way to this point.
-        Tail? From(string id, bool rested, bool since, int mysteries, bool free, int shopGap)
+        Tail? From(string id, bool rested, bool since, int mysteries, bool free, bool shopSeen)
         {
-            var key = (id, rested, since, mysteries, free, shopGap);
+            var key = (id, rested, since, mysteries, free, shopSeen);
             if (memo.TryGetValue(key, out Tail? known)) return known;
             HintNode node = nodes[id];
             bool danger = Step(node.Kind, band, ref rested, ref since);
@@ -466,15 +464,15 @@ public static class PathHints
                 : 0;
             // A shop soon after another one is useless without the gold for both: it costs a fight like an enemy.
             bool shop = node.Kind == HintKind.Shop;
-            if (shop && track && shopGap < noShop) cost = 1;
-            int childGap = !track ? noShop : shop ? 1 : Math.Min(noShop, shopGap + 1);
+            if (shop && track && shopSeen) cost = 1;
+            bool childSeen = track && (shopSeen || shop);
             Tail? best = null;
             // A point already being worked out is a loop in a map that should have none; don't follow it.
             if (open.Add(id))
             {
                 foreach (string child in node.Children.Where(nodes.ContainsKey))
                 {
-                    Tail? way = From(child, rested, since, mysteries + (mystery ? 1 : 0), free, childGap);
+                    Tail? way = From(child, rested, since, mysteries + (mystery ? 1 : 0), free, childSeen);
                     if (way != null && (best == null || Better(way, best, free))) best = way;
                 }
                 open.Remove(id);
@@ -491,7 +489,7 @@ public static class PathHints
             Tail? top = null;
             foreach (string entry in entries)
             {
-                Tail? way = From(entry, false, false, 0, free, onShop && track ? 1 : noShop);
+                Tail? way = From(entry, false, false, 0, free, onShop && track);
                 if (way != null && (top == null || Better(way, top, free))) top = way;
             }
             if (top != null) return (top.Elites, top.Rests, top.Path);

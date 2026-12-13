@@ -202,19 +202,19 @@ public static class PathHintsTest
             M(Green(pairNear, 99)) == "a,s1,x,u,end" && M(Green(pairNear, 399)) == "a,s1,x,u,end" &&
             M(Green(pairNear, 400)) == "a,s1,x,s2,end" &&
             M(Green(pairNear, PathHints.PlanningGold(300, ["POTION.FOUL_POTION"]))) == "a,s1,x,s2,end");
-        Check("moderate shop pair: a second shop 4 steps after the first is unaffected",
-            M(Green(pairFar, 99)) == "a,s1,x1,x2,x3,s2,end" && M(Green(pairFar, 400)) == "a,s1,x1,x2,x3,s2,end");
+        Check("moderate shop pair: a shop 4 steps after the first is also a fight below 400",
+            M(Green(pairFar, 99)) == "a,s1,x1,x2,x3,u,end" && M(Green(pairFar, 400)) == "a,s1,x1,x2,x3,s2,end");
         Check("moderate shop pair: standing on a shop counts as the earlier shop",
             !M(Green(pairNear, 99, "s1")).Contains("s2") && M(Green(pairNear, 99, "s1")).Contains('u') &&
             M(Green(pairNear, 400, "s1")).Contains("s2"));
-        // Every shop resets the distance: s3 is 4 steps after s1 but 2 after the penalized s2, so it costs a fight too.
+        // Every shop resets the distance: s3 follows the penalized s2, so it costs a fight too.
         HintGraph chain = new(
         [
             N("a", HintKind.Other, "s1"), N("s1", HintKind.Shop, "p"), N("p", HintKind.Other, "s2"),
             N("s2", HintKind.Shop, "y"), N("y", HintKind.Other, "s3", "u"), N("s3", HintKind.Shop, "end"),
             N("u", HintKind.Unknown, "end"), N("end", HintKind.Boss),
         ], ["a"]);
-        Check("moderate shop pair: a penalized shop still resets the distance",
+        Check("moderate shop pair: a shop after a penalized shop is penalized too",
             M(Green(chain, 99)) == "a,s1,p,s2,y,u,end" && M(Green(chain, 400)) == "a,s1,p,s2,y,s3,end");
         Check("moderate shop pair: the route is unchanged when no shop follows another closely",
             M(Green(oneShop, 99)) == M(Green(oneShop, 400)));
