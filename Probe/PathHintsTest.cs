@@ -184,7 +184,7 @@ public static class PathHintsTest
         Check("shop pair: a Foul Potion counts toward the 400 (k)",
             Shop(Run(null, graph: twoShops(true), gold: PathHints.PlanningGold(310, ["POTION.FOUL_POTION"]))) == "a,f1,A" &&
             Shop(Run(null, graph: twoShops(true), gold: PathHints.PlanningGold(310, []))) == "a,p,q,r,B");
-        // Green route: a second shop soon after the first costs a fight below 400 gold; the mystery room costs 0.5.
+        // Green route: the nth shop on the route needs n * 200 gold, else it costs a fight; the mystery room costs 0.5.
         HintResult Green(HintGraph g, int gold, string? at = null, bool visited = true) =>
             PathHints.Compute(3, 0, 100, 100, Plain, None, Multi, g, at, mysteryFight: 0.5, gold: gold, shopVisited: visited);
         HintGraph pairNear = new(
@@ -198,27 +198,25 @@ public static class PathHintsTest
             N("x2", HintKind.Other, "x3"), N("x3", HintKind.Other, "u", "s2"),
             N("s2", HintKind.Shop, "end"), N("u", HintKind.Unknown, "end"), N("end", HintKind.Boss),
         ], ["a"]);
-        Check("moderate shop pair: below 200 gold a second shop 2 steps after the first costs a fight, so the mystery room wins; at 200 the shop stays",
-            M(Green(pairNear, 100)) == "a,s1,x,u,end" && M(Green(pairNear, 199)) == "a,s1,x,u,end" &&
-            M(Green(pairNear, 200)) == "a,s1,x,s2,end" &&
-            M(Green(pairNear, PathHints.PlanningGold(100, ["POTION.FOUL_POTION"]))) == "a,s1,x,s2,end" &&
-            M(Green(pairNear, PathHints.PlanningGold(99, []))) == "a,s1,x,u,end");
-        Check("moderate shop pair: a shop 4 steps after the first is also a fight below 200",
-            M(Green(pairFar, 100)) == "a,s1,x1,x2,x3,u,end" && M(Green(pairFar, 200)) == "a,s1,x1,x2,x3,s2,end");
-        Check("moderate shop pair: standing on a shop counts as the earlier shop",
-            !M(Green(pairNear, 100, "s1")).Contains("s2") && M(Green(pairNear, 100, "s1")).Contains('u') &&
-            M(Green(pairNear, 200, "s1")).Contains("s2"));
         HintGraph lone = new(
         [
             N("a", HintKind.Other, "s", "u"), N("s", HintKind.Shop, "end"), N("u", HintKind.Unknown, "end"),
             N("end", HintKind.Boss),
         ], ["a"]);
-        Check("moderate shop min: below 100 gold even a single shop costs a fight, so the mystery room wins; from 100 the shop is free",
-            PathHints.ShopMinGold == 100 && M(Green(lone, 99)) == "a,u,end" && M(Green(lone, 100)) == "a,s,end" &&
-            M(Green(lone, 200)) == "a,s,end" && M(Green(lone, PathHints.PlanningGold(0, ["POTION.FOUL_POTION"]))) == "a,s,end");
-        Check("moderate shop min: with no shop visited this run, the first shop stays free under 100 gold",
-            M(Green(lone, 99, visited: false)) == "a,s,end" && M(Green(lone, 99, visited: true)) == "a,u,end" &&
-            M(Green(lone, 99, "s", visited: false)).Length > 0);
+        Check("moderate shops: after a shop visit a single shop needs 200 gold: 199 takes the mystery room, 200 the shop",
+            PathHints.ShopPairGold == 200 && M(Green(lone, 199)) == "a,u,end" && M(Green(lone, 200)) == "a,s,end" &&
+            M(Green(lone, PathHints.PlanningGold(100, ["POTION.FOUL_POTION"]))) == "a,s,end");
+        Check("moderate shops: two shops need 400: 399 skips the second, 400 keeps both (2 steps apart and 4)",
+            M(Green(pairNear, 399)) == "a,s1,x,u,end" && M(Green(pairNear, 400)) == "a,s1,x,s2,end" &&
+            M(Green(pairFar, 399)) == "a,s1,x1,x2,x3,u,end" && M(Green(pairFar, 400)) == "a,s1,x1,x2,x3,s2,end" &&
+            M(Green(pairNear, PathHints.PlanningGold(300, ["POTION.FOUL_POTION"]))) == "a,s1,x,s2,end" &&
+            M(Green(pairNear, PathHints.PlanningGold(299, []))) == "a,s1,x,u,end");
+        Check("moderate shops: standing on a shop counts as the first",
+            M(Green(pairNear, 399, "s1")).Contains('u') && M(Green(pairNear, 400, "s1")).Contains("s2"));
+        Check("moderate shops: before any shop visit the first shop is free whatever the gold, the second still needs 400",
+            M(Green(lone, 50, visited: false)) == "a,s,end" && M(Green(lone, 50, visited: true)) == "a,u,end" &&
+            M(Green(pairNear, 50, visited: false)) == "a,s1,x,u,end" && M(Green(pairNear, 399, visited: false)) == "a,s1,x,u,end" &&
+            M(Green(pairNear, 400, visited: false)) == "a,s1,x,s2,end");
         HintGraph Near(int k) => new(
         [
             N("a", HintKind.Other, k > 1 ? "o1" : "s", "u"), .. Enumerable.Range(1, Math.Max(0, k - 1)).Select(i =>
@@ -230,17 +228,18 @@ public static class PathHintsTest
             M(Green(Near(2), 0, "a", visited: false)) == "a,u,end" && M(Green(Near(5), 0, "a", visited: false)) == "a,u,end" &&
             M(Green(Near(6), 0, "a", visited: false)) == "a,o1,o2,o3,o4,o5,s,end" &&
             M(Green(Near(2), 1, "a", visited: false)) == "a,o1,s,end");
-        // s3 follows the penalized s2, so it costs a fight too.
+        // s3 is the third shop and s2 (unaffordable at 399) still counts as the second.
         HintGraph chain = new(
         [
             N("a", HintKind.Other, "s1"), N("s1", HintKind.Shop, "p"), N("p", HintKind.Other, "s2"),
             N("s2", HintKind.Shop, "y"), N("y", HintKind.Other, "s3", "u"), N("s3", HintKind.Shop, "end"),
             N("u", HintKind.Unknown, "end"), N("end", HintKind.Boss),
         ], ["a"]);
-        Check("moderate shop pair: a shop after a penalized shop is penalized too",
-            M(Green(chain, 100)) == "a,s1,p,s2,y,u,end" && M(Green(chain, 200)) == "a,s1,p,s2,y,s3,end");
-        Check("moderate shop pair: the route is unchanged when no shop follows another closely",
-            M(Green(oneShop, 100)) == M(Green(oneShop, 200)));
+        Check("moderate shops: the nth shop needs n * 200, a skipped-for-gold shop still counts",
+            M(Green(chain, 399)) == "a,s1,p,s2,y,u,end" && M(Green(chain, 599)) == "a,s1,p,s2,y,u,end" &&
+            M(Green(chain, 600)) == "a,s1,p,s2,y,s3,end");
+        Check("moderate shops: the route is unchanged with a single shop on a lone way",
+            M(Green(oneShop, 100)) == M(Green(oneShop, 400)) && M(Green(oneShop, 100)) == M(Green(oneShop, 100, visited: false)));
         // Two shops on one way, but the only such way meets two elites with no rest site between.
         HintGraph twoShopsDanger = new(
         [

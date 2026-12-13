@@ -2343,7 +2343,6 @@
     "PathHints.FoulPotionGold": 100,
     "PathHints.TwoShopGold": 500,
     "PathHints.ShopSlack": 1,
-    "PathHints.ShopMinGold": 100,
     "PathHints.ShopPairGold": 200,
     "PathHints.BrokeShopFloors": 5,
     "PathHints.ShopSpendGold": 400,
