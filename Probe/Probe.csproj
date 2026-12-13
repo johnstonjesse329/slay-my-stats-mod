@@ -48,6 +48,7 @@
         <Compile Include="..\SlayMyStatsCode\SuggestionWords.cs" Link="SuggestionWords.cs"/>
         <Compile Include="..\SlayMyStatsCode\HelpLog.cs" Link="HelpLog.cs"/>
         <Compile Include="..\SlayMyStatsCode\AncientPick.cs" Link="AncientPick.cs"/>
+        <Compile Include="..\SlayMyStatsCode\AncientTracker.cs" Link="AncientTracker.cs"/>
         <Compile Include="..\SlayMyStatsCode\Advice.cs" Link="Advice.cs"/>
         <Compile Include="..\SlayMyStatsCode\AdviceIdentity.cs" Link="AdviceIdentity.cs"/>
         <Compile Include="..\SlayMyStatsCode\CarryFields.cs" Link="CarryFields.cs"/>

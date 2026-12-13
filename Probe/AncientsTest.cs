@@ -91,6 +91,94 @@ public static class AncientsTest
             first != null && first["belowCut"] == null);
         HelpLog.Reset();
 
+        // Which entry a chosen option fills. The game empties the options on the click and runs the option afterwards, so
+        // the offer must wait for its choice across the clear (this was the bug: taken was never set in real runs).
+        {
+            string[] neow = ["SCROLL_BOXES", "KALEIDOSCOPE", "SILVER_CRUCIBLE"];
+            object[] neowOpts = [new object(), new object(), new object()];
+            string? TakenOf(int floor, string enc) => (string?)HelpLog.Snapshot()?.OfType<JsonObject>()
+                .First(e => (int?)e["floor"] == floor && (string?)e["encounter"] == enc)["taken"];
+
+            HelpLog.Reset();
+            AncientTracker t = new();
+            HelpLog.Ancient(1, "NEOW", neow, "SCROLL_BOXES", null, 0.8, asked: false);
+            t.Open(1, "NEOW", neow, neowOpts);
+            t.OptionsCleared();                     // the click empties the options first
+            Check("a choice after the options cleared fills taken", t.Chosen(neowOpts[1], "KALEIDOSCOPE") && TakenOf(1, "NEOW") == "KALEIDOSCOPE");
+            Check("the same choice again changes nothing", !t.Chosen(neowOpts[1], "KALEIDOSCOPE"));
+
+            HelpLog.Reset();
+            t = new();
+            HelpLog.Ancient(1, "NEOW", neow, "SCROLL_BOXES", null, 0.8, asked: false);
+            t.Open(1, "NEOW", neow, neowOpts);
+            HelpLog.Ancient(1, "NEOW", neow, "SCROLL_BOXES", null, 0.8, asked: true);
+            Check("a choice with the options still on screen fills taken",
+                t.Chosen(neowOpts[0], "SCROLL_BOXES") && TakenOf(1, "NEOW") == "SCROLL_BOXES");
+
+            // Reopen: the screen is rebuilt with the same options (new objects) before a choice: one entry, the new objects take it.
+            HelpLog.Reset();
+            t = new();
+            object[] again = [new object(), new object(), new object()];
+            HelpLog.Ancient(1, "NEOW", neow, "SCROLL_BOXES", null, 0.8, asked: false);
+            t.Open(1, "NEOW", neow, neowOpts);
+            t.OptionsCleared();
+            HelpLog.Ancient(1, "NEOW", neow, "SCROLL_BOXES", null, 0.8, asked: false);
+            t.Open(1, "NEOW", neow, again);
+            Check("a reopened screen is still one entry", HelpLog.Snapshot()!.Count == 1);
+            Check("an option of the dropped screen takes nothing", !t.Chosen(neowOpts[2], "SILVER_CRUCIBLE") && TakenOf(1, "NEOW") == null);
+            t.OptionsCleared();
+            Check("an option of the reopened screen fills taken", t.Chosen(again[2], "SILVER_CRUCIBLE") && TakenOf(1, "NEOW") == "SILVER_CRUCIBLE");
+
+            // Two choices on one floor: each fills its own entry, never the other's.
+            HelpLog.Reset();
+            t = new();
+            string[] other = ["SEA_GLASS", "ELECTRIC_SHRYMP", "ARCHAIC_TOOTH"];
+            object[] otherOpts = [new object(), new object(), new object()];
+            HelpLog.Ancient(1, "NEOW", neow, "SCROLL_BOXES", null, 0.8, asked: false);
+            t.Open(1, "NEOW", neow, neowOpts);
+            t.OptionsCleared();
+            t.Chosen(neowOpts[0], "SCROLL_BOXES");
+            HelpLog.Ancient(1, "OROBAS", other, "ARCHAIC_TOOTH", null, 0.8, asked: false);
+            t.Open(1, "OROBAS", other, otherOpts);
+            t.OptionsCleared();
+            Check("the second choice on the floor fills the second entry only",
+                t.Chosen(otherOpts[1], "ELECTRIC_SHRYMP") && TakenOf(1, "OROBAS") == "ELECTRIC_SHRYMP" && TakenOf(1, "NEOW") == "SCROLL_BOXES");
+
+            // Advice opened and the run ended before choosing: no taken, allowed. An unrelated option takes nothing.
+            HelpLog.Reset();
+            t = new();
+            HelpLog.Ancient(1, "NEOW", neow, "SCROLL_BOXES", null, 0.8, asked: true);
+            t.Open(1, "NEOW", neow, neowOpts);
+            t.OptionsCleared();
+            Check("a proceed button or other option takes nothing", !t.Chosen(new object(), "KALEIDOSCOPE") && TakenOf(1, "NEOW") == null);
+            t.Reset();
+            Check("after a run start nothing is filled", !t.Chosen(neowOpts[0], "SCROLL_BOXES") && TakenOf(1, "NEOW") == null);
+
+            // Survives the save: the checkpoint's copy (Snapshot, Restore, then the upload's Take) still has taken.
+            HelpLog.Reset();
+            t = new();
+            HelpLog.Ancient(1, "NEOW", neow, "SCROLL_BOXES", null, 0.8, asked: true);
+            t.Open(1, "NEOW", neow, neowOpts);
+            t.OptionsCleared();
+            t.Chosen(neowOpts[2], "SILVER_CRUCIBLE");
+            JsonArray saved = HelpLog.Snapshot()!;
+            HelpLog.Reset();
+            HelpLog.Restore(saved);
+            Check("taken survives save and reload into the upload",
+                (string?)HelpLog.Take()?.OfType<JsonObject>().First()["taken"] == "SILVER_CRUCIBLE");
+            HelpLog.Reset();
+
+            // The guard: every screen whose option was chosen has taken; a failing run of the flow would leave it null.
+            HelpLog.Reset();
+            t = new();
+            HelpLog.Ancient(1, "NEOW", neow, "SCROLL_BOXES", null, 0.8, asked: false);
+            t.Open(1, "NEOW", neow, neowOpts);
+            t.OptionsCleared();
+            bool chosen = t.Chosen(neowOpts[0], "SCROLL_BOXES");
+            Check("guard: a resolved ancient entry has taken", chosen && HelpLog.Snapshot()!.OfType<JsonObject>().All(e => (string?)e["kind"] != "ancient" || e["taken"] != null));
+            HelpLog.Reset();
+        }
+
         Console.WriteLine(ok ? "ancients: all passed" : "ancients: FAILED");
         return ok ? 0 : 1;
     }

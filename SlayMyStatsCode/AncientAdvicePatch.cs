@@ -16,7 +16,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// without modifiers or Blitz where every option is a relic, and always (the top option, even on a near tie) unless the table lacks the encounter or a relic.
 ///
 /// An offer is bound to the event instance and the exact options it was made for. It goes when the layout clears or
-/// refills its options (every page change), when the event finishes, when a chosen option is seen, when the layout leaves
+/// refills its options (every page change), when the event finishes, when a chosen option is seen (its relic is logged as taken by <see cref="ChosenPatch"/>), when the layout leaves
 /// the tree, when a run starts or loads (<see cref="Clear"/>), and the button goes dark while the suggestions are switched off,
 /// so an old relic can never show on the next screen or be logged as taken.
 /// </summary>
@@ -34,10 +34,12 @@ public static class AncientAdvicePatch
         public int Floor { get; } = floor;
         public IReadOnlyList<string> Ids { get; } = ids;
         public AncientCall Call { get; } = call;
-        public bool Settled { get; set; }
     }
 
     private static Bound? _current;
+
+    /// <summary>Which screen a chosen option belongs to, for the help log's "taken" (see <see cref="AncientTracker"/>).</summary>
+    private static readonly AncientTracker Tracker = new();
 
     /// <summary>The player's switch for suggestions, as the card screens read it.</summary>
     private static bool SwitchedOff => CardAdvicePatch.SwitchedOff;
@@ -47,8 +49,7 @@ public static class AncientAdvicePatch
     {
         try
         {
-            // A new set of options always ends the last offer, whatever the new page is.
-            Settle();
+            // A new set of options always ends the last offer on screen, whatever the new page is.
             Clear(__instance);
             Make(__instance, options.ToList());
         }
@@ -68,7 +69,8 @@ public static class AncientAdvicePatch
         {
             try
             {
-                Settle();
+                // The game empties the options on the click, before it runs the option: keep the offer for the choice.
+                Tracker.OptionsCleared();
                 Clear(__instance);
             }
             catch (Exception e)
@@ -79,11 +81,15 @@ public static class AncientAdvicePatch
     }
 
     /// <summary>Forgets the current offer (a run started or was loaded). Nothing is logged for it.</summary>
-    internal static void Clear() => _current = null;
+    internal static void Clear()
+    {
+        _current = null;
+        Tracker.Reset();
+    }
 
     private static void Clear(NEventLayout layout)
     {
-        _current = null;
+        _current = null;      // the tracker keeps the offer until its choice, a new offer or a run start
         AdviceButton.Withdraw(layout);
     }
 
@@ -100,6 +106,7 @@ public static class AncientAdvicePatch
         AncientCall call = table.Decide(encounter, me.Character.Id.Entry, ids);
         Bound bound = new(layout, ev, options, encounter, state.TotalFloor, ids, call);
         NoteOpen(bound);
+        Tracker.Open(bound.Floor, bound.Encounter, bound.Ids, options.Cast<object>().ToList());
         // Unknown to the table: no button, but loudly in the game log (the help log entry is made by NoteOpen).
         if (!call.Suggests)
         {
@@ -141,7 +148,7 @@ public static class AncientAdvicePatch
         }
         if (bound.Options.Any(o => o.WasChosen))
         {
-            Settle();
+            _current = null;
             return false;
         }
         bool same = GodotObject.IsInstanceValid(bound.Layout) && bound.Layout.IsVisibleInTree() && !bound.Event.IsFinished &&
@@ -150,23 +157,25 @@ public static class AncientAdvicePatch
         return same;
     }
 
-    /// <summary>The game confirmed an option: the relic of the option actually chosen goes in the help log as taken (the
-    /// suggestion is never used for it). Done once per offer, then the offer is gone.</summary>
-    private static void Settle()
+    /// <summary>The game is running an option (<c>EventOption.Chosen</c>, after the screen's options were already emptied): when it is
+    /// one of the options of the offer made for this screen, its relic goes in the help log as taken (the suggestion is never used
+    /// for it) and the log is saved. Done once per offer.</summary>
+    [HarmonyPatch(typeof(EventOption), nameof(EventOption.Chosen))]
+    public static class ChosenPatch
     {
-        if (_current is not { } bound || bound.Settled) return;
-        bound.Settled = true;
-        _current = null;
-        try
+        [HarmonyPrefix]
+        public static void Prefix(EventOption __instance)
         {
-            EventOption? chosen = bound.Options.FirstOrDefault(o => o.WasChosen);
-            if (chosen?.Relic?.Id.Entry is not { } relic) return;
-            RunCheckpoint.EnsureLoaded();
-            if (HelpLog.AncientTaken(bound.Floor, bound.Encounter, bound.Ids, relic)) RunCheckpoint.Save();
-        }
-        catch (Exception e)
-        {
-            MainFile.Logger.Error($"Help log couldn't note the relic taken: {e}");
+            try
+            {
+                if (__instance.IsLocked || __instance.WasChosen || __instance.Relic?.Id.Entry is not { } relic) return;
+                RunCheckpoint.EnsureLoaded();
+                if (Tracker.Chosen(__instance, relic)) RunCheckpoint.Save();
+            }
+            catch (Exception e)
+            {
+                MainFile.Logger.Error($"Help log couldn't note the relic taken: {e}");
+            }
         }
     }
 
