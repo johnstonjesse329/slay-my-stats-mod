@@ -133,10 +133,11 @@ public static class PathHints
     /// <param name="deck">Every card, copies included.</param>
     /// <param name="multi">The cards that hit every enemy (<see cref="SolveLists.Cards"/>).</param>
     /// <param name="current">The point the player stands on; null when the act hasn't started.</param>
+    /// <param name="shopVisited">True when the run has already visited a shop (any act); the moderate route reads it with <see cref="ShopMinGold"/>.</param>
     /// <param name="mysteryFight">The chance the next mystery room is a fight, as the run holds it now; null reads the file's <see cref="MysteryFight"/>.</param>
     public static HintResult Compute(int act, int ascension, int hp, int maxHp, IEnumerable<string> deck,
         IEnumerable<string> relics, IReadOnlySet<string> multi, HintGraph graph, string? current,
-        double? mysteryFight = null, int gold = 0)
+        double? mysteryFight = null, int gold = 0, bool shopVisited = false)
     {
         Dictionary<string, HintNode> nodes = graph.Nodes.GroupBy(n => n.Id).ToDictionary(g => g.Key, g => g.First());
         List<string> entries = current != null && nodes.TryGetValue(current, out HintNode? here)
@@ -182,7 +183,7 @@ public static class PathHints
             ? [current, .. ahead]
             : ahead;
         bool onShop = current != null && nodes.TryGetValue(current, out HintNode? stand) && stand.Kind == HintKind.Shop;
-        var moderate = ModerateRoute(nodes, entries, band, mysteryFight ?? MysteryFight, gold, onShop);
+        var moderate = ModerateRoute(nodes, entries, band, mysteryFight ?? MysteryFight, gold, onShop, shopVisited || onShop);
         // The aggressive route is drawn only where it differs from the moderate one.
         bool oneRoute = path.SequenceEqual(moderate.Path);
         List<string> route = oneRoute ? [] : Whole(path);
@@ -290,6 +291,10 @@ public static class PathHints
     // Draft numbers: below this much
     // gold, a first shop with another shop at most this many steps after it is skipped for the later one.
     public static int ShopSpendGold => Advice.Int("PathHints.ShopSpendGold");
+
+    /// <summary>Below this planning gold nothing can be bought, so once the run has visited a shop, on the moderate route every shop, the first included,
+    /// costs a fight like an enemy.</summary>
+    public static int ShopMinGold => Advice.Int("PathHints.ShopMinGold");
     public static int ShopPairSteps => Advice.Int("PathHints.ShopPairSteps");
 
     /// <summary>Below <see cref="ShopSpendGold"/>, when another shop is at most <see cref="ShopPairSteps"/> steps after the
@@ -429,17 +434,20 @@ public static class PathHints
     /// being a fight, which starts at <paramref name="mysteryFight"/> and goes up by <see cref="MysteryStep"/> for each
     /// mystery room already on the route. A shop costs 0 fights, except one after an earlier shop on the route (or after
     /// the shop the player stands on, <paramref name="onShop"/>), however many steps apart, while <paramref name="gold"/>
-    /// (planning gold) is below <see cref="ShopSpendGold"/>: it costs 1, as the gold is spent at the first. When every
+    /// (planning gold) is below <see cref="ShopSpendGold"/>: it costs 1, as the gold is spent at the first. Below
+    /// <see cref="ShopMinGold"/>, once the run has visited a shop (<paramref name="visited"/>), every shop, the first
+    /// included, costs 1. When every
     /// route is dangerous: the fewest dangerous elites, then the fewest elites, then the same ties. Worked out once per
     /// point, danger state, mystery rooms passed and whether a shop is already on the route, so the many routes of a
     /// map are not walked one by one.</summary>
     private static (int Elites, int Rests, List<string> Path) ModerateRoute(Dictionary<string, HintNode> nodes,
-        List<string> entries, HpBand band, double mysteryFight, int gold, bool onShop)
+        List<string> entries, HpBand band, double mysteryFight, int gold, bool onShop, bool visited)
     {
         Dictionary<(string, bool, bool, int, bool, bool), Tail?> memo = [];
         HashSet<string> open = [];
-        // Shops after the first only matter below ShopSpendGold, so at or above it they are never tracked.
-        bool track = gold < ShopSpendGold;
+        // Shops after the first only matter below ShopSpendGold, so at or above it they are never tracked; below
+        // ShopMinGold even the first one costs a fight once the run has visited a shop.
+        bool track = gold < ShopSpendGold, broke = gold < ShopMinGold && visited;
 
         static bool Better(Tail a, Tail b, bool free)
         {
@@ -464,7 +472,7 @@ public static class PathHints
                 : 0;
             // A shop soon after another one is useless without the gold for both: it costs a fight like an enemy.
             bool shop = node.Kind == HintKind.Shop;
-            if (shop && track && shopSeen) cost = 1;
+            if (shop && (broke || track && shopSeen)) cost = 1;
             bool childSeen = track && (shopSeen || shop);
             Tail? best = null;
             // A point already being worked out is a loop in a map that should have none; don't follow it.
