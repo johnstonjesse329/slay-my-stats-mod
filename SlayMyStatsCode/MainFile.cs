@@ -87,10 +87,10 @@ public partial class MainFile : Node
             if (CardAdvicePatch.MimicOn) Logger.Info("Mimic picks are on (local test): the card reward suggestion copies the bot.");
             RunHealth.Log = message => Logger.Info(message);
             if (RunHealth.Enabled) Logger.Info("Debug is on: health checks run and their findings upload with each run.");
-            // Off unless "botnet_log" is set: with it off nothing of the network is loaded or read.
+            // "bot_picks" (on by default) starts the network; "botnet_log" only decides whether botnet_log.jsonl is written. Both off: nothing is loaded or read.
             try
             {
-                BotNetLive.Start(ModConfig.BotnetLogEnabled(userDir, modDir), Version(modDir), message => Logger.Info(message));
+                BotNetLive.Start(ModConfig.BotPicksEnabled(userDir, modDir), ModConfig.BotnetLogEnabled(userDir, modDir), Version(modDir), message => Logger.Info(message));
             }
             catch (Exception e)
             {

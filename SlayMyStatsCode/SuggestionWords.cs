@@ -25,6 +25,22 @@ public static class SuggestionWords
     /// <summary>The Skip row's name, and the name it takes when the screen has Pael's Wing's Sacrifice button.</summary>
     public const string Skip = "Skip", Sacrifice = "Sacrifice";
 
+    /// <summary>Bars markup that draws none: no suggestion shows confidence bars.</summary>
+    public static readonly Func<int, string?> NoBars = static _ => null;
+
+    /// <summary>The box title over a bot pick.</summary>
+    public const string BotTitle = "Bot's pick";
+
+    /// <summary>The tip over a bot pick on a card reward: "The bot would take {card} here." or "The bot would skip here.", then a row for each offered card the rules have words for.</summary>
+    /// <param name="pick">Index of the card the bot would take, or -1 for Skip.</param>
+    public static string BotLines(int pick, IReadOnlyList<CardReasons> cards)
+    {
+        List<string> lines = [pick < 0 || pick >= cards.Count ? "The bot would skip here." : $"The bot would take {cards[pick].Name} here."];
+        foreach (CardReasons card in cards)
+            if (PickReasons.LineText(card) is { Length: > 0 } why) lines.Add($"[gold]{card.Name}[/gold]: {why}");
+        return string.Join("\n", lines);
+    }
+
     public static string Lines(Suggestion suggestion, Func<int, string?> barsMarkup, IReadOnlyList<CardReasons> cards,
         IReadOnlyList<(string Title, IReadOnlyList<string> Keys)> links, IReadOnlySet<int>? barred = null, string skipName = Skip)
     {

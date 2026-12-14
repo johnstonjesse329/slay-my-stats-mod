@@ -15,6 +15,7 @@ namespace SlayMyStats.SlayMyStatsCode.BotNet;
 
 /// <summary>A card reward screen showed its cards: when it opens, and again after each Reroll.</summary>
 [HarmonyPatch(typeof(NCardRewardSelectionScreen), nameof(NCardRewardSelectionScreen.RefreshOptions))]
+[HarmonyPriority(Priority.High)]
 public static class BotNetCardScreenPatch
 {
     [HarmonyPostfix]
@@ -34,6 +35,7 @@ public static class BotNetCardScreenPatch
 
 /// <summary>The player took a card.</summary>
 [HarmonyPatch(typeof(NCardRewardSelectionScreen), "SelectCard")]
+[HarmonyPriority(Priority.High)]
 public static class BotNetCardChosenPatch
 {
     [HarmonyPrefix]
@@ -53,6 +55,7 @@ public static class BotNetCardChosenPatch
 
 /// <summary>The player pressed one of the screen's buttons (Skip, Reroll).</summary>
 [HarmonyPatch(typeof(NCardRewardSelectionScreen), "OnAlternateRewardSelected")]
+[HarmonyPriority(Priority.High)]
 public static class BotNetAlternativeChosenPatch
 {
     [HarmonyPrefix]
@@ -72,6 +75,7 @@ public static class BotNetAlternativeChosenPatch
 
 /// <summary>An event layout got its option buttons (every page of the event, Neow and the Ancients included).</summary>
 [HarmonyPatch(typeof(NEventLayout), nameof(NEventLayout.AddOptions))]
+[HarmonyPriority(Priority.High)]
 public static class BotNetEventScreenPatch
 {
     [HarmonyPostfix]
@@ -91,6 +95,7 @@ public static class BotNetEventScreenPatch
 
 /// <summary>The game ran an event option.</summary>
 [HarmonyPatch(typeof(EventOption), nameof(EventOption.Chosen))]
+[HarmonyPriority(Priority.High)]
 public static class BotNetEventChosenPatch
 {
     [HarmonyPrefix]

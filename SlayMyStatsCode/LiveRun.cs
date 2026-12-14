@@ -257,6 +257,14 @@ public static class LiveRun
                 MainFile.Logger.Error($"Stats: couldn't start the retry: {e.Message}");
             }
             AncientAdvicePatch.Clear();
+            try
+            {
+                BotNet.BotNetLive.OnRunStart();
+            }
+            catch (Exception e)
+            {
+                MainFile.Logger.Error($"Bot picks: couldn't start the run's network: {e.Message}");
+            }
             _pack = store.Current;
             SnapshotHealth.PinForRun();
             _finishedRecords = null;

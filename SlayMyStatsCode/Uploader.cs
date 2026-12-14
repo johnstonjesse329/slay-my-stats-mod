@@ -112,11 +112,12 @@ public sealed class Uploader
     /// <param name="mods">The loaded mods, or null for a run from history, which went unwatched: it is sent like a
     /// run uploaded from files, saying nothing about mods.</param>
     /// <param name="help">The times the player asked the question mark for help (<see cref="HelpLog"/>).</param>
+    /// <param name="botHealth">The run's bot pick counts (<c>BotPicks.HealthJson</c>), or null.</param>
     /// <param name="steamBuild">The build the run was played on, for a run this session watched: this session's
     /// <see cref="SessionSteamBuild"/> for a run that just ended, or the one saved in its checkpoint for a run
     /// recovered after a restart. Null (a run from history, or an old checkpoint) sends none, never a guess.</param>
     public void Enqueue(string runJson, JsonArray? mods, JsonObject? telemetry = null, JsonArray? maps = null, string? profile = null,
-        JsonArray? help = null, SteamBuildInfo? steamBuild = null)
+        JsonArray? help = null, SteamBuildInfo? steamBuild = null, JsonObject? botHealth = null)
     {
         JsonObject run = JsonNode.Parse(runJson)?.AsObject() ?? throw new JsonException("not a run");
         // Which profile played it, for the config's profile list when the run is sent; removed before then.
@@ -126,6 +127,8 @@ public sealed class Uploader
             JsonObject note = new() { ["version"] = _modVersion, ["mods"] = mods.DeepClone() };
             if (maps != null) note["maps"] = maps.DeepClone();
             if (HelpLog.ForUpload(help) is { } asked) note["help"] = asked;
+            // How the bot's picks went this run (docs: BotPicks.HealthJson); counts only.
+            if (botHealth != null) note["bot_health"] = botHealth.DeepClone();
             // Which stats snapshot the run was rated with, and whether it could be trusted (docs/snapshot-health.md).
             if (SnapshotHealth.RunJson() is { } health) note["health"] = health;
             run["slay_my_stats_mod"] = note;

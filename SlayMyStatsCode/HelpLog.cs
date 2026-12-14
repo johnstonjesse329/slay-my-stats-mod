@@ -6,6 +6,13 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// suggestions gave it ("green", "yellow", "red"), null when they said nothing about it.</summary>
 public sealed record HelpOption(string Id, int Upgrade, string? Mark);
 
+/// <summary>The bot's pick as it was shown, for a help entry's "bot": its action identity, the first 12 hex of the network's manifest hash and open-to-shown milliseconds.</summary>
+public sealed record BotShown(string Kind, string Id, int Slot, string Net, double Ms);
+
+/// <summary>Whose call was SHOWN on a screen: <paramref name="Src"/> "bot" or "ours", and <paramref name="Pick"/>, the index into the entry's options (-1 = Skip).
+/// <paramref name="Bot"/> is set for a bot pick. Recorded as "call": { src, pick } with no bars; the other side's call goes under "ours".</summary>
+public sealed record ShownCall(string Src, int Pick, BotShown? Bot = null);
+
 /// <summary>
 /// What the suggestions said on each card, shop and grid screen, and each time the player asked for help on the map,
 /// sent with the run as "help". A card, shop or grid entry is made when the screen opens, whether or not the player
@@ -120,12 +127,12 @@ public static class HelpLog
     /// <param name="values">The model's per-card values on a grid, recorded as "values" (kept for "grid" only; never "call").</param>
     public static bool Card(string kind, int floor, IReadOnlyList<HelpOption> options, bool skip,
         Func<string, int> deckCount, Suggestion? call = null, int party = 1, bool asked = true, string? error = null,
-        Action<string>? onDiffer = null, bool? pickOne = null, GridCall? values = null)
+        Action<string>? onDiffer = null, bool? pickOne = null, GridCall? values = null, ShownCall? shownCall = null)
     {
         List<HelpOption> shown = options.Take(MaxOptions).ToList();
         string key = string.Join("|", shown.Select(o => o.Id));
         JsonObject? same = Entries.FirstOrDefault(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor && Key(e) == key);
-        if (same != null) return asked && Click(same, kind, shown, call, onDiffer);
+        if (same != null) return asked && Click(same, kind, shown, call, onDiffer, shownCall);
         if (Entries.Count >= MaxEntries) return false;
         Resolve(deckCount);
 
@@ -150,20 +157,23 @@ public static class HelpLog
         if (pickOne is { } one1) entry["pick1"] = one1;
         if (error != null) entry["error"] = Clean(error);
         if (skip && kind == "card") entry["skip"] = true;
-        if (call != null && kind == "card")
+        if (kind == "card" && shownCall != null)
         {
-            static double R(double v) => Math.Round(v, 3);
-            entry["call"] = new JsonObject
+            // New style: "call" is the SHOWN call (src + pick, no bars). Ours goes under "ours" when the bot's was shown, else it is the call.
+            JsonObject oursNode = call == null ? [] : OursCall(call, shown.Count, bars: false);
+            JsonObject callNode = shownCall.Src == "ours" ? oursNode : [];
+            callNode["src"] = shownCall.Src;
+            callNode["pick"] = shownCall.Pick;
+            entry["call"] = callNode;
+            if (shownCall.Src == "bot" && shownCall.Bot is { } bot)
             {
-                ["model"] = call.ModelBuilt, ["pick"] = call.Card, ["bars"] = call.Bars, ["conf"] = R(call.Confidence),
-                ["take"] = new JsonArray(call.Take.Take(shown.Count).Select(t => (JsonNode)R(t)).ToArray()),
-                ["skip"] = R(call.Skip),
-                ["path"] = call.Path, ["model_pick"] = call.ModelCard ?? call.Card, ["model_bars"] = call.ModelBars ?? call.Bars,
-                ["barred"] = new JsonArray((call.BarredWhy ?? []).Select(b => (JsonNode)new JsonArray(b.Index, b.Why)).ToArray()),
-            };
-            if (call.SkipMargin > 0) entry["call"]!["margin"] = R(call.SkipMargin);
-            if (call.Rule != null) entry["call"]!["rule"] = call.Rule;
-            if (call.Trigger != null) entry["call"]!["trigger"] = call.Trigger;
+                entry["bot"] = BotNode(bot);
+                if (call != null) entry["ours"] = oursNode;
+            }
+        }
+        else if (call != null && kind == "card")
+        {
+            entry["call"] = OursCall(call, shown.Count, bars: true);
         }
         if (values != null && kind is "grid" or "shop")
         {
@@ -180,6 +190,33 @@ public static class HelpLog
         return true;
     }
 
+    private static double R3(double v) => Math.Round(v, 3);
+
+    private static JsonObject BotNode(BotShown bot) => new()
+        { ["kind"] = bot.Kind, ["id"] = Clean(bot.Id), ["slot"] = bot.Slot, ["net"] = Clean(bot.Net), ["ms"] = Math.Round(bot.Ms) };
+
+    /// <summary>Our own call's fields, as they always were (<paramref name="bars"/> false leaves out "bars" and "model_bars": new entries carry none).</summary>
+    private static JsonObject OursCall(Suggestion call, int count, bool bars)
+    {
+        JsonObject node = new()
+        {
+            ["model"] = call.ModelBuilt, ["pick"] = call.Card, ["conf"] = R3(call.Confidence),
+            ["take"] = new JsonArray(call.Take.Take(count).Select(t => (JsonNode)R3(t)).ToArray()),
+            ["skip"] = R3(call.Skip),
+            ["path"] = call.Path, ["model_pick"] = call.ModelCard ?? call.Card,
+            ["barred"] = new JsonArray((call.BarredWhy ?? []).Select(b => (JsonNode)new JsonArray(b.Index, b.Why)).ToArray()),
+        };
+        if (bars)
+        {
+            node["bars"] = call.Bars;
+            node["model_bars"] = call.ModelBars ?? call.Bars;
+        }
+        if (call.SkipMargin > 0) node["margin"] = R3(call.SkipMargin);
+        if (call.Rule != null) node["rule"] = call.Rule;
+        if (call.Trigger != null) node["trigger"] = call.Trigger;
+        return node;
+    }
+
     /// <summary>The characters a site-safe string may hold; anything else becomes "_" and it is cut to 80.</summary>
     private static string Clean(string text)
     {
@@ -187,14 +224,13 @@ public static class HelpLog
         return safe.Length > 80 ? safe[..80] : safe;
     }
 
-    private static JsonNode? CallKeys(JsonObject? call) => call == null ? null : new JsonObject
-    {
-        ["pick"] = call["pick"]?.DeepClone(), ["bars"] = call["bars"]?.DeepClone(), ["path"] = call["path"]?.DeepClone(),
-    };
+    private static JsonNode? CallKeys(JsonObject? call) => call == null ? null : call["src"] != null
+        ? new JsonObject { ["pick"] = call["pick"]?.DeepClone(), ["src"] = call["src"]?.DeepClone() }
+        : new JsonObject { ["pick"] = call["pick"]?.DeepClone(), ["bars"] = call["bars"]?.DeepClone(), ["path"] = call["path"]?.DeepClone() };
 
     /// <summary>A click on a screen already noted: flips "asked" and compares the click's marks and call with the
     /// stored ones. Returns whether the entry changed.</summary>
-    private static bool Click(JsonObject entry, string kind, List<HelpOption> shown, Suggestion? call, Action<string>? onDiffer)
+    private static bool Click(JsonObject entry, string kind, List<HelpOption> shown, Suggestion? call, Action<string>? onDiffer, ShownCall? shownCall = null)
     {
         bool changed = false;
         if (entry["asked"] is JsonValue v && v.TryGetValue(out bool was) && !was)
@@ -204,7 +240,8 @@ public static class HelpLog
         }
         JsonArray storedMarks = new((entry["options"] as JsonArray ?? []).Select(o => (JsonNode?)(o is JsonObject one ? one["mark"]?.DeepClone() : null)).ToArray());
         JsonArray clickMarks = new(shown.Select(o => o.Mark == null ? null : (JsonNode)o.Mark).ToArray());
-        JsonObject? clickCall = kind == "card" && call != null ? new JsonObject { ["pick"] = call.Card, ["bars"] = call.Bars, ["path"] = call.Path } : null;
+        JsonObject? clickCall = kind != "card" ? null : shownCall != null ? new JsonObject { ["pick"] = shownCall.Pick, ["src"] = shownCall.Src }
+            : call != null ? new JsonObject { ["pick"] = call.Card, ["bars"] = call.Bars, ["path"] = call.Path } : null;
         string stored = $"{storedMarks.ToJsonString()}{CallKeys(entry["call"] as JsonObject)?.ToJsonString()}";
         string clicked = $"{clickMarks.ToJsonString()}{clickCall?.ToJsonString()}";
         if (stored != clicked && entry["askedDiffers"] == null)
@@ -228,7 +265,8 @@ public static class HelpLog
     /// <param name="reason">Why there is none: "unknown".</param>
     /// <param name="weight">The top option's softmax weight (0 when a relic is unknown).</param>
     public static bool Ancient(int floor, string encounter, IReadOnlyList<string> options, string? suggestion, string? reason,
-        double weight, bool asked, bool belowCut = false, IReadOnlyList<string>? missing = null, IReadOnlyList<double>? weights = null)
+        double weight, bool asked, bool belowCut = false, IReadOnlyList<string>? missing = null, IReadOnlyList<double>? weights = null,
+        ShownCall? shownCall = null)
     {
         List<string> shown = options.Take(MaxOptions).ToList();
         string key = string.Join("|", shown);
@@ -245,26 +283,86 @@ public static class HelpLog
         {
             ["kind"] = "ancient", ["floor"] = floor, ["encounter"] = encounter,
             ["options"] = new JsonArray(shown.Select(o => (JsonNode)o).ToArray()),
-            ["suggestion"] = suggestion, ["weight"] = Math.Round(weight, 3), ["bars"] = AncientPick.Bars, ["source"] = "bot",
             ["asked"] = asked, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
         };
-        if (suggestion == null && reason != null) entry["reason"] = reason;
-        if (belowCut) entry["belowCut"] = true;
-        if (missing is { Count: > 0 }) entry["missing"] = new JsonArray(missing.Select(o => (JsonNode)o).ToArray());
-        if (weights is { Count: > 0 }) entry["weights"] = new JsonArray(weights.Take(MaxOptions).Select(w => (JsonNode)Math.Round(w, 3)).ToArray());
+        // Our table's call: the fields the entry always had, minus the bars (a bot pick of ours was never a sure call).
+        JsonObject oursNode = new() { ["suggestion"] = suggestion, ["weight"] = Math.Round(weight, 3) };
+        if (suggestion == null && reason != null) oursNode["reason"] = reason;
+        if (belowCut) oursNode["belowCut"] = true;
+        if (missing is { Count: > 0 }) oursNode["missing"] = new JsonArray(missing.Select(o => (JsonNode)o).ToArray());
+        if (weights is { Count: > 0 }) oursNode["weights"] = new JsonArray(weights.Take(MaxOptions).Select(w => (JsonNode)Math.Round(w, 3)).ToArray());
+        if (shownCall == null)
+        {
+            entry["suggestion"] = suggestion;
+            entry["weight"] = Math.Round(weight, 3);
+            entry["bars"] = AncientPick.Bars;
+            entry["source"] = "bot";
+            foreach (string k in new[] { "reason", "belowCut", "missing", "weights" })
+                if (oursNode[k] is { } n) entry[k] = n.DeepClone();
+        }
+        else if (shownCall.Src == "bot" && shownCall.Bot is { } bot)
+        {
+            entry["call"] = new JsonObject { ["src"] = "bot", ["pick"] = shownCall.Pick };
+            entry["suggestion"] = Clean(bot.Id);
+            entry["bot"] = BotNode(bot);
+            entry["ours"] = oursNode;
+        }
+        else
+        {
+            entry["call"] = new JsonObject { ["src"] = shownCall.Src, ["pick"] = shownCall.Pick };
+            foreach ((string k, JsonNode? n) in oursNode) entry[k] = n?.DeepClone();
+        }
         Entries.Add(entry);
         return true;
     }
 
+    /// <summary>A regular event's screen (a page with options), made when it opens: { kind: "event", floor, encounter: the event's id, options: [option text key or relic id],
+    /// call: { src, pick }, bot, ours, asked, taken }. "ours" is kept only when the bot's pick was shown and ours had one (an event has no call of ours today, so none).
+    /// Returns whether the log changed.</summary>
+    public static bool Event(int floor, string eventId, IReadOnlyList<string> options, ShownCall? shownCall, bool asked)
+    {
+        List<string> shown = options.Take(MaxOptions).ToList();
+        string key = string.Join("|", shown);
+        JsonObject? same = Entries.FirstOrDefault(e => (string?)e["kind"] == "event" && (int?)e["floor"] == floor &&
+            (string?)e["encounter"] == eventId && Key(e) == key);
+        if (same != null)
+        {
+            if (!asked || same["asked"] is JsonValue v && v.TryGetValue(out bool was) && was) return false;
+            same["asked"] = true;
+            return true;
+        }
+        if (Entries.Count >= MaxEntries) return false;
+        JsonObject entry = new()
+        {
+            ["kind"] = "event", ["floor"] = floor, ["encounter"] = eventId,
+            ["options"] = new JsonArray(shown.Select(o => (JsonNode)o).ToArray()),
+            ["asked"] = asked, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
+        };
+        if (shownCall != null)
+        {
+            entry["call"] = new JsonObject { ["src"] = shownCall.Src, ["pick"] = shownCall.Pick };
+            if (shownCall.Bot is { } bot) entry["bot"] = BotNode(bot);
+        }
+        Entries.Add(entry);
+        return true;
+    }
+
+    /// <summary>The player chose an option of a regular event screen noted for these options: records its text key or relic id as "taken". Returns whether it did.</summary>
+    public static bool EventTaken(int floor, string eventId, IReadOnlyList<string> options, string taken) =>
+        TakenOn("event", floor, eventId, options, taken);
+
     /// <summary>The game confirmed an option of the Ancient screen noted for these options: records the relic taken. Only the
     /// matching entry with no answer yet is filled. Returns whether it was.</summary>
-    public static bool AncientTaken(int floor, string encounter, IReadOnlyList<string> options, string relic)
+    public static bool AncientTaken(int floor, string encounter, IReadOnlyList<string> options, string relic) =>
+        TakenOn("ancient", floor, encounter, options, relic);
+
+    private static bool TakenOn(string kind, int floor, string encounter, IReadOnlyList<string> options, string taken)
     {
         string key = string.Join("|", options.Take(MaxOptions));
-        JsonObject? entry = Entries.LastOrDefault(e => (string?)e["kind"] == "ancient" && (int?)e["floor"] == floor &&
+        JsonObject? entry = Entries.LastOrDefault(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor &&
             (string?)e["encounter"] == encounter && Key(e) == key);
         if (entry == null || entry["taken"] != null) return false;
-        entry["taken"] = relic;
+        entry["taken"] = taken;
         return true;
     }
 

@@ -40,22 +40,45 @@ internal static class BotNetLive
     private static CardOpen? _card;
     private static EventOpen? _event;
 
-    /// <summary>Starts the logger when the flag is on; with it off, loads and creates nothing.</summary>
-    public static void Start(bool flag, string modVersion, Action<string> log)
+    private static bool _logOn;
+
+    /// <summary>Starts the service when "bot_picks" or "botnet_log" is on; with both off, loads and creates nothing. "bot_picks" makes covered screens
+    /// wait for the bot's answer; "botnet_log" only decides whether botnet_log.jsonl is written.</summary>
+    public static void Start(bool picks, bool logFlag, string modVersion, Action<string> log)
     {
-        if (!flag) return;
+        BotPicks.Enabled = picks;
+        _logOn = logFlag;
+        if (!picks && !logFlag) return;
         string modFolder = Path.GetDirectoryName(typeof(BotNetLive).Assembly.Location) ?? AppContext.BaseDirectory;
+        // TODO(merge with botpick-pack): the data folder becomes the shipped-folder path the ModFiles shipped reads take (ModFiles.ShippedRoot + "/botnet"); that API is not on this branch.
         string dir = Path.Combine(modFolder, "botnet");
         string logPath = ModFiles.UserRoot + "/botnet_log.jsonl";
         BotNetService? s = BotNetService.Start(true, BotNetService.EngineFactory(dir),
-            line => ModFiles.AppendAllText(logPath, line + "\n"), log, modVersion, loadShared: () =>
+            line =>
+            {
+                if (_logOn) ModFiles.AppendAllText(logPath, line + "\n");
+            }, log, modVersion, loadShared: () =>
             {
                 BotNetManifest m = BotNetManifest.Current;
                 m.RequireShared(dir);
                 VocabLoader.Loaded v = VocabLoader.Load(m.SharedPath(dir, "vocab"), m.SharedPath(dir, "catalog"));
                 _encoder = VocabLoader.NewEncoder(v); // last: the hooks read it only once the service says Ready
             });
-        log(s == null ? "Botnet log: off." : $"Botnet log: on; looking for the network in {dir}.");
+        // The answer is handed to the game thread the way the mod already does for its own deferred work.
+        if (s != null && picks) s.OnAnswer = answer => Godot.Callable.From(() => BotPicks.Deliver(answer)).CallDeferred();
+        log(s == null ? "Bot picks and botnet log: off." : $"Bot picks {(picks ? "on" : "off")}, botnet log {(logFlag ? "on" : "off")}; looking for the network in {dir}.");
+    }
+
+    /// <summary>A run started or was loaded: the counts start over and the character's network loads now (not on the first screen).</summary>
+    public static void OnRunStart()
+    {
+        BotPicks.Reset();
+        _card = null;
+        _event = null;
+        if (!BotPicks.Enabled) return;
+        if (RunManager.Instance.DebugOnlyGetState() is not { } run || LocalContext.GetMe(run) is not { } me) return;
+        if (Refuse(run, me) != null) return;
+        BotNetService.Current?.Preload(me.Character.Id.Entry);
     }
 
     private static void Skip(string reason)
@@ -75,19 +98,34 @@ internal static class BotNetLive
         return true;
     }
 
-    /// <summary>The local seat and run when the run is one the network may be logged for; null otherwise.</summary>
-    private static (RunState Run, Player Me, int Seat)? Eligible()
+    /// <summary>Why the bot does not answer in this run, as the counted skip reason; null when it may.</summary>
+    private static string? Refuse(RunState run, Player me)
     {
-        if (RunManager.Instance.DebugOnlyGetState() is not { } run || LocalContext.GetMe(run) is not { } me) return null;
-        if (run.Players.Count != 1) return null;
+        if (run.Players.Count != 1) return "skipped_coop";
+        if (run.Modifiers.Count > 0 || run.RunModels.OfType<MegaCrit.Sts2.Core.Models.Blitz.BlitzRunModel>().Any()) return "skipped_modifiers";
+        if (!string.Equals(run.GameMode.ToString(), "Standard", StringComparison.OrdinalIgnoreCase)) return "skipped_gamemode";
         string character = me.Character.Id.Entry;
-        BotNetManifest.CharacterEntry? entry = BotNetManifest.Current.Find(character);
-        if (entry == null)
+        if (BotNetManifest.Current.Find(character) == null)
         {
             Skip($"no network for {character}");
+            return "skipped_no_network";
+        }
+        if (BotNetService.Current is not { } svc || svc.IsRefused(character)) return "skipped_no_network";
+        return null;
+    }
+
+    /// <summary>The local seat and run when the screen may be sent to the network; null otherwise, with the reason (counted by the caller) in <paramref name="why"/>.</summary>
+    private static (RunState Run, Player Me, int Seat)? Eligible(out string? why)
+    {
+        why = null;
+        if (RunManager.Instance.DebugOnlyGetState() is not { } run || LocalContext.GetMe(run) is not { } me) return null;
+        if (Refuse(run, me) is { } reason)
+        {
+            why = reason;
             return null;
         }
-        if (BotNetService.Current is not { } svc || svc.IsRefused(character)) return null;
+        string character = me.Character.Id.Entry;
+        BotNetManifest.CharacterEntry entry = BotNetManifest.Current.Find(character)!;
         if (!string.Equals(_encoderCharacter, character, StringComparison.OrdinalIgnoreCase) && _encoder != null)
         {
             _encoder.Options = EncoderOptions.FromResetFlags(entry.ResetFlags, 0, -1);
@@ -96,6 +134,26 @@ internal static class BotNetLive
         for (int i = 0; i < run.Players.Count; i++)
             if (ReferenceEquals(run.Players[i], me)) return (run, me, i);
         return null;
+    }
+
+    /// <summary>Opens the wait for a covered screen (after its snapshot was encoded) or, when the bot will not answer, records why ours shows. Schedules the
+    /// 1.5 s timeout. Returns whether the snapshot should go to the worker.</summary>
+    private static bool Cover(bool pick, object screen, string kind, long id, int revision, string? skipReason, bool unknownId, Func<bool> alive)
+    {
+        if (!pick) return true;
+        if (skipReason != null)
+        {
+            BotPicks.Skip(screen, kind, skipReason, revision);
+            return false;
+        }
+        if (unknownId)
+        {
+            BotPicks.Skip(screen, kind, "skipped_unknown_id", revision);
+            return _logOn;
+        }
+        BotPicks.Open(screen, kind, id, revision, alive);
+        if (Godot.Engine.GetMainLoop() is Godot.SceneTree tree) tree.CreateTimer(BotPicks.MaxWaitMs / 1000.0 + 0.05).Timeout += BotPicks.Tick;
+        return true;
     }
 
     // ---- card reward ----
@@ -119,29 +177,47 @@ internal static class BotNetLive
 
     public static void OnCardScreen(NCardRewardSelectionScreen screen, IReadOnlyList<CardCreationResult> options, IReadOnlyList<CardRewardAlternative> extra)
     {
-        if (!Ready(out BotNetService service)) return;
-        if (Eligible() is not { } who) return;
+        bool pick = BotPicks.Enabled && BotKinds.IsOn("card_reward");
+        int revision = _card != null && ReferenceEquals(_card.Screen, screen) ? _card.Revision + 1 : 0;
+        string? why = null;
+        (RunState Run, Player Me, int Seat)? who = null;
+        if (!Ready(out BotNetService service))
+        {
+            if (pick) BotPicks.Skip(screen, "card_reward", "failed", revision);
+            return;
+        }
+        who = Eligible(out why);
+        if (who is not { } w)
+        {
+            if (pick && why != null) BotPicks.Skip(screen, "card_reward", why, revision);
+            return;
+        }
         long t0 = Stopwatch.GetTimestamp();
         RunManager rm = RunManager.Instance;
-        CardReward? reward = FindReward(rm, who.Seat, screen, options);
+        CardReward? reward = FindReward(rm, w.Seat, screen, options);
         if (reward == null)
         {
             Skip("card reward not in the active reward set");
+            if (pick) BotPicks.Skip(screen, "card_reward", "failed", revision);
             return;
         }
-        BotScreen bs = BotScreen.ForCardReward(who.Run, who.Seat, reward, options, extra, Counters(who.Run));
-        int revision = _card != null && ReferenceEquals(_card.Screen, screen) ? _card.Revision + 1 : 0;
+        BotScreen bs = BotScreen.ForCardReward(w.Run, w.Seat, reward, options, extra, Counters(w.Run));
         long id = ++_nextId;
+        long unknownBefore = _encoder!.Vocab.UnknownLookups;
         byte[] frame = Encode(bs, id);
+        bool unknown = _encoder.Vocab.UnknownLookups != unknownBefore;
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-        service.Submit(new BotSnapshot(id, "card_reward", revision, who.Run.Rng.StringSeed, who.Run.TotalFloor, who.Run.CurrentActIndex + 1,
-            who.Run.AscensionLevel, who.Run.Players.Count, who.Me.Character.Id.Entry, null, frame, Decode(bs), ms, DateTime.UtcNow));
+        bool send = Cover(pick, screen, "card_reward", id, revision, null, unknown, () => Godot.GodotObject.IsInstanceValid(screen));
+        if (send)
+            service.Submit(new BotSnapshot(id, "card_reward", revision, w.Run.Rng.StringSeed, w.Run.TotalFloor, w.Run.CurrentActIndex + 1,
+                w.Run.AscensionLevel, w.Run.Players.Count, w.Me.Character.Id.Entry, null, frame, Decode(bs), ms, DateTime.UtcNow));
         _card = new CardOpen(screen, id, revision, options.Select(o => o.Card.Id.Entry).ToList(), options.Select(o => o.Card.CurrentUpgradeLevel).ToList(),
             extra.Select(a => a.OptionId).ToList());
     }
 
     public static void OnCardChosen(NCardRewardSelectionScreen screen, CardModel card)
     {
+        BotPicks.Chosen(screen);
         if (!Ready(out BotNetService service) || _card == null || !ReferenceEquals(_card.Screen, screen)) return;
         int i = _card.CardIds.ToList().IndexOf(card.Id.Entry);
         service.Submit(new BotChoice(_card.Id, _card.Revision, "card", card.Id.Entry, card.CurrentUpgradeLevel, i, DateTime.UtcNow));
@@ -149,6 +225,7 @@ internal static class BotNetLive
 
     public static void OnAlternativeChosen(NCardRewardSelectionScreen screen, int index)
     {
+        BotPicks.Chosen(screen);
         if (!Ready(out BotNetService service) || _card == null || !ReferenceEquals(_card.Screen, screen)) return;
         string? alt = index >= 0 && index < _card.AlternativeIds.Count ? _card.AlternativeIds[index] : null;
         service.Submit(new BotChoice(_card.Id, _card.Revision, "alt", alt, 0, index, DateTime.UtcNow));
@@ -158,24 +235,41 @@ internal static class BotNetLive
 
     public static void OnEventOptions(EventModel ev)
     {
-        if (ev is not AncientEventModel || !Ready(out BotNetService service)) return;
-        if (Eligible() is not { } who) return;
+        string kind = ev is AncientEventModel ? "ancient" : "event";
+        bool pick = BotPicks.Enabled && BotKinds.IsOn(kind);
+        if (ev is not AncientEventModel && !pick) return;
+        int revision = _event != null && ReferenceEquals(_event.Event, ev) ? _event.Revision + 1 : 0;
+        if (!Ready(out BotNetService service))
+        {
+            if (pick) BotPicks.Skip(ev, kind, "failed", revision);
+            return;
+        }
+        if (Eligible(out string? why) is not { } who)
+        {
+            if (pick && why != null) BotPicks.Skip(ev, kind, why, revision);
+            return;
+        }
         long t0 = Stopwatch.GetTimestamp();
         BotScreen bs = BotScreen.ForEvent(who.Run, who.Seat, ev, Counters(who.Run));
-        int revision = _event != null && ReferenceEquals(_event.Event, ev) ? _event.Revision + 1 : 0;
         long id = ++_nextId;
+        long unknownBefore = _encoder!.Vocab.UnknownLookups;
         byte[] frame = Encode(bs, id);
+        bool unknown = _encoder.Vocab.UnknownLookups != unknownBefore;
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-        service.Submit(new BotSnapshot(id, "event", revision, who.Run.Rng.StringSeed, who.Run.TotalFloor, who.Run.CurrentActIndex + 1,
-            who.Run.AscensionLevel, who.Run.Players.Count, who.Me.Character.Id.Entry, ev.Id.Entry, frame, Decode(bs), ms, DateTime.UtcNow));
+        bool send = Cover(pick, ev, kind, id, revision, null, unknown, () => !ev.IsFinished);
+        if (send)
+            service.Submit(new BotSnapshot(id, "event", revision, who.Run.Rng.StringSeed, who.Run.TotalFloor, who.Run.CurrentActIndex + 1,
+                who.Run.AscensionLevel, who.Run.Players.Count, who.Me.Character.Id.Entry, ev.Id.Entry, frame, Decode(bs), ms, DateTime.UtcNow));
         _event = new EventOpen(id, revision, ev, ev.CurrentOptions.ToList());
     }
 
     public static void OnEventOptionChosen(EventOption option)
     {
-        if (!Ready(out BotNetService service) || _event == null) return;
+        if (_event == null) return;
         int i = _event.Options.ToList().FindIndex(o => ReferenceEquals(o, option));
         if (i < 0) return;
+        BotPicks.Chosen(_event.Event);
+        if (!Ready(out BotNetService service)) return;
         service.Submit(new BotChoice(_event.Id, _event.Revision, "event_option", option.Relic?.Id.Entry ?? option.TextKey, 0, i, DateTime.UtcNow));
     }
 

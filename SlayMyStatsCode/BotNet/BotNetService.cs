@@ -82,6 +82,7 @@ public sealed class BotNetService : IDisposable
     private sealed record ScreenItem(BotSnapshot Snapshot, DateTime Queued, long Stamp) : Item(Queued, Stamp);
     private sealed record ChoiceItem(BotChoice Choice, DateTime Queued, long Stamp) : Item(Queued, Stamp);
     private sealed record ReleaseItem(DateTime Queued, long Stamp) : Item(Queued, Stamp);
+    private sealed record PreloadItem(string Character, DateTime Queued, long Stamp) : Item(Queued, Stamp);
 
     private readonly Func<string, IBotEngine> _engineFactory;
     private readonly Action? _loadShared;
@@ -98,6 +99,10 @@ public sealed class BotNetService : IDisposable
     private string? _engineCharacter;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _refusedCharacters = new(StringComparer.OrdinalIgnoreCase);
     private long _dropped, _processed, _errors, _submitted;
+
+    /// <summary>Where the worker hands each screen's answer (the chosen legal action, or why there is none). Called on the worker's thread: the receiver
+    /// moves it to the game thread. Null: nobody wants answers (logging only).</summary>
+    public Action<BotAnswer>? OnAnswer { get; set; }
 
     /// <summary>True once the shared files (vocabulary, catalog) verified and loaded; screens before that are not captured.</summary>
     public volatile bool Ready;
@@ -158,6 +163,9 @@ public sealed class BotNetService : IDisposable
 
     public void Submit(BotChoice choice) => Enqueue(new ChoiceItem(choice, DateTime.UtcNow, Stopwatch.GetTimestamp()));
 
+    /// <summary>A run started: the worker loads this character's network now, so the first screen does not wait for it.</summary>
+    public void Preload(string character) => Enqueue(new PreloadItem(character, DateTime.UtcNow, Stopwatch.GetTimestamp()));
+
     /// <summary>The run ended: the worker disposes the loaded network once everything queued before this is written.</summary>
     public void Release() => Enqueue(new ReleaseItem(DateTime.UtcNow, Stopwatch.GetTimestamp()));
 
@@ -174,6 +182,7 @@ public sealed class BotNetService : IDisposable
                 if (n == null) break;
                 _queue.Remove(n);
                 Interlocked.Increment(ref _dropped);
+                if (n.Value is ScreenItem lost) Answer(lost.Snapshot, null, "failed");
             }
         }
         _signal.Release();
@@ -232,6 +241,7 @@ public sealed class BotNetService : IDisposable
             {
                 Interlocked.Increment(ref _errors);
                 long id = item is ScreenItem si ? si.Snapshot.ScreenId : item is ChoiceItem ci ? ci.Choice.ScreenId : -1;
+                if (item is ScreenItem failed) Answer(failed.Snapshot, null, "failed");
                 try { _append(BotNetLog.Error(id, $"{e.GetType().Name}: {e.Message}", _modVersion, ManifestHash)); } catch { /* the log itself is gone */ }
             }
             finally
@@ -253,12 +263,44 @@ public sealed class BotNetService : IDisposable
             DisposeEngine();
             return;
         }
+        if (item is PreloadItem pre)
+        {
+            EnsureEngine(pre.Character);
+            return;
+        }
         BotSnapshot s = ((ScreenItem)item).Snapshot;
-        if (!EnsureEngine(s.Character)) return;
+        if (!EnsureEngine(s.Character))
+        {
+            Answer(s, null, "failed");
+            return;
+        }
         double wait = Stopwatch.GetElapsedTime(item.Stamp).TotalMilliseconds;
         BotInference inf = _engine!.Infer(s.Frame);
+        Answer(s, inf, null);
         _append(BotNetLog.Screen(s, inf, wait, Dropped, _modVersion, ManifestHash));
         Interlocked.Increment(ref _processed);
+    }
+
+    /// <summary>Hands the answer for a screen to <see cref="OnAnswer"/>: the legal action with the best logit as an identity, or the reason there is none.</summary>
+    private void Answer(BotSnapshot s, BotInference? inf, string? reason)
+    {
+        Action<BotAnswer>? to = OnAnswer;
+        if (to == null) return;
+        BotPickAction? pick = null;
+        if (inf != null)
+        {
+            (int best, _) = BotNetLog.Pick(inf.Logits, s.Actions.Count);
+            if (best >= 0) pick = BotPicks.Identify(s.Actions[best]);
+            if (pick == null) reason = "failed";
+        }
+        try
+        {
+            to(new BotAnswer(s.ScreenId, s.Revision, pick, pick == null ? reason ?? "failed" : null, BotPicks.NetOf(ManifestHash)));
+        }
+        catch (Exception e)
+        {
+            _log($"Botnet answer hand-off failed: {e.GetType().Name}: {e.Message}");
+        }
     }
 
     private void DisposeEngine()

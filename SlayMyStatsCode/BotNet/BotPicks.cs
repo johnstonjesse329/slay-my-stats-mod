@@ -1,0 +1,312 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+
+namespace SlayMyStats.SlayMyStatsCode.BotNet;
+
+/// <summary>The bot's chosen legal action, by identity (never a raw network index). Kind: "card" | "skip" | "alt" | "event_option" | "map_node" |
+/// "rest_option" | "reward" | "treasure" | "shop_entry" | "card_select" | "confirm". Id: the model id (CARD.X, RELIC.X, an option's text key, "x,y" for a
+/// map node). Slot: which occurrence / index on screen; duplicates differ by slot.</summary>
+public sealed record BotPickAction(string Kind, string Id, int Slot);
+
+/// <summary>The worker's answer for one request (the screen's id): the pick, or why there is none ("failed", "skipped_&lt;reason&gt;").</summary>
+public sealed record BotAnswer(long RequestId, int Revision, BotPickAction? Pick, string? Reason, string Net);
+
+public enum BotPickState
+{
+    /// <summary>Waiting for the bot (at most <see cref="BotPicks.MaxWaitMs"/>).</summary>
+    Pending,
+    /// <summary>The bot's answer arrived in time on the same screen: it is the shown call.</summary>
+    Bot,
+    /// <summary>Ours is the shown call; <see cref="BotPickSlot.Reason"/> says why.</summary>
+    Ours,
+    /// <summary>The player chose before the answer came: ours is recorded, the bot's is never recorded.</summary>
+    Closed,
+    /// <summary>The screen was replaced (a reroll) before any answer: nothing is recorded for this one.</summary>
+    Dropped,
+}
+
+/// <summary>One covered screen's wait for the bot. Game thread only.</summary>
+public sealed class BotPickSlot
+{
+    private readonly List<Action<BotPickSlot>> _waiters = [];
+
+    internal BotPickSlot(object screen, string kind, long id, int revision, double openedMs, Func<bool>? alive)
+    {
+        Screen = screen;
+        Kind = kind;
+        Id = id;
+        Revision = revision;
+        OpenedMs = openedMs;
+        Alive = alive;
+    }
+
+    public object Screen { get; }
+    public string Kind { get; }
+    public long Id { get; }
+    public int Revision { get; }
+    public double OpenedMs { get; }
+    internal Func<bool>? Alive { get; }
+    public BotPickState State { get; internal set; } = BotPickState.Pending;
+    public BotPickAction? Pick { get; internal set; }
+
+    /// <summary>When the bot is not the shown call: "late", "failed", "alt" or "skipped_&lt;reason&gt;"; null when it is.</summary>
+    public string? Reason { get; internal set; }
+
+    public string Net { get; internal set; } = "";
+
+    /// <summary>Open-to-answer milliseconds on the game thread's clock (the bot's "ms" in the help log).</summary>
+    public double Ms { get; internal set; }
+
+    public bool Final => State != BotPickState.Pending;
+    internal bool Settled { get; set; }
+
+    /// <summary>Runs <paramref name="then"/> now when the wait is over, else when it ends (an answer, the timeout or the player's choice). Never for a dropped screen.</summary>
+    public void WhenResolved(Action<BotPickSlot> then)
+    {
+        if (State == BotPickState.Dropped) return;
+        if (Final) then(this);
+        else _waiters.Add(then);
+    }
+
+    internal void Fire()
+    {
+        List<Action<BotPickSlot>> run = [.. _waiters];
+        _waiters.Clear();
+        foreach (Action<BotPickSlot> w in run) w(this);
+    }
+
+    internal void Forget() => _waiters.Clear();
+}
+
+/// <summary>
+/// The game-thread side of the bot's picks, with no game or Godot types so the probe runs it: a covered screen opens a slot; the worker's answer
+/// arrives by <see cref="Deliver"/> and is shown only if the slot is still the screen's current one, unchosen and in time (same screen,
+/// same revision, nothing chosen yet); after <see cref="MaxWaitMs"/>, a failure, a skip or a choice first, ours stands. Our call is never drawn first and
+/// swapped. Also counts one outcome per covered screen (the upload's "bot_health").
+/// </summary>
+public static class BotPicks
+{
+    /// <summary>How long a covered screen waits for the bot before ours is shown.</summary>
+    public const double MaxWaitMs = 1500;
+
+    /// <summary>The "bot_picks" switch: the service runs and covered screens wait for it. Off, nothing is covered and nothing is counted.</summary>
+    public static bool Enabled { get; set; }
+
+    /// <summary>The clock in ms; the probe swaps in a fake one.</summary>
+    public static Func<double> Clock { get; set; } = () => Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
+
+    private static readonly Dictionary<object, BotPickSlot> Current = new(ReferenceEqualityComparer.Instance);
+    private static readonly Dictionary<long, BotPickSlot> ById = [];
+    private static readonly List<BotPickSlot> Pending = [];
+    private static readonly object Gate = new();
+
+    private static long _covered, _botShown, _none, _uncoveredOurs;
+    private static readonly SortedDictionary<string, long> Ours = new(StringComparer.Ordinal);
+
+    public static void Reset()
+    {
+        lock (Gate)
+        {
+            Current.Clear();
+            ById.Clear();
+            Pending.Clear();
+            _covered = _botShown = _none = _uncoveredOurs = 0;
+            Ours.Clear();
+        }
+    }
+
+    /// <summary>A covered screen opens (or rerolls: the same screen object with a new revision) and waits for the bot.</summary>
+    public static BotPickSlot Open(object screen, string kind, long id, int revision, Func<bool>? alive = null)
+    {
+        lock (Gate)
+        {
+            Supersede(screen);
+            var slot = new BotPickSlot(screen, kind, id, revision, Clock(), alive);
+            Current[screen] = slot;
+            ById[id] = slot;
+            Pending.Add(slot);
+            _covered++;
+            return slot;
+        }
+    }
+
+    /// <summary>A covered screen the bot will not answer (co-op, modifiers, no network, an id its vocabulary lacks...): ours shows, with the reason counted.</summary>
+    public static BotPickSlot Skip(object screen, string kind, string reason, int revision = 0)
+    {
+        lock (Gate)
+        {
+            Supersede(screen);
+            var slot = new BotPickSlot(screen, kind, 0, revision, Clock(), null) { State = BotPickState.Ours, Reason = reason, Settled = false };
+            Current[screen] = slot;
+            _covered++;
+            return slot;
+        }
+    }
+
+    private static void Supersede(object screen)
+    {
+        if (!Current.TryGetValue(screen, out BotPickSlot? old)) return;
+        Current.Remove(screen);
+        if (old.State != BotPickState.Pending) return;
+        old.State = BotPickState.Dropped;
+        old.Forget();
+        Pending.Remove(old);
+        ById.Remove(old.Id);
+        Count(old, false);
+    }
+
+    /// <summary>The slot of the screen's latest open, or null when the screen is not covered (or the player chose on it already).</summary>
+    public static BotPickSlot? For(object screen)
+    {
+        lock (Gate) return Current.TryGetValue(screen, out BotPickSlot? s) && s.State != BotPickState.Closed && s.State != BotPickState.Dropped ? s : null;
+    }
+
+    /// <summary>The slot is the screen's current one, was not chosen on, and its screen is still there: a call may be drawn for it.</summary>
+    public static bool IsLive(BotPickSlot slot)
+    {
+        lock (Gate)
+            return Current.TryGetValue(slot.Screen, out BotPickSlot? s) && ReferenceEquals(s, slot) && slot.State is BotPickState.Bot or BotPickState.Ours
+                   && (slot.Alive?.Invoke() ?? true);
+    }
+
+    /// <summary>The worker's answer, on the game thread. Dropped unless it is for the screen's current slot, same revision, still waiting.</summary>
+    public static void Deliver(BotAnswer answer)
+    {
+        BotPickSlot? slot;
+        lock (Gate)
+        {
+            if (!ById.TryGetValue(answer.RequestId, out slot)) return;
+            if (slot.State != BotPickState.Pending || slot.Revision != answer.Revision) return;
+            if (!Current.TryGetValue(slot.Screen, out BotPickSlot? cur) || !ReferenceEquals(cur, slot)) return;
+            if (!(slot.Alive?.Invoke() ?? true))
+            {
+                Finish(slot, BotPickState.Dropped, null);
+                return;
+            }
+            slot.Ms = Clock() - slot.OpenedMs;
+            slot.Net = answer.Net;
+            if (slot.Ms > MaxWaitMs) Finish(slot, BotPickState.Ours, "late");
+            else if (answer.Pick == null) Finish(slot, BotPickState.Ours, answer.Reason ?? "failed");
+            else
+            {
+                slot.Pick = answer.Pick;
+                Finish(slot, BotPickState.Bot, null);
+            }
+        }
+        if (slot.State != BotPickState.Dropped) slot.Fire();
+    }
+
+    /// <summary>Ends the wait of every slot that has run out its time: ours stands, counted "late". Called by a timer on the game thread.</summary>
+    public static void Tick()
+    {
+        List<BotPickSlot> fire = [];
+        lock (Gate)
+        {
+            double now = Clock();
+            foreach (BotPickSlot s in Pending.Where(s => now - s.OpenedMs >= MaxWaitMs).ToList())
+            {
+                s.Ms = now - s.OpenedMs;
+                Finish(s, BotPickState.Ours, "late");
+                fire.Add(s);
+            }
+        }
+        foreach (BotPickSlot s in fire) s.Fire();
+    }
+
+    /// <summary>The player chose on this screen. A slot still waiting ends with ours (stale); an answer after this is never drawn or recorded.</summary>
+    public static void Chosen(object screen)
+    {
+        BotPickSlot? s;
+        lock (Gate)
+        {
+            if (!Current.TryGetValue(screen, out s)) return;
+            Current.Remove(screen);
+            if (s.State != BotPickState.Pending) return;
+            Finish(s, BotPickState.Closed, "stale");
+        }
+        s.Fire();
+    }
+
+    private static void Finish(BotPickSlot slot, BotPickState state, string? reason)
+    {
+        slot.State = state;
+        slot.Reason = reason;
+        Pending.Remove(slot);
+        ById.Remove(slot.Id);
+        if (state is BotPickState.Dropped or BotPickState.Closed) Count(slot, false);
+    }
+
+    /// <summary>The bot's pick can't be shown on this screen (its identity names no option on it, or it is a button the screen does not mark): ours stands.</summary>
+    public static void Demote(BotPickSlot slot, string reason)
+    {
+        lock (Gate)
+        {
+            if (slot.State != BotPickState.Bot || slot.Settled) return;
+            slot.State = BotPickState.Ours;
+            slot.Reason = reason;
+            slot.Pick = null;
+        }
+    }
+
+    /// <summary>A screen the bot does not cover showed (or could show) ours: counted when ours had a call.</summary>
+    public static void Uncovered(bool oursHasCall)
+    {
+        if (!Enabled || !oursHasCall) return;
+        lock (Gate) _uncoveredOurs++;
+    }
+
+    /// <summary>The covered screen's one outcome: the bot's pick shown, or ours with its reason, or none (neither had a call). Counted once per slot.</summary>
+    public static void Settle(BotPickSlot slot, bool oursHasCall)
+    {
+        lock (Gate) Count(slot, oursHasCall);
+    }
+
+    private static void Count(BotPickSlot slot, bool oursHasCall)
+    {
+        if (slot.Settled) return;
+        slot.Settled = true;
+        if (slot.State == BotPickState.Bot) _botShown++;
+        else if (slot.State == BotPickState.Dropped) Ours["stale"] = Ours.GetValueOrDefault("stale") + 1;
+        else if (slot.State == BotPickState.Closed) Ours["stale"] = Ours.GetValueOrDefault("stale") + 1;
+        else if (oursHasCall) Ours[slot.Reason ?? "failed"] = Ours.GetValueOrDefault(slot.Reason ?? "failed") + 1;
+        else _none++;
+    }
+
+    /// <summary>Covered screens that have no outcome yet (open and waiting, or never settled). Zero once every screen of a finished run has been settled.</summary>
+    public static long Unreconciled
+    {
+        get
+        {
+            lock (Gate) return _covered - _botShown - _none - Ours.Values.Sum();
+        }
+    }
+
+    /// <summary>The run's counts, as "bot_health": { covered, bot_shown, ours: { late, failed, skipped_&lt;reason&gt;, stale }, none, uncovered_ours }; null when there is nothing to say.</summary>
+    public static JsonObject? HealthJson()
+    {
+        lock (Gate)
+        {
+            if (!Enabled && _covered == 0 && _uncoveredOurs == 0) return null;
+            if (_covered == 0 && _uncoveredOurs == 0) return null;
+            JsonObject ours = [];
+            foreach ((string k, long v) in Ours) ours[k] = v;
+            return new JsonObject
+            {
+                ["covered"] = _covered, ["bot_shown"] = _botShown, ["ours"] = ours, ["none"] = _none, ["uncovered_ours"] = _uncoveredOurs,
+            };
+        }
+    }
+
+    /// <summary>The first 12 hex characters of a manifest hash, the "net" of a bot entry.</summary>
+    public static string NetOf(string manifestHash) => manifestHash.Length <= 12 ? manifestHash : manifestHash[..12];
+
+    /// <summary>The legal action the network chose, as an identity. Null when it is not an action a screen can show (a potion, "proceed").</summary>
+    public static BotPickAction? Identify(BotAction a) => a.Kind switch
+    {
+        "card" when a.Id != null => new BotPickAction("card", a.Id, a.Ordinal),
+        "alt" when string.Equals(a.Id, "Skip", StringComparison.OrdinalIgnoreCase) => new BotPickAction("skip", "SKIP", 0),
+        "alt" when a.Id != null => new BotPickAction("alt", a.Id, a.Ordinal),
+        "event_option" when a.Id != null => new BotPickAction("event_option", a.Id, a.Ordinal),
+        _ => null,
+    };
+}

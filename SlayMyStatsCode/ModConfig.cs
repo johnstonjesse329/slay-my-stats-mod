@@ -62,9 +62,15 @@ public sealed class ModConfig
         Layered("mimic_picks", false, userFolder, modFolder);
 
     /// <summary>
-    /// For the author: "botnet_log": true makes the mod log the character's network pick for each card reward and Neow/Ancient screen of a solo
-    /// run to a local file, when the network's files are in the mod's botnet folder and match botnet_manifest.json. Off unless set; nothing is
-    /// shown to the player and nothing is uploaded.
+    /// "bot_picks": the bot's network answers on the screens it covers and its pick is the suggestion, ours standing in where it has none. On unless
+    /// a config file sets it false; read at launch. The network's files must be in the mod's botnet folder and match botnet_manifest.json.
+    /// </summary>
+    public static bool BotPicksEnabled(string userFolder, string modFolder) =>
+        Layered("bot_picks", true, userFolder, modFolder);
+
+    /// <summary>
+    /// For the author: "botnet_log": true writes the network's pick for each screen it answers to a local file (botnet_log.jsonl). It only decides
+    /// whether the file is written; "bot_picks" starts the network. Off unless set; nothing in the file is uploaded.
     /// </summary>
     public static bool BotnetLogEnabled(string userFolder, string modFolder) =>
         Layered("botnet_log", false, userFolder, modFolder);

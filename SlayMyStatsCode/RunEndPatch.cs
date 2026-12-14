@@ -23,6 +23,7 @@ public static class RunEndPatch
         // A failure here must never reach the game's save code.
         try
         {
+            JsonObject? botHealth = BotNet.BotPicks.HealthJson();
             BotNetLive.OnRunEnd();
             if (MainFile.Uploaders.Count == 0) return;
 
@@ -54,7 +55,7 @@ public static class RunEndPatch
                     foreach (Uploader uploader in MainFile.Uploaders.Where(u => u.Wants(profile)))
                     {
                         MainFile.Logger.Info($"Run {start}: queuing it for upload.");
-                        uploader.Enqueue(json, mods, telemetry, maps, profile, help, steamBuild);
+                        uploader.Enqueue(json, mods, telemetry, maps, profile, help, steamBuild, botHealth);
                         uploader.Kick();
                     }
                     if (checkpoint != null)

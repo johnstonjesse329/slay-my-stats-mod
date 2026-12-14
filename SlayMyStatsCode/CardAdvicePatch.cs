@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
+using SlayMyStats.SlayMyStatsCode.BotNet;
 
 namespace SlayMyStats.SlayMyStatsCode;
 
@@ -51,21 +52,51 @@ public static class CardAdvicePatch
         try
         {
             // A reroll comes through here again: the offer is replaced, which puts the old outlines away and
-            // starts over.
-            if (Offered(__instance) is not { } cards)
+            // starts over. A screen the bot covers waits for its answer (at most 1.5 s) before anything is offered: ours is never offered first and swapped.
+            AdviceButton.Withdraw(__instance);
+            if (BotPicks.For(__instance) is not { } slot)
             {
-                AdviceButton.Withdraw(__instance);
-                // No suggestions to make, but the screen is still logged.
-                NoteOpen("card", () => RawOptions(__instance), true, true,
-                    noData: Solves == null && LiveRun.Pack?.Synergy == null ? "no-data" : "no-run");
+                Present(__instance, null, offer: true);
                 return;
             }
-            Offer(__instance, "card", null, () => cards, pickOne: true, RewardPainter(__instance));
+            slot.WhenResolved(s =>
+            {
+                try
+                {
+                    // Chosen before the answer: the entry is made with ours, nothing is offered.
+                    if (s.State == BotPickState.Closed) Present(__instance, s, offer: false);
+                    else if (BotPicks.IsLive(s)) Present(__instance, s, offer: true);
+                }
+                catch (Exception e)
+                {
+                    MainFile.Logger.Error($"Advice: couldn't offer the card suggestions: {e}");
+                }
+            });
         }
         catch (Exception e)
         {
             MainFile.Logger.Error($"Advice: couldn't offer the card suggestions: {e}");
         }
+    }
+
+    /// <summary>Makes the screen's help entry and, when <paramref name="offer"/>, offers its suggestions to the question mark; <paramref name="slot"/> is the bot's
+    /// wait for this screen (null when the bot does not cover it).</summary>
+    private static void Present(NCardRewardSelectionScreen screen, BotPickSlot? slot, bool offer)
+    {
+        if (Offered(screen) is not { } cards)
+        {
+            AdviceButton.Withdraw(screen);
+            // No suggestions to make, but the screen is still logged.
+            NoteOpen("card", () => RawOptions(screen), true, true,
+                noData: Solves == null && LiveRun.Pack?.Synergy == null ? "no-data" : "no-run", slot: slot);
+            return;
+        }
+        if (!offer)
+        {
+            NoteOpen("card", () => cards, true, true, slot: slot);
+            return;
+        }
+        Offer(screen, "card", null, () => cards, pickOne: true, RewardPainter(screen), slot: slot);
     }
 
     /// <summary>The cards on offer; null when there should be no suggestions.</summary>
@@ -89,16 +120,25 @@ public static class CardAdvicePatch
     /// <see cref="PickMarks.RedOnNoBarRewards"/>. A shop or a grid that takes 2 or more has no white outline either; only red stays.</param>
     internal sealed record Judged(int Act, IReadOnlyList<(CardModel Card, CardReasons Reasons)> Cards, bool Skip,
         Suggestion? Suggestion, IReadOnlyList<(string Title, IReadOnlyList<string> Keys)>? Links,
-        IReadOnlySet<int>? Barred, bool Sacrifice, IReadOnlyList<string>? ActLines, bool PickOne, GridCall? Grid = null, bool Shop = false)
+        IReadOnlySet<int>? Barred, bool Sacrifice, IReadOnlyList<string>? ActLines, bool PickOne, GridCall? Grid = null, bool Shop = false,
+        BotCardPick? Bot = null)
     {
+        /// <summary>The index of the option the screen shows as the pick (-1 Skip), whoever made it; null when there is none.</summary>
+        public int? ShownPick => Bot != null ? Bot.Card : Suggestion?.Card;
+
         /// <summary>The tip's words: led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>),
         /// else the rules' words for each card.</summary>
-        public string Words => (ActLines is { Count: > 0 } act ? string.Join("\n", act) + "\n" : "") + (Suggestion is { } s
-            ? SuggestionWords.Lines(s, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList(), Links ?? [], Barred, Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
-            : Grid is { } grid ? (Shop ? SuggestionWords.ShopLines(grid, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList())
-                : SuggestionWords.GridLines(grid, StrengthMarkPatch.ConfidenceTipBars, Cards.Select(c => c.Reasons).ToList()))
+        public string Words => (ActLines is { Count: > 0 } act ? string.Join("\n", act) + "\n" : "") + (Bot != null
+            ? SuggestionWords.BotLines(Bot.Card, Cards.Select(c => c.Reasons).ToList())
+            : Suggestion is { } s
+            ? SuggestionWords.Lines(s, SuggestionWords.NoBars, Cards.Select(c => c.Reasons).ToList(), Links ?? [], Barred, Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
+            : Grid is { } grid ? (Shop ? SuggestionWords.ShopLines(grid, SuggestionWords.NoBars, Cards.Select(c => c.Reasons).ToList())
+                : SuggestionWords.GridLines(grid, SuggestionWords.NoBars, Cards.Select(c => c.Reasons).ToList()))
             : PickReasons.Words(Cards.Select(c => c.Reasons)));
     }
+
+    /// <summary>The bot's pick as the card screen shows it: <paramref name="Card"/> is the index into the offered cards, -1 for Skip.</summary>
+    internal sealed record BotCardPick(int Card, BotPickAction Action, double Ms, string Net);
 
     /// <summary>What the rules read off a card, from the game's own card (the probe's replay fills the same from data).</summary>
     private static CardFacts Facts(CardModel c) => new(LiveRun.Item(c)!, c.Title, c.Type.ToString(), c.Rarity.ToString(),
@@ -115,7 +155,8 @@ public static class CardAdvicePatch
     /// <paramref name="gridNeed"/> is how many cards a card grid takes (0 for any other screen): a grid also gets the model's
     /// per-card values (<see cref="PickMarks.GridValues"/>), for its tip and the help log. The shop (<paramref name="shopBudget"/> given) gets
     /// its bars from <see cref="PickMarks.ShopValues"/> on the cards the gold limit kept. Neither draws a white outline or a glow.</summary>
-    private static Judged? Judge(List<CardModel> cards, bool oneKind, bool reward, bool pickOne, Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget, int gridNeed = 0)
+    private static Judged? Judge(List<CardModel> cards, bool oneKind, bool reward, bool pickOne, Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget, int gridNeed = 0,
+        BotPickSlot? slot = null)
     {
         if (Run() is not { } run) return null;
         List<CardFacts> facts = cards.Select(Facts).ToList();
@@ -141,12 +182,14 @@ public static class CardAdvicePatch
         // relic's payout where Skip gives nothing.
         bool sacrifice = reward && RunManager.Instance.DebugOnlyGetState() is { } state &&
             LocalContext.GetMe(state)?.Relics.Any(r => r is PaelsWing) == true;
+        BotCardPick? bot = reward ? ResolveBot(slot, cards) : null;
         // A screen that is not a sure call also gets the act's reading against winners (draft wording, ActReadingTip).
         List<string> actLines = [];
         if (reward)
         {
             (bool available, ActRead? read) = LiveRun.ActNow();
-            actLines = ActReadingTip.Lines(marked.Suggestion?.Bars ?? 0, available, read, StrengthMarkPatch.VerdictTipBars);
+            // A bot pick stands as the pick: no act reading under it (the reading only goes under a call that is not sure).
+            actLines = ActReadingTip.Lines(bot != null ? 3 : marked.Suggestion?.Bars ?? 0, available, read, StrengthMarkPatch.VerdictTipBars);
         }
         GridCall? grid = null;
         if (shopBudget != null)
@@ -167,7 +210,18 @@ public static class CardAdvicePatch
                 run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
                 marked.Cards, barred, never, gridNeed);
         }
-        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred, sacrifice, actLines, pickOne, grid, shopBudget != null);
+        return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred, sacrifice, actLines, pickOne, grid, shopBudget != null, bot);
+    }
+
+    /// <summary>The bot's pick as an index into the offered cards (-1 Skip), by identity (card id and its slot on the screen, so two copies of a card are told apart); null when the
+    /// bot's is not the shown call. A pick that names no option here, or a button the screen does not mark (Reroll), puts ours back and counts why.</summary>
+    private static BotCardPick? ResolveBot(BotPickSlot? slot, List<CardModel> cards)
+    {
+        if (slot is not { State: BotPickState.Bot, Pick: { } p }) return null;
+        if (p.Kind == "skip") return new BotCardPick(-1, p, slot.Ms, slot.Net);
+        if (p.Kind == "card" && p.Slot >= 0 && p.Slot < cards.Count && cards[p.Slot].Id.Entry == p.Id) return new BotCardPick(p.Slot, p, slot.Ms, slot.Net);
+        BotPicks.Demote(slot, p.Kind == "alt" ? "skipped_alt" : "failed");
+        return null;
     }
 
     /// <summary>The local test option "mimic_picks" (<see cref="ModConfig.MimicPicks"/>), set at launch: a card reward's suggestion is the
@@ -276,13 +330,16 @@ public static class CardAdvicePatch
 
     private static void Note(string kind, List<CardModel> cards, Judged? judged, bool pickOne, bool asked, string? error)
     {
+        ShownCall? shownCall = judged == null || kind != "card" ? null
+            : judged.Bot is { } b ? new ShownCall("bot", b.Card, new BotShown(b.Action.Kind, b.Action.Id, b.Action.Slot, b.Net, b.Ms))
+            : judged.Suggestion is { } ours ? new ShownCall("ours", ours.Card) : null;
         if (DeckCounts() is not { } deck || RunManager.Instance.DebugOnlyGetState() is not { } state) return;
         RunCheckpoint.EnsureLoaded();
         List<HelpOption> options = cards
             .Select((c, i) => new HelpOption(c.Id.ToString(), c.CurrentUpgradeLevel, judged == null ? null : Shown(judged, i).Name))
             .ToList();
         if (HelpLog.Card(kind, state.TotalFloor, options, judged?.Skip ?? false, deck, judged?.Suggestion, state.Players.Count,
-                asked, error, msg => MainFile.Logger.Error($"Help log: {msg}"), pickOne, judged?.Grid))
+                asked, error, msg => MainFile.Logger.Error($"Help log: {msg}"), pickOne, judged?.Grid, shownCall))
             RunCheckpoint.Save();
     }
 
@@ -292,20 +349,29 @@ public static class CardAdvicePatch
     /// <param name="noData">A reason to log with no judging at all ("no-data"), or null to judge.</param>
     /// <param name="gridNeed">How many cards a card grid takes; 0 for any other screen.</param>
     internal static void NoteOpen(string kind, Func<List<CardModel>> cards, bool reward, bool pickOne,
-        Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null, string? noData = null, int gridNeed = 0)
+        Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null, string? noData = null, int gridNeed = 0,
+        BotPickSlot? slot = null)
     {
         try
         {
-            if (SwitchedOff) return;
+            if (SwitchedOff)
+            {
+                if (slot != null) BotPicks.Settle(slot, false);
+                return;
+            }
             List<CardModel> offered = cards();
-            if (offered.Count == 0) return;
+            if (offered.Count == 0)
+            {
+                if (slot != null) BotPicks.Settle(slot, false);
+                return;
+            }
             Judged? judged = null;
             string? error = noData;
             if (error == null)
             {
                 try
                 {
-                    judged = Judge(offered, oneKind: kind != "shop", reward, pickOne, shopBudget, gridNeed);
+                    judged = Judge(offered, oneKind: kind != "shop", reward, pickOne, shopBudget, gridNeed, slot);
                     if (judged == null) error = "no-run";
                 }
                 catch (Exception e)
@@ -314,6 +380,9 @@ public static class CardAdvicePatch
                     MainFile.Logger.Error($"Help log couldn't judge the {kind} screen at open: {e}");
                 }
             }
+            // The covered screen's one outcome (bot shown / ours with its reason / none), or ours on a screen the bot does not cover.
+            if (slot != null) BotPicks.Settle(slot, judged?.Suggestion != null);
+            else BotPicks.Uncovered(judged?.Suggestion != null);
             Note(kind, offered, judged, pickOne, asked: false, error);
         }
         catch (Exception e)
@@ -351,7 +420,7 @@ public static class CardAdvicePatch
     /// <summary>The Skip button's colour: green only for a sure Skip (3 bars, which no rule gives today), none otherwise.
     /// A best-guess Skip and the rules' "Skip is good" are no longer lit.</summary>
     private static Color? SkipColour(Judged judged) =>
-        judged.Suggestion is { } s && PickMarks.SkipGlows(s) ? StsColors.green : null;
+        judged.PickOne && judged.ShownPick == -1 ? StsColors.green : null;
 
     /// <summary>The outline one offered card gets, and its name for the help log. With a suggestion on the screen
     /// only the suggested
@@ -365,6 +434,10 @@ public static class CardAdvicePatch
         string? name = PickMarks.OutlineName(PickReasons.NeverSuggested.Contains(judged.Cards[index].Card.Id.ToString()),
             PickReasons.LateAllEnemy(judged.Cards[index].Reasons), judged.Cards[index].Reasons.State, judged.Suggestion, index, judged.PickOne,
             PickMarks.RedOnNoBarRewards);
+        // The shown pick glows green whoever made it (the bot's, or ours when the bot has none); the rules' red stays on other cards. A shop or grid
+        // glows the cards the model's values rate best (2 bars).
+        if (name != "red" && judged.PickOne && judged.ShownPick == index) name = "green";
+        else if (name != "red" && judged.Grid is { } grid && index < grid.Bars.Count && grid.Bars[index] >= 2) name = "green";
         return name switch
         {
             "red" => (NCardHighlight.red, name),
@@ -422,10 +495,10 @@ public static class CardAdvicePatch
     /// <param name="gridNeed">How many cards a card grid takes (its maximum pick, at least 1); 0 for a reward or shop.</param>
     internal static void Offer(Control screen, string kind, Func<bool>? live, Func<List<CardModel>> cards, bool pickOne,
         Action<Judged?>? paint = null, Func<string?>? extra = null, Action<bool>? paintExtra = null,
-        Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null, int gridNeed = 0)
+        Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null, int gridNeed = 0, BotPickSlot? slot = null)
     {
         // The call is logged now, at screen open; a click only flips it to asked (HelpLog).
-        NoteOpen(kind, cards, reward: kind == "card", pickOne, shopBudget, gridNeed: gridNeed);
+        NoteOpen(kind, cards, reward: kind == "card", pickOne, shopBudget, gridNeed: gridNeed, slot: slot);
         string? words = null;
         AdviceButton.Offer(screen, PickReasons.TipTitle,
             () => !SwitchedOff && screen.IsVisibleInTree() && (live?.Invoke() ?? true),
@@ -434,7 +507,7 @@ public static class CardAdvicePatch
                 // A second click puts the words away again.
                 bool putAway = words != null;
                 List<CardModel> offered = putAway ? [] : cards();
-                Judged? judged = putAway || offered.Count == 0 ? null : Judge(offered, oneKind: kind != "shop", reward: kind == "card", pickOne, shopBudget, gridNeed);
+                Judged? judged = putAway || offered.Count == 0 ? null : Judge(offered, oneKind: kind != "shop", reward: kind == "card", pickOne, shopBudget, gridNeed, slot);
                 string? more = putAway ? null : extra?.Invoke();
                 string? cardWords = judged?.Words;
                 if (cardWords == PickReasons.Nothing && more != null) cardWords = null;
