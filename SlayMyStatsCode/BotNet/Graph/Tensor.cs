@@ -37,6 +37,65 @@ public static class DTypes
     };
 }
 
+/// <summary>Recycles the byte buffers of intermediate tensors: the executor hands a buffer back when the last slot holding it is freed, and
+/// <see cref="Tensor.Alloc"/> reuses a cleared buffer of the same length. Keeps the garbage of one run (thousands of small arrays) from piling up.</summary>
+public static class BufferPool
+{
+    private const long MaxPooledBytes = 48L << 20;
+    private static readonly Dictionary<int, Stack<byte[]>> Free = new();
+    private static long pooled;
+
+    /// <summary>The buffer length used for <paramref name="length"/> bytes: rounded up (to 64, or to a quarter of the leading power of two) so that
+    /// screens of different sizes reuse each other's buffers. Tensors read only the first Count elements.</summary>
+    public static int Class(int length)
+    {
+        if (length <= 0) return 0;
+        if (length <= 4096) return (length + 63) & ~63;
+        long step = System.Numerics.BitOperations.RoundUpToPowerOf2((uint)length) / 8;
+        if (step < 1024) step = 1024;
+        long c = (length + step - 1) / step * step;
+        return c > int.MaxValue ? length : (int)c;
+    }
+
+    public static byte[] Rent(int want)
+    {
+        int length = Class(want);
+        lock (Free)
+        {
+            if (Free.TryGetValue(length, out var st) && st.Count > 0)
+            {
+                pooled -= length;
+                byte[] b = st.Pop();
+                Array.Clear(b);
+                return b;
+            }
+        }
+        return new byte[length];
+    }
+
+    public static void Return(byte[] b)
+    {
+        if (b.Length == 0) return;
+        lock (Free)
+        {
+            if (pooled + b.Length > MaxPooledBytes) return;
+            if (!Free.TryGetValue(b.Length, out var st)) Free[b.Length] = st = new Stack<byte[]>();
+            st.Push(b);
+            pooled += b.Length;
+        }
+    }
+
+    public static void Clear() { lock (Free) { Free.Clear(); pooled = 0; } }
+}
+
+/// <summary>Counts the executor slots that hold a pooled buffer (views from Reshape share it); at zero the buffer goes back to the pool.</summary>
+public sealed class BufferLease(byte[] data)
+{
+    private int refs;
+    public void Hold() => refs++;
+    public void Drop() { if (--refs == 0) BufferPool.Return(data); }
+}
+
 /// <summary>A dense tensor: element type, shape and the elements as little-endian bytes in C order. Tensors are never changed after an op made them, so a
 /// reshape can share the bytes of its input.</summary>
 public sealed class Tensor
@@ -45,30 +104,40 @@ public sealed class Tensor
     public int[] Shape { get; }
     public byte[] Data { get; }
     public int Count { get; }
+    /// <summary>Set for tensors an op allocated from the pool (and views of them); null for weights, inputs and constants.</summary>
+    public BufferLease? Lease { get; private set; }
 
     public Tensor(DType type, int[] shape, byte[] data)
     {
         Type = type;
         Shape = shape;
         Count = Shapes.Count(shape);
-        if (data.Length != (long)Count * DTypes.Size(type))
+        if (data.Length < (long)Count * DTypes.Size(type))
             throw new InvalidDataException($"tensor {DTypes.Name(type)}{Shapes.Text(shape)}: {data.Length} bytes");
         Data = data;
+        Bytes = Count * DTypes.Size(type);
     }
 
-    public static Tensor Alloc(DType type, int[] shape) => new(type, shape, new byte[(long)Shapes.Count(shape) * DTypes.Size(type)]);
+    /// <summary>The bytes the elements occupy (the buffer may be longer when it came from the pool).</summary>
+    public int Bytes { get; }
+
+    public static Tensor Alloc(DType type, int[] shape)
+    {
+        byte[] data = BufferPool.Rent(checked(Shapes.Count(shape) * DTypes.Size(type)));
+        return new Tensor(type, shape, data) { Lease = new BufferLease(data) };
+    }
 
     public int Rank => Shape.Length;
-    public Span<float> F => MemoryMarshal.Cast<byte, float>(Data.AsSpan());
-    public Span<long> L => MemoryMarshal.Cast<byte, long>(Data.AsSpan());
-    public Span<int> I => MemoryMarshal.Cast<byte, int>(Data.AsSpan());
-    public Span<short> S => MemoryMarshal.Cast<byte, short>(Data.AsSpan());
-    public Span<byte> U => Data.AsSpan();
-    public Span<bool> B => MemoryMarshal.Cast<byte, bool>(Data.AsSpan());
-    public Span<T> As<T>() where T : unmanaged => MemoryMarshal.Cast<byte, T>(Data.AsSpan());
+    public Span<float> F => MemoryMarshal.Cast<byte, float>(Data.AsSpan(0, Bytes));
+    public Span<long> L => MemoryMarshal.Cast<byte, long>(Data.AsSpan(0, Bytes));
+    public Span<int> I => MemoryMarshal.Cast<byte, int>(Data.AsSpan(0, Bytes));
+    public Span<short> S => MemoryMarshal.Cast<byte, short>(Data.AsSpan(0, Bytes));
+    public Span<byte> U => Data.AsSpan(0, Bytes);
+    public Span<bool> B => MemoryMarshal.Cast<byte, bool>(Data.AsSpan(0, Bytes));
+    public Span<T> As<T>() where T : unmanaged => MemoryMarshal.Cast<byte, T>(Data.AsSpan(0, Bytes));
 
     /// <summary>Same bytes, another shape (same element count).</summary>
-    public Tensor Reshaped(int[] shape) => new(Type, shape, Data);
+    public Tensor Reshaped(int[] shape) => new(Type, shape, Data) { Lease = Lease };
 
     public static Tensor FromLongs(ReadOnlySpan<long> v, params int[] shape)
     {

@@ -23,6 +23,9 @@ public sealed class GraphExecutor(GraphModel model)
 {
     public GraphModel Model { get; } = model;
 
+    /// <summary>A new executor starts with an empty pool (the old buffers may be another model's sizes).</summary>
+    public static void ResetPool() => BufferPool.Clear();
+
     /// <summary>Called after every node with its index, the node and its outputs.</summary>
     public delegate void NodeObserver(int index, GNode node, Tensor?[] outputs);
 
@@ -53,22 +56,32 @@ public sealed class GraphExecutor(GraphModel model)
         }
     }
 
+    /// <summary>Peak bytes of intermediate tensors alive at once during the last <see cref="Run"/> (initializers not counted; reshaped views counted separately).</summary>
+    public long LivePeakBytes { get; private set; }
+
     public Tensor[] Run(IReadOnlyList<Tensor> inputs, NodeObserver? observe = null)
     {
         CheckInputs(inputs);
         var values = (Tensor?[])Model.Initial.Clone();
         for (int i = 0; i < inputs.Count; i++) values[Model.InputSlots[i]] = inputs[i];
         GNode[] nodes = Model.Nodes;
+        long live = 0, peak = 0;
         for (int i = 0; i < nodes.Length; i++)
         {
             GNode n = nodes[i];
             var ins = new Tensor?[n.In.Length];
             for (int k = 0; k < ins.Length; k++) ins[k] = n.In[k] < 0 ? null : values[n.In[k]];
             Tensor[] outs = Execute(n, i, ins);
-            for (int k = 0; k < n.Out.Length; k++) if (n.Out[k] >= 0) values[n.Out[k]] = outs[k];
+            for (int k = 0; k < n.Out.Length; k++) if (n.Out[k] >= 0) { values[n.Out[k]] = outs[k]; outs[k].Lease?.Hold(); live += outs[k].Bytes; }
+            if (live > peak) peak = live;
             observe?.Invoke(i, n, outs);
-            foreach (int s in Model.FreeAfter[i]) values[s] = null;
+            foreach (int s in Model.FreeAfter[i]) {
+                Tensor? dead = values[s];
+                if (dead != null && Model.Initial[s] == null) { live -= dead.Bytes; dead.Lease?.Drop(); }
+                values[s] = null;
+            }
         }
+        LivePeakBytes = peak;
         return Model.OutputSlots.Select(s => values[s]!).ToArray();
     }
 

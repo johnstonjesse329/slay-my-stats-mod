@@ -81,7 +81,8 @@ public static class BotNetGraphTest
 
     private sealed class Stats
     {
-        public int Pass, Fail;
+        public int Pass, Fail, Runs;
+        public long Alloc;
         public double MaxLogit, MaxValue;
         public double MinMargin = double.MaxValue;
         public readonly List<double> Ms = [];
@@ -95,6 +96,8 @@ public static class BotNetGraphTest
         return s[Math.Min(s.Count - 1, (int)Math.Ceiling(s.Count * p) - 1)];
     }
 
+    private static long LivePeak;
+
     private static void RunScreens(GraphExecutor ex, List<Screen> screens, string label, Stats st, bool sampleMemory, ref long peakManaged)
     {
         for (int d = 0; d < screens.Count; d++)
@@ -103,14 +106,18 @@ public static class BotNetGraphTest
             string why = "";
             try
             {
+                long a0 = GC.GetAllocatedBytesForCurrentThread();
                 var sw = Stopwatch.StartNew();
                 Tensor[] outs = ex.Run(s.Inputs);
                 st.Ms.Add(sw.Elapsed.TotalMilliseconds);
+                st.Alloc += GC.GetAllocatedBytesForCurrentThread() - a0; st.Runs++;
+                LivePeak = Math.Max(LivePeak, ex.LivePeakBytes);
                 if (sampleMemory && (d % 7 == 0))
                 {
                     int cnt = 0;
                     long pk = peakManaged;
-                    ex.Run(s.Inputs, (_, _, _) => { if (++cnt % 16 == 0) pk = Math.Max(pk, GC.GetTotalMemory(false)); });
+                    long baseline = GC.GetTotalMemory(true);   // everything loaded (weights, fixtures), no garbage
+                    ex.Run(s.Inputs, (_, _, _) => { if (++cnt % 16 == 0) pk = Math.Max(pk, GC.GetTotalMemory(false) - baseline); });
                     peakManaged = pk;
                 }
                 why = Check(ex.Model, s, outs, st);
@@ -178,24 +185,27 @@ public static class BotNetGraphTest
             string dir = Path.Combine(spike, "managed", ch);
             Ops.MaxDegree = int.TryParse(Environment.GetEnvironmentVariable("SMST_GRAPH_THREADS"), out int th) ? th : 1;
             
+            LivePeak = 0;
             var sw = Stopwatch.StartNew();
             GraphModel model = GraphModel.Load(Path.Combine(dir, "graph.json"), Path.Combine(dir, "weights.bin"));
             double loadMs = sw.Elapsed.TotalMilliseconds;
             long mem0 = GC.GetTotalMemory(true);
+            GraphExecutor.ResetPool();
             var ex = new GraphExecutor(model);
             List<Screen> fx = ReadFixture(FixturePath(spike, ch)), edge = ReadFixture(Path.Combine(dir, "edge.bin"));
             ex.Run(fx[0].Inputs); // warm-up (JIT), not timed
-            long peak = GC.GetTotalMemory(false);
+            long peak = 0;   // peak managed bytes above the loaded weights and fixtures, sampled during runs
+            { long a0 = GC.GetAllocatedBytesForCurrentThread(); ex.Run(fx[0].Inputs); Console.WriteLine($"  allocated per run {(GC.GetAllocatedBytesForCurrentThread() - a0) / 1048576.0:F1} MB"); }
             var sf = new Stats();
             var se = new Stats();
             RunScreens(ex, fx, "fixture", sf, true, ref peak);
             RunScreens(ex, edge, "edge", se, false, ref peak);
             var all = sf.Ms.Concat(se.Ms).ToList();
             double peakWs = Process.GetCurrentProcess().PeakWorkingSet64 / 1048576.0;
-            Console.WriteLine($"{ch}: nodes {model.Nodes.Length}, load {loadMs:F0} ms, managed {mem0 / 1048576.0:F0} MB after load, peak sampled {peak / 1048576.0:F0} MB (process peak working set so far {peakWs:F0} MB)");
+            Console.WriteLine($"{ch}: nodes {model.Nodes.Length}, load {loadMs:F0} ms, managed {mem0 / 1048576.0:F0} MB after load, peak above loaded {peak / 1048576.0:F0} MB, live intermediates peak {LivePeak / 1048576.0:F1} MB (process peak working set so far {peakWs:F0} MB)");
             foreach (string p in sf.Problems.Concat(se.Problems).Take(12)) Console.WriteLine("  FAIL " + p);
             rows.Add($"{ch,-12} fixture {sf.Pass}/{sf.Pass + sf.Fail}  edge {se.Pass}/{se.Pass + se.Fail}  max|logit diff| {Math.Max(sf.MaxLogit, se.MaxLogit):G3}  max|value diff| {Math.Max(sf.MaxValue, se.MaxValue):G3}  " +
-                     $"min top-2 margin {Math.Min(sf.MinMargin, se.MinMargin):G3}  ms/screen median {Pct(all, 0.5):F1} p95 {Pct(all, 0.95):F1}  load {loadMs:F0} ms  peak managed {peak / 1048576.0:F0} MB");
+                     $"min top-2 margin {Math.Min(sf.MinMargin, se.MinMargin):G3}  ms/screen median {Pct(all, 0.5):F1} p95 {Pct(all, 0.95):F1}  load {loadMs:F0} ms  alloc/run {(sf.Alloc + se.Alloc) / Math.Max(1, sf.Runs + se.Runs) / 1048576.0:F1} MB  peak above loaded {peak / 1048576.0:F0} MB  live {LivePeak / 1048576.0:F1} MB");
             if (sf.Fail + se.Fail > 0) ok = false;
         }
         foreach (string r in rows) Console.WriteLine(r);
@@ -264,6 +274,11 @@ public static class BotNetGraphTest
                 perNode[i] = perNode.GetValueOrDefault(i) + ms;
                 if (d == 3) desc[i] = $"{i} {n.Name} {string.Join(" ", n.In.Select(s => s < 0 ? "-" : model.Initial[s]?.ToString() ?? "t"))} -> {string.Join(" ", o.Select(t => t?.ToString()))}";
             });
+        }
+        {
+            var al = new Dictionary<string, long>(); long prev = GC.GetAllocatedBytesForCurrentThread();
+            ex.Run(fx[Math.Min(3, fx.Count - 1)].Inputs, (i, n, o) => { long now = GC.GetAllocatedBytesForCurrentThread(); al[n.Op] = al.GetValueOrDefault(n.Op) + now - prev; prev = GC.GetAllocatedBytesForCurrentThread(); });
+            foreach (var (op, b) in al.OrderByDescending(kv => kv.Value).Take(12)) Console.WriteLine($"  alloc {op,-20} {b / 1048576.0:F2} MB");
         }
         foreach (var (op, ms) in total.OrderByDescending(kv => kv.Value).Take(14)) Console.WriteLine($"  {op,-20} {ms / screens,8:F2} ms/screen");
         foreach (var (i, ms) in perNode.OrderByDescending(w => w.Value).Take(10)) Console.WriteLine($"  {ms / screens:F2} ms  {desc.GetValueOrDefault(i)}");
