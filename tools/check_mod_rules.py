@@ -14,9 +14,10 @@ Every .cs under SlayMyStatsCode/ counts, subfolders too. The built files are che
 Direct file access is discouraged: the mod's own files go through ModFiles (the game's ModStorage). Every
 direct File / Directory / DirAccess / FileStream ... call left in SlayMyStatsCode/ is listed, and the check
 fails when a file has more of them than tools/mod_rules_baseline.json allows, so a new one can't slip in. Lower
-a count (or drop a file) in the baseline when a call goes away. ModFiles.cs itself is the one place that
-wraps System.IO for paths outside the mod's storage (the probe's folders, the game's own history files); it is
-listed but not counted against anything.
+a count (or drop a file under "counts") in the baseline when a call goes away. ModFiles.cs is counted too: its
+System.IO calls for paths outside the mod's storage are direct file access like any other. Each counted call
+carries a reason in the baseline's "reasons" map and is printed with it. Where the game offers a read
+(ModHelper.GetProgress / GetRunHistoryNames / LoadRunHistory) the mod uses that instead.
 
 Comments and string literals are ignored. Standard library only.
 """
@@ -28,7 +29,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CODE = ROOT / "SlayMyStatsCode"
 BASELINE = Path(__file__).with_name("mod_rules_baseline.json")
-SHIM = "ModFiles.cs"
 
 FORBIDDEN = {
     "rule 1, native code": (
@@ -106,14 +106,23 @@ def scan(code=CODE):
     forbidden, direct = [], {}
     for path in sorted(code.rglob("*.cs")):
         name = path.relative_to(code).as_posix()
-        text = strip(path.read_text(encoding="utf-8-sig"))
+        raw = path.read_text(encoding="utf-8-sig")
+        original = raw.splitlines()
+        text = strip(raw)
         for lineno, line in enumerate(text.splitlines(), 1):
             for rule, pattern in FORBIDDEN.items():
                 if re.search(pattern, line):
                     forbidden.append((name, lineno, rule, line.strip()))
             for m in DIRECT.finditer(line):
-                direct.setdefault(name, []).append((lineno, m.group(0)))
+                direct.setdefault(name, []).append((lineno, m.group(0), original[lineno - 1]))
     return forbidden, direct
+
+
+def reason_for(reasons, name, src):
+    for needle, why in reasons.get(name, []):
+        if needle in src:
+            return why
+    return None
 
 
 def main(argv):
@@ -130,32 +139,35 @@ def main(argv):
         print(f"NEW VIOLATION ({rule}) {name}:{lineno}: {line}")
     print(f"{len(forbidden)} violation(s)" if forbidden else "none")
 
-    # Rule 5 (not enforced by Mega Crit yet): direct file access, held to the baseline.
-    print("\n== Rule 5 (direct file access instead of ModStorage): baseline ==")
+    # Rule 5 (not enforced by Mega Crit yet): direct file access, held to the baseline. Every counted call needs a
+    # reason (tools/mod_rules_baseline.json "reasons": file -> [[text on the source line, why]]); ModFiles.cs is
+    # counted like any other file, so game-file access can't hide inside it.
+    print("\n== Rule 5 (direct file access instead of ModStorage / ModHelper): baseline ==")
+    counts = baseline.get("counts", {})
+    reasons = baseline.get("reasons", {})
     over = False
     total = 0
     for name, hits in sorted(direct.items()):
-        allowed = baseline.get(name, 0)
-        if name == SHIM:
-            continue
         total += len(hits)
+        allowed = counts.get(name, 0)
         if len(hits) > allowed:
             over = True
             print(f"ABOVE BASELINE: {name} has {len(hits)}, the baseline allows {allowed}")
-    for name, allowed in baseline.items():
-        if name not in direct or (len(direct[name]) < allowed and name != SHIM):
-            have = len(direct.get(name, []))
+        for lineno, what, src in hits:
+            if reason_for(reasons, name, src) is None:
+                over = True
+                print(f"NO REASON: {name}:{lineno}  {what}  (add it to \"reasons\" in {BASELINE.name})")
+    for name, allowed in counts.items():
+        have = len(direct.get(name, []))
+        if have < allowed:
             print(f"note: {name} is down to {have} (baseline {allowed}); lower it in {BASELINE.name}")
     if not over:
         print("within the baseline")
-    if "--list" in argv or over:
-        print(f"Direct file calls outside ModFiles: {total} in {len([k for k in direct if k != SHIM])} file(s)")
-        for name, hits in sorted(direct.items()):
-            shown = "shim, not counted" if name == SHIM else f"baseline {baseline.get(name, 0)}"
-            print(f"  {name} ({len(hits)}; {shown})")
-            if "--list" in argv or name != SHIM:
-                for lineno, what in hits:
-                    print(f"    {name}:{lineno}  {what}")
+    print(f"Direct file calls: {total} in {len(direct)} file(s)")
+    for name, hits in sorted(direct.items()):
+        print(f"  {name} ({len(hits)}; baseline {counts.get(name, 0)})")
+        for lineno, what, src in hits:
+            print(f"    {name}:{lineno}  {what}  -- {reason_for(reasons, name, src) or 'NO REASON'}")
 
     print("\nmod rules summary:")
     print(f"  rules 1-4 (source): {'FAILED, ' + str(len(forbidden)) + ' new violation(s)' if forbidden else 'ok'}")

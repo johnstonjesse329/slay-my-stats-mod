@@ -1,5 +1,6 @@
 using Godot;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Saves.Managers;
 using MegaCrit.Sts2.Core.Saves.Validation;
@@ -66,10 +67,9 @@ public static class ProgressCarryPatch
 
             // Fresh or played is decided here, once, from the profile as it is before anything is copied.
             string saves = Path.GetDirectoryName(moddedFile) ?? "";
-            string history = Path.Combine(saves, "history");
             var evidence = new CarryMerge.Evidence(
                 CarrySeeded.IsSeeded(profile, dest.UniqueId),
-                Directory.Exists(history) && Directory.EnumerateFiles(history, "*.run").Any(),
+                ModHelper.GetRunHistoryNames().Count > 0,
                 Directory.Exists(saves) && Directory.EnumerateFiles(saves, "current_run*.save").Any());
             string? played = CarryMerge.PlayedReason(dest, src, evidence);
             bool fresh = played == null;

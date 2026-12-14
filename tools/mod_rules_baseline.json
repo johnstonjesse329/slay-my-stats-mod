@@ -1,7 +1,155 @@
 {
-  "AdviceIdentity.cs": 2,
-  "MainFile.cs": 2,
-  "ProgressCarryPatch.cs": 6,
-  "StrengthMark.cs": 2,
-  "Uploader.cs": 6
+  "counts": {
+    "AdviceIdentity.cs": 2,
+    "CarrySource.cs": 3,
+    "MainFile.cs": 2,
+    "ModFiles.cs": 15,
+    "ProgressCarryPatch.cs": 8,
+    "StrengthMark.cs": 2,
+    "Uploader.cs": 6
+  },
+  "reasons": {
+    "AdviceIdentity.cs": [
+      [
+        "File.Exists",
+        "only the probe's fingerprint test calls Compute, over the repo's own data files; never run in the game"
+      ],
+      [
+        "File.ReadAllText",
+        "same: probe-only fingerprint of the repo's own data files"
+      ]
+    ],
+    "CarrySource.cs": [
+      [
+        "File.ReadAllText",
+        "reads the STANDARD profile's progress.save; ModHelper.GetProgress() returns only the active (modded) profile, so the other profile's file can't be had any other way"
+      ],
+      [
+        "ReadAllBytes(path);",
+        "same file, bytes taken to prove afterwards that the game's loader left it untouched"
+      ],
+      [
+        "SequenceEqual",
+        "same file, re-read to prove it is unchanged"
+      ]
+    ],
+    "MainFile.cs": [
+      [
+        "MigrateFrom",
+        "one-time move of the mod's own files out of its old folder in the game's user-data dir into ModStorage (the old folder is outside ModStorage by definition)"
+      ],
+      [
+        "steamDir",
+        "path of the game's steam\\\\<id> save tree, handed to the uploader; the Uploader's reasons cover what reads it"
+      ]
+    ],
+    "ModFiles.cs": [
+      [
+        "Directory.Exists(oldFolder)",
+        "migration of the mod's own old folder (see MainFile.cs); nothing is written outside ModStorage"
+      ],
+      [
+        "Directory.GetFiles(oldFolder",
+        "migration of the mod's own old folder"
+      ],
+      [
+        "File.ReadAllBytes(file)",
+        "migration of the mod's own old folder"
+      ],
+      [
+        "Name(path) is not",
+        "branch for a path outside the mod's storage: only the probe's temp folders and the mod's install folder (MainFile.ModDir) reach it; no game save file is passed through ModFiles"
+      ],
+      [
+        "Directory.CreateDirectory",
+        "outside-storage branch (probe temp folders); never used in the game"
+      ],
+      [
+        "File.WriteAllBytes",
+        "outside-storage branch (probe temp folders); never used in the game"
+      ],
+      [
+        "File.Move(temp",
+        "outside-storage branch (probe temp folders); never used in the game"
+      ],
+      [
+        "File.AppendAllText",
+        "outside-storage branch (probe temp folders); never used in the game"
+      ],
+      [
+        "File.Delete",
+        "outside-storage branch (probe temp folders); never used in the game"
+      ],
+      [
+        "File.Move(from",
+        "outside-storage branch (probe temp folders); never used in the game"
+      ],
+      [
+        "Directory.GetFiles(dir",
+        "outside-storage branch (probe temp folders); never used in the game"
+      ]
+    ],
+    "ProgressCarryPatch.cs": [
+      [
+        "GlobalizePath",
+        "Godot path conversion to locate the standard/modded progress files; no ModHelper call gives a path"
+      ],
+      [
+        "File.Exists(standardFile)",
+        "is there a STANDARD-profile progress file; ModHelper only sees the active profile"
+      ],
+      [
+        "current_run",
+        "are there unfinished-run saves in the modded profile; ModHelper has no current-run read"
+      ],
+      [
+        "File.Exists(moddedFile)",
+        "the game's own modded progress.save, read as raw bytes for the backup copy (a dated byte copy in ModStorage); GetProgress() is an object, not the file's bytes"
+      ],
+      [
+        "File.ReadAllBytes(moddedFile)",
+        "same backup read"
+      ],
+      [
+        "File.ReadAllText(moddedFile)",
+        "read-back of the file the game's SaveProgress just wrote, to prove the merged profile is what is on disk; ModHelper.GetProgress() returns the in-memory state, not the file"
+      ]
+    ],
+    "StrengthMark.cs": [
+      [
+        "DirAccess",
+        "tooltip bar textures saved under user:// because RichTextLabel [img] loads by resource path; mod-made cache, not game data"
+      ],
+      [
+        "ResourceSaver",
+        "same: mod-made texture cache under user://"
+      ]
+    ],
+    "Uploader.cs": [
+      [
+        "_checkpointRoot == null",
+        "same: recovery of checkpointed runs looks into the steam\\<id> history folders"
+      ],
+      [
+        "Directory.Exists(accountDir)",
+        "scans the steam\\\\<id> tree for finished runs of ALL standard profiles; ModHelper.GetRunHistoryNames covers only the active profile and LoadRunHistory returns an object, not the raw .run JSON the upload sends"
+      ],
+      [
+        "Directory.GetFiles(accountDir",
+        "same: all standard profiles' history folders"
+      ],
+      [
+        "File.ReadAllText(path)",
+        "same: raw .run JSON, byte-faithful upload"
+      ],
+      [
+        "Directory.EnumerateFiles",
+        "same: finds the finished .run for a checkpointed run in any profile"
+      ],
+      [
+        "File.ReadAllText(history)",
+        "same: raw .run JSON"
+      ]
+    ]
+  }
 }
