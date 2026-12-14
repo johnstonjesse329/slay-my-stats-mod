@@ -54,9 +54,6 @@ public sealed class BotInputs
 /// load). Every table / column index comes from tok_params.bin, nothing about the schema is hard-coded here.</summary>
 public sealed class BotTokenizer
 {
-    /// <summary>sha256 of tok_params.bin (params | prog | progn | poly, little-endian int64). Load fails on any other file.</summary>
-    public const string ExpectedParamsSha256 = "70ec522ae602db501232e746377a8ed3188c466dd590080a53f3fe9ef7547fb4";
-
     private const int HistoryWidth = 197;
 
     private readonly long[] _p, _prog, _progn;
@@ -78,15 +75,13 @@ public sealed class BotTokenizer
         _refOff = poly[(int)q..(int)(q + nr)]; _refRows = poly[(int)(q + nr)..(int)(q + 2 * nr)];
     }
 
-    /// <summary>Loads tok_params.bin (checks its sha256) and the tok_params.json beside it (checks the tokenizer config).</summary>
-    public static BotTokenizer Load(string paramsBinPath)
+    /// <summary>Loads tok_params.bin and the tok_params.json beside it, both checked against the character's manifest entry
+    /// (size and sha256 of params | prog | progn | poly, little-endian int64), then the tokenizer config.</summary>
+    public static BotTokenizer Load(string paramsBinPath, BotNetManifest.CharacterEntry character)
     {
-        BotNetManifest.Current.RequireFile("tok_params", paramsBinPath);
-        BotNetManifest.Current.RequireFile("tok_json", Path.ChangeExtension(paramsBinPath, ".json"));
+        BotNetManifest.RequireFile(character.TokParams, paramsBinPath);
+        BotNetManifest.RequireFile(character.TokJson, Path.ChangeExtension(paramsBinPath, ".json"));
         byte[] bin = File.ReadAllBytes(paramsBinPath);
-        string sha = Convert.ToHexString(SHA256.HashData(bin)).ToLowerInvariant();
-        if (sha != ExpectedParamsSha256)
-            throw new InvalidDataException($"tok_params.bin sha256 {sha} is not the expected {ExpectedParamsSha256}");
         string jsonPath = Path.ChangeExtension(paramsBinPath, ".json");
         using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(jsonPath));
         JsonElement root = doc.RootElement;

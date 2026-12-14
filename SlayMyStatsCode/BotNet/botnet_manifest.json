@@ -1,18 +1,126 @@
 {
-  "version": 1,
-  "network": "spirenet ironclad v2.1",
-  "files": {
-    "model":      { "name": "ironclad_v2.1.onnx", "bytes": 83500591, "sha256": "9202d5bb05fc9109dd74fdf6655d326d31e0aaeba406616ce485582dc8aadf5f" },
-    "tok_params": { "name": "tok_params.bin",     "bytes": 11008,    "sha256": "70ec522ae602db501232e746377a8ed3188c466dd590080a53f3fe9ef7547fb4" },
-    "tok_json":   { "name": "tok_params.json",    "bytes": 7866,     "sha256": "485076adfaaf9f9418dd8b1c1d1fec862919722649e016deffd33410b23a1d82" },
-    "vocab":      { "name": "vocab.json",         "bytes": 109026,   "sha256": "66ec472a916231d34cb127e7add03bb6a431541cad15e00c71ccdce298a72489" },
-    "catalog":    { "name": "catalog.json",       "bytes": 1584704,  "sha256": "c97635b22832d751ebfddbe0856bd67aaaf82670565432e9020e1bd7430a5cf1" }
+ "version": 2,
+ "network": "spirenet v2.1",
+ "vocab_hash": "0x82D83FD5",
+ "shared": {
+  "vocab": {
+   "name": "vocab.json",
+   "bytes": 109026,
+   "sha256": "66ec472a916231d34cb127e7add03bb6a431541cad15e00c71ccdce298a72489"
   },
-  "onnx_inputs": [
-    ["types", "Int64"], ["raw", "Int16"], ["rel", "Int64"], ["dest", "Int64"], ["edges", "Int64"],
-    ["tok_mask", "Bool"], ["act_mask", "Bool"], ["kid_mask", "Bool"], ["var_mask", "Bool"],
-    ["cond", "Int64"], ["history", "Int16"]
+  "catalog": {
+   "name": "catalog.json",
+   "bytes": 1584704,
+   "sha256": "c97635b22832d751ebfddbe0856bd67aaaf82670565432e9020e1bd7430a5cf1"
+  }
+ },
+ "onnx_inputs": [
+  [
+   "types",
+   "Int64"
   ],
-  "onnx_outputs": ["logits", "value"],
-  "reset_flags": 15131
+  [
+   "raw",
+   "Int16"
+  ],
+  [
+   "rel",
+   "Int64"
+  ],
+  [
+   "dest",
+   "Int64"
+  ],
+  [
+   "edges",
+   "Int64"
+  ],
+  [
+   "tok_mask",
+   "Bool"
+  ],
+  [
+   "act_mask",
+   "Bool"
+  ],
+  [
+   "kid_mask",
+   "Bool"
+  ],
+  [
+   "var_mask",
+   "Bool"
+  ],
+  [
+   "cond",
+   "Int64"
+  ],
+  [
+   "history",
+   "Int16"
+  ]
+ ],
+ "onnx_outputs": [
+  "logits",
+  "value"
+ ],
+ "characters": {
+  "IRONCLAD": {
+   "checkpoint_version": 41954,
+   "reset_flags": 15131,
+   "model": {
+    "name": "ironclad_v2.1.onnx",
+    "bytes": 83500591,
+    "sha256": "9202d5bb05fc9109dd74fdf6655d326d31e0aaeba406616ce485582dc8aadf5f"
+   },
+   "tok_params": {
+    "name": "tok_params.bin",
+    "bytes": 11008,
+    "sha256": "70ec522ae602db501232e746377a8ed3188c466dd590080a53f3fe9ef7547fb4"
+   },
+   "tok_json": {
+    "name": "tok_params.json",
+    "bytes": 7866,
+    "sha256": "485076adfaaf9f9418dd8b1c1d1fec862919722649e016deffd33410b23a1d82"
+   }
+  },
+  "REGENT": {
+   "checkpoint_version": 8515,
+   "reset_flags": 15131,
+   "model": {
+    "name": "regent_v2.1.onnx",
+    "bytes": 83478525,
+    "sha256": "7d39c9440f93bb75c6e255948df42e1e02f27ad2eb80a1c48c15c040693391b4"
+   },
+   "tok_params": {
+    "name": "tok_params.bin",
+    "bytes": 11008,
+    "sha256": "70ec522ae602db501232e746377a8ed3188c466dd590080a53f3fe9ef7547fb4"
+   },
+   "tok_json": {
+    "name": "tok_params.json",
+    "bytes": 7862,
+    "sha256": "6f9598fc5f4050b29b62abda35174db98c0de0a031f938e47fd801d9833e7709"
+   }
+  },
+  "NECROBINDER": {
+   "checkpoint_version": 43692,
+   "reset_flags": 15131,
+   "model": {
+    "name": "necrobinder_v2.1.onnx",
+    "bytes": 83532517,
+    "sha256": "3914cc9361280fda85b427eb74a3d85aa7ff6325ce2d9fc8fdff99ab76ab7708"
+   },
+   "tok_params": {
+    "name": "tok_params.bin",
+    "bytes": 11008,
+    "sha256": "70ec522ae602db501232e746377a8ed3188c466dd590080a53f3fe9ef7547fb4"
+   },
+   "tok_json": {
+    "name": "tok_params.json",
+    "bytes": 7869,
+    "sha256": "da9cbf13edf12e51827fd7e3dca937f31a8671d775906879eddd732c931b7e9d"
+   }
+  }
+ }
 }

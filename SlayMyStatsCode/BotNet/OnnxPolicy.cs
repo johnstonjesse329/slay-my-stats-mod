@@ -16,9 +16,9 @@ public sealed class OnnxPolicy : IDisposable
     public static int Created;
 
     /// <summary>Loads the model after the manifest has vouched for the file; refuses (BotNetRefusedException) a file or a graph that differs.</summary>
-    public OnnxPolicy(string modelPath, int intraOpThreads = 4)
+    public OnnxPolicy(string modelPath, BotNetManifest.CharacterEntry character, int intraOpThreads = 4)
     {
-        BotNetManifest.Current.RequireFile("model", modelPath);
+        BotNetManifest.RequireFile(character.Model, modelPath);
         BotNetNative.Install();
         _options = new SessionOptions { IntraOpNumThreads = intraOpThreads, InterOpNumThreads = 1 };
         try
