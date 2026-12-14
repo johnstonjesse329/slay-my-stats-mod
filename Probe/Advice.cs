@@ -547,6 +547,37 @@ public static class Advice
             !PickReasons.SkipIsGood(3, [new CardReasons("A", [], [], PickState.ThinStrong)]) &&
             PickReasons.Words([PickReasons.Detailed(new CardReasons("A", [], [], PickState.ThinStrong), 4, 1, 0)])
                 .EndsWith("[gold]A[/gold]: 4 Strikes, 1 curse to remove in combat"));
+        // Held cards that remove Strikes/curses in a fight shrink what is left to thin (ThinCovers); the cover is split to leave the lowest level.
+        int HeldCover(params string[] held) => held.Sum(h => PickReasons.ThinCovers.GetValueOrDefault(h));
+        (int s, int c) left4 = PickReasons.ThinLeft(4, 0, HeldCover("CARD.BEGONE", "CARD.CHARGE"));
+        (int s, int c) left5 = PickReasons.ThinLeft(5, 0, HeldCover("CARD.BEGONE"));
+        (int s, int c) left42 = PickReasons.ThinLeft(4, 2, HeldCover("CARD.CHARGE"));
+        Check("thin cover: 4 Strikes with BEGONE! and CHARGE!! held leave 1 Strike, level 0, no thin mark",
+            left4 == (1, 0) && PickReasons.ThinLevel(left4.s, left4.c) == 0 &&
+            PickReasons.ThinWords(1, 0) == "1 Strike to remove in combat");
+        Check("thin cover: 4 Strikes with nothing held stay level 2 (green)",
+            PickReasons.ThinLeft(4, 0, 0) == (4, 0) && PickReasons.ThinLevel(4, 0) == 2);
+        Check("thin cover: 5 Strikes with a BEGONE! held leave 4, level 2 (CardJudge passes no held copy for a Thinners card)",
+            left5 == (4, 0) && PickReasons.ThinLevel(left5.s, left5.c) == 2 &&
+            PickReasons.Thinners.Contains("CARD.BEGONE") &&
+            PickReasons.Judge("A", [], [], false, false, false, false, 3, thin: true, thinStrong: true).State == PickState.ThinStrong);
+        // 4 Strikes + 2 curses, cover 2: (4,0)->2, (3,1)->1, (2,2)->2; the lowest level is 1 at (3,1).
+        Check("thin cover: the cover is split to leave the lowest level (4 Strikes, 2 curses, 2 cover -> 3 Strikes, 1 curse, level 1)",
+            left42 == (3, 1) && PickReasons.ThinLevel(3, 1) == 1 && PickReasons.ThinLeft(1, 0, 5) == (0, 0) &&
+            PickReasons.ThinLeft(2, 2, 1) == (2, 1) && PickReasons.ThinLeft(0, 0, 3) == (0, 0));
+        Check("thin cover: only BEGONE! is suggested; the covers are BEGONE 1, CHARGE 2, GUARDS 2, FLORESCENCE 1, SEANCE 1",
+            PickReasons.Thinners.SetEquals(["CARD.BEGONE"]) && PickReasons.ThinCovers.Count == 5 &&
+            PickReasons.ThinCovers["CARD.BEGONE"] == 1 && PickReasons.ThinCovers["CARD.CHARGE"] == 2 &&
+            PickReasons.ThinCovers["CARD.GUARDS"] == 2 && PickReasons.ThinCovers["CARD.FLORESCENCE"] == 1 &&
+            PickReasons.ThinCovers["CARD.SEANCE"] == 1);
+        {
+            // Every cover id is a real game card: the site's card_data.json (SMST_CARD_DATA, else the sibling site repo's).
+            string dataPath = Environment.GetEnvironmentVariable("SMST_CARD_DATA") ?? @"E:\GitHub repos\slay-my-stats\card_data.json";
+            string missing = !File.Exists(dataPath) ? $"card_data.json not found at {dataPath}" :
+                string.Join(", ", PickReasons.ThinCovers.Keys.Where(id =>
+                    !JsonNode.Parse(File.ReadAllText(dataPath))!.AsObject().ContainsKey(id)).Select(id => "missing card " + id));
+            Check("thin cover: every ThinCovers id exists in the game card table" + (missing == "" ? "" : " (" + missing + ")"), missing == "");
+        }
         Check("forge: a Forge card is speculative until 2 other owned cards Forge or use the blade",
             Synergy.ForgeEarly(regent, RC("SPOILS"), [], 2) && Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("REFINE")], 2) &&
             Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("SPOILS"), RC("REFINE")], 2) &&

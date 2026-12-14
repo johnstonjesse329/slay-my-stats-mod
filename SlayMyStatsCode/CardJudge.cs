@@ -352,6 +352,9 @@ public static class CardJudge
         int blockCards = cards.Count(c => SolveLists.CountsAsBlock(c.GainsBlock, c.Has("Exhaust")));
         int curses = cards.Count(c => PickReasons.ThinCurse(c.Is("Curse"), c.Has("Ethereal")));
         int strikes = cards.Count(c => !c.Is("Curse") && PickReasons.ThinTarget(c.Id, false));
+        // Held cards that remove Strikes or curses in a fight (BEGONE!, CHARGE!!...) leave less to thin.
+        int thinCover = deck.Sum(d => PickReasons.ThinCovers.GetValueOrDefault(d));
+        (strikes, curses) = PickReasons.ThinLeft(strikes, curses, thinCover);
         int thinLevel = PickReasons.ThinLevel(strikes, curses);
         int costly = cards.Count(c => !c.CostsX && c.Cost >= PickReasons.FreePlayCost);
         // Cards of any type costing 2 or more, for Danse Macabre (PickReasons.CostlyCardWords).
@@ -601,7 +604,7 @@ public static class CardJudge
                 table != null && Synergy.ForgeEarly(table, item, held, SolveLists.ForgeCommitted),
                 id == PickReasons.VoidForm && costly > 0,
                 PickReasons.Situational.Contains(id),
-                deck.Contains(id),
+                deck.Contains(id) && !PickReasons.Thinners.Contains(id),
                 PickReasons.Gambles.Contains(id),
                 thinLevel > 0 && PickReasons.Thinners.Contains(id), thinLevel > 1,
                 PickReasons.AlwaysLine(id, costly, cards.Any(c => c.CostsX)),
