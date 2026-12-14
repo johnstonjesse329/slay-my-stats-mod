@@ -12,7 +12,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
 /// The bot's pick on a regular event's option screen (not Neow or an Ancient: <see cref="AncientAdvicePatch"/> owns those), offered to the top bar's
-/// question mark like every other suggestion: box title "Bot's pick", the option's name, and the option's button tinted green. Our own table has no call on events,
+/// question mark like every other suggestion: box title "Event suggestions", the option's name, and the option's button tinted green. Our own table has no call on events,
 /// so without the bot's answer nothing shows. The screen is covered only while <c>"event"</c> is on in <see cref="BotKinds.Enabled"/> (it is off until its
 /// byte check against the bot passes), so with the kind off this patch finds no slot and does nothing at all.
 /// The help entry (kind "event") is made when the screen resolves and gets "taken" from the option the game runs.
@@ -20,6 +20,9 @@ namespace SlayMyStats.SlayMyStatsCode;
 [HarmonyPatch(typeof(NEventLayout), nameof(NEventLayout.AddOptions))]
 public static class EventAdvicePatch
 {
+    private const string EventTitle = "Event suggestions";
+
+
     private sealed record Open(EventModel Event, int Floor, string Id, IReadOnlyList<string> Ids, IReadOnlyList<EventOption> Options);
 
     private static Open? _open;
@@ -86,7 +89,7 @@ public static class EventAdvicePatch
                 if (GodotObject.IsInstanceValid(node)) node.Modulate = was;
             painted.Clear();
         }
-        AdviceButton.Offer(layout, SuggestionWords.BotTitle,
+        AdviceButton.Offer(layout, EventTitle,
             () => !CardAdvicePatch.SwitchedOff && GodotObject.IsInstanceValid(layout) && layout.IsVisibleInTree() && !ev.IsFinished && options.All(o => !o.WasChosen),
             () =>
             {
