@@ -16,6 +16,12 @@ public static class RunLink
 
     public const string Site = "https://slay-my-stats.com";
 
+    /// <summary>Whether this game process may upload runs: not when it was started with "--headless" (the extra
+    /// player of a Couch Co-op game, which runs on a copy of the host's profile and Steam ID). With no uploaders
+    /// the run-end link follows, since it only shows for the prod uploader.</summary>
+    public static bool UploadsAllowedFor(IEnumerable<string> commandLineArgs) =>
+        !commandLineArgs.Any(a => string.Equals(a, "--headless", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Whether <paramref name="slug"/> has the shape the site gives: lowercase letters and digits, with a
     /// dash only for the "-2" style suffix.</summary>
     public static bool IsSlug(string? slug)

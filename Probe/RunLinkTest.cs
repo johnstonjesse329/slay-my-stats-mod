@@ -33,6 +33,11 @@ public static class RunLinkTest
         Check("hide: no slug", !RunLink.ShouldShow(true, null));
         Check("hide: off and no slug", !RunLink.ShouldShow(false, null));
 
+        Check("headless: no uploads", !RunLink.UploadsAllowedFor(["SlayTheSpire2.exe", "--headless"]));
+        Check("headless: no uploads, other args too", !RunLink.UploadsAllowedFor(["--fast-mp", "--HEADLESS", "--x"]));
+        Check("normal: uploads allowed", RunLink.UploadsAllowedFor(["SlayTheSpire2.exe", "--fast-mp"]));
+        Check("normal: no args", RunLink.UploadsAllowedFor([]));
+
         Check("slug in answer", UploadResult.SlugOf("""{"status":"done","slug":"splitswigs","added":1}""") == "splitswigs");
         Check("slug null in answer", UploadResult.SlugOf("""{"slug":null,"maxBytes":5}""") == null);
         Check("slug missing", UploadResult.SlugOf("""{"status":"done"}""") == null);

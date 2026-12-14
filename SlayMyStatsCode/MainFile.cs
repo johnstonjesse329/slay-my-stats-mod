@@ -52,6 +52,7 @@ public partial class MainFile : Node
         }
 
         List<string> sites = [];
+        bool headless = false;
         try
         {
             Uploader.InstalledGameVersion = ModHelper.GetGameVersion();
@@ -96,7 +97,9 @@ public partial class MainFile : Node
             {
                 Logger.Error($"Botnet log is off: {e}");
             }
-            foreach ((string name, string url) in config?.Endpoints ?? [])
+            // A Couch Co-op player runs as a headless second game on the host's profile: its runs must not upload.
+            headless = !RunLink.UploadsAllowedFor(OS.GetCmdlineArgs().Concat(System.Environment.GetCommandLineArgs()));
+            foreach ((string name, string url) in config?.Endpoints.Where(_ => !headless) ?? [])
             {
                 // Separate queues, so a site that is down or says no never holds runs back from the others.
                 string queueDir = Path.Combine(userDir, "queue", name);
@@ -114,7 +117,7 @@ public partial class MainFile : Node
 
             // Runs a previous session couldn't send go out now, with any the site is missing from the history.
             string steamDir = Path.Combine(OS.GetUserDataDir(), "steam");
-            _ = Task.Delay(StartupDelay).ContinueWith(_ => Uploaders.ForEach(u =>
+            if (!headless) _ = Task.Delay(StartupDelay).ContinueWith(_ => Uploaders.ForEach(u =>
             {
                 u.Backfill(steamDir);
                 u.Kick();
@@ -135,7 +138,8 @@ public partial class MainFile : Node
             Logger.Error($"In-game stats are off: {e}");
         }
 
-        Logger.Info($"Slay My Stats loaded. Uploads are {(Uploaders.Count == 0 ? "off" : $"on, to {string.Join(" and ", sites)}")}.");
+        if (headless) Logger.Info("Slay My Stats loaded. Uploads are off in a headless game (a Couch Co-op player).");
+        else Logger.Info($"Slay My Stats loaded. Uploads are {(Uploaders.Count == 0 ? "off" : $"on, to {string.Join(" and ", sites)}")}.");
     }
 
     /// <summary>Where a site's upload results are read from: its "sites" entry, else for "prod" the address of
