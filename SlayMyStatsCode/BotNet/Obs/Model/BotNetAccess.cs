@@ -1,0 +1,91 @@
+using System;
+using System.Collections.Generic;
+using System.Collections;
+using System.Reflection;
+using MegaCrit.Sts2.Core.Entities.Merchant;
+using MegaCrit.Sts2.Core.Events;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Rewards;
+using MegaCrit.Sts2.Core.Runs;
+
+namespace SlayMyStats.BotNet.Obs;
+
+/// <summary>
+/// The game members the encoder needs that have no public equivalent of identical behaviour, read through cached reflection.
+/// A member that is missing (a game patch renamed it) throws a MissingMemberException naming it, instead of returning a guess.
+///   MerchantEntry._cost (protected field)                  RemovalCost
+///   ActModel.NumberOfWeakEncounters (protected virtual)    NumberOfWeakEncounters
+///   RewardsSetSynchronizer._rewardStates (private field), PlayerRewardState.rewardsStack, RewardsSetState.set   ActiveRewards
+/// </summary>
+public static class BotNetAccess
+{
+    private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+    private static FieldInfo? _cost;
+    private static PropertyInfo? _weak;
+    private static PropertyInfo? _disableOnChosen;
+    private static FieldInfo? _rewardStates, _rewardsStack, _set;
+
+    private static FieldInfo Field(ref FieldInfo? cache, System.Type owner, string name)
+    {
+        return cache ??= owner.GetField(name, Any)
+            ?? throw new MissingMemberException(owner.FullName, name);
+    }
+
+    private static System.Type Nested(System.Type owner, string name)
+    {
+        return owner.GetNestedType(name, BindingFlags.Public | BindingFlags.NonPublic)
+            ?? throw new MissingMemberException(owner.FullName, name);
+    }
+
+    /// <summary>EventOption.DisableOnChosen (non-public property; the host's event handler skips an already chosen option that has it).</summary>
+    public static bool DisableOnChosen(EventOption option)
+    {
+        _disableOnChosen ??= typeof(EventOption).GetProperty("DisableOnChosen", Any)
+            ?? throw new MissingMemberException(typeof(EventOption).FullName, "DisableOnChosen");
+        return (bool)_disableOnChosen.GetValue(option)!;
+    }
+
+    /// <summary>MerchantEntry._cost: what the removal entry stores before the price hooks (the public Cost already applies Hook.ModifyMerchantPrice in a merchant room).</summary>
+    public static int RemovalCost(MerchantEntry entry)
+    {
+        return (int)Field(ref _cost, typeof(MerchantEntry), "_cost").GetValue(entry)!;
+    }
+
+    /// <summary>ActModel.NumberOfWeakEncounters, a per-act constant (the base getter is `ldc.i4.3`); AllWeakEncounters is a different, computed list.</summary>
+    public static int NumberOfWeakEncounters(ActModel act)
+    {
+        _weak ??= typeof(ActModel).GetProperty("NumberOfWeakEncounters", Any)
+            ?? throw new MissingMemberException(typeof(ActModel).FullName, "NumberOfWeakEncounters");
+        return (int)_weak.GetValue(act)!;
+    }
+
+    /// <summary>
+    /// The rewards of the reward set on top of the seat's stack (the Reward screen behind a card reward), or null when the seat has none.
+    /// Same walk as the host: _rewardStates[seat].rewardsStack, last entry, .set.Rewards.
+    /// </summary>
+    public static IReadOnlyList<Reward>? ActiveRewards(RunManager rm, int seat)
+    {
+        RewardsSetSynchronizer? rss = rm.RewardsSetSynchronizer;
+        if (rss == null)
+        {
+            return null;
+        }
+        System.Type sync = typeof(RewardsSetSynchronizer);
+        IList? states = (IList?)Field(ref _rewardStates, sync, "_rewardStates").GetValue(rss);
+        if (states == null || seat >= states.Count)
+        {
+            return null;
+        }
+        object state = states[seat]!;
+        IList? stack = (IList?)Field(ref _rewardsStack, Nested(sync, "PlayerRewardState"), "rewardsStack").GetValue(state);
+        if (stack == null || stack.Count == 0)
+        {
+            return null;
+        }
+        object top = stack[stack.Count - 1]!;
+        RewardsSet? set = (RewardsSet?)Field(ref _set, Nested(sync, "RewardsSetState"), "set").GetValue(top);
+        return set?.Rewards;
+    }
+}
