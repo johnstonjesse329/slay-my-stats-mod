@@ -15,7 +15,7 @@ public sealed partial class BotScreen
     ///                ConfirmSelection                -> ("confirm", "CONFIRM", 0)
     ///                Skip                            -> ("skip", "SKIP", 0)
     ///                Cancel (close button)           -> ("skip", "CANCEL", 0)
-    ///   either:      UsePotion / DiscardPotion       -> ("potion", "USE:POTION.X" | "DISCARD:POTION.X", potion slot)   [not in the contract list: draft]
+    ///   either:      UsePotion / DiscardPotion       -> ("potion", "USE.POTION.X" | "DISCARD.POTION.X", potion slot)   [not in the contract list: draft]
     /// </summary>
     public (string Kind, string Id, int Slot) DecodeSelectAndShop(int actionIndex)
     {
@@ -51,7 +51,7 @@ public sealed partial class BotScreen
                 var owner = a.Source.PotionOwner;
                 int slot = a.Source.Index;
                 PotionModel? p = slot >= 0 && slot < owner.PotionSlots.Count ? owner.PotionSlots[slot] : null;
-                return ("potion", (a.Verb == Verb.UsePotion ? "USE:" : "DISCARD:") + (p != null ? ModelKey(p) : "POTION.?"), slot);
+                return ("potion", (a.Verb == Verb.UsePotion ? "USE." : "DISCARD.") + (p != null ? ModelKey(p) : "POTION.?"), slot);
             }
             default:
                 throw new NotSupportedException("BotScreen.DecodeSelectAndShop: " + a.Verb + " on a " + Kind + " screen");
