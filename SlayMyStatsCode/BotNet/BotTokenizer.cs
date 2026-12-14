@@ -142,12 +142,26 @@ public sealed class BotTokenizer
             string rules = cfg.TryGetProperty("rules_mode", out JsonElement rm) ? rm.GetString() ?? "mask" : "mask";
             cycleBan = new BotCycleBan(Id("relic", "BELT_BUCKLE"), Id("relic", "DELICATE_FROND"), Id("relic", "PETRIFIED_TOAD"), Id("potion", "ENTROPIC_BREW"),
                                        maskPotion, commit, rule, rules == "free",
-                                       new[] { Id("enchantment", "SHARP"), Id("enchantment", "ADROIT") }.Where(i => i >= 0), reward);
+                                       new[] { Id("enchantment", "SHARP"), Id("enchantment", "ADROIT") }.Where(i => i >= 0), reward, Id("event", "THE_ARCHITECT"), Id("event_option_key", "THE_ARCHITECT.dialogue"));
         }
 
         long[] buckets = cfg.GetProperty("token_buckets").EnumerateArray().Select(e => e.GetInt64()).ToArray();
         return new BotTokenizer(p, prog, progn, poly, buckets, cfg.GetProperty("action_align").GetInt32(),
                                 cfg.GetProperty("child_align").GetInt32(), cycleBan);
+    }
+
+    /// <summary>cycle.py state_key: a hash of the whole tokenized sample except its history record (counts, types, raw, rel, edges, cond).</summary>
+    private static string StateKey(long tok, long kid, long nv, long na, sbyte[] types, short[] raw, short[] rel, short[] edges, short[] cond)
+    {
+        using var h = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        Span<long> counts = [tok, kid, nv, na];
+        h.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(counts));
+        h.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(types.AsSpan()));
+        h.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(raw.AsSpan()));
+        h.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(rel.AsSpan()));
+        h.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(edges.AsSpan()));
+        h.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(cond.AsSpan()));
+        return Convert.ToHexString(h.GetHashAndReset());
     }
 
     // ------------------------------------------------------------------ int helpers (sat16 / wrap16 / clip64)
@@ -349,7 +363,13 @@ public sealed class BotTokenizer
     // ------------------------------------------------------------------ encode one frame
 
     /// <summary>The 11 inputs for one OBS frame (batch of 1). Throws <see cref="InvalidDataException"/> on a malformed frame.</summary>
-    public BotInputs Encode(ReadOnlySpan<byte> frame)
+    public BotInputs Encode(ReadOnlySpan<byte> frame) => Encode(frame, null);
+
+    /// <summary>
+    /// With a <paramref name="cycle"/> state (one per seat of a run) the history input also carries the room-local loop bans; the state remembers this frame until
+    /// <see cref="BotCycleState.Record"/>. Without one (or when the character has no history input) only the first-visit masks are stamped.
+    /// </summary>
+    public BotInputs Encode(ReadOnlySpan<byte> frame, BotCycleState? cycle)
     {
         if (frame.Length % 4 != 0 || frame.Length == 0) throw new InvalidDataException("frame length is not a multiple of 4");
         var W = new int[frame.Length / 4];
@@ -679,7 +699,7 @@ public sealed class BotTokenizer
             FillCoop(W, gW, n, o, bas, actBase, raw, rel);
 
         BotInputs res = Collate(types, raw, rel, edges, cond, tok, kid, nv, na, total);
-        _cycleBan?.Stamp(res.History, W, P, n, o);
+        _cycleBan?.Stamp(res.History, W, P, n, o, cycle, cycle == null ? null : StateKey(tok, kid, nv, na, types, raw, rel, edges, cond));
         return res;
     }
 

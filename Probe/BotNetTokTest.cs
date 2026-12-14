@@ -94,6 +94,8 @@ public static class BotNetTokTest
         var firstBad = new string?[names.Length];
         int decisionsOk = 0, errors = 0;
         var times = new List<double>();
+        var cycle = new BotCycleState(); // the fixture is one run's decisions in order: the loop bans need the path
+        var badByKind = new SortedDictionary<int, int[]>();
         for (int d = 0; d < fx.Count; d++)
         {
             TokFixtureDecision x = fx[d];
@@ -101,7 +103,8 @@ public static class BotNetTokTest
             try
             {
                 sw.Restart();
-                got = tok.Encode(x.Frame);
+                got = tok.Encode(x.Frame, cycle);
+                cycle.Record(x.Picked);
                 times.Add(sw.Elapsed.TotalMilliseconds);
             }
             catch (Exception e)
@@ -137,6 +140,9 @@ public static class BotNetTokTest
             }
 
             if (ok) decisionsOk++;
+            if (!badByKind.TryGetValue(x.Kind, out int[]? bk)) badByKind[x.Kind] = bk = new int[2];
+            bk[0]++;
+            if (!ok) bk[1]++;
         }
 
         // the comparison must see differences: decision d's tensors against decision d+1's expected ones may not all match
@@ -158,6 +164,7 @@ public static class BotNetTokTest
         times.Sort();
         Console.WriteLine($"tokenizer load {loadMs:F0} ms (sha256 checked)");
         Console.WriteLine($"decisions {fx.Count}: all 11 tensors identical on {decisionsOk}; encode errors {errors}");
+        foreach (var kv in badByKind) Console.WriteLine($"  kind {kv.Key}: {kv.Value[0] - kv.Value[1]} of {kv.Value[0]} decisions identical");
         for (int k = 0; k < names.Length; k++)
             Console.WriteLine($"  {names[k],-9} mismatching decisions {bad[k]}" + (firstBad[k] != null ? $"  first: {firstBad[k]}" : ""));
         if (times.Count > 0)
@@ -165,6 +172,36 @@ public static class BotNetTokTest
         bool pass = decisionsOk == fx.Count && errors == 0 && sensitive == fx.Count - 1;
         Console.WriteLine(pass ? "PASS" : "FAIL");
         return pass ? 0 : 1;
+    }
+
+    /// <summary>Synthetic open-skip-return: a reward frame is shown, the player takes row r (opens an item), the same screen returns: row r is banned
+    /// (history slot r+1). A different taken row at the second visit, a room change and Reset all leave no ban; the same frame without a state never has one.</summary>
+    public static int LoopTest(string character, string fixturePath, string paramsPath, string vocabPath)
+    {
+        BotNetManifest.CharacterEntry entry = BotNetManifest.Current.Require(character);
+        BotTokenizer tok = BotTokenizer.Load(paramsPath, entry, vocabPath, DefaultRatings);
+        TokFixtureDecision? x = TokFixtureDecision.Read(fixturePath).FirstOrDefault(d => d.Kind == 4 && d.NActions >= 2);
+        if (x == null) { Console.WriteLine("no reward frame with 2+ actions in the fixture"); return 1; }
+        int fails = 0;
+        void Check(bool ok, string what) { Console.WriteLine((ok ? "ok   " : "FAIL ") + what); if (!ok) fails++; }
+        static short[] Hist(BotInputs b) { var t = b.Tensors(); return (short[])t[^1].Data; }
+        static bool Has(short[] h, int slot) => h.Skip(h.Length - BotCycleBan.Slots).Contains((short)slot);
+
+        var st = new BotCycleState();
+        short[] h1 = Hist(tok.Encode(x.Frame, st));
+        int r = Enumerable.Range(0, x.NActions).First(i => !Has(h1, i + 1)); // a row the first visit does not already ban
+        st.Record(r);
+        short[] h2 = Hist(tok.Encode(x.Frame, st));
+        Check(Has(h2, r + 1), $"the screen returning after row {r} was taken bans row {r}");
+        Check(h2.Length == h1.Length && h2.Take(h2.Length - BotCycleBan.Slots).SequenceEqual(h1.Take(h1.Length - BotCycleBan.Slots)), "only the last 6 history slots change");
+        st.Record(r);
+        short[] h3 = Hist(tok.Encode(x.Frame, st));
+        Check(Has(h3, r + 1), "a third visit keeps the ban");
+        st.Reset();
+        Check(Hist(tok.Encode(x.Frame, st)).SequenceEqual(h1), "after Reset the first-visit history returns");
+        Check(Hist(tok.Encode(x.Frame)).SequenceEqual(h1), "no state: history equals the first visit");
+        Console.WriteLine(fails == 0 ? "PASS" : "FAIL");
+        return fails == 0 ? 0 : 1;
     }
 
     /// <param name="modelPath">the character's managed folder (graph.json + weights.bin)</param>
@@ -183,6 +220,7 @@ public static class BotNetTokTest
             long cols = o[0].Shape[^1];
             return (o[0].F.Slice(0, (int)cols).ToArray(), o[1].F[0]);
         }
+        var cycle = new BotCycleState();
         var tokMs = new List<double>();
         var infMs = new List<double>();
         int argMasked = 0, argOrt = 0, argRun = 0, ortVsRunPick = 0, infPattern = 0, errors = 0;
@@ -197,7 +235,8 @@ public static class BotNetTokTest
             try
             {
                 sw.Restart();
-                BotInputs inp = tok.Encode(x.Frame);
+                BotInputs inp = tok.Encode(x.Frame, cycle);
+                cycle.Record(x.Picked);
                 tokMs.Add(sw.Elapsed.TotalMilliseconds);
                 if (d == 0) for (int w = 0; w < 5; w++) RunNet(inp);
                 sw.Restart();

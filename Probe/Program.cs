@@ -129,6 +129,7 @@ public static class Program
         if (args is ["botnet-graph-nodes", var nChar2, var nIdx2, var nMode]) return BotNetGraphTest.NodeCheck(nChar2, int.Parse(nIdx2), null, nMode == "chained");
         if (args is ["botnet-tok", var tChar, var tFixture, var tParams]) return BotNetTokTest.SelfTest(tChar, tFixture, tParams);
         if (args is ["botnet-tok", var tChar2, var tFixture2, var tParams2, var tVocab]) return BotNetTokTest.SelfTest(tChar2, tFixture2, tParams2, tVocab);
+        if (args is ["botnet-loop", var oChar, var oFixture, var oParams, var oVocab]) return BotNetTokTest.LoopTest(oChar, oFixture, oParams, oVocab);
         if (args is ["botnet-e2e", var eChar, var eFixture, var eParams, var eModel]) return BotNetTokTest.EndToEnd(eChar, eFixture, eParams, eModel);
         if (args is ["botnet-e2e", var eChar2, var eFixture2, var eParams2, var eModel2, var eVocab]) return BotNetTokTest.EndToEnd(eChar2, eFixture2, eParams2, eModel2, eVocab);
         if (args is ["botnet-live", var lChar, var lFixture, var lSpike, var lVocab]) return BotNetLiveTest.SelfTest(lChar, lFixture, lSpike, lVocab);
