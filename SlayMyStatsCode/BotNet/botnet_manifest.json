@@ -103,6 +103,25 @@
     "sha256": "13554912fd41f1a0aa8ee3111dde0fba05057297e7e2ffe14e40832da9c19ee7"
    }
   },
+  "DEFECT": {
+   "checkpoint_version": 31332,
+   "reset_flags": 6939,
+   "model": {
+    "name": "defect_v2.1.onnx",
+    "bytes": 81104042,
+    "sha256": "f5db0e30e13d66cea819c70c12380efdad6205d9962d2dfdcefcd6a802080854"
+   },
+   "tok_params": {
+    "name": "tok_params.bin",
+    "bytes": 11008,
+    "sha256": "a870b8df8b710edb3531c07a48e381d59b960f9a45b07db783dccfb51ccf149d"
+   },
+   "tok_json": {
+    "name": "tok_params.json",
+    "bytes": 7865,
+    "sha256": "080f9450d9a8f8df0d6d20f424521ff2c35d098cba719829d9b735877a9fcad8"
+   }
+  },
   "REGENT": {
    "checkpoint_version": 8515,
    "reset_flags": 15131,
