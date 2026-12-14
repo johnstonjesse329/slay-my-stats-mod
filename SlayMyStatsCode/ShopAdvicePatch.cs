@@ -28,6 +28,33 @@ public static class ShopAdvicePatch
     [HarmonyPostfix]
     public static void Postfix(NMerchantInventory __instance, MerchantInventory inventory)
     {
+        Inventories.AddOrUpdate(__instance, inventory);
+        Open(__instance, inventory);
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<NMerchantInventory, MerchantInventory> Inventories = new();
+
+    /// <summary>A purchase went through: the bot is asked about the shop again, as it now stands, and its pick (or ours, when it has none) is offered afresh in place of the earlier one.
+    /// Nothing happens when the bot does not cover the shop or no ask could be made (the earlier suggestion then stands, and its pick is read against the shop as it is).</summary>
+    internal static void Reask(NMerchantInventory screen)
+    {
+        try
+        {
+            if (!Inventories.TryGetValue(screen, out MerchantInventory? inventory)) return;
+            BotPickSlot? before = BotPicks.For(screen);
+            if (before == null) return;
+            BotNetLive.OnShop(screen, inventory);
+            if (ReferenceEquals(BotPicks.For(screen), before)) return;
+            Open(screen, inventory);
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Advice: couldn't ask the bot about the shop again: {e}");
+        }
+    }
+
+    private static void Open(NMerchantInventory __instance, MerchantInventory inventory)
+    {
         try
         {
             // A screen the bot covers waits for its answer (at most 1.5 s) before anything is offered: ours is never offered first and swapped.

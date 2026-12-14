@@ -93,6 +93,7 @@ public static class HelpTest
         HelpLog.Reset();
         HelpLog.Card("shop", 20, [O("CARD.A"), O("CARD.B")], true, Deck(deck));
         deck["CARD.A"] = 2;
+        HelpLog.ShopBought(20, "CARD.A");
         Check("shop: asking again after a purchase is a new entry", HelpLog.Card("shop", 20, [O("CARD.B")], false, Deck(deck)));
         Check("shop: a card bought is taken, skip is never sent",
             Json(HelpLog.Take()?[0]) == """{"kind":"shop","floor":20,"options":["CARD.A","CARD.B"],"rules":"RULES","build":"BUILD","commit":"COMMIT","party":1,"asked":true,"taken":["CARD.A"]}""".Replace("RULES", rules).Replace("BUILD", AdviceIdentity.Build).Replace("COMMIT", BuildCommit.Value));

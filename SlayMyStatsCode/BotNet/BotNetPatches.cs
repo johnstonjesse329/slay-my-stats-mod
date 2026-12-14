@@ -170,13 +170,14 @@ public static class BotNetShopBuyPatch
 public static class BotNetShopBoughtPatch
 {
     [HarmonyPostfix]
-    public static void Postfix(MerchantEntry entry)
+    public static void Postfix(NMerchantInventory __instance, MerchantEntry entry)
     {
         try
         {
             if (BotNetShopBuyPatch.IdOf(entry) is not { } id || MegaCrit.Sts2.Core.Runs.RunManager.Instance.DebugOnlyGetState() is not { } state) return;
             RunCheckpoint.EnsureLoaded();
             if (HelpLog.ShopBought(state.TotalFloor, id)) RunCheckpoint.Save();
+            ShopAdvicePatch.Reask(__instance);
         }
         catch (Exception e)
         {

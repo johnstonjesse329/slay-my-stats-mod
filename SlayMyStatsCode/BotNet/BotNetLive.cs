@@ -319,7 +319,7 @@ internal static class BotNetLive
     // ---- shop ----
 
     /// <summary>The merchant screen opened (its inventory was handed over): the bot is asked what to buy, or to leave. Covered only when the shop has a card or the removal
-    /// (the screens' suggestions are about those); the first answer stands for the whole visit.</summary>
+    /// (the screens' suggestions are about those); asked again after each purchase (ShopAdvicePatch.Reask), the latest answer being the one shown.</summary>
     public static void OnShop(Godot.Control screen, MerchantInventory inventory)
     {
         bool pick = BotPicks.Enabled && BotKinds.IsOn("shop");

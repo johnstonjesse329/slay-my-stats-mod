@@ -536,6 +536,8 @@ public static class HelpLog
         for (int i = 0; i < Entries.Count; i++)
         {
             JsonObject e = Entries[i];
+            // A shop entry has no deck diff: its purchases are added by ShopBought, so once resolved with none it is [] (bought nothing).
+            if ((string?)e["kind"] == "shop" && e["taken"] == null) e["taken"] = new JsonArray();
             if (e[Had] is not JsonObject had) continue;
             JsonArray taken = [];
             foreach (var (id, was) in had)
