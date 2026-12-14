@@ -41,7 +41,7 @@ public static class AdviceIdentity
         (40, "e852662c7ad1"),
         (41, "b5e5985784ba"),
         (42, "3e2ce4eeecbc"),
-        (45, "af66d76a59d6"),
+        (45, "401dd636aa47"),
     ];
 
     /// <summary>The fingerprint of the advice code and rules in this build (the newest history entry).</summary>

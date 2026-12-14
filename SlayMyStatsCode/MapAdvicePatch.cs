@@ -212,12 +212,24 @@ public static class MapAdvicePatch
             Toggle, Off);
     }
 
-    /// <summary>The room type of a map node as the game names it (MapPointType), for the tip when the bot's node is not on our route.</summary>
+    /// <summary>The room type of a map node as the game's own map legend names it (localization table "map", key LEGEND_*.title); "" when the game has no name for the type.</summary>
     private static string BotNodeName(NMapScreen screen, MapCoord node)
     {
         ActMap map = Traverse.Create(screen).Field("_map").GetValue<ActMap>();
-        MapPoint? point = map.GetAllMapPoints().FirstOrDefault(p => p.coord.Equals(node));
-        return point?.PointType.ToString() ?? $"{node.col},{node.row}";
+        MapPoint? point = map.GetAllMapPoints().Append(map.BossMapPoint).FirstOrDefault(p => p.coord.Equals(node));
+        string? key = point?.PointType switch
+        {
+            MapPointType.Monster => "LEGEND_ENEMY.title",
+            MapPointType.Elite => "LEGEND_ELITE.title",
+            MapPointType.RestSite => "LEGEND_REST.title",
+            MapPointType.Shop => "LEGEND_MERCHANT.title",
+            MapPointType.Treasure => "LEGEND_TREASURE.title",
+            MapPointType.Unknown => "LEGEND_UNKNOWN.title",
+            MapPointType.Boss => "LEGEND_BOSS.title",
+            MapPointType.Ancient => "LEGEND_ANCIENT.title",
+            _ => null,
+        };
+        return key == null ? "" : new MegaCrit.Sts2.Core.Localization.LocString("map", key).GetFormattedText();
     }
 
     /// <summary>Notes that the player turned the hints on here (<see cref="HelpLog"/>): the nodes they can move to
