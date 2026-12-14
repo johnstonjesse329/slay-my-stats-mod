@@ -124,7 +124,7 @@ public sealed class BotTokenizer
             if (removal)
             {
                 // the rule reads the pinned removal-ratings.json (manifest shared role "removal_ratings"), not the name the config records
-                string ratings = removalRatingsPath ?? Path.Combine(Path.GetDirectoryName(vocabJsonPath) ?? "", "removal-ratings.json");
+                string ratings = removalRatingsPath ?? SiblingOf(vocabJsonPath, BotNetManifest.Current.Shared["removal_ratings"].Name);
                 BotNetManifest.Current.RequireFile("removal_ratings", ratings);
                 rule = BotRemovalRule.Load(ratings, v);
             }
@@ -148,6 +148,13 @@ public sealed class BotTokenizer
         long[] buckets = cfg.GetProperty("token_buckets").EnumerateArray().Select(e => e.GetInt64()).ToArray();
         return new BotTokenizer(p, prog, progn, poly, buckets, cfg.GetProperty("action_align").GetInt32(),
                                 cfg.GetProperty("child_align").GetInt32(), cycleBan);
+    }
+
+    /// <summary>A file next to <paramref name="path"/> by string work on the last separator: Path.GetDirectoryName turns the virtual "/ModFolder/..." into "\ModFolder\..." on Windows.</summary>
+    private static string SiblingOf(string path, string name)
+    {
+        int cut = path.LastIndexOfAny(['/', '\\']);
+        return cut < 0 ? name : path[..(cut + 1)] + name;
     }
 
     /// <summary>cycle.py state_key: a hash of the whole tokenized sample except its history record (counts, types, raw, rel, edges, cond).</summary>

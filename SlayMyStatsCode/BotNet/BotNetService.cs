@@ -23,7 +23,7 @@ public sealed class GraphBotEngine : IBotEngine
         BotNetManifest m = BotNetManifest.Current;
         BotNetManifest.CharacterEntry c = m.Require(character);
         m.RequireManagedCharacter(botnetDir, c);
-        _tokenizer = BotTokenizer.Load(BotNetManifest.PathOf(botnetDir, c, c.TokParams), c, m.SharedPath(botnetDir, "vocab"));
+        _tokenizer = BotTokenizer.Load(BotNetManifest.PathOf(botnetDir, c, c.TokParams), c, m.SharedPath(botnetDir, "vocab"), m.SharedPath(botnetDir, "removal_ratings"));
         var model = Graph.GraphModel.Load(BotNetManifest.PathOf(botnetDir, c, c.Graph), BotNetManifest.PathOf(botnetDir, c, c.Weights));
         m.RequireGraph(model.Inputs.Select(i => (i.Name, TypeName(i.Type))).ToList(), model.Outputs.Select(o => o.Name).ToList());
         Graph.Ops.MaxDegree = Math.Max(1, threads);

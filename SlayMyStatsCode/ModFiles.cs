@@ -56,21 +56,27 @@ public static class ModFiles
 
     public static bool IsVirtual(string path) => Name(path) != null;
 
-    /// <summary>The store name of a virtual path ("queue/prod/1.json"), "" for the root itself, null for a real path.</summary>
-    private static string? Name(string path)
+    /// <summary>Which virtual root a path starts with, however its separator is spelled ("/ModFolder/x", "\\ModFolder\\x": Path.GetDirectoryName
+    /// and Path.Combine turn the first into the second on Windows), or null. The root must be followed by a separator or the end.</summary>
+    private static string? VirtualRoot(string path)
     {
+        if (path.Length == 0 || path[0] is not ('/' or '\\')) return null;
         foreach (string root in new[] { UserRoot, ShippedRoot })
         {
-            if (!path.StartsWith(root, StringComparison.Ordinal)) continue;
-            string rest = path[root.Length..];
-            if (rest.Length != 0 && rest[0] is not ('/' or '\\')) continue;
-            return string.Join('/', rest.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries));
+            if (string.Compare(path, 1, root, 1, root.Length - 1, StringComparison.Ordinal) != 0 || path.Length < root.Length) continue;
+            if (path.Length == root.Length || path[root.Length] is '/' or '\\') return root;
         }
         return null;
     }
 
-    private static bool Shipped(string path) =>
-        path.StartsWith(ShippedRoot, StringComparison.Ordinal) && (path.Length == ShippedRoot.Length || path[ShippedRoot.Length] is '/' or '\\');
+    /// <summary>The store name of a virtual path ("queue/prod/1.json"), "" for the root itself, null for a real path.</summary>
+    private static string? Name(string path)
+    {
+        if (VirtualRoot(path) is not { } root) return null;
+        return string.Join('/', path[root.Length..].Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static bool Shipped(string path) => VirtualRoot(path) == ShippedRoot;
 
     private static IModStore Need() => _store ?? throw new IOException("the mod's storage isn't available");
 
@@ -252,7 +258,7 @@ public static class ModFiles
         return files.Select(f => root + "/" + f).ToArray();
     }
 
-    private static string RootOf(string dir) => dir.StartsWith(UserRoot, StringComparison.Ordinal) ? UserRoot : ShippedRoot;
+    private static string RootOf(string dir) => VirtualRoot(dir) ?? ShippedRoot;
 
     private static Regex Glob(string pattern) =>
         new("^" + Regex.Escape(pattern).Replace("\\*", ".*").Replace("\\?", ".") + "$", RegexOptions.IgnoreCase);
