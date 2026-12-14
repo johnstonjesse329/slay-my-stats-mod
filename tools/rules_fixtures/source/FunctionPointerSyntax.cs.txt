@@ -1,0 +1,6 @@
+// expect: rule 1
+class Fixture {
+    void Run() {
+        unsafe { delegate* unmanaged<int, int> f = null; }
+    }
+}

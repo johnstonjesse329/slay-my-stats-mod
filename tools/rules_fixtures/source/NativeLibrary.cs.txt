@@ -1,0 +1,6 @@
+// expect: rule 1
+class Fixture {
+    void Run() {
+        var h = NativeLibrary.Load("x.dll");
+    }
+}

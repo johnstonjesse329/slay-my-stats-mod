@@ -1,0 +1,6 @@
+// expect: rule 1
+class Fixture {
+    void Run() {
+        [DllImport("kernel32.dll")] static extern int Foo();
+    }
+}

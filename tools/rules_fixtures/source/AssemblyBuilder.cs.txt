@@ -1,0 +1,6 @@
+// expect: rule 3
+class Fixture {
+    void Run() {
+        var a = AssemblyBuilder.DefineDynamicAssembly(n, x);
+    }
+}

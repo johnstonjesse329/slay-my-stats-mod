@@ -1,0 +1,6 @@
+// expect: rule 3
+class Fixture {
+    void Run() {
+        var c = AssemblyLoadContext.Default.LoadFromAssemblyPath("x");
+    }
+}

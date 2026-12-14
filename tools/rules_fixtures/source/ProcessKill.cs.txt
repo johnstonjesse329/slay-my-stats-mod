@@ -1,0 +1,6 @@
+// expect: rule 2
+class Fixture {
+    void Run() {
+        Process.GetCurrentProcess().Kill();
+    }
+}

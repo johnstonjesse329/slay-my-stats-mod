@@ -1,0 +1,6 @@
+// expect: rule 3
+class Fixture {
+    void Run() {
+        using System.Reflection.Emit;
+    }
+}

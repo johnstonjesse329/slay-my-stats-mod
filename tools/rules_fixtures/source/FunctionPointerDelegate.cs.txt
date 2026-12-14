@@ -1,0 +1,6 @@
+// expect: rule 1
+class Fixture {
+    void Run() {
+        var f = Marshal.GetDelegateForFunctionPointer<Action>(p);
+    }
+}

@@ -80,6 +80,17 @@ $content = Join-Path $workshop "content"
 if (Test-Path $content) { Remove-Item $content -Recurse -Force }
 New-Item -ItemType Directory $content | Out-Null
 Copy-Item $dll, "$repo\SlayMyStats.json", "$repo\THIRD_PARTY_NOTICES.md" $content
+
+# Mega Crit's Workshop rules 1-4 on everything about to ship: native or non-.NET dlls, P/Invoke, runtime code
+# generation, unlisted dlls (tools/package_scan.py). Also the source. A hit stops here, nothing is left staged.
+$py = (Get-Command python3 -ErrorAction SilentlyContinue) ?? (Get-Command python -ErrorAction SilentlyContinue)
+if (-not $py) { Remove-Item $content -Recurse -Force; throw "No python found; can't run the Workshop rules check, so nothing was staged." }
+& $py.Source "$repo\tools\check_mod_rules.py" --package $content --manifest "$repo\SlayMyStats.json"
+$packageOk = $LASTEXITCODE -eq 0
+$source = & $py.Source "$repo\tools\check_mod_rules.py"
+$source | Out-Host
+$sourceHits = $source -match "^NEW VIOLATION"
+if (-not $packageOk -or $sourceHits) { Remove-Item $content -Recurse -Force; throw "The Workshop rules check failed (rules 1-4); nothing was staged." }
 [ordered]@{ enabled = ($Uploads -eq "On"); statsUrl = $statsUrl; endpoints = [ordered]@{ prod = "$($url.Trim().TrimEnd('/'))/mod" } } |
     ConvertTo-Json | Set-Content (Join-Path $content "SlayMyStats.config.json")
 

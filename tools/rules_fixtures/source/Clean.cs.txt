@@ -1,0 +1,5 @@
+// expect: clean
+class Fixture {
+    // Process.Start is not called; DllImport is only a word here
+    string s = "Assembly.LoadFrom DynamicMethod";
+}

@@ -1,0 +1,6 @@
+// expect: rule 2
+class Fixture {
+    void Run() {
+        OS.Execute("cmd", new string[0]);
+    }
+}
