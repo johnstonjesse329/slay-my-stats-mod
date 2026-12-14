@@ -140,6 +140,7 @@ public static class Program
         if (args is ["botnet-coop", var kChar, var kFixture, var kParams, var kModel, var kVocab]) return BotNetCoopTest.SelfTest(kChar, kFixture, kParams, kModel, kVocab);
         if (args is ["botnet-coop", var kChar2, var kFixture2, var kParams2, var kModel2]) return BotNetCoopTest.SelfTest(kChar2, kFixture2, kParams2, kModel2);
         if (args is ["botnet-coop-gap", var cgChar, var cgParams, var cgModel, var cgFx1, var cgFx2]) return BotNetCoopGapTest.SelfTest(cgChar, [cgFx1, cgFx2], cgParams, cgModel);
+        if (args is ["botnet-seats"]) return SeatSignalsTest.SelfTest();
         if (args is ["botnet-live", var lChar, var lFixture, var lSpike, var lVocab]) return BotNetLiveTest.SelfTest(lChar, lFixture, lSpike, lVocab);
         if (args is ["botnet-pick", var pkChar, var pkFrames, var pkPicks, var pkModel, var pkParams]) return BotNetPickTest.Run(pkChar, pkFrames, pkPicks, pkModel, pkParams);
         if (args is ["botnet-pick", var pkChar2, var pkFrames2, var pkPicks2, var pkModel2, var pkParams2, var pkVocab]) return BotNetPickTest.Run(pkChar2, pkFrames2, pkPicks2, pkModel2, pkParams2, pkVocab);

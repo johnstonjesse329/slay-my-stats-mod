@@ -16,6 +16,7 @@ namespace SlayMyStats.BotNet.Obs;
 /// A member that is missing (a game patch renamed it) throws a MissingMemberException naming it, instead of returning a guess.
 ///   MerchantEntry._cost (protected field)                  RemovalCost
 ///   ActModel.NumberOfWeakEncounters (protected virtual)    NumberOfWeakEncounters
+///   ActChangeSynchronizer._readyPlayers (private field)    ActReady
 ///   RewardsSetSynchronizer._rewardStates (private field), PlayerRewardState.rewardsStack, RewardsSetState.set   ActiveRewards
 /// </summary>
 public static class BotNetAccess
@@ -28,6 +29,7 @@ public static class BotNetAccess
     private static PropertyInfo? _rewardType;
     private static FieldInfo? _cardTypes;
     private static FieldInfo? _specialCard;
+    private static FieldInfo? _readyPlayers;
     private static FieldInfo? _rewardStates, _rewardsStack, _set;
 
     private static FieldInfo Field(ref FieldInfo? cache, System.Type owner, string name)
@@ -60,6 +62,20 @@ public static class BotNetAccess
     public static MegaCrit.Sts2.Core.Models.CardModel? SpecialCard(SpecialCardReward reward)
     {
         return (MegaCrit.Sts2.Core.Models.CardModel?)Field(ref _specialCard, typeof(SpecialCardReward), "_card").GetValue(reward);
+    }
+
+    /// <summary>
+    /// ActChangeSynchronizer._readyPlayers[slot]: the seat's cast vote to move to the next act (the list is filled lazily, so a slot past its
+    /// end is not ready). Public API only has IsWaitingForOtherPlayers for the local seat.
+    /// </summary>
+    public static bool ActReady(ActChangeSynchronizer? sync, int slot)
+    {
+        if (sync == null || slot < 0)
+        {
+            return false;
+        }
+        IList? ready = (IList?)Field(ref _readyPlayers, typeof(ActChangeSynchronizer), "_readyPlayers").GetValue(sync);
+        return ready != null && slot < ready.Count && ready[slot] is true;
     }
 
     /// <summary>EventOption.DisableOnChosen (non-public property; the host's event handler skips an already chosen option that has it).</summary>

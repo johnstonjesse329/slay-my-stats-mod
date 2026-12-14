@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Merchant;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Potions;
 using MegaCrit.Sts2.Core.Entities.RestSite;
@@ -40,20 +41,19 @@ public sealed class SeatProgress
     public readonly int[] Statuses = new int[4];
 
     /// <summary>
-    /// Best effort from the game's own public state (no host bookkeeping): COMBAT while a combat is in progress, else the room's screen
-    /// (EVENT / SHOP / REST / TREASURE; MAP in a map room), and the one status bit the game exposes for every seat, a vote on the
-    /// current shared event page. NOT byte-exact with the host's bookkeeping for a seat whose reward screen or map is open, or that
-    /// pressed a boss PROCEED, a rest-site choice or a map vote; the parity gate passes the host's exact values instead.
+    /// The live default, from the game's own state for every seat (<see cref="GameSeatSignals"/>): the room's screen and the game's
+    /// per-seat screen type (reward screen / map open), the five votes and choices its synchronizers keep, and the act-change ready
+    /// list. Differs from the host's bookkeeping only where the game shows less: a seat peeking at the map from inside its room looks
+    /// like one that left it (NetScreenType.Map), and a prompt (card selection, relic picking) is not a screen of its own here.
     /// </summary>
     public static SeatProgress FromRoom(RunState run)
     {
-        var p = new SeatProgress();
-        int n = Math.Min(run.Players.Count, 4);
-        if (n < 2)
+        RunManager? rm = RunManager.Instance;
+        if (rm == null || Math.Min(run.Players.Count, 4) < 2)
         {
-            return p;
+            return new SeatProgress();
         }
-        DecisionKind room = CombatManager.Instance.IsInProgress ? DecisionKind.Combat : run.CurrentRoom switch
+        DecisionKind room = run.CurrentRoom switch
         {
             MapRoom => DecisionKind.Map,
             EventRoom => DecisionKind.Event,
@@ -62,14 +62,75 @@ public sealed class SeatProgress
             TreasureRoom => DecisionKind.Treasure,
             _ => DecisionKind.None,
         };
-        RunManager? rm = RunManager.Instance;
+        return Compute(Math.Min(run.Players.Count, 4), new SeatRoomFacts(CombatManager.Instance.IsInProgress, room), new GameSeatSignals(rm, run));
+    }
+
+    /// <summary>
+    /// GLOBAL 52-59 from room facts and per-seat signals, the host's rules (RunContext.SeatScreen / SeatStatusBits): COMBAT while a combat
+    /// runs; REWARD while the seat shows its reward screen; NONE once it is ready for the next act; MAP once its map is open or in a map
+    /// room; else the room's screen. Status bits: Proceeded (map open outside a map room), VotedMap, ActReady, VotedSharedPage,
+    /// VotedTreasure, RestDone, each only in the room that owns it (the host resets them at every room entry).
+    /// </summary>
+    public static SeatProgress Compute(int seats, SeatRoomFacts facts, ISeatSignals sig)
+    {
+        var p = new SeatProgress();
+        int n = Math.Min(seats, 4);
+        if (n < 2)
+        {
+            return p;
+        }
         for (int s = 0; s < n; s++)
         {
-            p.Screens[s] = (int)room;
-            if (room == DecisionKind.Event && rm?.EventSynchronizer is { } sync && sync.GetPlayerVote(run.Players[s]).HasValue)
+            NetScreenType? net = facts.CombatInProgress ? null : sig.Screen(s);
+            bool actReady = !facts.CombatInProgress && sig.ActReady(s);
+            bool mapOpen = net == NetScreenType.Map && facts.Room != DecisionKind.Map;
+            int status = 0;
+            if (mapOpen)
             {
-                p.Statuses[s] |= (int)SeatStatus.VotedSharedPage;
+                status |= (int)SeatStatus.Proceeded;
             }
+            if (actReady)
+            {
+                status |= (int)SeatStatus.ActReady;
+            }
+            switch (facts.Room)
+            {
+                case DecisionKind.Map when sig.VotedMap(s):
+                    status |= (int)SeatStatus.VotedMap;
+                    break;
+                case DecisionKind.Event when sig.VotedSharedPage(s):
+                    status |= (int)SeatStatus.VotedSharedPage;
+                    break;
+                case DecisionKind.Treasure when sig.VotedTreasure(s):
+                    status |= (int)SeatStatus.VotedTreasure;
+                    break;
+                case DecisionKind.Rest when sig.RestChosen(s):
+                    status |= (int)SeatStatus.RestDone;
+                    break;
+            }
+            DecisionKind screen;
+            if (facts.CombatInProgress)
+            {
+                screen = DecisionKind.Combat;
+            }
+            else if (net == NetScreenType.Rewards)
+            {
+                screen = DecisionKind.Reward;
+            }
+            else if (actReady)
+            {
+                screen = DecisionKind.None;
+            }
+            else if (mapOpen || facts.Room == DecisionKind.Map)
+            {
+                screen = DecisionKind.Map;
+            }
+            else
+            {
+                screen = facts.Room;
+            }
+            p.Screens[s] = (int)screen;
+            p.Statuses[s] = status;
         }
         return p;
     }
