@@ -55,6 +55,19 @@ public static class UploadResult
         return NoResult(uploadId);
     }
 
+    /// <summary>The player's slug in the result file's JSON text, or null.</summary>
+    public static string? SlugOf(string? json)
+    {
+        try
+        {
+            return json == null ? null : RunLink.SlugOf(JsonNode.Parse(json));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     public static string NoResult(string uploadId) => $"No result from the site for upload {uploadId}.";
 
     private static int Count(JsonObject result, string key) =>

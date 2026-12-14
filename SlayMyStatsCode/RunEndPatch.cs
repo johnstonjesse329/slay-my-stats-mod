@@ -46,6 +46,7 @@ public static class RunEndPatch
             // The history file the game just wrote went to the profile being played; no need to search the disk for it.
             string? profile = ProfileOf();
             long start = history.StartTime;
+            RunLinkPatch.RunEnded(start, profile);
             _ = Task.Run(() =>
             {
                 try

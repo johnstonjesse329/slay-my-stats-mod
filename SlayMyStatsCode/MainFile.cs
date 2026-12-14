@@ -108,7 +108,7 @@ public partial class MainFile : Node
                         if (Uploaders.Where(u => u.Wants(profile)).All(u => u.HasQueuedOrSent(start)))
                             CheckpointFile.Delete(path);
                     },
-                    SiteFor(name, config!, ModConfig.StatsUrl(userDir, modDir))));
+                    SiteFor(name, config!, ModConfig.StatsUrl(userDir, modDir))) { IsProd = name == "prod" });
                 sites.Add(name);
             }
 

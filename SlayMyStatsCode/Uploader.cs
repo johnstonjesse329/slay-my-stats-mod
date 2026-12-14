@@ -104,6 +104,49 @@ public sealed class Uploader
         ModFiles.CreateDirectory(_queueDir);
     }
 
+    private const string SlugFile = "slug.txt";
+    private string? _slug;
+
+    /// <summary>The player's slug on the site as the site last told this uploader (kept beside the queue), or null
+    /// when it never has. Only ever a value <see cref="RunLink.IsSlug"/> accepts.</summary>
+    public string? Slug
+    {
+        get
+        {
+            if (_slug != null) return _slug;
+            try
+            {
+                string path = Path.Combine(_queueDir, SlugFile);
+                if (ModFiles.Exists(path) && ModFiles.ReadAllText(path).Trim() is { } text && RunLink.IsSlug(text)) _slug = text;
+            }
+            catch (Exception e)
+            {
+                _log($"Couldn't read the saved site name ({e.GetType().Name}).");
+            }
+            return _slug;
+        }
+    }
+
+    /// <summary>Whether this is the site at slay-my-stats.com (the endpoint named "prod"), the only one the run link points at.</summary>
+    public bool IsProd { get; init; }
+
+    /// <summary>Whether a run played on <paramref name="profile"/> goes to the site: the config allows uploads and lists the profile.</summary>
+    public bool UploadsOn(string? profile) => _settings().Allows(profile);
+
+    private void RememberSlug(string? slug)
+    {
+        if (!RunLink.IsSlug(slug) || slug == _slug) return;
+        _slug = slug;
+        try
+        {
+            ModFiles.WriteAllText(Path.Combine(_queueDir, SlugFile), slug!);
+        }
+        catch (Exception e)
+        {
+            _log($"Couldn't save the site name ({e.GetType().Name}).");
+        }
+    }
+
     /// <summary>
     /// Park one run (the text of its .run file) in the queue. The run is rewritten onto a single line, which
     /// is what the server reads, with a note that it came from this mod and which mods were loaded: the game's
@@ -384,6 +427,7 @@ public sealed class Uploader
             string text = await answer.Content.ReadAsStringAsync();
             if (!answer.IsSuccessStatusCode) throw new HttpRequestException($"{(int)answer.StatusCode} {Truncate(text)}");
 
+            RememberSlug(RunLink.SlugOf(JsonNode.Parse(text)));
             HashSet<long> runs = JsonNode.Parse(text)!["runs"]!.AsArray().Select(n => n!.GetValue<long>()).ToHashSet();
             return (ticket.SteamId, runs);
         }
@@ -466,6 +510,7 @@ public sealed class Uploader
 
             // As many runs as fit under the server's cap: halve the batch until it compresses under it.
             JsonObject auth = JsonNode.Parse(text)!.AsObject();
+            RememberSlug(RunLink.SlugOf(auth));
             long maxBytes = auth["maxBytes"]!.GetValue<long>();
             byte[] body = Gzip(string.Join('\n', runs.Select(r => r.Line)));
             while (body.Length > maxBytes && batch.Count > 1)
@@ -524,7 +569,9 @@ public sealed class Uploader
                     ask.Headers.CacheControl = new() { NoCache = true, NoStore = true };
                     using HttpResponseMessage answer = await Http.SendAsync(ask);
                     if (!answer.IsSuccessStatusCode) continue;  // 403/404 until the site has written it
-                    _log(UploadResult.Describe(Decode(await answer.Content.ReadAsByteArrayAsync()), uploadId));
+                    string result = Decode(await answer.Content.ReadAsByteArrayAsync());
+                    RememberSlug(UploadResult.SlugOf(result));
+                    _log(UploadResult.Describe(result, uploadId));
                     return;
                 }
                 catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or InvalidDataException)
