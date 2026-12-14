@@ -119,6 +119,10 @@ Switch it off in the game's mod list, unsubscribe from the Workshop, or remove t
 
 Needs the game and the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0). Once per clone,
 `git config core.hooksPath githooks` so commits refuse private values (`tools/check_secrets.py`).
+Every push also runs `tools/check_pushed_history.py` on its new commits: it refuses a commit whose message or added
+lines hold a quoted, dated or attributed remark, one that adds a local-only steering file, and one listed in
+`<git common dir>/superseded-commits.txt` (history that was rewritten; move the branch onto its
+`refs/rewritten/<branch>` twin and push again).
 
 Every pushed mod change has its own version: push with `python tools/version.py push <branch>`, which
 numbers a test build (`v0.0.7-test.1`, one counter for all branches), tags it and pushes both. Add
