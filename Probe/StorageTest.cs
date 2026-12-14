@@ -92,6 +92,51 @@ public static class StorageTest
             Check("queue: HasQueuedOrSent sees a queued run", uploader.HasQueuedOrSent(1700000001) && !uploader.HasQueuedOrSent(5));
             Uploader.InstalledGameVersion = null;
 
+            // ---- the Steam build: stamped on a watched run when it is queued, on no run from history, and kept as queued
+            Uploader.SteamBuildInfo played = new("v9.9.9", 4242, "public");
+            Uploader.SessionSteamBuild = played;
+            Uploader.InstalledGameVersion = "v9.9.9";
+            uploader.Enqueue("""{"start_time":1700000010,"win":true}""", mods: [], telemetry: new JsonObject { ["v"] = 3 }, steamBuild: Uploader.SessionSteamBuild);
+            uploader.Enqueue("""{"start_time":1700000011,"win":true}""", mods: null, steamBuild: Uploader.SessionSteamBuild);   // history: unwatched
+            // The player then switches branch and restarts; the session now reports something else.
+            Uploader.SessionSteamBuild = new("v9.9.10", 4300, "beta");
+            Uploader.InstalledGameVersion = "v9.9.10";
+            JsonObject watched = JsonNode.Parse(Encoding.UTF8.GetString(store.Files["queue/test/1700000010.json"]))!.AsObject();
+            JsonObject history = JsonNode.Parse(Encoding.UTF8.GetString(store.Files["queue/test/1700000011.json"]))!.AsObject();
+            Check("steam_build: a watched run carries version, build_id and branch as captured",
+                watched["steam_build"]?.ToJsonString() == """{"version":"v9.9.9","build_id":4242,"branch":"public"}""");
+            Check("steam_build: a queued run keeps what was captured at enqueue after the session values change",
+                Uploader.SteamBuildInfo.FromJson(watched["steam_build"]) == played && watched["installed_game_version"]?.ToString() == "v9.9.9");
+            Check("steam_build: a run from history carries none", !history.ContainsKey("steam_build"));
+            uploader.Enqueue("""{"start_time":1700000012,"win":true}""", mods: [], telemetry: new JsonObject { ["v"] = 3 });
+            Check("steam_build: a watched run with no known build carries none, never the session's guess",
+                !JsonNode.Parse(Encoding.UTF8.GetString(store.Files["queue/test/1700000012.json"]))!.AsObject().ContainsKey("steam_build"));
+            // The checkpoint keeps it across a restart, and a recovered run is stamped from the checkpoint, not the new session.
+            string cpb = Path.Combine(ModFiles.UserRoot, "map-checkpoints", "7656", "profile1", "50.json");
+            CheckpointFile.Write(cpb, new JsonObject { ["mods"] = new JsonArray(), ["steamBuild"] = played.ToJson() }.ToJsonString(), "", whole: true);
+            CheckpointFile.Saved savedBuild = CheckpointFile.Read(cpb);
+            uploader.Enqueue("""{"start_time":1700000013,"win":true}""", mods: [], steamBuild: Uploader.SteamBuildInfo.FromJson(savedBuild.SteamBuild));
+            Check("steam_build: a run recovered from its checkpoint keeps the build of the session that played it",
+                Uploader.SteamBuildInfo.FromJson(JsonNode.Parse(Encoding.UTF8.GetString(store.Files["queue/test/1700000013.json"]))!["steam_build"]) == played);
+            Check("steam_build: an unreadable build in a checkpoint gives none", Uploader.SteamBuildInfo.FromJson(new JsonObject { ["version"] = "v1" }) == null);
+
+            // ---- the upload line's contract: the fixture the site's tests copy (docs/upload-line-example.json)
+            string examplePath = Path.Combine(AppContext.BaseDirectory, "upload-line-example.json");
+            JsonObject example = JsonNode.Parse(File.ReadAllText(examplePath))!.AsObject();
+            Uploader.SessionSteamBuild = Uploader.SteamBuildInfo.FromJson(example["steam_build"]);
+            Uploader.InstalledGameVersion = (string?)example["installed_game_version"];
+            JsonObject input = (JsonObject)example.DeepClone();
+            foreach (string added in new[] { "slay_my_stats_mod", "telemetry", "installed_game_version", "steam_build" }) input.Remove(added);
+            uploader.Enqueue(input.ToJsonString(), mods: example["slay_my_stats_mod"]!["mods"]!.AsArray(),
+                telemetry: example["telemetry"]!.AsObject(), steamBuild: Uploader.SessionSteamBuild);
+            JsonObject produced = JsonNode.Parse(Encoding.UTF8.GetString(store.Files[$"queue/test/{(long)example["start_time"]!}.json"]))!.AsObject();
+            Check("contract: the mod's line has exactly the example's top-level keys",
+                produced.Select(p => p.Key).Order().SequenceEqual(example.Select(p => p.Key).Order()));
+            Check("contract: the mod's line equals the example (version 0.0.0 as the probe's uploader)",
+                produced.ToJsonString() == example.ToJsonString());
+            Uploader.SessionSteamBuild = null;
+            Uploader.InstalledGameVersion = null;
+
             // ---- checkpoints: the small file whole, the log appended, a cut-short line closed
             string cp = Path.Combine(ModFiles.UserRoot, "map-checkpoints", "7656", "profile1", "42.json");
             CheckpointFile.Write(cp, """{"lastFight":"A"}""", "{\"q\":1}\n{\"q\":2}\n", whole: true);
@@ -151,6 +196,7 @@ public static class StorageTest
         {
             ModFiles.Use(null);
             Uploader.InstalledGameVersion = null;
+            Uploader.SessionSteamBuild = null;
             Directory.Delete(tempRoot, recursive: true);
         }
 
