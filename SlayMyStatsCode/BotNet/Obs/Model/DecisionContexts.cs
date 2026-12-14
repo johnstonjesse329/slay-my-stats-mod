@@ -30,6 +30,39 @@ public sealed class MapContext
     public readonly List<MapPoint?> SeatVotes = new List<MapPoint?>(4);
 }
 
+public sealed class RewardContext
+{
+    public RewardsSet Set = null!;
+
+    /// <summary>Terminal = offered by a combat room (proceeding leaves the room: map / next act / back to the parent event).</summary>
+    public bool Terminal;
+}
+
+public sealed class RestContext
+{
+    public IReadOnlyList<RestSiteOption> Options = Array.Empty<RestSiteOption>();
+
+    /// <summary>Successful choices made in this rest site so far (leaving is legal once this is > 0).</summary>
+    public int Successes;
+}
+
+/// <summary>TREASURE pages (BotScreen.SubKind = TreasurePhase): the mod builds the RELIC page (the offered relics + SKIP).</summary>
+public sealed class TreasureContext
+{
+    /// <summary>The relics offered by the opened chest.</summary>
+    public IReadOnlyList<RelicModel> Relics = Array.Empty<RelicModel>();
+
+    /// <summary>MULTI-SEAT only (empty in a single-seat run): index = seat, value = index in <see cref="Relics"/> that seat voted for, -1 = none.</summary>
+    public readonly List<int> SeatVotes = new List<int>(4);
+}
+
+public sealed class BundleContext
+{
+    public Player Player = null!;
+    public IReadOnlyList<IReadOnlyList<CardModel>> Bundles = Array.Empty<IReadOnlyList<CardModel>>();
+    public bool CanSkip;
+}
+
 public sealed class CardRewardContext
 {
     public CardReward Reward = null!;

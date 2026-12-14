@@ -10,6 +10,8 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Potions;
 using MegaCrit.Sts2.Core.Entities.RestSite;
 using MegaCrit.Sts2.Core.Events;
+using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Rooms;
@@ -29,7 +31,7 @@ public sealed class EpisodeCounters
 /// <summary>
 /// Everything the encoder reads about one screen: kind, acting seat, the run state, the screen's context (offered cards and
 /// buttons, or the event page), the parent menus visible behind it, and the legal actions in the host driver's canonical order.
-/// Replaces the host's Decision + RunContext. Build it with <see cref="ForCardReward"/> / <see cref="ForEvent"/>; nothing here
+/// Replaces the host's Decision + RunContext. Build it with <see cref="ForCardReward"/> / <see cref="ForEvent"/> / <see cref="ForMap"/> / <see cref="ForRest"/> / <see cref="ForReward"/> / <see cref="ForTreasure"/> / <see cref="ForBundle"/>; nothing here
 /// applies an action.
 /// </summary>
 public sealed class BotScreen
@@ -45,7 +47,7 @@ public sealed class BotScreen
 
     public EpisodeCounters Counters = new EpisodeCounters();
 
-    /// <summary><see cref="CardRewardContext"/> or <see cref="EventContext"/>.</summary>
+    /// <summary>The kind's context class (<see cref="CardRewardContext"/>, <see cref="EventContext"/>, <see cref="MapContext"/>, <see cref="RestContext"/>, <see cref="RewardContext"/>, <see cref="TreasureContext"/>, <see cref="BundleContext"/>).</summary>
     public object? Context;
 
     public readonly List<LegalAction> Actions = new List<LegalAction>(32);
@@ -152,6 +154,10 @@ public sealed class BotScreen
         {
             throw new NotSupportedException("BotScreen.ForEvent: single-seat runs only");
         }
+        if (ev is MegaCrit.Sts2.Core.Models.Events.FakeMerchant { StartedFight: false })
+        {
+            throw new NotSupportedException("BotScreen.ForEvent: the unstarted FakeMerchant event is a shop screen, not an event page");
+        }
         Player owner = run.Players[seat];
         var s = new BotScreen { Kind = DecisionKind.Event, ActingSeat = seat, Run = run, Counters = counters };
         var ctx = new EventContext();
@@ -183,6 +189,226 @@ public sealed class BotScreen
             }
         }
         s.AddOutOfCombatPotions(seat, pendingDiscard);
+        s.Seal();
+        return s;
+    }
+
+    // =====================================================================================================
+    //  MAP (host: SpireHost.Driver/MapHandler.cs Step, single seat)
+    // =====================================================================================================
+
+    /// <summary>
+    /// The map screen: one Travel action per node the UI marks travelable (the next row of the current node, the start row on a fresh act,
+    /// the boss rows), in (row, col) order, plus the out-of-combat potion actions. Single seat only.
+    /// </summary>
+    public static BotScreen ForMap(RunState run, int seat, EpisodeCounters counters, ISet<PotionModel>? pendingDiscard = null)
+    {
+        if (run.Players.Count != 1)
+        {
+            throw new NotSupportedException("BotScreen.ForMap: single-seat runs only");
+        }
+        ActMap map = run.Map;
+        var ctx = new MapContext { Map = map };
+        List<MapPoint> travelable = ctx.Travelable;
+        IReadOnlyList<MapCoord> visited = run.VisitedMapCoords;
+        if (visited.Count == 0)
+        {
+            travelable.Add(map.StartingMapPoint);
+        }
+        else
+        {
+            MapCoord last = visited[visited.Count - 1];
+            if (map.SecondBossMapPoint != null && last == map.BossMapPoint.coord)
+            {
+                travelable.Add(map.SecondBossMapPoint);
+            }
+            else if (last.row == map.GetRowCount() - 1)
+            {
+                travelable.Add(map.BossMapPoint);
+            }
+            else
+            {
+                MapPoint? point = map.GetPoint(last);
+                if (point == null)
+                {
+                    travelable.Add(map.StartingMapPoint);
+                }
+                else
+                {
+                    foreach (MapPoint next in MapTravel.GetTravelablePointsFrom(run, point))
+                    {
+                        travelable.Add(next);
+                    }
+                }
+            }
+        }
+        travelable.Sort(static (a, b) => a.coord.row != b.coord.row ? a.coord.row.CompareTo(b.coord.row) : a.coord.col.CompareTo(b.coord.col));
+        var s = new BotScreen { Kind = DecisionKind.Map, ActingSeat = seat, Run = run, Counters = counters, Context = ctx };
+        for (int i = 0; i < travelable.Count; i++)
+        {
+            s.Add(Verb.Travel, seat, GameRef.OfMapPoint(travelable[i]));
+        }
+        s.AddOutOfCombatPotions(seat, pendingDiscard);
+        s.Seal();
+        return s;
+    }
+
+    // =====================================================================================================
+    //  REST (host: SpireHost.Driver.Rooms/Rest.cs RestHandler.Step, single seat)
+    // =====================================================================================================
+
+    /// <summary>
+    /// The rest site: one ChooseOption per enabled option (ordinal = index in <paramref name="options"/>), PROCEED once a choice has
+    /// succeeded (<paramref name="successes"/> > 0, counted by the caller) or when there are no options, then the potion actions.
+    /// A MEND option has no target in a single-seat run and so no action. Single seat only.
+    /// </summary>
+    public static BotScreen ForRest(RunState run, int seat, IReadOnlyList<RestSiteOption> options, int successes, EpisodeCounters counters,
+        ISet<PotionModel>? pendingDiscard = null)
+    {
+        if (run.Players.Count != 1)
+        {
+            throw new NotSupportedException("BotScreen.ForRest: single-seat runs only");
+        }
+        var s = new BotScreen { Kind = DecisionKind.Rest, ActingSeat = seat, Run = run, Counters = counters };
+        s.Context = new RestContext { Options = options, Successes = successes };
+        for (int i = 0; i < options.Count; i++)
+        {
+            if (!options[i].IsEnabled || options[i] is MendRestSiteOption)
+            {
+                continue;
+            }
+            s.Add(Verb.ChooseOption, seat, GameRef.OfRestOption(options[i], i));
+        }
+        if (successes > 0 || options.Count == 0)
+        {
+            s.Add(Verb.Proceed, seat);
+        }
+        s.AddOutOfCombatPotions(seat, pendingDiscard);
+        s.Seal();
+        return s;
+    }
+
+    // =====================================================================================================
+    //  REWARD (host: SpireHost.Driver.Rooms/Rewards.cs RewardFrame.Build)
+    // =====================================================================================================
+
+    /// <summary>
+    /// A rewards screen. One ChooseOption per reward not yet taken that a click can still take (a potion with a full belt, an upgrade / removal
+    /// reward without a valid card are not offered), PROCEED (the skip button while rewards are left) unless the set disallows skipping with
+    /// rewards left, then the potion actions. The host answers gold itself (AutoGold) and so never asks the bot while a gold reward is
+    /// untaken: build this screen after the gold is taken to match what the bot was trained on.
+    /// </summary>
+    public static BotScreen ForReward(RunState run, int seat, RewardsSet set, bool terminal, EpisodeCounters counters, ISet<PotionModel>? pendingDiscard = null)
+    {
+        var s = new BotScreen { Kind = DecisionKind.Reward, ActingSeat = seat, Run = run, Counters = counters };
+        s.Context = new RewardContext { Set = set, Terminal = terminal };
+        Player player = set.Player;
+        List<Reward> rewards = set.Rewards;
+        bool anyUntaken = false;
+        for (int i = 0; i < rewards.Count; i++)
+        {
+            Reward r = rewards[i];
+            if (r.SuccessfullySelected)
+            {
+                continue;
+            }
+            anyUntaken = true;
+            if (r is LinkedRewardSet || r.ParentRewardSet != null)
+            {
+                throw new NotSupportedException("BotScreen.ForReward: a linked reward set is not supported");
+            }
+            if (!IsTakeEffective(r, player, run))
+            {
+                continue;
+            }
+            s.Add(Verb.ChooseOption, seat, GameRef.OfReward(r, i));
+        }
+        bool skipDisallowed = set.DisallowSkipping && anyUntaken;
+        if (!skipDisallowed && Hook.ShouldProceedToNextMapPoint(run))
+        {
+            s.Add(Verb.Proceed, seat);
+        }
+        s.AddOutOfCombatPotions(seat, pendingDiscard);
+        s.Seal();
+        return s;
+    }
+
+    private static bool IsTakeEffective(Reward r, Player player, RunState run)
+    {
+        switch (r)
+        {
+            case PotionReward pr:
+                return player.HasOpenPotionSlots || pr.Potion == null || !Hook.ShouldProcurePotion(run, player.Creature.CombatState, pr.Potion, player);
+            case CardUpgradeReward:
+                return AnyDeckCard(player, upgradable: true);
+            case CardRemovalReward:
+                return AnyDeckCard(player, upgradable: false);
+            default:
+                return true;
+        }
+    }
+
+    private static bool AnyDeckCard(Player player, bool upgradable)
+    {
+        IReadOnlyList<CardModel> deck = player.Deck.Cards;
+        for (int i = 0; i < deck.Count; i++)
+        {
+            if (upgradable ? deck[i].IsUpgradable : deck[i].IsRemovable)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // =====================================================================================================
+    //  TREASURE (host: SpireHost.Driver.Rooms/Treasure.cs TreasureHandler.Step, relic page, single seat)
+    // =====================================================================================================
+
+    /// <summary>
+    /// The relic page of an opened chest: one ChooseOption per offered relic (ordinal = index in <paramref name="relics"/>), SKIP, then the potion
+    /// actions; once picking is <paramref name="finished"/> (or the chest was empty) only PROCEED and the potion actions. (The chest page, the empty chest and the finished page have one action and the host never asks the bot there.) Single seat only.
+    /// </summary>
+    public static BotScreen ForTreasure(RunState run, int seat, IReadOnlyList<RelicModel> relics, EpisodeCounters counters, ISet<PotionModel>? pendingDiscard = null, bool finished = false)
+    {
+        if (run.Players.Count != 1)
+        {
+            throw new NotSupportedException("BotScreen.ForTreasure: single-seat runs only");
+        }
+        var s = new BotScreen { Kind = DecisionKind.Treasure, SubKind = (int)TreasurePhase.Relic, ActingSeat = seat, Run = run, Counters = counters };
+        if (finished)
+        {
+            relics = Array.Empty<RelicModel>(); // relic picking done (or an empty chest): only the proceed button is left
+        }
+        s.Context = new TreasureContext { Relics = relics };
+        for (int i = 0; i < relics.Count; i++)
+        {
+            s.Add(Verb.ChooseOption, seat, GameRef.OfTreasureRelic(relics[i], i));
+        }
+        s.Add(finished ? Verb.Proceed : Verb.Skip, seat);
+        s.AddOutOfCombatPotions(seat, pendingDiscard);
+        s.Seal();
+        return s;
+    }
+
+    // =====================================================================================================
+    //  BUNDLE (host: SpireHost.Driver.Events/Frames.cs BundleFrame.Build)
+    // =====================================================================================================
+
+    /// <summary>The choose-a-bundle screen: one ChooseOption per bundle, SKIP when <paramref name="canSkip"/>; no potion actions (nested screen).</summary>
+    public static BotScreen ForBundle(RunState run, int seat, IReadOnlyList<IReadOnlyList<CardModel>> bundles, bool canSkip, EpisodeCounters counters)
+    {
+        var s = new BotScreen { Kind = DecisionKind.Bundle, ActingSeat = seat, Run = run, Counters = counters };
+        s.Context = new BundleContext { Player = run.Players[seat], Bundles = bundles, CanSkip = canSkip };
+        for (int i = 0; i < bundles.Count; i++)
+        {
+            s.Add(Verb.ChooseOption, seat, GameRef.OfBundle(bundles[i], i));
+        }
+        if (canSkip)
+        {
+            s.Add(Verb.Skip, seat);
+        }
+        s.CaptureParents(seat);
         s.Seal();
         return s;
     }
