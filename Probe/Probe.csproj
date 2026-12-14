@@ -56,6 +56,8 @@
         <Compile Include="..\SlayMyStatsCode\CarrySeeded.cs" Link="CarrySeeded.cs"/>
         <Compile Include="..\SlayMyStatsCode\CarryLoad.cs" Link="CarryLoad.cs"/>
         <Compile Include="..\SlayMyStatsCode\BotNet\OnnxPolicy.cs" Link="BotNet\OnnxPolicy.cs"/>
+        <Compile Include="..\SlayMyStatsCode\BotNet\BotTokenizer.cs" Link="BotNet\BotTokenizer.cs"/>
+        <Compile Include="..\SlayMyStatsCode\BotNet\BotTokenizerLayout.cs" Link="BotNet\BotTokenizerLayout.cs"/>
         <!-- The same built-in advice file the mod carries. -->
         <EmbeddedResource Include="..\data\advice.json" LogicalName="advice.json"/>
         <EmbeddedResource Include="..\data\ancients.json" LogicalName="ancients.json"/>

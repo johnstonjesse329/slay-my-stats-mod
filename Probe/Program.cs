@@ -122,6 +122,8 @@ public static class Program
 
         if (args is ["storage"]) return StorageTest.SelfTest();
         if (args is ["botnet-ort", var bFixture, var bModel]) return BotNetOrtTest.SelfTest(bFixture, bModel);
+        if (args is ["botnet-tok", var tFixture, var tParams]) return BotNetTokTest.SelfTest(tFixture, tParams);
+        if (args is ["botnet-e2e", var eFixture, var eParams, var eModel]) return BotNetTokTest.EndToEnd(eFixture, eParams, eModel);
         if (args is ["health"]) return Health();
 
         if (args is ["configedit"]) return ConfigEdit();
