@@ -9,7 +9,7 @@ namespace SlayMyStats.Probe;
 /// <summary>
 /// The suggestions' two overrides of the pick model, replayed offline: a card the rules call "too many
 /// copies" is barred from leading (<see cref="CardJudge.Barred"/>, per-card limits in the advice file's MaxCopies), and a card with an
-/// owner-rule relic pairing leads at 2 bars over a Skip or a model guess (<see cref="PickMarks.Compose"/>). The model's call on each real
+/// relic-pairing rule relic pairing leads at 2 bars over a Skip or a model guess (<see cref="PickMarks.Compose"/>). The model's call on each real
 /// screen is the one the run recorded; the cards, deck and relics are the run's (excerpt in condjobs_fixture.json). Part of "advice".
 /// </summary>
 public static class CondJobsTest
@@ -62,7 +62,7 @@ public static class CondJobsTest
         : $"{(s.Card < 0 ? "Skip" : rules[s.Card].Name)} {s.Bars} bar{(s.Bars == 1 ? "" : "s")}{(s.RulesLed ? " (rules-led)" : "")}";
 
     /// <summary>The screen as the game plays it: the rules, the barred cards, the model's call and the composed suggestion (after), and
-    /// the same without the new bars and the owner rule (before).</summary>
+    /// the same without the new bars and the relic-pairing rule (before).</summary>
     private static Played Play(IEnumerable<string> deck, string[] relics, (string Id, int Level)[] offered, double[] take, double skip,
         int act, int floor, int stage)
     {
@@ -79,7 +79,7 @@ public static class CondJobsTest
         bool sizeSkip = CardJudge.SizeSkip(run);
         Marked after = PickMarks.Compose(_model, true, "NECROBINDER", 0, act, floor, deckLevels, offerLevels, rules, oneKind: true,
             why.Keys.ToHashSet(), sizeSkip, stage, why, call);
-        // Before: no bar for too many copies, no owner rule (the rules rows as the old code read them).
+        // Before: no bar for too many copies, no relic-pairing rule (the rules rows as the old code read them).
         Dictionary<int, string> oldWhy = why.Where(p => p.Value != CardJudge.WhyCopies).ToDictionary(p => p.Key, p => p.Value);
         Marked before = PickMarks.Compose(_model, true, "NECROBINDER", 0, act, floor, deckLevels, offerLevels,
             rules.Select(r => r with { RelicPair = null }).ToList(), oneKind: true, oldWhy.Keys.ToHashSet(), sizeSkip, stage, oldWhy, call);
@@ -216,7 +216,7 @@ public static class CondJobsTest
         Check("floor 42: without Ice Cream it is Skip at 2 bars as before, no pairing flag",
             noIce.After.Suggestion is { Card: -1, Bars: 2, Path: PickMarks.PathModel } && noIce.Rules[0].RelicPair == null);
         Console.WriteLine($"info floor 42 caps on: with Ice Cream {Show(iceCaps.After, iceCaps.Rules)} led by {iceCaps.After.Suggestion?.LedBy}; without {Show(noIceCaps.After, noIceCaps.Rules)}");
-        Check("floor 42 (caps on): the suggestion is unchanged (Ice Cream: the card, rules-led by the owner rule, still 2 bars as that path is not capped; without it Skip), the model's Skip at 0.52 is under SkipMinChance 0.6 so it shows 1 bar",
+        Check("floor 42 (caps on): the suggestion is unchanged (Ice Cream: the card, rules-led by the relic-pairing rule, still 2 bars as that path is not capped; without it Skip), the model's Skip at 0.52 is under SkipMinChance 0.6 so it shows 1 bar",
             iceCaps.After.Suggestion is { Card: 0, Bars: 2, RulesLed: true, Rule: PickMarks.OwnerRule } && iceCaps.After.Suggestion.Card == ice.After.Suggestion!.Card &&
             iceCaps.Before.Suggestion is { Card: -1, Bars: 1 } &&
             noIceCaps.After.Suggestion is { Card: -1, Bars: 1, Path: PickMarks.PathModel } && noIceCaps.After.Suggestion.Card == noIce.After.Suggestion!.Card);
@@ -245,21 +245,21 @@ public static class CondJobsTest
             return PickMarks.Compose(_model, true, "NECROBINDER", 0, 2, 20, deckAbc, abc, rows, true, barred.ToHashSet(), false, 0, why, call);
         }
         Marked two = Go([0.30, 0.40, 0.45], 0.1, [Paired("A"), Paired("B"), Plain("C")]);
-        Check("owner rule: two paired cards under a 1-bar model guess: the one the model rates higher (B, 0.40 over 0.30) leads at 2 bars",
+        Check("relic-pairing rule: two paired cards under a 1-bar model guess: the one the model rates higher (B, 0.40 over 0.30) leads at 2 bars",
             two.Suggestion is { Card: 1, Bars: 2, RulesLed: true, Path: PickMarks.PathOwnerRule, ModelCard: 2, ModelBars: 1 });
         Marked pairedBarred = Go([0.30, 0.40, 0.45], 0.1, [Paired("A"), Paired("B"), Plain("C")], 1);
         Marked allPairedBarred = Go([0.30, 0.40, 0.45], 0.1, [Paired("A"), Paired("B"), Plain("C")], 0, 1);
-        Check("owner rule: a paired card that is barred never leads (A leads when B is barred; with both barred the model's card stands)",
+        Check("relic-pairing rule: a paired card that is barred never leads (A leads when B is barred; with both barred the model's card stands)",
             pairedBarred.Suggestion is { Card: 0, Bars: 2, Path: PickMarks.PathOwnerRule } &&
             allPairedBarred.Suggestion is { Card: 2, Bars: 1, Path: PickMarks.PathBarredFallback });
         Marked sure = Go([0.30, 0.40, 0.70], 0.1, [Paired("A"), Paired("B"), Plain("C")]);
-        Check("owner rule: the model's 3-bar pick of another card stands over a pairing, path model",
+        Check("relic-pairing rule: the model's 3-bar pick of another card stands over a pairing, path model",
             sure.Suggestion is { Card: 2, Bars: 3, RulesLed: false, Path: PickMarks.PathModel, ModelCard: 2, ModelBars: 3 });
         Marked pairedPick = Go([0.30, 0.55, 0.20], 0.1, [Paired("A"), Paired("B"), Plain("C")]);
-        Check("owner rule: when the model's own 2-bar pick is the paired card, the model stands (nothing to override)",
+        Check("relic-pairing rule: when the model's own 2-bar pick is the paired card, the model stands (nothing to override)",
             pairedPick.Suggestion is { Card: 1, Bars: 2, RulesLed: false, Path: PickMarks.PathModel });
         Marked overSkip = Go([0.2, 0.1, 0.15], 0.6, [Plain("A"), Paired("B"), Plain("C")]);
-        Check("owner rule: a paired card leads over the model's sure Skip too (Skip stops at 2 bars, it is never sure)",
+        Check("relic-pairing rule: a paired card leads over the model's sure Skip too (Skip stops at 2 bars, it is never sure)",
             overSkip.Suggestion is { Card: 1, Bars: 2, RulesLed: true, ModelCard: -1, ModelBars: 2 });
         Marked fallbackLow = Go([0.30, 0.60, 0.70], 0.1, [Plain("A"), Plain("B"), Plain("C")], 2);
         Marked fallbackLower = Go([0.2, 0.3, 0.70], 0.1, [Plain("A"), Plain("B"), Plain("C")], 2);

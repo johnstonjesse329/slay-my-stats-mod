@@ -42,6 +42,7 @@ class Pushing(unittest.TestCase):
             Path(path).parent.mkdir(exist_ok=True)
             shutil.copy(ROOT / path, path)
         Path("tools/check_secrets.py").write_text("")
+        Path("tools/check_owner_quotes.py").write_text("")
         os.chmod("githooks/pre-push", 0o755)
         self.commit(version.MANIFEST, '{\n  "version": "v0.0.6"\n}\n')
         git("tag", "v0.0.6")

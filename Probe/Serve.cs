@@ -202,7 +202,7 @@ public static class Serve
         return answer;
     }
 
-    /// <summary>The real source of the suggestion: the compose path (owner rule, barred fallback), else the rules' green card that led
+    /// <summary>The real source of the suggestion: the compose path, else the rules' green card that led
     /// ("rules-green"), the deck-size Skip, the rising bar, or the model.</summary>
     private static string SourcePath(Suggestion s) =>
         s.Fallback != null ? "fallback-" + s.Fallback : s.Path == PickMarks.PathOwnerRule ? s.Path : s.RulesLed ? (s.Path == PickMarks.PathBarredFallback ? "barred-fallback+rules-green" : "rules-green") : s.Path != PickMarks.PathModel ? s.Path

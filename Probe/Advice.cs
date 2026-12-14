@@ -1138,7 +1138,7 @@ public static class Advice
             PickReasons.ShareArrowWords(true, ["A", "B", "C", "D"], false, false) == "shares your one Arrow with A, B, C +1" &&
             PickReasons.ShareArrowWords(false, ["A"], false, false) == null && PickReasons.ShareArrowWords(true, [], false, false) == null &&
             PickReasons.ShareArrowWords(true, ["A"], true, false) == null && PickReasons.ShareArrowWords(true, ["A"], false, true) == null);
-        // Arrow balance (owner-approved rule 2026-12-10; both lines owner-approved): shooters (CardTag.Shoot) against freeing power
+        // Arrow balance: shooters (CardTag.Shoot) against freeing power
         // (Recall, Uproot, Wrest, Quiver 1 each, plus the hits of every non-shooter Attack / 3).
         CardFacts Balance(string id, string type = "Attack", bool shooter = false, int hits = 0, string rarity = "Common") =>
             new(new SynergyItem(id, id), id, type, rarity, false, 1, -1, false, false, false, new HashSet<string>(),
@@ -1789,7 +1789,7 @@ public static class Advice
         CardReasons notYetCard = CardJudge.Judge(
             new RunFacts("IRONCLAD", 3, 1, 5, 0, [Fact("FNP", "Power")], [], strTable, null, null, null),
             [Fact("CARD.NOT_YET", "Skill")])[0];
-        Check("situational: Not Yet is yellow with the owner's line, a third copy unmarked, others unaffected",
+        Check("situational: Not Yet is yellow with its line, a third copy unmarked, others unaffected",
             notYetCard is { State: PickState.AlwaysGood, Green: false, Detail: "heals 10 damage if you have the space to play it" } &&
             !notYet.Green && PickReasons.SituationalLines.Count == 2 && notYet3.State == PickState.Plain &&
             PickReasons.AlwaysGood.ContainsKey("CARD.ALCHEMIZE"));
@@ -1870,7 +1870,7 @@ public static class Advice
             plainBlock = panicFact with { Item = new SynergyItem("SHRUG", "SHRUG"), Name = "SHRUG", Keywords = new HashSet<string>() };
         List<CardReasons> shortOnBlock = CardJudge.Judge(new RunFacts("IRONCLAD", 3, 1, 3, 8, [BFact("POMMEL", "Attack")], [], bTable, null, null, null),
             [panicFact, plainBlock]);
-        Check("situational: Pillage is yellow with the owner's line, never green, with no pairing names",
+        Check("situational: Pillage is yellow with its line, never green, with no pairing names",
             pillage is { State: PickState.AlwaysGood, Green: false, Detail: "situational, stops drawing at the first non-Attack" } &&
             pillage.With.Count == 0);
         Check("never suggested: The Gambit and Panic Button get no mark and no line, while another Block card is still green",

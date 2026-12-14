@@ -9,4 +9,5 @@ if [ -z "$py" ]; then
     exit 0
 fi
 "$py" "$root/tools/check_secrets.py" || exit 1
+"$py" "$root/tools/check_owner_quotes.py" || exit 1
 exec "$py" "$root/tools/version.py" hook "$1"

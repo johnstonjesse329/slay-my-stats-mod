@@ -61,7 +61,7 @@ public static class SnapshotHealth
     public const int ClockAllowanceDays = 1;
     public const string DefaultStatsUrl = "https://slay-my-stats.com/mod/v1/pack.json.gz";
 
-    /// <summary>Draft second line (not approved): off until the owner says so, then shown under the first.</summary>
+    /// <summary>Draft second line (not approved): off until enabled, then shown under the first.</summary>
     public static bool ShowRetryLine { get; set; }
 
     public const string RetryLine = "The mod will try again by itself. Ratings may differ from the site until then.";
