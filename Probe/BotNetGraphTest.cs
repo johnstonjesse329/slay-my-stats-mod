@@ -203,6 +203,43 @@ public static class BotNetGraphTest
         return ok ? 0 : 1;
     }
 
+    /// <summary>botnet-engine &lt;char&gt; &lt;tok fixture&gt; &lt;botnet dir&gt;: the staged files (manifest-pinned graph.json, weights.bin, tokenizer files, vocabulary) through
+    /// <see cref="GraphBotEngine"/>: frame bytes in, logits and value out, compared with the ORT reference stored in the tokenizer fixture.</summary>
+    public static int EngineCheck(string ch, string tokFixture, string botnetDir)
+    {
+        BotNetManifest m = BotNetManifest.Current;
+        var sw = Stopwatch.StartNew();
+        using var engine = new GraphBotEngine(botnetDir, ch, 1);
+        double loadMs = sw.Elapsed.TotalMilliseconds;
+        var fx = TokFixtureDecision.Read(tokFixture);
+        int bad = 0, argBad = 0;
+        double maxLogit = 0, maxValue = 0;
+        var ms = new List<double>();
+        for (int d = 0; d < fx.Count; d++)
+        {
+            sw.Restart();
+            BotInference inf = engine.Infer(fx[d].Frame);
+            ms.Add(sw.Elapsed.TotalMilliseconds);
+            TokFixtureDecision x = fx[d];
+            if (inf.Logits.Length != x.OrtLogits.Length) { bad++; continue; }
+            bool ok = true;
+            for (int i = 0; i < inf.Logits.Length; i++)
+            {
+                if (Class(inf.Logits[i]) != Class(x.OrtLogits[i])) { ok = false; continue; }
+                if (Class(x.OrtLogits[i]) == 3) { double df = Math.Abs((double)inf.Logits[i] - x.OrtLogits[i]); maxLogit = Math.Max(maxLogit, df); if (df > 1e-4) ok = false; }
+            }
+            maxValue = Math.Max(maxValue, Math.Abs((double)inf.Value - x.OrtValue));
+            if (Math.Abs((double)inf.Value - x.OrtValue) > 1e-4) ok = false;
+            if (FirstMax(inf.Logits) != x.OrtArgmax) { argBad++; ok = false; }
+            if (!ok) bad++;
+        }
+        Console.WriteLine($"{m.Require(ch).Id}: engine from {botnetDir}: {fx.Count} frames, {bad} off, argmax differs {argBad}, max |logit diff| {maxLogit:G3}, max |value diff| {maxValue:G3}, " +
+                          $"engine load {loadMs:F0} ms, tokenize+infer median {Pct(ms, 0.5):F1} ms p95 {Pct(ms, 0.95):F1} ms");
+        bool pass = bad == 0 && fx.Count > 0;
+        Console.WriteLine(pass ? "PASS" : "FAIL");
+        return pass ? 0 : 1;
+    }
+
     /// <summary>Time per op type over the first screens of a character (where the milliseconds go).</summary>
     public static int Profile(string ch, int screens)
     {

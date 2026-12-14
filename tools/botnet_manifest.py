@@ -4,7 +4,8 @@ Adding a character later = rerun this script once its export exists:
 
     python tools/botnet_manifest.py --characters ironclad regent necrobinder
 
-Per character it pins model, tok_params.bin and tok_params.json (name, size, sha256), the checkpoint version
+Per character it pins model, tok_params.bin, tok_params.json and the plain-C# engine's graph.json and weights.bin
+(name, size, sha256; the latter two live in onnx_spike/managed/<character>/), the checkpoint version
 (from tok_params.json) and the reset flags (from spirenet's models/manifest.json). The shared vocabulary and
 catalog are pinned once, and must carry the vocab hash every checkpoint was trained with. The ONNX input
 contract is kept from the existing manifest (it is a contract, not something to regenerate); every
@@ -22,6 +23,7 @@ MANIFEST = REPO / "SlayMyStatsCode" / "BotNet" / "botnet_manifest.json"
 SPIKE = Path(r"E:\GitHub repos\slay-my-stats\local_data\sim_learn\spirenet\onnx_spike")
 MODELS = Path(r"E:\GitHub repos\spirenet\models\manifest.json")
 VOCAB = Path(r"E:\GitHub repos\spirenet\host\vocab")
+MANAGED = "managed"   # onnx_spike/managed/<character>/{graph.json, weights.bin}: the plain-C# engine's files (spirenet convert.py)
 ALL = ["ironclad", "silent", "defect", "regent", "necrobinder", "fool"]
 
 
@@ -36,7 +38,8 @@ def character_dir(spike: Path, ch: str) -> Path:
 
 def build_character(spike: Path, ch: str, flags: dict[str, int]) -> dict:
     d = character_dir(spike, ch)
-    files = {"model": d / f"{ch}_v2.1.onnx", "tok_params": d / "tok_params.bin", "tok_json": d / "tok_params.json"}
+    files = {"model": d / f"{ch}_v2.1.onnx", "tok_params": d / "tok_params.bin", "tok_json": d / "tok_params.json",
+             "graph": spike / MANAGED / ch / "graph.json", "weights": spike / MANAGED / ch / "weights.bin"}
     for role, p in files.items():
         if not p.is_file():
             raise SystemExit(f"{ch}: {role} missing: {p}")
