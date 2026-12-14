@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
@@ -274,6 +276,93 @@ internal static class BotNetLive
         service.Submit(new BotChoice(_event.Id, _event.Revision, "event_option", option.Relic?.Id.Entry ?? option.TextKey, 0, i, DateTime.UtcNow));
     }
 
+    // ---- shop ----
+
+    /// <summary>The merchant screen opened (its inventory was handed over): the bot is asked what to buy, or to leave. Covered only when the shop has a card or the removal
+    /// (the screens' suggestions are about those); the first answer stands for the whole visit.</summary>
+    public static void OnShop(Godot.Control screen, MerchantInventory inventory)
+    {
+        bool pick = BotPicks.Enabled && BotKinds.IsOn("shop");
+        if (!pick) return;
+        if (!inventory.CharacterCardEntries.Concat(inventory.ColorlessCardEntries).Any() && inventory.CardRemovalEntry == null) return;
+        if (!Ready(out BotNetService service))
+        {
+            BotPicks.Skip(screen, "shop", "failed");
+            return;
+        }
+        if (Eligible(out string? why) is not { } who)
+        {
+            if (why != null) BotPicks.Skip(screen, "shop", why);
+            return;
+        }
+        try
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            BotScreen bs = BotScreen.ForShop(who.Run, who.Seat, inventory, Counters(who.Run));
+            long id = ++_nextId;
+            long unknownBefore = _encoder!.Vocab.UnknownLookups;
+            byte[] frame = Encode(bs, id);
+            bool unknown = _encoder.Vocab.UnknownLookups != unknownBefore;
+            double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+            bool send = Cover(pick, screen, "shop", id, 0, null, unknown, () => Godot.GodotObject.IsInstanceValid(screen));
+            if (send)
+                service.Submit(new BotSnapshot(id, "shop", 0, who.Run.Rng.StringSeed, who.Run.TotalFloor, who.Run.CurrentActIndex + 1,
+                    who.Run.AscensionLevel, who.Run.Players.Count, who.Me.Character.Id.Entry, null, frame, Decode(bs), ms, DateTime.UtcNow));
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Bot picks: couldn't ask about the shop: {e}");
+            BotPicks.Skip(screen, "shop", "failed");
+        }
+    }
+
+    // ---- card selection ----
+
+    /// <summary>What a card-selection screen shows, as the bot's screen laid it out: its candidate classes (a class stands for identical deck cards) and their instances.</summary>
+    internal sealed record SelectInfo(IReadOnlyList<CardModel> Options, IReadOnlyList<IReadOnlyList<CardModel>>? Members);
+
+    private static readonly ConditionalWeakTable<object, SelectInfo> SelectInfos = new();
+
+    internal static SelectInfo? SelectInfoOf(object screen) => SelectInfos.TryGetValue(screen, out SelectInfo? info) ? info : null;
+
+    /// <summary>An out-of-combat card-selection screen opened (<see cref="BotNetCardSelect"/>): the bot is asked for the first pick (a multi-pick is asked pick by pick; only the first is shown).</summary>
+    public static void OnCardSelect(object screen, CardSelectPrompt prompt)
+    {
+        bool pick = BotPicks.Enabled && BotKinds.IsOn("card_select");
+        if (!pick) return;
+        if (!Ready(out BotNetService service))
+        {
+            BotPicks.Skip(screen, "card_select", "failed");
+            return;
+        }
+        if (Eligible(out string? why) is not { } who)
+        {
+            if (why != null) BotPicks.Skip(screen, "card_select", why);
+            return;
+        }
+        try
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            BotScreen bs = BotScreen.ForCardSelect(who.Run, who.Seat, prompt, [], Counters(who.Run), _encoder!);
+            if (bs.Context is CardSelectContext ctx)
+                SelectInfos.AddOrUpdate(screen, new SelectInfo(ctx.Options, ctx.Members));
+            long id = ++_nextId;
+            long unknownBefore = _encoder!.Vocab.UnknownLookups;
+            byte[] frame = Encode(bs, id);
+            bool unknown = _encoder.Vocab.UnknownLookups != unknownBefore;
+            double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+            bool send = Cover(pick, screen, "card_select", id, 0, null, unknown, () => screen is Godot.GodotObject g && Godot.GodotObject.IsInstanceValid(g));
+            if (send)
+                service.Submit(new BotSnapshot(id, "card_select", 0, who.Run.Rng.StringSeed, who.Run.TotalFloor, who.Run.CurrentActIndex + 1,
+                    who.Run.AscensionLevel, who.Run.Players.Count, who.Me.Character.Id.Entry, null, frame, Decode(bs), ms, DateTime.UtcNow));
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Bot picks: couldn't ask about the card selection: {e}");
+            BotPicks.Skip(screen, "card_select", "failed");
+        }
+    }
+
     /// <summary>The run ended (the game saved its history): the loaded network is disposed once the queue is written.</summary>
     public static void OnRunEnd()
     {
@@ -321,6 +410,16 @@ internal static class BotNetLive
     private static List<BotAction> Decode(BotScreen screen)
     {
         var list = new List<BotAction>(screen.Actions.Count);
+        if (screen.Kind is DecisionKind.Shop or DecisionKind.CardSelect)
+        {
+            // The shop and card-select screens carry their identity as the encoder decodes it: ("shop_entry" | "card_select" | "confirm" | "skip" | "potion", id, slot).
+            for (int i = 0; i < screen.Actions.Count; i++)
+            {
+                (string kind, string id, int slot) = screen.DecodeSelectAndShop(i);
+                list.Add(new BotAction(screen.Kind == DecisionKind.Shop ? "shop" : "card_select", kind, id, 0, slot));
+            }
+            return list;
+        }
         foreach (LegalAction a in screen.Actions)
         {
             GameRef s = a.Source;

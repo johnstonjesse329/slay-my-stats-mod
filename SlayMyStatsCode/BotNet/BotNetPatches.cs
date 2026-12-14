@@ -2,6 +2,8 @@ using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Merchant;
+using MegaCrit.Sts2.Core.Nodes.Screens.Shops;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
@@ -109,6 +111,76 @@ public static class BotNetEventChosenPatch
         catch (Exception e)
         {
             MainFile.Logger.Error($"Botnet log: couldn't note the option taken: {e}");
+        }
+    }
+}
+
+/// <summary>The merchant's inventory screen was set up (once per shop visit): the bot is asked about the shop before the screen's own suggestions are offered (this runs first).</summary>
+[HarmonyPatch(typeof(NMerchantInventory), nameof(NMerchantInventory.Initialize))]
+[HarmonyPriority(Priority.High)]
+public static class BotNetShopScreenPatch
+{
+    [HarmonyPostfix]
+    public static void Postfix(NMerchantInventory __instance, MerchantInventory inventory)
+    {
+        if (BotNetService.Current == null) return;
+        try
+        {
+            BotNetLive.OnShop(__instance, inventory);
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Bot picks: couldn't capture the shop screen: {e}");
+        }
+    }
+}
+
+/// <summary>The player starts buying a shelf entry: what it is (a card or relic or potion id, or the card removal) is read now, because a bought card is taken off the entry afterwards.</summary>
+[HarmonyPatch(typeof(MerchantEntry), nameof(MerchantEntry.OnTryPurchaseUnsynchronized))]
+public static class BotNetShopBuyPatch
+{
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MerchantEntry, string> Ids = new();
+
+    internal static string? IdOf(MerchantEntry entry) => Ids.TryGetValue(entry, out string? id) ? id : null;
+
+    [HarmonyPrefix]
+    public static void Prefix(MerchantEntry __instance)
+    {
+        try
+        {
+            string? id = __instance switch
+            {
+                MerchantCardEntry c when c.CreationResult != null => c.CreationResult.Card.Id.Category + "." + c.CreationResult.Card.Id.Entry,
+                MerchantRelicEntry r when r.Model != null => r.Model.Id.Category + "." + r.Model.Id.Entry,
+                MerchantPotionEntry p when p.Model != null => p.Model.Id.Category + "." + p.Model.Id.Entry,
+                MerchantCardRemovalEntry => "CARD_REMOVAL",
+                _ => null,
+            };
+            if (id != null) Ids.AddOrUpdate(__instance, id);
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Help log couldn't read the shop entry being bought: {e}");
+        }
+    }
+}
+
+/// <summary>A purchase went through: it is "taken" in the shop's help entry for this floor.</summary>
+[HarmonyPatch(typeof(NMerchantInventory), "OnPurchaseCompleted")]
+public static class BotNetShopBoughtPatch
+{
+    [HarmonyPostfix]
+    public static void Postfix(MerchantEntry entry)
+    {
+        try
+        {
+            if (BotNetShopBuyPatch.IdOf(entry) is not { } id || MegaCrit.Sts2.Core.Runs.RunManager.Instance.DebugOnlyGetState() is not { } state) return;
+            RunCheckpoint.EnsureLoaded();
+            if (HelpLog.ShopBought(state.TotalFloor, id)) RunCheckpoint.Save();
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Help log couldn't note the shop purchase: {e}");
         }
     }
 }

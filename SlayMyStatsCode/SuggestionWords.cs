@@ -43,6 +43,9 @@ public static class SuggestionWords
         return string.Join("\n", lines);
     }
 
+    /// <summary>The tip over a bot pick in the shop: one row, the picked card's (name and the rules' reason when they have one), or the Skip row for leaving. No words about who picked.</summary>
+    public static string BotPickLine(CardReasons? card) => card == null ? Row(NoBars, 0, Skip, null) : CardRow(NoBars, card, 0);
+
     public static string Lines(Suggestion suggestion, Func<int, string?> barsMarkup, IReadOnlyList<CardReasons> cards,
         IReadOnlyList<(string Title, IReadOnlyList<string> Keys)> links, IReadOnlySet<int>? barred = null, string skipName = Skip)
     {
