@@ -135,6 +135,10 @@ page: every upload sends them again.
 
 The site's code is in [slay-my-stats](https://github.com/johnstonjesse329/slay-my-stats).
 
+## Credits
+
+Card and relic suggestions build on [spirenet](https://github.com/YuuLuo/spirenet) by YuuLuo (MIT). See THIRD_PARTY_NOTICES.md.
+
 ## License
 
 MIT

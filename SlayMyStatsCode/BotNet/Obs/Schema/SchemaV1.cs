@@ -1,5 +1,4 @@
-// Adapted from SpireNet host SpireHost.Obs (https://github.com/YuuLuo/spirenet), MIT License, Copyright (c) 2026 YuuLuo.
-// See THIRD_PARTY_NOTICES.md at the repository root. Namespaces and the host-only types were changed; the encoding logic is the original.
+// Adapted from spirenet host/SpireHost.Obs/Schema/SchemaV1.cs. MIT, Copyright (c) 2026 YuuLuo, see THIRD_PARTY_NOTICES.md.
 // =========================================================================================================
 //  obs-schema-v1 constants (notes/obs-schema-v1.md sections 3-8, 11 and appendix A, as amended by
 //  notes/schema-errata-v1.md). Single source of truth on the C# side; mirrors py/spire/schema.py.

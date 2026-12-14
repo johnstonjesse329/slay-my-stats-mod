@@ -1,10 +1,4 @@
-// Derived from spirenet (py/native/spire_native.c, py/spire/tokenize.py), MIT License,
-// Copyright (c) 2026 YuuLuo. The full licence text is in THIRD_PARTY_NOTICES.md at the repository root.
-//
-// Permission is hereby granted, free of charge, to any person obtaining a copy of the software and associated
-// documentation files, to deal in the software without restriction, subject to the following conditions: the above
-// copyright notice and this permission notice shall be included in all copies or substantial portions of the software.
-// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND (see THIRD_PARTY_NOTICES.md for the complete text).
+// Adapted from spirenet py/native/spire_native.c and py/spire/tokenize.py. MIT, Copyright (c) 2026 YuuLuo, see THIRD_PARTY_NOTICES.md.
 
 using System.Buffers.Binary;
 using System.Security.Cryptography;
@@ -267,7 +261,7 @@ public sealed class BotTokenizer
             for (long r = 0; r < nr; r++)
             {
                 long owner = W[route + r * ncr + P[NP.CC_OWNER + 2]];
-                if (owner < 0 || owner >= n[tn]) throw new InvalidDataException("ROUTE row owner outside MAP_NODES");
+                if (owner < 0 || owner >= n[tn]) throw new InvalidDataException("ROUTE row parent outside MAP_NODES");
                 long node = nodes + owner * ncn;
                 long ty = W[node + P[NP.MN_PT]], fl = W[node + P[NP.MN_FLAGS]];
                 for (int k = 0; k < NP.NAhTypes; k++) ah[1 + k] += ty == P[NP.PT_IDS + k] ? 1 : 0;

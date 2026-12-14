@@ -1,5 +1,4 @@
-// Derived from spirenet (py/native/spire_native.c, py/spire/tokenize.py), MIT License,
-// Copyright (c) 2026 YuuLuo. The full licence text is in THIRD_PARTY_NOTICES.md at the repository root.
+// Adapted from spirenet py/native/spire_native.c and py/spire/tokenize.py. MIT, Copyright (c) 2026 YuuLuo, see THIRD_PARTY_NOTICES.md.
 
 namespace SlayMyStats.SlayMyStatsCode.BotNet;
 

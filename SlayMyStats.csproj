@@ -90,6 +90,7 @@
         <Message Text="Copying .dll and .json to mods folder." Importance="high"/>
         <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"/>
         <Copy SourceFiles="$(AssemblyName).json" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"/>
+        <Copy SourceFiles="THIRD_PARTY_NOTICES.md" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"/>
         <!-- Your own config (not in git) says where to upload. Without one the mod loads and sends nothing. -->
         <Copy SourceFiles="$(AssemblyName).config.json" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"
               Condition="Exists('$(AssemblyName).config.json')"/>

@@ -1,5 +1,4 @@
-// Adapted from SpireNet host SpireHost.Obs (https://github.com/YuuLuo/spirenet), MIT License, Copyright (c) 2026 YuuLuo.
-// See THIRD_PARTY_NOTICES.md at the repository root. Namespaces and the host-only types were changed; the encoding logic is the original.
+// Adapted from spirenet host/SpireHost.Obs/Encoding/ObsEncoder.Items.cs. MIT, Copyright (c) 2026 YuuLuo, see THIRD_PARTY_NOTICES.md.
 using System;
 using System.Collections.Generic;
 using MegaCrit.Sts2.Core.Entities.Players;

@@ -1,5 +1,4 @@
-// Adapted from SpireNet host SpireHost.Driver HookCache (the ExactGameCalls path), https://github.com/YuuLuo/spirenet,
-// MIT License, Copyright (c) 2026 YuuLuo. See THIRD_PARTY_NOTICES.md at the repository root.
+// Adapted from spirenet host/SpireHost.Driver/HookCache.cs. MIT, Copyright (c) 2026 YuuLuo, see THIRD_PARTY_NOTICES.md.
 using System;
 using System.Collections.Generic;
 using MegaCrit.Sts2.Core.Combat;

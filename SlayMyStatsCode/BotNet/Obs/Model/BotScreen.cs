@@ -1,5 +1,4 @@
-// Adapted from SpireNet host SpireHost.Driver (Decision / RunContext / EpisodeCounters, the room handlers' action rules),
-// https://github.com/YuuLuo/spirenet, MIT License, Copyright (c) 2026 YuuLuo. See THIRD_PARTY_NOTICES.md at the repository root.
+// Adapted from spirenet host/SpireHost.Driver/DecisionModel.cs, host/SpireHost.Driver/RunContext.cs, host/SpireHost.Driver/Episode.cs, host/SpireHost.Driver.Rooms/Rewards.cs and host/SpireHost.Driver.Events/EventRoomHandler.cs. MIT, Copyright (c) 2026 YuuLuo, see THIRD_PARTY_NOTICES.md.
 using System;
 using System.Collections.Generic;
 using MegaCrit.Sts2.Core.Combat;
