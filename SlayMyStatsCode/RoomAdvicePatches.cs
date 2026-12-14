@@ -192,11 +192,40 @@ public static class BotMapPatch
     [HarmonyPostfix]
     public static void Postfix(NMapScreen __instance, bool enabled)
     {
+        if (!enabled || !__instance.IsTravelEnabled) return;
+        Begin(__instance, opened: false);
+    }
+
+    /// <summary>
+    /// The map screen is opened (from a room's proceed or the top bar) with travel on. The game enables travel when a shop, rest site or treasure room
+    /// is entered, with the map still hidden, and shop purchases switch it off and on again; an answer that came while the map was hidden is never shown,
+    /// and nothing asked again once it was opened. So an open with travel on asks afresh whenever the screen's last ask was not shown and recorded.
+    /// </summary>
+    [HarmonyPatch(typeof(NMapScreen), nameof(NMapScreen.Open))]
+    public static class OpenPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(NMapScreen __instance)
+        {
+            if (!__instance.IsTravelEnabled) return;
+            Begin(__instance, opened: true);
+        }
+    }
+
+    private static void Begin(NMapScreen __instance, bool opened)
+    {
         try
         {
-            if (!enabled || !__instance.IsTravelEnabled || RunManager.Instance.DebugOnlyGetState() is not { } state) return;
+            if (RunManager.Instance.DebugOnlyGetState() is not { } state) return;
             (NMapScreen, int, int) key = (__instance, state.CurrentActIndex, state.VisitedMapCoords.Count);
-            if (_last is { } l && l == key) return;
+            if (opened)
+            {
+                BotPickSlot? had = BotPicks.For(__instance);
+                if (!BotPicks.AskAgainOnOpen(had)) return;
+                // The earlier ask ended unshown (answered while the map was hidden): it is counted as nothing shown before the new one opens.
+                if (had is { Final: true, Settled: false }) BotPicks.Settle(had, false);
+            }
+            else if (_last is { } l && l == key) return;
             _last = key;
             if (BotNetService.Current == null) return;
             BotScreen? built = null;

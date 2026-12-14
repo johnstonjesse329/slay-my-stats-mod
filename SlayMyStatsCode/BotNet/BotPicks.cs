@@ -161,6 +161,10 @@ public static class BotPicks
         lock (Gate) return Current.TryGetValue(screen, out BotPickSlot? s) && s.State != BotPickState.Closed && s.State != BotPickState.Dropped ? s : null;
     }
 
+    /// <summary>Whether a screen opened for travel (the map, opened from a shop, rest or treasure room that had enabled travel while it was hidden) asks the bot afresh:
+    /// when it has no ask, or its last one ended without being shown and recorded; an ask still waiting, or already shown and recorded, stands.</summary>
+    public static bool AskAgainOnOpen(BotPickSlot? last) => last == null || (last.State != BotPickState.Pending && !last.Settled);
+
     /// <summary>The slot is the screen's current one, was not chosen on, and its screen is still there: a call may be drawn for it.</summary>
     public static bool IsLive(BotPickSlot slot)
     {

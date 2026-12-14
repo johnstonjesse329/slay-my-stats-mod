@@ -258,6 +258,41 @@ public static class BotPickTest
         Check("shop/card_select: bot_health counts one outcome each and every screen is reconciled",
             (long)h["covered"]! == 4 && (long)h["bot_shown"]! == 1 && (long)h["ours"]!["failed"]! == 1 && (long)h["ours"]!["late"]! == 1 && (long)h["ours"]!["skipped_potion"]! == 1 && BotPicks.Unreconciled == 0);
         BotPicks.Reset();
+
+        // The bot's pick is the suggestion on every covered screen: a relic or potion still for sale is shown (decision "show bot"), ours only when it is gone.
+        string?[] shelf = ["CARD.X", "RELIC.ANCHOR", "POTION.STRENGTH_POTION", null, "CARD_REMOVAL"];
+        Check("shop: a RELIC.* pick for an entry on the shelf is shown (show bot)", ShopBotPick.Decide("RELIC.ANCHOR", 1, shelf) == "show bot");
+        Check("shop: a POTION.* pick for an entry on the shelf is shown (show bot)", ShopBotPick.Decide("POTION.STRENGTH_POTION", 2, shelf) == "show bot");
+        Check("shop: an item sold out, moved or out of range is not shown, reason skipped_no_entry",
+            ShopBotPick.Decide("RELIC.ANCHOR", 3, shelf) == "skipped_no_entry" && ShopBotPick.Decide("RELIC.ANCHOR", 2, shelf) == "skipped_no_entry"
+            && ShopBotPick.Decide("POTION.STRENGTH_POTION", 9, shelf) == "skipped_no_entry" && ShopBotPick.Decide("POTION.STRENGTH_POTION", -1, shelf) == "skipped_no_entry");
+        Check("shop: only RELIC.* and POTION.* ids are items", ShopBotPick.IsItem("RELIC.X") && ShopBotPick.IsItem("POTION.X") && !ShopBotPick.IsItem("CARD.X") && !ShopBotPick.IsItem("CARD_REMOVAL"));
+        Check("shop: the tip for an item is its title on its own line, no reason", SuggestionWords.BotItemLine("Anchor") == SuggestionWords.BotItemLine("Anchor") && SuggestionWords.BotItemLine("Anchor").Contains("Anchor"));
+        object shopItem = new();
+        BotPickSlot it = BotPicks.Open(shopItem, "shop", 310, 0);
+        BotPicks.Deliver(Ok(310, 0, new BotPickAction("shop_entry", "POTION.STRENGTH_POTION", 2)));
+        BotPicks.Settle(it, true, "CARD.X");
+        Check("shop: a shown item pick is a bot outcome", it.State == BotPickState.Bot && it.Pick!.Id == "POTION.STRENGTH_POTION" && BotPicks.Unreconciled == 0);
+        BotPicks.Reset();
+
+        // The map opened from a shop, rest or treasure room: the game enables travel on room entry with the map hidden, so an open asks again
+        // when the screen's last ask never ended shown and recorded; an ask still waiting, or already recorded, stands.
+        object map = new();
+        Check("map: opened with no earlier ask, it asks", BotPicks.AskAgainOnOpen(BotPicks.For(map)));
+        BotPickSlot m1 = BotPicks.Open(map, "map", 320, 0);
+        Check("map: an ask still waiting stands on open", !BotPicks.AskAgainOnOpen(BotPicks.For(map)));
+        BotPicks.Deliver(Ok(320, 0, new BotPickAction("map_node", "3_4", 0)));
+        Check("map: answered while the room (shop, event, rest, treasure) hid the map, never recorded: the open asks again", BotPicks.AskAgainOnOpen(BotPicks.For(map)));
+        BotPicks.Settle(m1, false);
+        Check("map: an ask already shown and recorded stands on open", !BotPicks.AskAgainOnOpen(BotPicks.For(map)));
+        BotPickSlot m2 = BotPicks.Open(map, "map", 321, 1);
+        BotPicks.Deliver(Ok(321, 1, new BotPickAction("map_node", "3_5", 0)));
+        BotPicks.Settle(m2, false);
+        Check("map: the open's own ask is recorded as the bot's and every map screen is reconciled", m2.State == BotPickState.Bot && BotPicks.Unreconciled == 0);
+        object map2 = new();
+        BotPicks.Skip(map2, "map", "failed");
+        Check("map: a skipped ask (no network at room entry) asks again on open", BotPicks.AskAgainOnOpen(BotPicks.For(map2)));
+        BotPicks.Reset();
     }
 
     /// <summary>Map, rest, reward, treasure and event: identity, the shown call and its fallbacks, the help entries, "taken", the loop-ban feed and the upload check.</summary>

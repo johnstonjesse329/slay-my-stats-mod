@@ -43,6 +43,9 @@ public static class SuggestionWords
         return string.Join("\n", lines);
     }
 
+    /// <summary>The tip over a bot pick that is a relic or potion for sale in the shop: its title on its own line, no reason.</summary>
+    public static string BotItemLine(string name) => Row(NoBars, 0, $"[gold]{name}[/gold]", null);
+
     /// <summary>The tip over a bot pick in the shop: one row, the picked card's (name and the rules' reason when they have one), or the Skip row for leaving. No words about who picked.</summary>
     public static string BotPickLine(CardReasons? card) => card == null ? Row(NoBars, 0, Skip, null) : CardRow(NoBars, card, 0);
 

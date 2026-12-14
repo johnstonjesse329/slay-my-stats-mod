@@ -129,7 +129,7 @@ public static class CardAdvicePatch
         /// <summary>The tip's words: led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>),
         /// else the rules' words for each card.</summary>
         public string Words => (ActLines is { Count: > 0 } act ? string.Join("\n", act) + "\n" : "") + (Bot != null && Shop
-            ? Bot.Removal ? PickReasons.Nothing : SuggestionWords.BotPickLine(Bot.Card >= 0 ? Cards[Bot.Card].Reasons : null)
+            ? Bot.Item != null ? SuggestionWords.BotItemLine(Bot.Item) : Bot.Removal ? PickReasons.Nothing : SuggestionWords.BotPickLine(Bot.Card >= 0 ? Cards[Bot.Card].Reasons : null)
             : Bot != null
             ? SuggestionWords.BotLines(Bot.Card, Cards.Select(c => c.Reasons).ToList(), Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
             : Suggestion is { } s
@@ -140,12 +140,13 @@ public static class CardAdvicePatch
     }
 
     /// <summary>The bot's pick as the card screen shows it: <paramref name="Card"/> is the index into the offered cards, -1 for Skip.</summary>
-    /// <summary><paramref name="Removal"/>: in the shop, the pick is the card removal service (no card is marked; the removal's line is shown instead).</summary>
-    internal sealed record BotCardPick(int Card, BotPickAction Action, double Ms, string Net, bool Removal = false);
+    /// <summary><paramref name="Removal"/>: in the shop, the pick is the card removal service (no card is marked; the removal's line is shown instead).
+    /// <paramref name="Item"/>: in the shop, the pick is a relic or potion for sale, by its title (no card is marked; the item's cost is tinted and its title is the tip).</summary>
+    internal sealed record BotCardPick(int Card, BotPickAction Action, double Ms, string Net, bool Removal = false, string? Item = null);
 
     /// <summary>Reads the bot's shop pick against what the shop shows now: (index into the cards on sale or -1 for leaving, whether it is the card removal, or why this screen can't show it).
     /// Supplied by <see cref="ShopAdvicePatch"/>, which holds the inventory.</summary>
-    internal delegate (int Card, bool Removal, string? Demote) ShopResolver(BotPickAction pick, List<CardModel> cards);
+    internal delegate (int Card, bool Removal, string? Demote, string? Item) ShopResolver(BotPickAction pick, List<CardModel> cards);
 
     /// <summary>What the rules read off a card, from the game's own card (the probe's replay fills the same from data).</summary>
     private static CardFacts Facts(CardModel c) => new(LiveRun.Item(c)!, c.Title, c.Type.ToString(), c.Rarity.ToString(),
@@ -232,13 +233,13 @@ public static class CardAdvicePatch
     private static BotCardPick? ResolveShop(BotPickSlot? slot, List<CardModel> cards, ShopResolver? resolve)
     {
         if (slot is not { State: BotPickState.Bot, Pick: { } p } || resolve == null) return null;
-        (int card, bool removal, string? demote) = resolve(p, cards);
+        (int card, bool removal, string? demote, string? item) = resolve(p, cards);
         if (demote != null)
         {
             BotPicks.Demote(slot, demote);
             return null;
         }
-        return new BotCardPick(card, p, slot.Ms, slot.Net, removal);
+        return new BotCardPick(card, p, slot.Ms, slot.Net, removal, item);
     }
 
     /// <summary>The bot's pick as an index into the offered cards (-1 Skip), by identity (card id and its slot on the screen, so two copies of a card are told apart); null when the

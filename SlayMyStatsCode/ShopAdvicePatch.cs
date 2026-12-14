@@ -84,29 +84,43 @@ public static class ShopAdvicePatch
                 mark.Allowed = budget.Removal;
                 return [.. budget.Cards];
             }
+            ItemMark item = new(__instance, inventory);
+            Action<CardAdvicePatch.Judged?> cardPaint = CardAdvicePatch.Painter(() => __instance.GetAllSlots().OfType<NMerchantCard>()
+                .Select(shelf => Traverse.Create(shelf).Field("_cardNode").GetValue<NCard?>()).OfType<NCard>());
             CardAdvicePatch.Offer(__instance, "shop", () => __instance.IsOpen, OnSale, pickOne: false,
-                CardAdvicePatch.Painter(() => __instance.GetAllSlots().OfType<NMerchantCard>()
-                    .Select(shelf => Traverse.Create(shelf).Field("_cardNode").GetValue<NCard?>()).OfType<NCard>()),
+                judged =>
+                {
+                    cardPaint(judged);
+                    item.Paint(judged);
+                },
                 mark.Words, mark.Paint, Budget, slot: slot, shopBot: ResolveBot(inventory, mark));
         }
     }
 
     /// <summary>Reads the bot's pick against the shop as it stands: a card still on sale (marked like ours), leaving (nothing marked), or the card removal (its line, when
-    /// our rules have one to show). A relic, a potion action or an entry that is gone has no mark here: ours stands and the reason is counted.</summary>
+    /// our rules have one to show), or a relic or potion still for sale (its cost tinted, its title in the tip). The bot's pick is the suggestion on every covered screen; ours stands only
+    /// when the bot's can't be shown (a potion action, an entry that is gone) and the reason is counted.</summary>
     private static CardAdvicePatch.ShopResolver ResolveBot(MerchantInventory inventory, RemovalMark mark) => (p, cards) =>
     {
         if (p.Kind == "skip")
         {
             mark.Allowed = false;
-            return (-1, false, null);
+            return (-1, false, null, null);
         }
-        if (p.Kind == "potion") return (0, false, "skipped_potion");
-        if (p.Kind != "shop_entry") return (0, false, "failed");
+        if (p.Kind == "potion") return (0, false, "skipped_potion", null);
+        if (p.Kind != "shop_entry") return (0, false, "failed", null);
         if (p.Id == "CARD_REMOVAL")
         {
-            if (mark.Line() == null) return (0, false, "skipped_no_mark");
+            if (mark.Line() == null) return (0, false, "skipped_no_mark", null);
             mark.Allowed = true;
-            return (-1, true, null);
+            return (-1, true, null, null);
+        }
+        if (ShopBotPick.IsItem(p.Id))
+        {
+            List<MerchantEntry> shelf = inventory.AllEntries;
+            if (ShopBotPick.Decide(p.Id, p.Slot, shelf.Select(ItemId).ToList()) != ShopBotPick.ShowBot) return (0, false, ShopBotPick.NoEntry, null);
+            mark.Allowed = false;
+            return (-1, false, null, ItemTitle(shelf[p.Slot]));
         }
         if (p.Id.StartsWith("CARD.", StringComparison.Ordinal))
         {
@@ -115,12 +129,66 @@ public static class ShopAdvicePatch
                 made.Card.Id.Category + "." + made.Card.Id.Entry == p.Id && cards.IndexOf(made.Card) is var at and >= 0)
             {
                 mark.Allowed = false;
-                return (at, false, null);
+                return (at, false, null, null);
             }
-            return (0, false, "skipped_no_entry");
+            return (0, false, "skipped_no_entry", null);
         }
-        return (0, false, "skipped_no_mark");
+        return (0, false, "skipped_no_mark", null);
     };
+
+    /// <summary>A relic or potion entry's id as the bot names it, null when it is another kind of entry or no longer for sale.</summary>
+    private static string? ItemId(MerchantEntry entry) => entry switch
+    {
+        MerchantRelicEntry { IsStocked: true, Model: { } m } => m.Id.Category + "." + m.Id.Entry,
+        MerchantPotionEntry { IsStocked: true, Model: { } m } => m.Id.Category + "." + m.Id.Entry,
+        _ => null,
+    };
+
+    /// <summary>The item's name as the game shows it.</summary>
+    private static string? ItemTitle(MerchantEntry entry) => entry switch
+    {
+        MerchantRelicEntry { Model: { } m } => m.Title.GetFormattedText(),
+        MerchantPotionEntry { Model: { } m } => m.Title.GetFormattedText(),
+        _ => null,
+    };
+
+    /// <summary>The tint on the cost label of the relic or potion the bot picked, held every frame while the suggestion is on (the game resets the label's colour).</summary>
+    private sealed class ItemMark(NMerchantInventory screen, MerchantInventory inventory)
+    {
+        private NMerchantSlot? _slot;
+        private SceneTree? _tree;
+
+        private MegaLabel? Label => _slot != null && GodotObject.IsInstanceValid(_slot)
+            ? Traverse.Create(_slot).Field("_costLabel").GetValue<MegaLabel?>() : null;
+
+        private void Hold()
+        {
+            if (Label is { } label && GodotObject.IsInstanceValid(label)) label.Modulate = StsColors.green;
+        }
+
+        /// <summary>Tints the picked item's cost label while its suggestion is shown; with nothing (or another pick) given, puts back what the game would show.</summary>
+        public void Paint(CardAdvicePatch.Judged? judged)
+        {
+            try
+            {
+                if (_tree != null && GodotObject.IsInstanceValid(_tree)) _tree.ProcessFrame -= Hold;
+                _tree = null;
+                if (Label is { } was && GodotObject.IsInstanceValid(was) && _slot?.Entry is { } old) was.Modulate = old.EnoughGold ? StsColors.cream : StsColors.red;
+                _slot = null;
+                if (judged?.Bot is not { Item: not null } bot || bot.Action.Slot < 0 || bot.Action.Slot >= inventory.AllEntries.Count) return;
+                MerchantEntry entry = inventory.AllEntries[bot.Action.Slot];
+                _slot = screen.GetAllSlots().FirstOrDefault(s => ReferenceEquals(s.Entry, entry));
+                if (_slot == null) return;
+                _tree = screen.GetTree();
+                _tree.ProcessFrame += Hold;
+                Hold();
+            }
+            catch (Exception e)
+            {
+                MainFile.Logger.Error($"Advice: couldn't mark the shop item: {e}");
+            }
+        }
+    }
 
     /// <summary>The removal service's line and the tint on its cost label while the suggestions are on.</summary>
     private sealed class RemovalMark(NMerchantInventory screen, MerchantInventory inventory)
