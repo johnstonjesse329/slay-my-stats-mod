@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
@@ -26,6 +27,66 @@ public sealed class EpisodeCounters
     public int ElitesWon, BossesWon;
     public int LastWonRoomType = -1;
     public int LastWonTotalFloor = -1;
+}
+
+/// <summary>
+/// The public per-seat progress of a multi-seat run (GLOBAL 52-59): the screen each seat has open (a DecisionKind value) and its
+/// status bits (<see cref="SeatStatus"/>). The host tracks these itself (RunContext.SeatScreen / SeatStatusBits); a caller that has
+/// the same facts passes them here. Slots of seats >= the seat count stay 0. <see cref="FromRoom"/> is the live default.
+/// </summary>
+public sealed class SeatProgress
+{
+    public readonly int[] Screens = new int[4];
+    public readonly int[] Statuses = new int[4];
+
+    /// <summary>
+    /// Best effort from the game's own public state (no host bookkeeping): COMBAT while a combat is in progress, else the room's screen
+    /// (EVENT / SHOP / REST / TREASURE; MAP in a map room), and the one status bit the game exposes for every seat, a vote on the
+    /// current shared event page. NOT byte-exact with the host's bookkeeping for a seat whose reward screen or map is open, or that
+    /// pressed a boss PROCEED, a rest-site choice or a map vote; the parity gate passes the host's exact values instead.
+    /// </summary>
+    public static SeatProgress FromRoom(RunState run)
+    {
+        var p = new SeatProgress();
+        int n = Math.Min(run.Players.Count, 4);
+        if (n < 2)
+        {
+            return p;
+        }
+        DecisionKind room = CombatManager.Instance.IsInProgress ? DecisionKind.Combat : run.CurrentRoom switch
+        {
+            MapRoom => DecisionKind.Map,
+            EventRoom => DecisionKind.Event,
+            MerchantRoom => DecisionKind.Shop,
+            RestSiteRoom => DecisionKind.Rest,
+            TreasureRoom => DecisionKind.Treasure,
+            _ => DecisionKind.None,
+        };
+        RunManager? rm = RunManager.Instance;
+        for (int s = 0; s < n; s++)
+        {
+            p.Screens[s] = (int)room;
+            if (room == DecisionKind.Event && rm?.EventSynchronizer is { } sync && sync.GetPlayerVote(run.Players[s]).HasValue)
+            {
+                p.Statuses[s] |= (int)SeatStatus.VotedSharedPage;
+            }
+        }
+        return p;
+    }
+
+    private void CopyTo(BotScreen s)
+    {
+        Array.Copy(Screens, s.SeatScreens, 4);
+        Array.Copy(Statuses, s.SeatStatuses, 4);
+    }
+
+    internal static void Apply(BotScreen s, RunState run, SeatProgress? progress)
+    {
+        if (run.Players.Count > 1)
+        {
+            (progress ?? FromRoom(run)).CopyTo(s);
+        }
+    }
 }
 
 /// <summary>
@@ -112,7 +173,7 @@ public sealed partial class BotScreen
     /// PickOfferCard per card (ordinal = index in the options); no potion actions (a nested screen).
     /// </summary>
     public static BotScreen ForCardReward(RunState run, int seat, CardReward reward, IReadOnlyList<CardCreationResult> options,
-        IReadOnlyList<CardRewardAlternative> alternatives, EpisodeCounters counters)
+        IReadOnlyList<CardRewardAlternative> alternatives, EpisodeCounters counters, SeatProgress? progress = null)
     {
         var exposed = new List<CardRewardAlternative>(alternatives.Count);
         for (int k = 0; k < alternatives.Count; k++)
@@ -135,6 +196,7 @@ public sealed partial class BotScreen
             s.Add(Verb.ChooseOption, seat, GameRef.OfCardRewardAlt(exposed[k], k));
         }
         s.CaptureParents(seat);
+        SeatProgress.Apply(s, run, progress);
         s.Seal();
         return s;
     }
@@ -146,20 +208,23 @@ public sealed partial class BotScreen
     /// <summary>
     /// The event page of <paramref name="seat"/> as the UI shows it. A finished event gets the synthesized PROCEED; otherwise one
     /// ChooseOption per button that is not locked, not an already-chosen DisableOnChosen option. Then the out-of-combat potion actions
-    /// of the room-frame extension (DiscardPotion, UsePotion per usable potion). Single seat only.
+    /// of the room-frame extension (DiscardPotion, UsePotion per usable potion). Any seat of a 1-4 seat run: a seat that already voted on a shared page has no
+    /// decision (throws); a shared page also carries the seats' votes; an option that would kill the player is not clickable with more than one seat.
     /// </summary>
-    public static BotScreen ForEvent(RunState run, int seat, EventModel ev, EpisodeCounters counters, ISet<PotionModel>? pendingDiscard = null)
+    public static BotScreen ForEvent(RunState run, int seat, EventModel ev, EpisodeCounters counters, ISet<PotionModel>? pendingDiscard = null,
+        SeatProgress? progress = null, Func<PotionModel, bool>? isPotionQueued = null)
     {
-        if (run.Players.Count != 1)
-        {
-            throw new NotSupportedException("BotScreen.ForEvent: single-seat runs only");
-        }
         if (ev is MegaCrit.Sts2.Core.Models.Events.FakeMerchant { StartedFight: false })
         {
             throw new NotSupportedException("BotScreen.ForEvent: the unstarted FakeMerchant event is a shop screen, not an event page");
         }
         Player owner = run.Players[seat];
+        bool multi = run.Players.Count > 1;
         var s = new BotScreen { Kind = DecisionKind.Event, ActingSeat = seat, Run = run, Counters = counters };
+        if (isPotionQueued != null)
+        {
+            s.IsPotionQueued = isPotionQueued;
+        }
         var ctx = new EventContext();
         s.Context = ctx;
         ctx.BeginPage(ev);
@@ -170,6 +235,12 @@ public sealed partial class BotScreen
         }
         else
         {
+            bool sharedVote = multi && ev.IsShared;
+            EventSynchronizer? sync = RunManager.Instance?.EventSynchronizer;
+            if (sharedVote && sync != null && sync.GetPlayerVote(owner).HasValue)
+            {
+                throw new InvalidOperationException("BotScreen.ForEvent: seat " + seat + " has voted on this shared event page (no decision to build)");
+            }
             IReadOnlyList<EventOption> options = ev.CurrentOptions;
             for (int i = 0; i < options.Count; i++)
             {
@@ -184,11 +255,25 @@ public sealed partial class BotScreen
                 {
                     continue; // Chosen() would be a no-op
                 }
+                if (multi && willKill)
+                {
+                    continue; // NEventOptionButton.OnRelease blocks it in multiplayer only (:266-284)
+                }
                 view.Legal = true;
                 s.Add(Verb.ChooseOption, seat, GameRef.OfEventOption(o, i));
             }
+            if (sharedVote && sync != null)
+            {
+                // The votes cast so far are public (EventSynchronizer.PlayerVoteChanged / GetPlayerVote).
+                for (int p = 0; p < run.Players.Count; p++)
+                {
+                    uint? vote = sync.GetPlayerVote(run.Players[p]);
+                    ctx.SeatVotes.Add(vote.HasValue ? (int)vote.Value : -1);
+                }
+            }
         }
         s.AddOutOfCombatPotions(seat, pendingDiscard);
+        SeatProgress.Apply(s, run, progress);
         s.Seal();
         return s;
     }
