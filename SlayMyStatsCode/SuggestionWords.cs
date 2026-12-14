@@ -28,16 +28,21 @@ public static class SuggestionWords
     /// <summary>Bars markup that draws none: no suggestion shows confidence bars.</summary>
     public static readonly Func<int, string?> NoBars = static _ => null;
 
-    /// <summary>The box title over a bot pick.</summary>
+    /// <summary>The box title over a bot pick on an ordinary event's options: no wording of ours exists for that screen, so it is still the old one.</summary>
     public const string BotTitle = "Bot's pick";
 
-    /// <summary>The tip over a bot pick on a card reward: "The bot would take {card} here." or "The bot would skip here.", then a row for each offered card the rules have words for.</summary>
+    /// <summary>The tip over a bot pick on a card reward, laid out like one of our rules-led suggestions (no sentence on top): a row for the picked
+    /// card (or Skip), then a row for each other offered card in the order offered, then Skip; a row is the name and, when the rules have one, ": why".</summary>
     /// <param name="pick">Index of the card the bot would take, or -1 for Skip.</param>
-    public static string BotLines(int pick, IReadOnlyList<CardReasons> cards)
+    public static string BotLines(int pick, IReadOnlyList<CardReasons> cards, string skipName = Skip)
     {
-        List<string> lines = [pick < 0 || pick >= cards.Count ? "The bot would skip here." : $"The bot would take {cards[pick].Name} here."];
-        foreach (CardReasons card in cards)
-            if (PickReasons.LineText(card) is { Length: > 0 } why) lines.Add($"[gold]{card.Name}[/gold]: {why}");
+        bool skip = pick < 0 || pick >= cards.Count;
+        List<string> lines = [];
+        if (skip) lines.Add(Row(NoBars, 0, skipName, null));
+        else lines.Add(CardRow(NoBars, cards[pick], 0));
+        for (int i = 0; i < cards.Count; i++)
+            if (i != pick) lines.Add(CardRow(NoBars, cards[i], 0));
+        if (!skip) lines.Add(Row(NoBars, 0, skipName, null));
         return string.Join("\n", lines);
     }
 

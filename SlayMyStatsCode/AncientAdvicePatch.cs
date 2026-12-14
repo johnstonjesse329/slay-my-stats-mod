@@ -168,7 +168,7 @@ public static class AncientAdvicePatch
         _current = bound;
 
         string? words = null;
-        AdviceButton.Offer(layout, bot >= 0 ? SuggestionWords.BotTitle : AncientPick.TipTitle,
+        AdviceButton.Offer(layout, AncientPick.TipTitle,
             () => Live(bound),
             () =>
             {

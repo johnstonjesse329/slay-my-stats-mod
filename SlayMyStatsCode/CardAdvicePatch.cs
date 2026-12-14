@@ -129,7 +129,7 @@ public static class CardAdvicePatch
         /// <summary>The tip's words: led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>),
         /// else the rules' words for each card.</summary>
         public string Words => (ActLines is { Count: > 0 } act ? string.Join("\n", act) + "\n" : "") + (Bot != null
-            ? SuggestionWords.BotLines(Bot.Card, Cards.Select(c => c.Reasons).ToList())
+            ? SuggestionWords.BotLines(Bot.Card, Cards.Select(c => c.Reasons).ToList(), Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
             : Suggestion is { } s
             ? SuggestionWords.Lines(s, SuggestionWords.NoBars, Cards.Select(c => c.Reasons).ToList(), Links ?? [], Barred, Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
             : Grid is { } grid ? (Shop ? SuggestionWords.ShopLines(grid, SuggestionWords.NoBars, Cards.Select(c => c.Reasons).ToList())
