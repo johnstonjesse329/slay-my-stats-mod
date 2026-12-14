@@ -28,6 +28,8 @@ public static class RunEndPatch
             string json = JsonSerializationUtility.ToJson(history);
             RunCheckpoint.EnsureLoaded(history.StartTime);
             JsonArray mods = LoadedMods();
+            SteamBuild.Capture();
+            Uploader.SteamBuildInfo? steamBuild = Uploader.SessionSteamBuild;
             EventLog.Verify(runEnded: true);
             if (history.Win) LiveRun.KeepFinishedRecords();
             JsonObject? telemetry = EventLog.Take();
@@ -49,7 +51,7 @@ public static class RunEndPatch
                     foreach (Uploader uploader in MainFile.Uploaders.Where(u => u.Wants(profile)))
                     {
                         MainFile.Logger.Info($"Run {start}: queuing it for upload.");
-                        uploader.Enqueue(json, mods, telemetry, maps, profile, help);
+                        uploader.Enqueue(json, mods, telemetry, maps, profile, help, steamBuild);
                         uploader.Kick();
                     }
                     if (checkpoint != null)

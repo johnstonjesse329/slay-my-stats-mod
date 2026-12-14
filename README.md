@@ -133,6 +133,10 @@ Each release: `check_patches.py`, push with `version.py push <branch> --release`
 `workshop\workshop.json`, stage, upload. Set visibility and branches in `workshop.json`, not on the Workshop
 page: every upload sends them again.
 
+`docs/upload-line-example.json` is one upload line as the mod writes it (run, `slay_my_stats_mod`, `telemetry`,
+`installed_game_version`, `steam_build`); the probe's `storage` test checks the mod's output against it, and the
+site's tests can copy it.
+
 The site's code is in [slay-my-stats](https://github.com/johnstonjesse329/slay-my-stats).
 
 ## License

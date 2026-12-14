@@ -81,5 +81,6 @@
         <None Include="condjobs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="synergy_pairs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="source_gate_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="..\docs\upload-line-example.json" Link="upload-line-example.json" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 </Project>

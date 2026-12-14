@@ -59,6 +59,7 @@ public partial class MainFile : Node
         {
             Logger.Error($"Couldn't read the installed game version: {e.Message}");
         }
+        SteamBuild.Capture();
 
         // Where the mod keeps its own files: the game's per-mod storage. Anything the mod kept in the old
         // folder is copied in once (never moved or deleted).

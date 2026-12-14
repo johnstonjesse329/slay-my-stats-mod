@@ -84,6 +84,7 @@ internal static class RunCheckpoint
         if (_path == null) return;
         try
         {
+            SteamBuild.Capture();
             // A write that failed may have left the log short, so the next one replaces it.
             (string lines, bool whole) = EventLog.TakeUnsaved(Interlocked.Exchange(ref _writeFailed, 0) == 1);
             JsonObject small = new()
@@ -92,7 +93,9 @@ internal static class RunCheckpoint
                 ["help"] = HelpLog.Snapshot(),
                 ["lastFight"] = _lastFight,
                 ["truncated"] = EventLog.Truncated,
-                ["mods"] = mods?.DeepClone()
+                ["mods"] = mods?.DeepClone(),
+                // The build of the session that last saved the run, so a restart that sends it still reports the right one.
+                ["steamBuild"] = Uploader.SessionSteamBuild?.ToJson()
             };
             if (RunHealth.Take(EventLog.Count) is { } health) small["health"] = health;     // debug only
             string meta = small.ToJsonString();

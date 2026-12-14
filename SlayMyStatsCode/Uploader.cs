@@ -53,6 +53,23 @@ public sealed class Uploader
     /// "installed_game_version". The run's own build_id stays what the game wrote; null (the probe) sends none.</summary>
     public static string? InstalledGameVersion { get; set; }
 
+    /// <summary>The game build this session is running, as Steam reports it, captured once per session beside
+    /// <see cref="InstalledGameVersion"/>. A run is stamped with it when it is queued (or saved to its checkpoint),
+    /// never when it is sent, because the player may switch branch between playing and uploading.</summary>
+    public sealed record SteamBuildInfo(string Version, int BuildId, string Branch)
+    {
+        public JsonObject ToJson() => new() { ["version"] = Version, ["build_id"] = BuildId, ["branch"] = Branch };
+
+        public static SteamBuildInfo? FromJson(JsonNode? node) =>
+            node is JsonObject o && (string?)o["version"] is { Length: > 0 } version && (string?)o["branch"] is { } branch
+            && o["build_id"] is JsonValue id && id.TryGetValue(out int buildId)
+                ? new SteamBuildInfo(version, buildId, branch)
+                : null;
+    }
+
+    /// <summary>This session's build, or null when Steam couldn't say (the probe sets it to fake one).</summary>
+    public static SteamBuildInfo? SessionSteamBuild { get; set; }
+
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
 
     // The site's own address (not the ingest function's), where each upload's result file is read from; null reads none.
@@ -95,8 +112,11 @@ public sealed class Uploader
     /// <param name="mods">The loaded mods, or null for a run from history, which went unwatched: it is sent like a
     /// run uploaded from files, saying nothing about mods.</param>
     /// <param name="help">The times the player asked the question mark for help (<see cref="HelpLog"/>).</param>
+    /// <param name="steamBuild">The build the run was played on, for a run this session watched: this session's
+    /// <see cref="SessionSteamBuild"/> for a run that just ended, or the one saved in its checkpoint for a run
+    /// recovered after a restart. Null (a run from history, or an old checkpoint) sends none, never a guess.</param>
     public void Enqueue(string runJson, JsonArray? mods, JsonObject? telemetry = null, JsonArray? maps = null, string? profile = null,
-        JsonArray? help = null)
+        JsonArray? help = null, SteamBuildInfo? steamBuild = null)
     {
         JsonObject run = JsonNode.Parse(runJson)?.AsObject() ?? throw new JsonException("not a run");
         // Which profile played it, for the config's profile list when the run is sent; removed before then.
@@ -120,6 +140,9 @@ public sealed class Uploader
         // Next to build_id, never in place of it: the version the player has installed now, which for a run
         // played before an update is not the one it was played on.
         if (!string.IsNullOrEmpty(InstalledGameVersion)) run["installed_game_version"] = InstalledGameVersion;
+
+        // Written into the queued file now, so a later send (or a later session) can't change it.
+        if (steamBuild != null && mods != null) run["steam_build"] = steamBuild.ToJson();
 
         string name = run["start_time"]?.ToString() ?? Guid.NewGuid().ToString("N");
 
@@ -318,7 +341,7 @@ public sealed class Uploader
                     .FirstOrDefault(file => ProfileOf(accountDir, file) == profile
                         && Path.GetFileName(Path.GetDirectoryName(file)) == "history");
                 if (history == null) continue;
-                Enqueue(File.ReadAllText(history), mods, checkpoint.Telemetry, checkpoint.Maps, profile, checkpoint.Help);
+                Enqueue(File.ReadAllText(history), mods, checkpoint.Telemetry, checkpoint.Maps, profile, checkpoint.Help, SteamBuildInfo.FromJson(checkpoint.SteamBuild));
                 skip.Add(start.ToString());
                 _checkpointQueued?.Invoke(path, profile, start);
             }
