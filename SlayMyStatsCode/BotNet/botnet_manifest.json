@@ -140,6 +140,25 @@
     "bytes": 7869,
     "sha256": "da9cbf13edf12e51827fd7e3dca937f31a8671d775906879eddd732c931b7e9d"
    }
+  },
+  "FOOL": {
+   "checkpoint_version": 186154,
+   "reset_flags": 15131,
+   "model": {
+    "name": "fool_v2.1.onnx",
+    "bytes": 84113275,
+    "sha256": "d2026585e992f67d5f22d2f4b8c77d8d9eb15c87b9663b9b98f828ec17830b5d"
+   },
+   "tok_params": {
+    "name": "tok_params.bin",
+    "bytes": 11008,
+    "sha256": "70ec522ae602db501232e746377a8ed3188c466dd590080a53f3fe9ef7547fb4"
+   },
+   "tok_json": {
+    "name": "tok_params.json",
+    "bytes": 7864,
+    "sha256": "118bc3736369c666652d67a3043c38d3787e16a649499e26e06302fea7f2bce0"
+   }
   }
  }
 }
