@@ -1,0 +1,333 @@
+using System.Numerics;
+
+namespace SlayMyStats.SlayMyStatsCode.BotNet.Graph;
+
+/// <summary>Elementwise ops with numpy broadcasting: arithmetic, comparisons, logic, the unary float functions, Cast, Where, Clip.</summary>
+public static partial class Ops
+{
+    private interface IBin<TA, TO> where TA : unmanaged where TO : unmanaged
+    {
+        static abstract TO Do(TA a, TA b);
+    }
+
+    private struct AddOp<T> : IBin<T, T> where T : unmanaged, INumber<T> { public static T Do(T a, T b) => a + b; }
+    private struct SubOp<T> : IBin<T, T> where T : unmanaged, INumber<T> { public static T Do(T a, T b) => a - b; }
+    private struct MulOp<T> : IBin<T, T> where T : unmanaged, INumber<T> { public static T Do(T a, T b) => a * b; }
+    private struct DivOp<T> : IBin<T, T> where T : unmanaged, INumber<T> { public static T Do(T a, T b) => a / b; }   // integers truncate toward zero, like ONNX / C++
+    private struct MinOp<T> : IBin<T, T> where T : unmanaged, INumber<T> { public static T Do(T a, T b) => T.Min(a, b); }
+    private struct MaxOp<T> : IBin<T, T> where T : unmanaged, INumber<T> { public static T Do(T a, T b) => T.Max(a, b); }
+    private struct ModOp<T> : IBin<T, T> where T : unmanaged, IBinaryInteger<T>   // fmod=0: the result takes the sign of the divisor
+    {
+        public static T Do(T a, T b)
+        {
+            if (b == T.Zero) throw new DivideByZeroException("Mod by zero");
+            T r = a % b;
+            return r != T.Zero && (r < T.Zero) != (b < T.Zero) ? r + b : r;
+        }
+    }
+    private struct AndBitsOp<T> : IBin<T, T> where T : unmanaged, IBinaryInteger<T> { public static T Do(T a, T b) => a & b; }
+    private struct GtOp<T> : IBin<T, bool> where T : unmanaged, INumber<T> { public static bool Do(T a, T b) => a > b; }
+    private struct GeOp<T> : IBin<T, bool> where T : unmanaged, INumber<T> { public static bool Do(T a, T b) => a >= b; }
+    private struct LtOp<T> : IBin<T, bool> where T : unmanaged, INumber<T> { public static bool Do(T a, T b) => a < b; }
+    private struct LeOp<T> : IBin<T, bool> where T : unmanaged, INumber<T> { public static bool Do(T a, T b) => a <= b; }
+    private struct EqOp<T> : IBin<T, bool> where T : unmanaged, INumber<T> { public static bool Do(T a, T b) => a == b; }
+    private struct EqByteOp : IBin<byte, bool> { public static bool Do(byte a, byte b) => a == b; }
+    private struct LogicAnd : IBin<byte, bool> { public static bool Do(byte a, byte b) => a != 0 && b != 0; }
+    private struct LogicOr : IBin<byte, bool> { public static bool Do(byte a, byte b) => a != 0 || b != 0; }
+    private struct PowF : IBin<float, float>
+    {
+        public static float Do(float a, float b) => (float)Math.Pow(a, b);
+    }
+    private struct PowI : IBin<int, int>
+    {
+        public static int Do(int a, int b) => (int)Math.Pow(a, b);
+    }
+
+    private static Tensor Binary<TA, TO, TOp>(Tensor a, Tensor b, DType outType)
+        where TA : unmanaged where TO : unmanaged where TOp : IBin<TA, TO>
+    {
+        ReadOnlySpan<TA> sa = a.As<TA>(), sb = b.As<TA>();
+        bool same = Shapes.Same(a.Shape, b.Shape);
+        int[] os = same ? a.Shape : Shapes.Broadcast(a.Shape, b.Shape);
+        Tensor o = Tensor.Alloc(outType, os);
+        Span<TO> so = o.As<TO>();
+        if (same)
+        {
+            for (int i = 0; i < so.Length; i++) so[i] = TOp.Do(sa[i], sb[i]);
+        }
+        else if (b.Count == 1 && Shapes.Same(os, a.Shape))
+        {
+            TA y = sb[0];
+            for (int i = 0; i < so.Length; i++) so[i] = TOp.Do(sa[i], y);
+        }
+        else if (a.Count == 1 && Shapes.Same(os, b.Shape))
+        {
+            TA x = sa[0];
+            for (int i = 0; i < so.Length; i++) so[i] = TOp.Do(x, sb[i]);
+        }
+        else if (so.Length > 0)
+        {
+            int[] ta = Shapes.BroadcastStrides(a.Shape, os), tb = Shapes.BroadcastStrides(b.Shape, os);
+            int r = os.Length, inner = os[r - 1], ia = ta[r - 1], ib = tb[r - 1];
+            var idx = new int[r];
+            int offA = 0, offB = 0;
+            for (int p = 0; p < so.Length; p += inner)
+            {
+                int xa = offA, xb = offB;
+                for (int j = 0; j < inner; j++, xa += ia, xb += ib) so[p + j] = TOp.Do(sa[xa], sb[xb]);
+                for (int d = r - 2; d >= 0; d--)
+                {
+                    idx[d]++; offA += ta[d]; offB += tb[d];
+                    if (idx[d] < os[d]) break;
+                    offA -= ta[d] * os[d]; offB -= tb[d] * os[d]; idx[d] = 0;
+                }
+            }
+        }
+        return o;
+    }
+
+    private static Tensor Num<T>(string op, Tensor a, Tensor b) where T : unmanaged, INumber<T>
+    {
+        DType t = a.Type;
+        return op switch
+        {
+            "Add" => Binary<T, T, AddOp<T>>(a, b, t),
+            "Sub" => Binary<T, T, SubOp<T>>(a, b, t),
+            "Mul" => Binary<T, T, MulOp<T>>(a, b, t),
+            "Div" => Binary<T, T, DivOp<T>>(a, b, t),
+            "Min" => Binary<T, T, MinOp<T>>(a, b, t),
+            "Max" => Binary<T, T, MaxOp<T>>(a, b, t),
+            _ => throw new BotNetRefusedException($"graph: {op} is not an arithmetic op")
+        };
+    }
+
+    private static Tensor[] Arith(GNode n, Tensor?[] x)
+    {
+        Tensor a = x[0]!, b = x[1]!;
+        if (a.Type != b.Type) throw new InvalidDataException($"{n.Op}: {a} with {b}");
+        return [a.Type switch
+        {
+            DType.Float => Num<float>(n.Op, a, b),
+            DType.Int64 => Num<long>(n.Op, a, b),
+            DType.Int32 => Num<int>(n.Op, a, b),
+            _ => throw new BotNetRefusedException($"graph: {n.Op} on {a.Type} is not implemented")
+        }];
+    }
+
+    private static Tensor Cmp<T>(string op, Tensor a, Tensor b) where T : unmanaged, INumber<T> => op switch
+    {
+        "Greater" => Binary<T, bool, GtOp<T>>(a, b, DType.Bool),
+        "GreaterOrEqual" => Binary<T, bool, GeOp<T>>(a, b, DType.Bool),
+        "Less" => Binary<T, bool, LtOp<T>>(a, b, DType.Bool),
+        "LessOrEqual" => Binary<T, bool, LeOp<T>>(a, b, DType.Bool),
+        "Equal" => Binary<T, bool, EqOp<T>>(a, b, DType.Bool),
+        _ => throw new BotNetRefusedException($"graph: {op} is not a comparison")
+    };
+
+    private static Tensor[] Compare(GNode n, Tensor?[] x)
+    {
+        Tensor a = x[0]!, b = x[1]!;
+        if (a.Type != b.Type) throw new InvalidDataException($"{n.Op}: {a} with {b}");
+        return [a.Type switch
+        {
+            DType.Float => Cmp<float>(n.Op, a, b),
+            DType.Int64 => Cmp<long>(n.Op, a, b),
+            DType.Int32 => Cmp<int>(n.Op, a, b),
+            DType.UInt8 when n.Op == "Equal" => Binary<byte, bool, EqByteOp>(a, b, DType.Bool),
+            DType.Bool when n.Op == "Equal" => Binary<byte, bool, EqByteOp>(a, b, DType.Bool),
+            _ => throw new BotNetRefusedException($"graph: {n.Op} on {a.Type} is not implemented")
+        }];
+    }
+
+    private static Tensor[] AndOr(GNode n, Tensor?[] x)
+    {
+        Tensor a = x[0]!, b = x[1]!;
+        if (a.Type != DType.Bool || b.Type != DType.Bool) throw new InvalidDataException($"{n.Op}: {a} with {b}");
+        return [n.Op == "And" ? Binary<byte, bool, LogicAnd>(a, b, DType.Bool) : Binary<byte, bool, LogicOr>(a, b, DType.Bool)];
+    }
+
+    private static Tensor[] BitwiseAnd(GNode n, Tensor?[] x)
+    {
+        Tensor a = x[0]!, b = x[1]!;
+        return [a.Type switch
+        {
+            DType.Int64 when b.Type == DType.Int64 => Binary<long, long, AndBitsOp<long>>(a, b, DType.Int64),
+            DType.Int32 when b.Type == DType.Int32 => Binary<int, int, AndBitsOp<int>>(a, b, DType.Int32),
+            _ => throw new BotNetRefusedException($"graph: BitwiseAnd on {a} and {b} is not implemented")
+        }];
+    }
+
+    private static Tensor[] Mod(GNode n, Tensor?[] x)
+    {
+        Tensor a = x[0]!, b = x[1]!;
+        return [a.Type switch
+        {
+            DType.Int64 when b.Type == DType.Int64 => Binary<long, long, ModOp<long>>(a, b, DType.Int64),
+            DType.Int32 when b.Type == DType.Int32 => Binary<int, int, ModOp<int>>(a, b, DType.Int32),
+            _ => throw new BotNetRefusedException($"graph: Mod on {a} and {b} is not implemented")
+        }];
+    }
+
+    private static Tensor[] Pow(GNode n, Tensor?[] x)
+    {
+        Tensor a = x[0]!, b = x[1]!;
+        if (a.Type == DType.Float && b.Type == DType.Float)
+        {
+            if (b.Count == 1)
+            {
+                float e = b.F[0];
+                if (e == 2f) return [Binary<float, float, MulOp<float>>(a, a, DType.Float)];   // x*x, as ORT does for a scalar exponent 2
+                if (e == 3f)
+                {
+                    Tensor sq = Binary<float, float, MulOp<float>>(a, a, DType.Float);
+                    return [Binary<float, float, MulOp<float>>(sq, a, DType.Float)];
+                }
+            }
+            return [Binary<float, float, PowF>(a, b, DType.Float)];
+        }
+        if (a.Type == DType.Int32 && b.Type == DType.Int32) return [Binary<int, int, PowI>(a, b, DType.Int32)];
+        throw new BotNetRefusedException($"graph: Pow on {a} and {b} is not implemented");
+    }
+
+    private static Tensor[] Not(GNode n, Tensor?[] x)
+    {
+        Tensor a = x[0]!;
+        Tensor o = Tensor.Alloc(DType.Bool, a.Shape);
+        Span<byte> s = a.U, d = o.U;
+        for (int i = 0; i < d.Length; i++) d[i] = s[i] == 0 ? (byte)1 : (byte)0;
+        return [o];
+    }
+
+    private static Tensor[] IsNaN(GNode n, Tensor?[] x)
+    {
+        Tensor a = x[0]!;
+        Tensor o = Tensor.Alloc(DType.Bool, a.Shape);
+        Span<float> s = a.F;
+        Span<bool> d = o.B;
+        for (int i = 0; i < d.Length; i++) d[i] = float.IsNaN(s[i]);
+        return [o];
+    }
+
+    private static Tensor[] UnaryFloat(GNode n, Tensor?[] x)
+    {
+        Tensor a = x[0]!;
+        if (a.Type != DType.Float) throw new BotNetRefusedException($"graph: {n.Op} on {a.Type} is not implemented");
+        Tensor o = Tensor.Alloc(DType.Float, a.Shape);
+        Span<float> s = a.F, d = o.F;
+        switch (n.Op)
+        {
+            case "Abs": for (int i = 0; i < d.Length; i++) d[i] = MathF.Abs(s[i]); break;
+            case "Neg": for (int i = 0; i < d.Length; i++) d[i] = -s[i]; break;
+            case "Sign": for (int i = 0; i < d.Length; i++) d[i] = s[i] > 0 ? 1f : s[i] < 0 ? -1f : s[i] == 0 ? 0f : s[i]; break;
+            case "Floor": for (int i = 0; i < d.Length; i++) d[i] = MathF.Floor(s[i]); break;
+            case "Round": for (int i = 0; i < d.Length; i++) d[i] = MathF.Round(s[i], MidpointRounding.ToEven); break;
+            case "Log": for (int i = 0; i < d.Length; i++) d[i] = MathF.Log(s[i]); break;
+            case "Tanh": for (int i = 0; i < d.Length; i++) d[i] = MathF.Tanh(s[i]); break;
+            default: throw new BotNetRefusedException($"graph: {n.Op} is not a float unary op");
+        }
+        return [o];
+    }
+
+    private static Tensor ClipT<T>(Tensor a, Tensor? lo, Tensor? hi) where T : unmanaged, INumber<T>
+    {
+        Tensor o = Tensor.Alloc(a.Type, a.Shape);
+        ReadOnlySpan<T> s = a.As<T>();
+        Span<T> d = o.As<T>();
+        bool hasLo = lo != null, hasHi = hi != null;
+        T l = hasLo ? lo!.As<T>()[0] : default, h = hasHi ? hi!.As<T>()[0] : default;
+        for (int i = 0; i < d.Length; i++)
+        {
+            T v = s[i];
+            if (hasLo && v < l) v = l;          // min(max(x, lo), hi), as ORT does: NaN passes through
+            if (hasHi && h < v) v = h;
+            d[i] = v;
+        }
+        return o;
+    }
+
+    private static Tensor[] Clip(GNode n, Tensor?[] x)
+    {
+        Tensor a = x[0]!;
+        Tensor? lo = x.Length > 1 ? x[1] : null, hi = x.Length > 2 ? x[2] : null;
+        if ((lo != null && (lo.Count != 1 || lo.Type != a.Type)) || (hi != null && (hi.Count != 1 || hi.Type != a.Type)))
+            throw new InvalidDataException("Clip: min and max must be scalars of the data type");
+        return [a.Type switch
+        {
+            DType.Float => ClipT<float>(a, lo, hi),
+            DType.Int64 => ClipT<long>(a, lo, hi),
+            DType.Int32 => ClipT<int>(a, lo, hi),
+            _ => throw new BotNetRefusedException($"graph: Clip on {a.Type} is not implemented")
+        }];
+    }
+
+    private static int F2I(float v) => float.IsNaN(v) || v >= 2147483648f || v < -2147483648f ? int.MinValue : (int)v;   // x86 cvttss2si, as ORT's C++ cast
+    private static long F2L(float v) => float.IsNaN(v) || v >= 9223372036854775808f || v < -9223372036854775808f ? long.MinValue : (long)v;
+
+    private static Tensor[] Cast(GNode n, Tensor?[] x)
+    {
+        Tensor a = x[0]!;
+        DType to = DTypes.FromOnnx(n.Int("to", 0));
+        Tensor o = Tensor.Alloc(to, a.Shape);
+        switch (a.Type, to)
+        {
+            case (DType.Bool, DType.Float): { var s = a.U; var d = o.F; for (int i = 0; i < d.Length; i++) d[i] = s[i] != 0 ? 1f : 0f; break; }
+            case (DType.Int32, DType.Float): { var s = a.I; var d = o.F; for (int i = 0; i < d.Length; i++) d[i] = s[i]; break; }
+            case (DType.Int64, DType.Float): { var s = a.L; var d = o.F; for (int i = 0; i < d.Length; i++) d[i] = s[i]; break; }
+            case (DType.Int32, DType.Int64): { var s = a.I; var d = o.L; for (int i = 0; i < d.Length; i++) d[i] = s[i]; break; }
+            case (DType.Bool, DType.Int64): { var s = a.U; var d = o.L; for (int i = 0; i < d.Length; i++) d[i] = s[i] != 0 ? 1 : 0; break; }
+            case (DType.Float, DType.Int32): { var s = a.F; var d = o.I; for (int i = 0; i < d.Length; i++) d[i] = F2I(s[i]); break; }
+            case (DType.Float, DType.Int64): { var s = a.F; var d = o.L; for (int i = 0; i < d.Length; i++) d[i] = F2L(s[i]); break; }
+            case (DType.Int64, DType.Int32): { var s = a.L; var d = o.I; for (int i = 0; i < d.Length; i++) d[i] = unchecked((int)s[i]); break; }
+            case (DType.Int64, DType.Bool): { var s = a.L; var d = o.U; for (int i = 0; i < d.Length; i++) d[i] = s[i] != 0 ? (byte)1 : (byte)0; break; }
+            case (DType.Int16, DType.Int32): { var s = a.S; var d = o.I; for (int i = 0; i < d.Length; i++) d[i] = s[i]; break; }
+            case (DType.Int32, DType.Int16): { var s = a.I; var d = o.S; for (int i = 0; i < d.Length; i++) d[i] = unchecked((short)s[i]); break; }
+            case (DType.Int64, DType.UInt8): { var s = a.L; var d = o.U; for (int i = 0; i < d.Length; i++) d[i] = unchecked((byte)s[i]); break; }
+            default: throw new BotNetRefusedException($"graph: Cast {a.Type} -> {to} is not implemented");
+        }
+        return [o];
+    }
+
+    private static Tensor WhereT<T>(Tensor c, Tensor a, Tensor b) where T : unmanaged
+    {
+        int[] os = Shapes.Broadcast(Shapes.Broadcast(c.Shape, a.Shape), b.Shape);
+        Tensor o = Tensor.Alloc(a.Type, os);
+        Span<T> d = o.As<T>();
+        ReadOnlySpan<byte> sc = c.U;
+        ReadOnlySpan<T> sa = a.As<T>(), sb = b.As<T>();
+        if (Shapes.Same(c.Shape, os) && Shapes.Same(a.Shape, os) && Shapes.Same(b.Shape, os))
+        {
+            for (int i = 0; i < d.Length; i++) d[i] = sc[i] != 0 ? sa[i] : sb[i];
+        }
+        else if (d.Length > 0)
+        {
+            int[] tc = Shapes.BroadcastStrides(c.Shape, os), ta = Shapes.BroadcastStrides(a.Shape, os), tb = Shapes.BroadcastStrides(b.Shape, os);
+            int r = os.Length;
+            var idx = new int[r];
+            int oc = 0, oa = 0, ob = 0;
+            for (int p = 0; p < d.Length; p++)
+            {
+                d[p] = sc[oc] != 0 ? sa[oa] : sb[ob];
+                for (int k = r - 1; k >= 0; k--)
+                {
+                    idx[k]++; oc += tc[k]; oa += ta[k]; ob += tb[k];
+                    if (idx[k] < os[k]) break;
+                    oc -= tc[k] * os[k]; oa -= ta[k] * os[k]; ob -= tb[k] * os[k]; idx[k] = 0;
+                }
+            }
+        }
+        return o;
+    }
+
+    private static Tensor[] Where(GNode n, Tensor?[] x)
+    {
+        Tensor c = x[0]!, a = x[1]!, b = x[2]!;
+        if (c.Type != DType.Bool || a.Type != b.Type) throw new InvalidDataException($"Where: {c}, {a}, {b}");
+        return [DTypes.Size(a.Type) switch
+        {
+            8 => WhereT<long>(c, a, b),
+            4 => WhereT<int>(c, a, b),
+            2 => WhereT<short>(c, a, b),
+            _ => WhereT<byte>(c, a, b)
+        }];
+    }
+}
