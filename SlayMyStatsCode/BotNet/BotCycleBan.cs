@@ -7,11 +7,14 @@ namespace SlayMyStats.SlayMyStatsCode.BotNet;
 /// slot i = (banned action row + 1), 0 = unused. Only the dominated-potion-discard mask is reproduced (tokenizer config
 /// mask_dominated_potion_discard, on for Silent): it reads this frame alone. The room-local cycle-loop bans (a screen the player returns to
 /// bans the action that left it) depend on the decisions before and are not reproduced, so a returning visit differs from the bot's;
-/// the reward relic-before-card mask (Kind.REWARD) is not reproduced either. Kind.CARD_SELECT is: commit_select (the CANCEL row of an upgrade /
+/// the reward relic-before-card mask (Kind.REWARD, tokenizer config mask_reward_relic_before_card) reads this frame alone and is reproduced. Kind.CARD_SELECT is: commit_select (the CANCEL row of an upgrade /
 /// enchant prompt, plus the early CONFIRM of a beneficial multi-select enchant) and the free-rules removal rule (slot 0 = -(rule row + 1),
 /// then the dominated-potion rows), both on the first visit.
 /// Schema numbers (kinds, verbs, columns, zones) are those of py/spire/schema.py; the table positions come from tok_params.bin.
 /// </summary>
+/// <summary>Vocabulary ids of the reward relic-before-card / relic-before-gold mask (cycle.py reward_relic_before_card_ids, reward_relic_before_gold_ids); -1 / empty = not in the vocabulary.</summary>
+internal sealed record RewardMaskIds(IReadOnlySet<int> CardRelics, IReadOnlySet<int> CardKeys, int RelicKey, IReadOnlySet<int> GoldRelics, int GoldKey, int Ectoplasm);
+
 internal sealed class BotCycleBan
 {
     public const int Slots = 6;
@@ -40,13 +43,16 @@ internal sealed class BotCycleBan
     private readonly bool _maskPotion, _commitSelect, _freeRules;
     private readonly BotRemovalRule? _removal;
     private readonly HashSet<int> _beneficialEnchants;
+    private readonly RewardMaskIds? _reward;
+    private const int VerbChooseOption = 11, OptKindRewardItem = 3, OptFlagBlocked = 1 | 64; // LOCKED | WAS_CHOSEN
 
     /// <summary>Ids by name (-1 = not in the vocabulary), as CycleBan.__init__ resolves them. <paramref name="maskPotion"/> = tokenizer config
     /// mask_dominated_potion_discard; <paramref name="commitSelect"/> = commit_select; <paramref name="removal"/> = the removal rule (null = off);
     /// <paramref name="freeRules"/> = rules_mode "free"; <paramref name="beneficialEnchants"/> = the SHARP / ADROIT enchantment ids.</summary>
     public BotCycleBan(int beltBuckle, int delicateFrond, int petrifiedToad, int entropicBrew, bool maskPotion = true,
-                       bool commitSelect = false, BotRemovalRule? removal = null, bool freeRules = false, IEnumerable<int>? beneficialEnchants = null)
+                       bool commitSelect = false, BotRemovalRule? removal = null, bool freeRules = false, IEnumerable<int>? beneficialEnchants = null, RewardMaskIds? reward = null)
     {
+        _reward = reward;
         _beltBuckle = beltBuckle; _delicateFrond = delicateFrond; _petrifiedToad = petrifiedToad; _entropicBrew = entropicBrew;
         _maskPotion = maskPotion; _commitSelect = commitSelect; _removal = removal; _freeRules = freeRules;
         _beneficialEnchants = [.. beneficialEnchants ?? []];
@@ -68,6 +74,12 @@ internal sealed class BotCycleBan
         }
 
         List<int> merged = [];
+        if (menu && kind == KReward && _reward != null)
+        {
+            List<int> rew = RewardRelicBeforeRows(W, P, n, o, g, nAct);
+            if (rew.Count > 0 && rew.Count < nAct) merged.AddRange(rew.Take(Slots));
+        }
+
         if (menu)
         {
             long cap = System.Math.Min(Slots, System.Math.Max(0, nAct - 1));
@@ -79,6 +91,58 @@ internal sealed class BotCycleBan
         }
 
         for (int i = 0; i < merged.Count; i++) history[history.Length - Slots + i] = (short)(merged[i] + 1);
+    }
+
+    /// <summary>cycle.py reward_relic_before_card_rows: the card-reward rows (and gold rows) of a Kind.REWARD screen while a relic whose hook fires on
+    /// the card (gold) is still unclaimed, so the relic is taken first. Empty when it would leave no legal action.</summary>
+    private List<int> RewardRelicBeforeRows(int[] W, long[] P, long[] n, long[] o, long g, long nAct)
+    {
+        var none = new List<int>();
+        RewardMaskIds r = _reward!;
+        bool canCard = r.CardRelics.Count > 0 && r.CardKeys.Count > 0, canGold = r.GoldRelics.Count > 0 && r.GoldKey >= 0;
+        if ((!canCard && !canGold) || nAct <= 1) return none;
+        long tAct = P[NP.T_ACTIONS], ncAct = P[NP.NCOLS + tAct], tOpt = P[NP.T_OPTIONS], ncOpt = P[NP.NCOLS + tOpt], tRel = P[NP.T_RELICS], ncRel = P[NP.NCOLS + tRel];
+        long nOpt = n[tOpt], nRel = n[tRel];
+        if (nOpt == 0 || nRel == 0) return none;
+        long seat = W[g + GActingSeat];
+        bool ecto = false;
+        if (canGold && r.Ectoplasm > 0)
+            for (long i = 0; i < nRel && !ecto; i++)
+            {
+                long b = o[tRel] + i * ncRel;
+                ecto = W[b + RelicZone] == ZoneOwned && W[b + RelicSeat] == seat && W[b + RelicId] == r.Ectoplasm;
+            }
+
+        bool cardRelic = false, goldRelic = false;
+        var cardRows = new List<int>();
+        var goldRows = new List<int>();
+        for (int a = 0; a < nAct; a++)
+        {
+            long ab = o[tAct] + a * ncAct;
+            if (W[ab + ActVerb] != VerbChooseOption || W[ab + ActSrcTable] != tOpt) continue;
+            int oi = W[ab + ActSrcRow];
+            if (oi < 0 || oi >= nOpt) continue;
+            long ob = o[tOpt] + oi * ncOpt;
+            if (W[ob + 0] != OptKindRewardItem || (W[ob + 4] & OptFlagBlocked) != 0) continue;
+            int key = W[ob + 3];
+            if (canCard && r.CardKeys.Contains(key)) cardRows.Add(a);
+            else if (canGold && !ecto && key == r.GoldKey) goldRows.Add(a);
+            else if ((r.RelicKey < 0 || key == r.RelicKey) && W[ob + OptRefTable] == tRel)
+            {
+                int ri = W[ob + 8];
+                if (ri >= 0 && ri < nRel && W[o[tRel] + ri * ncRel + RelicZone] == ZoneOffer)
+                {
+                    int rid = W[o[tRel] + ri * ncRel + RelicId];
+                    if (canCard && r.CardRelics.Contains(rid)) cardRelic = true;
+                    if (canGold && !ecto && r.GoldRelics.Contains(rid)) goldRelic = true;
+                }
+            }
+        }
+
+        var res = new List<int>();
+        if (cardRelic && cardRows.Count > 0) res.AddRange(cardRows);
+        if (goldRelic && goldRows.Count > 0) res.AddRange(goldRows);
+        return res.Count == 0 || res.Count >= nAct ? none : res;
     }
 
     /// <summary>CycleBan.observe for a CARD_SELECT outside combat on its first visit (no loop bans).</summary>

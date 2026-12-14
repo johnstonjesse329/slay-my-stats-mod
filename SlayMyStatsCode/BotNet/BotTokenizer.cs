@@ -111,8 +111,8 @@ public sealed class BotTokenizer
             throw new InvalidDataException("tok_params: prog / progn sizes");
         BotCycleBan? cycleBan = null;
         bool Flag(string name) => cfg.TryGetProperty(name, out JsonElement f) && f.GetBoolean();
-        bool maskPotion = Flag("mask_dominated_potion_discard"), commit = Flag("commit_select"), removal = Flag("removal_rule");
-        if (maskPotion || commit || removal)
+        bool maskPotion = Flag("mask_dominated_potion_discard"), commit = Flag("commit_select"), removal = Flag("removal_rule"), rewardMask = Flag("mask_reward_relic_before_card");
+        if (maskPotion || commit || removal || rewardMask)
         {
             if (!cfg.GetProperty("cycle_ban").GetBoolean())
                 throw new InvalidDataException("tok_params.json: mask_dominated_potion_discard / commit_select / removal_rule without cycle_ban");
@@ -129,10 +129,20 @@ public sealed class BotTokenizer
                 rule = BotRemovalRule.Load(ratings, v);
             }
 
+            RewardMaskIds? reward = null;
+            if (rewardMask)
+            {
+                HashSet<int> Ids(string cat, params string[] names) => names.Select(nm => Id(cat, nm)).Where(i => i >= 0).ToHashSet();
+                reward = new RewardMaskIds(
+                    Ids("relic", "BOOK_OF_FIVE_RINGS", "LUCKY_FYSH", "MOLTEN_EGG", "TOXIC_EGG", "FROZEN_EGG", "FRESNEL_LENS"),
+                    Ids("enum:RewardType", "Card", "SpecialCard"), Id("enum:RewardType", "Relic"),
+                    Ids("relic", "BOWLER_HAT", "DRAGON_FRUIT"), Id("enum:RewardType", "Gold"), Id("relic", "ECTOPLASM"));
+            }
+
             string rules = cfg.TryGetProperty("rules_mode", out JsonElement rm) ? rm.GetString() ?? "mask" : "mask";
             cycleBan = new BotCycleBan(Id("relic", "BELT_BUCKLE"), Id("relic", "DELICATE_FROND"), Id("relic", "PETRIFIED_TOAD"), Id("potion", "ENTROPIC_BREW"),
                                        maskPotion, commit, rule, rules == "free",
-                                       new[] { Id("enchantment", "SHARP"), Id("enchantment", "ADROIT") }.Where(i => i >= 0));
+                                       new[] { Id("enchantment", "SHARP"), Id("enchantment", "ADROIT") }.Where(i => i >= 0), reward);
         }
 
         long[] buckets = cfg.GetProperty("token_buckets").EnumerateArray().Select(e => e.GetInt64()).ToArray();
