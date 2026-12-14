@@ -2408,6 +2408,7 @@ public static class Advice
         SourceGateTest.Run(Check);
         ok &= CondJobsTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
+        ok &= MimicTest.SelfTest(Check);
         ok &= OutlineNameTest(Check);
         Console.WriteLine(ok ? "Advice self-test passed.": "Advice self-test FAILED.");
         return ok ? 0 : 1;

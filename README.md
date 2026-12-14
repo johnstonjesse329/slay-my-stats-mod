@@ -70,6 +70,7 @@ The file holds one JSON object. Keep the commas between lines, and the quotes ar
 - `profiles` (default `"all"`): which of your game profiles may upload. `"all"`, or a list such as `["profile1"]` or `["profile1", "profile3"]` (`[1, 3]` works too). A profile is one of the game's three save slots; profile 1 is the first. Runs from a profile that isn't listed never upload.
 - `shareMultiplayerIds` (default `true`): `false` blanks your co-op partners' Steam IDs in a run before it is sent. Your own ID stays, so the site can tell which player you are. With it off, the site can't link your co-op run to the other players' copies.
 - `carry_progress` (default `true`): `false` stops the mod lifting your modded profiles to your normal ones (see [Your saves](#your-saves)).
+- `mimic_picks` (default `false`): a local test option. `true` makes the card reward suggestion copy a bot's choice, and keeps a log of each screen in the mod's storage folder (`mimic_log.ndjson`, never uploaded). Read at launch.
 
 For example, to upload only profile 1 and keep your co-op partners' IDs private:
 

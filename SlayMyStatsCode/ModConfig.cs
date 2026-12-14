@@ -55,6 +55,13 @@ public sealed class ModConfig
         Layered("debug", false, userFolder, modFolder);
 
     /// <summary>
+    /// A local test option: "mimic_picks": true makes the card reward suggestion copy a bot's choice (see <see cref="Mimic"/>) and
+    /// keeps a local log of each screen it read. Off unless set, read at launch, and left out of the generated config.
+    /// </summary>
+    public static bool MimicPicks(string userFolder, string modFolder) =>
+        Layered("mimic_picks", false, userFolder, modFolder);
+
+    /// <summary>
     /// Where the in-game stats snapshot is downloaded from (see PackStore); the built-in address if no config file names a usable one. The
     /// player's file wins over the shipped one, and "enabled": false, which stops uploads, doesn't affect it.
     /// </summary>

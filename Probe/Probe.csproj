@@ -48,6 +48,7 @@
         <Compile Include="..\SlayMyStatsCode\SuggestionWords.cs" Link="SuggestionWords.cs"/>
         <Compile Include="..\SlayMyStatsCode\HelpLog.cs" Link="HelpLog.cs"/>
         <Compile Include="..\SlayMyStatsCode\AncientPick.cs" Link="AncientPick.cs"/>
+        <Compile Include="..\SlayMyStatsCode\Mimic.cs" Link="Mimic.cs"/>
         <Compile Include="..\SlayMyStatsCode\AncientTracker.cs" Link="AncientTracker.cs"/>
         <Compile Include="..\SlayMyStatsCode\Advice.cs" Link="Advice.cs"/>
         <Compile Include="..\SlayMyStatsCode\AdviceIdentity.cs" Link="AdviceIdentity.cs"/>
@@ -58,6 +59,7 @@
         <!-- The same built-in advice file the mod carries. -->
         <EmbeddedResource Include="..\data\advice.json" LogicalName="advice.json"/>
         <EmbeddedResource Include="..\data\ancients.json" LogicalName="ancients.json"/>
+        <EmbeddedResource Include="..\data\mimic.json" LogicalName="mimic.json"/>
         <!-- An act 2 map of a real run, for the path hints test. -->
         <EmbeddedResource Include="pathhints_map_act2.json" LogicalName="pathhints_map_act2.json"/>
     </ItemGroup>
@@ -78,6 +80,7 @@
         <None Include="$(Sts2DataDir)/steam_api64.dll" CopyToOutputDirectory="PreserveNewest" Visible="false"/>
         <None Include="steam_appid.txt" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="shop_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="fixtures\mimic_parity.jsonl.gz" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="condjobs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="synergy_pairs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="source_gate_fixture.json" CopyToOutputDirectory="PreserveNewest"/>

@@ -82,6 +82,8 @@ public partial class MainFile : Node
             UploadSettings.Read(userDir, message => Logger.Info(message));
             ModConfig? config = ModConfig.Load(userDir, modDir, message => Logger.Info(message));
             RunHealth.Enabled = ModConfig.DebugEnabled(userDir, modDir);
+            CardAdvicePatch.MimicOn = ModConfig.MimicPicks(userDir, modDir);
+            if (CardAdvicePatch.MimicOn) Logger.Info("Mimic picks are on (local test): the card reward suggestion copies the bot.");
             RunHealth.Log = message => Logger.Info(message);
             if (RunHealth.Enabled) Logger.Info("Debug is on: health checks run and their findings upload with each run.");
             foreach ((string name, string url) in config?.Endpoints ?? [])

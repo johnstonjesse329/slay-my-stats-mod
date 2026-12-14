@@ -36,6 +36,7 @@ public static class AdviceIdentity
         (35, "80cc9aee5127"),
         (36, "b94fb7228277"),
         (37, "059792240e1f"),
+        (38, "aa15093e4589"),
     ];
 
     /// <summary>The fingerprint of the advice code and rules in this build (the newest history entry).</summary>
@@ -51,6 +52,7 @@ public static class AdviceIdentity
     [
         "data/advice.json",
         "data/ancients.json",
+        "data/mimic.json",
         "SlayMyStatsCode/AncientAdvicePatch.cs",
         "SlayMyStatsCode/AncientPick.cs",
         "SlayMyStatsCode/ActReadingTip.cs",
@@ -61,6 +63,7 @@ public static class AdviceIdentity
         "SlayMyStatsCode/EventRates.cs",
         "SlayMyStatsCode/JobConditions.cs",
         "SlayMyStatsCode/JobGate.cs",
+        "SlayMyStatsCode/Mimic.cs",
         "SlayMyStatsCode/LateBar.cs",
         "SlayMyStatsCode/MapAdvicePatch.cs",
         "SlayMyStatsCode/PackData.cs",

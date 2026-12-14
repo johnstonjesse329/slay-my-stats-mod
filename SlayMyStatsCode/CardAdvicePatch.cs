@@ -128,6 +128,7 @@ public static class CardAdvicePatch
         Marked marked = PickMarks.Compose(Picks?.Current, combat, run.Character, run.Ascension, run.Act, run.Floor,
             run.Deck.Select(c => (c.Id, c.Level)).ToList(), cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)).ToList(),
             rules, oneKind, barred, CardJudge.SizeSkip(run), combat ? LiveRun.LateStage() : 0, barredWhy);
+        if (reward && MimicOn) marked = MimicMarked(run, cards, marked, combat);
         List<(string Title, IReadOnlyList<string> Keys)> links = [];
         if (marked.Suggestion is { Card: >= 0 } pick && Picks?.Current is { } model)
         {
@@ -167,6 +168,54 @@ public static class CardAdvicePatch
                 marked.Cards, barred, never, gridNeed);
         }
         return new Judged(run.Act, cards.Zip(marked.Cards).ToList(), marked.Skip, marked.Suggestion, links, barred, sacrifice, actLines, pickOne, grid, shopBudget != null);
+    }
+
+    /// <summary>The local test option "mimic_picks" (<see cref="ModConfig.MimicPicks"/>), set at launch: a card reward's suggestion is the
+    /// mimic's choice (<see cref="Mimic"/>) where it is sure enough, and none where it is not.</summary>
+    internal static bool MimicOn { get; set; }
+
+    private static string? _lastMimicLine;
+
+    /// <summary>The composed answer with the mimic's say put over its suggestion; the answer unchanged when the mimic has no table for the
+    /// character, can't load or fails. Read from the native answer each time, never from an earlier replacement. Each screen it reads is
+    /// logged to <c>mimic_log.ndjson</c> in the mod's storage (local only; the upload never reads it).</summary>
+    private static Marked MimicMarked(RunFacts run, List<CardModel> cards, Marked native, bool combat)
+    {
+        try
+        {
+            if (Mimic.Builtin is not { } table || !table.Has(run.Character) ||
+                RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) is not { } me)
+                return native;
+            Suggestion? was = native.Suggestion;
+            MimicRow row = MimicRow.From(run.Act, run.Floor, me.Creature.CurrentHp, me.Creature.MaxHp, me.Gold,
+                cards.Select(c => (c.Id.ToString(), c.CurrentUpgradeLevel)), run.Deck.Select(c => (c.Id, c.Level)),
+                run.Relics.Select(r => r.Id), combat, LiveRun.Record() is { } record ? Ruler.RunFights(record).Count : 0,
+                was is { Take.Count: > 0 } ? was.Take : null, combat && was != null ? was.Skip : null,
+                native.Cards.Select(c => c.State.ToString()).ToList(),
+                was == null ? null : new MimicSugg(was.Card, was.Bars));
+            MimicCall? call = Mimic.Decide(table, true, run.Character, row);
+            if (call == null) return native;
+            try
+            {
+                string line = Mimic.LogLine(DateTime.UtcNow, AdviceIdentity.Build, table.Hash, run.Character, row, call);
+                // The same screen judged again (it opens, then is asked about) is one line.
+                if (line[(line.IndexOf("\"advice\"", StringComparison.Ordinal))..] != _lastMimicLine)
+                {
+                    _lastMimicLine = line[(line.IndexOf("\"advice\"", StringComparison.Ordinal))..];
+                    ModFiles.AppendAllText(Path.Combine(ModFiles.UserRoot, "mimic_log.ndjson"), line + "\n");
+                }
+            }
+            catch (Exception e)
+            {
+                MainFile.Logger.Error($"Mimic: couldn't log the screen: {e}");
+            }
+            return native with { Suggestion = Mimic.Replace(was, call) };
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Mimic: couldn't read the card reward, the native advice stands: {e}");
+            return native;
+        }
     }
 
     /// <summary>The run as the rules read it now; null outside a run.</summary>
