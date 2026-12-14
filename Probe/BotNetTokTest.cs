@@ -77,13 +77,16 @@ public static class BotNetTokTest
 {
     private static int Code(Array a) => a switch { long[] => 2, short[] => 4, bool[] => 5, _ => 0 };
 
-    public static int SelfTest(string character, string fixturePath, string paramsPath)
+    /// <summary>Where the pinned vocabulary sits on the author's machine; the tokenizer of a character with mask_dominated_potion_discard reads four ids from it.</summary>
+    public const string DefaultVocab = @"E:\GitHub repos\spirenet\host\vocab\vocab.json";
+
+    public static int SelfTest(string character, string fixturePath, string paramsPath, string? vocabPath = null)
     {
         BotNetManifest.CharacterEntry entry = BotNetManifest.Current.Require(character);
         Console.WriteLine($"character {entry.Id}, checkpoint {entry.CheckpointVersion}");
         var fx = TokFixtureDecision.Read(fixturePath);
         var sw = Stopwatch.StartNew();
-        BotTokenizer tok = BotTokenizer.Load(paramsPath, entry);
+        BotTokenizer tok = BotTokenizer.Load(paramsPath, entry, vocabPath ?? DefaultVocab);
         double loadMs = sw.Elapsed.TotalMilliseconds;
         var names = BotInputs.Names;
         var bad = new int[names.Length];
@@ -163,12 +166,12 @@ public static class BotNetTokTest
         return pass ? 0 : 1;
     }
 
-    public static int EndToEnd(string character, string fixturePath, string paramsPath, string modelPath)
+    public static int EndToEnd(string character, string fixturePath, string paramsPath, string modelPath, string? vocabPath = null)
     {
         BotNetManifest.CharacterEntry entry = BotNetManifest.Current.Require(character);
         Console.WriteLine($"character {entry.Id}, checkpoint {entry.CheckpointVersion}");
         var fx = TokFixtureDecision.Read(fixturePath);
-        BotTokenizer tok = BotTokenizer.Load(paramsPath, entry);
+        BotTokenizer tok = BotTokenizer.Load(paramsPath, entry, vocabPath ?? DefaultVocab);
         using var policy = new OnnxPolicy(modelPath, entry, 4);
         var tokMs = new List<double>();
         var infMs = new List<double>();

@@ -123,7 +123,9 @@ public static class Program
         if (args is ["storage"]) return StorageTest.SelfTest();
         if (args is ["botnet-ort", var bChar, var bFixture, var bModel]) return BotNetOrtTest.SelfTest(bChar, bFixture, bModel);
         if (args is ["botnet-tok", var tChar, var tFixture, var tParams]) return BotNetTokTest.SelfTest(tChar, tFixture, tParams);
+        if (args is ["botnet-tok", var tChar2, var tFixture2, var tParams2, var tVocab]) return BotNetTokTest.SelfTest(tChar2, tFixture2, tParams2, tVocab);
         if (args is ["botnet-e2e", var eChar, var eFixture, var eParams, var eModel]) return BotNetTokTest.EndToEnd(eChar, eFixture, eParams, eModel);
+        if (args is ["botnet-e2e", var eChar2, var eFixture2, var eParams2, var eModel2, var eVocab]) return BotNetTokTest.EndToEnd(eChar2, eFixture2, eParams2, eModel2, eVocab);
         if (args is ["botnet-live", var lChar, var lFixture, var lSpike, var lVocab]) return BotNetLiveTest.SelfTest(lChar, lFixture, lSpike, lVocab);
         if (args is ["botnet-vocab", var vPath]) return BotNetVocabTest.SelfTest(vPath, null);
         if (args is ["botnet-vocab", var vPath2, var cPath]) return BotNetVocabTest.SelfTest(vPath2, cPath);

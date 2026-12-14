@@ -3,6 +3,7 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text.Json;
+using SlayMyStats.BotNet.Obs;
 
 namespace SlayMyStats.SlayMyStatsCode.BotNet;
 
@@ -51,7 +52,7 @@ public sealed class BotInputs
 /// Integer semantics of the kernel: raw slots are the value as stored into an int32 and saturated to int16 (Sat16);
 /// relations, edges and cond are wrapped to int16 (Wrap16); derived arithmetic is exact in int64 (the C kernel wraps it to
 /// int32 first, which Sat16 reproduces). The history input is 197 zeros (tokenizer config public_history = false, checked at
-/// load). Every table / column index comes from tok_params.bin, nothing about the schema is hard-coded here.</summary>
+/// load) except, with mask_dominated_potion_discard, the last six slots (see <see cref="BotCycleBan"/>). Every table / column index comes from tok_params.bin, nothing about the schema is hard-coded here.</summary>
 public sealed class BotTokenizer
 {
     private const int HistoryWidth = 197;
@@ -60,9 +61,11 @@ public sealed class BotTokenizer
     private readonly long[] _creOff, _creRows, _optOff, _optRows, _refOff, _refRows;
     private readonly long[] _buckets;
     private readonly int _actionAlign, _childAlign, _width;
+    private readonly BotCycleBan? _cycleBan;   // tokenizer config mask_dominated_potion_discard; null = history all zeros
 
-    private BotTokenizer(long[] p, long[] prog, long[] progn, long[] poly, long[] buckets, int actionAlign, int childAlign)
+    private BotTokenizer(long[] p, long[] prog, long[] progn, long[] poly, long[] buckets, int actionAlign, int childAlign, BotCycleBan? cycleBan)
     {
+        _cycleBan = cycleBan;
         _p = p; _prog = prog; _progn = progn; _buckets = buckets;
         _actionAlign = actionAlign; _childAlign = childAlign;
         _width = (int)p[NP.WIDTH];
@@ -76,8 +79,9 @@ public sealed class BotTokenizer
     }
 
     /// <summary>Loads tok_params.bin and the tok_params.json beside it, both checked against the character's manifest entry
-    /// (size and sha256 of params | prog | progn | poly, little-endian int64), then the tokenizer config.</summary>
-    public static BotTokenizer Load(string paramsBinPath, BotNetManifest.CharacterEntry character)
+    /// (size and sha256 of params | prog | progn | poly, little-endian int64), then the tokenizer config. A config with
+    /// mask_dominated_potion_discard needs the vocabulary (<paramref name="vocabJsonPath"/>) for four ids; the others ignore it.</summary>
+    public static BotTokenizer Load(string paramsBinPath, BotNetManifest.CharacterEntry character, string? vocabJsonPath = null)
     {
         BotNetManifest.RequireFile(character.TokParams, paramsBinPath);
         BotNetManifest.RequireFile(character.TokJson, Path.ChangeExtension(paramsBinPath, ".json"));
@@ -104,9 +108,21 @@ public sealed class BotTokenizer
             throw new InvalidDataException("tok_params: params layout is not native version 9");
         if (prog.Length != p[NP.N_ENT] * p[NP.WIDTH] || progn.Length != p[NP.N_ENT])
             throw new InvalidDataException("tok_params: prog / progn sizes");
+        BotCycleBan? cycleBan = null;
+        if (cfg.TryGetProperty("mask_dominated_potion_discard", out JsonElement mdp) && mdp.GetBoolean())
+        {
+            if (!cfg.GetProperty("cycle_ban").GetBoolean())
+                throw new InvalidDataException("tok_params.json: mask_dominated_potion_discard without cycle_ban");
+            if (vocabJsonPath == null)
+                throw new InvalidDataException("tok_params.json: mask_dominated_potion_discard needs the vocabulary for the history input");
+            VocabSet v = VocabSet.FromJson(CanonicalJson.ParseFile(vocabJsonPath));
+            int Id(string cat, string name) => v[cat].Index.TryGetValue(name, out int i) ? i : -1;
+            cycleBan = new BotCycleBan(Id("relic", "BELT_BUCKLE"), Id("relic", "DELICATE_FROND"), Id("relic", "PETRIFIED_TOAD"), Id("potion", "ENTROPIC_BREW"));
+        }
+
         long[] buckets = cfg.GetProperty("token_buckets").EnumerateArray().Select(e => e.GetInt64()).ToArray();
         return new BotTokenizer(p, prog, progn, poly, buckets, cfg.GetProperty("action_align").GetInt32(),
-                                cfg.GetProperty("child_align").GetInt32());
+                                cfg.GetProperty("child_align").GetInt32(), cycleBan);
     }
 
     // ------------------------------------------------------------------ int helpers (sat16 / wrap16 / clip64)
@@ -637,7 +653,9 @@ public sealed class BotTokenizer
         if (P[NP.COOP_FEATURES] != 0 || P[NP.MEND_TARGET] != 0)
             FillCoop(W, gW, n, o, bas, actBase, raw, rel);
 
-        return Collate(types, raw, rel, edges, cond, tok, kid, nv, na, total);
+        BotInputs res = Collate(types, raw, rel, edges, cond, tok, kid, nv, na, total);
+        _cycleBan?.Stamp(res.History, W, P, n, o);
+        return res;
     }
 
     /// <summary>fill_coop: the co-op seat / vote features and the Mend target relation.</summary>

@@ -84,6 +84,25 @@
     "sha256": "485076adfaaf9f9418dd8b1c1d1fec862919722649e016deffd33410b23a1d82"
    }
   },
+  "SILENT": {
+   "checkpoint_version": 133333,
+   "reset_flags": 795,
+   "model": {
+    "name": "silent_v2.1.onnx",
+    "bytes": 78340184,
+    "sha256": "c605c524302e5ef190a21dea8c68c25c0d31a1fb8bc1f0e17daa9b22dabd9b28"
+   },
+   "tok_params": {
+    "name": "tok_params.bin",
+    "bytes": 11008,
+    "sha256": "7f7cb728c8d56fb8759b0cbd4a8b1e8e7ca2365da037979ff0d89db972d856a1"
+   },
+   "tok_json": {
+    "name": "tok_params.json",
+    "bytes": 7871,
+    "sha256": "13554912fd41f1a0aa8ee3111dde0fba05057297e7e2ffe14e40832da9c19ee7"
+   }
+  },
   "REGENT": {
    "checkpoint_version": 8515,
    "reset_flags": 15131,

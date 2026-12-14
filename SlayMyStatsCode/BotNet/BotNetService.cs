@@ -19,7 +19,7 @@ public sealed class OrtBotEngine : IBotEngine
         BotNetManifest m = BotNetManifest.Current;
         BotNetManifest.CharacterEntry c = m.Require(character);
         m.RequireCharacter(botnetDir, c);
-        _tokenizer = BotTokenizer.Load(BotNetManifest.PathOf(botnetDir, c, c.TokParams), c);
+        _tokenizer = BotTokenizer.Load(BotNetManifest.PathOf(botnetDir, c, c.TokParams), c, m.SharedPath(botnetDir, "vocab"));
         _policy = new OnnxPolicy(BotNetManifest.PathOf(botnetDir, c, c.Model), c, threads);
     }
 

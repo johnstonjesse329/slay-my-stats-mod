@@ -58,6 +58,7 @@
         <Compile Include="..\SlayMyStatsCode\BotNet\OnnxPolicy.cs" Link="BotNet\OnnxPolicy.cs"/>
         <Compile Include="..\SlayMyStatsCode\BotNet\BotTokenizer.cs" Link="BotNet\BotTokenizer.cs"/>
         <Compile Include="..\SlayMyStatsCode\BotNet\BotTokenizerLayout.cs" Link="BotNet\BotTokenizerLayout.cs"/>
+        <Compile Include="..\SlayMyStatsCode\BotNet\BotCycleBan.cs" Link="BotNet\BotCycleBan.cs"/>
         <Compile Include="..\SlayMyStatsCode\BotNet\Obs\**\*.cs" LinkBase="BotNet\Obs"/>
         <Compile Include="..\SlayMyStatsCode\BotNet\BotNetManifest.cs" Link="BotNet\BotNetManifest.cs"/>
         <Compile Include="..\SlayMyStatsCode\BotNet\BotNetNative.cs" Link="BotNet\BotNetNative.cs"/>
