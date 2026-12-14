@@ -135,14 +135,23 @@ public static class AncientAdvicePatch
         }
         List<string?> relics = options.Select(o => o.Relic?.Id.Entry).ToList();
         bool modifiers = state.Modifiers.Count > 0 || state.RunModels.OfType<BlitzRunModel>().Any();
-        if (AncientPick.SkipReason(state.Players.Count, modifiers, relics) != null)
+        (string action, string? skip) = AncientPick.Display(state.Players.Count, modifiers, relics, slot is { State: BotPickState.Bot });
+        if (action == "skip")
         {
-            if (slot != null) BotPicks.Settle(slot, false);
+            // Nothing is shown for this screen: say so in the suggest log (a bot pick on it is withdrawn first so the line is not "bot").
+            if (slot != null)
+            {
+                BotPicks.Demote(slot, skip!);
+                BotPicks.Settle(slot, false, null, skip);
+            }
+            else BotPicks.Uncovered(false, "ancient", null, skip);
             return;
         }
         List<string> ids = relics.Select(r => r!).ToList();
         string encounter = ev.Id.Entry;
-        AncientCall call = AncientPick.Builtin is { } table ? table.Decide(encounter, me.Character.Id.Entry, ids) : new AncientCall(-1, "unknown", 0, []);
+        // Our table is solo-only: in co-op ours is absent and the bot's pick, if it has one, still shows.
+        AncientCall call = skip == "multiplayer" ? new AncientCall(-1, "multiplayer", 0, [])
+            : AncientPick.Builtin is { } table ? table.Decide(encounter, me.Character.Id.Entry, ids) : new AncientCall(-1, "unknown", 0, []);
         // The bot's pick, by identity: the relic id and its slot among the options.
         int bot = -1;
         if (slot is { State: BotPickState.Bot, Pick: { } p })
@@ -150,8 +159,9 @@ public static class AncientAdvicePatch
             if (p.Kind == "event_option" && p.Slot >= 0 && p.Slot < ids.Count && ids[p.Slot] == p.Id) bot = p.Slot;
             else BotPicks.Demote(slot, "failed");
         }
-        if (slot != null) BotPicks.Settle(slot, call.Suggests);
-        else BotPicks.Uncovered(call.Suggests);
+        string? oursId = call.Suggests && call.Pick >= 0 && call.Pick < ids.Count ? ids[call.Pick] : null;
+        if (slot != null) BotPicks.Settle(slot, call.Suggests, oursId, skip);
+        else BotPicks.Uncovered(call.Suggests, "ancient", oursId, skip);
         ShownCall? shown = bot >= 0 ? new ShownCall("bot", bot, new BotShown(slot!.Pick!.Kind, slot.Pick.Id, slot.Pick.Slot, slot.Net, slot.Ms))
             : call.Suggests ? new ShownCall("ours", call.Pick) : null;
         Bound bound = new(layout, ev, options, encounter, state.TotalFloor, ids, call, bot, shown);
@@ -161,7 +171,7 @@ public static class AncientAdvicePatch
         // Neither has a pick: no button, but loudly in the game log (the help log entry was made above).
         if (shown == null)
         {
-            string what = call.UnknownEncounter ? $"encounter {encounter} is not in the table" : "relics not in the table";
+            string what = skip == "multiplayer" ? "the bot has no pick here and our table is solo-only" : call.UnknownEncounter ? $"encounter {encounter} is not in the table" : "relics not in the table";
             MainFile.Logger.Warn($"Ancient relics: no suggestion for {encounter} (floor {state.TotalFloor}): {what}; missing ids: {string.Join(", ", call.Missing ?? [])}");
             return;
         }

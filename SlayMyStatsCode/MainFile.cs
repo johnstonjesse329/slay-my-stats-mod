@@ -91,11 +91,22 @@ public partial class MainFile : Node
             // "bot_picks" (on by default) starts the network; "botnet_log" only decides whether botnet_log.jsonl is written. Both off: nothing is loaded or read.
             try
             {
-                BotNetLive.Start(ModConfig.BotPicksEnabled(userDir, modDir), ModConfig.BotnetLogEnabled(userDir, modDir), Version(modDir), message => Logger.Info(message));
+                // Only an explicit false in a config file is an opt-out; a bot that isn't running for any other reason is an ERROR (BotHealth).
+                BotSwitch botSwitch = ModConfig.BotPicksSwitch(userDir, modDir);
+                BotHealth.Switch = botSwitch;
+                BotHealth.ModVersion = Version(modDir);
+                BotHealth.Info = message => Logger.Info(message);
+                BotHealth.Warn = message => Logger.Warn(message);
+                BotHealth.Error = message => Logger.Error(message);
+                BotHealth.RunContext = () => MegaCrit.Sts2.Core.Runs.RunManager.Instance.DebugOnlyGetState() is { } run ? (run.Rng.StringSeed, run.TotalFloor) : null;
+                Logger.Info($"SlayMyStats BOT CONFIG {botSwitch.Key}={(botSwitch.Enabled ? "on" : "off")} ({botSwitch.Kind}) v={BotHealth.ModVersion}");
+                if (botSwitch.Problem != null) Logger.Error($"SlayMyStats BOT CONFIG PROBLEM {botSwitch.Key}: {botSwitch.Problem}");
+                if (botSwitch.Kind == BotSwitchKind.Off) BotHealth.Off();
+                BotNetLive.Start(botSwitch.Enabled, ModConfig.BotnetLogEnabled(userDir, modDir), Version(modDir), message => Logger.Info(message));
             }
             catch (Exception e)
             {
-                Logger.Error($"Botnet log is off: {e}");
+                BotHealth.Down("ALL", $"the bot failed to start: {e}");
             }
             // A Couch Co-op player runs as a headless second game on the host's profile: its runs must not upload.
             headless = !RunLink.UploadsAllowedFor(OS.GetCmdlineArgs().Concat(System.Environment.GetCommandLineArgs()));

@@ -77,10 +77,36 @@ internal static class BotNetLive
         _card = null;
         _event = null;
         _rooms.Clear();
-        if (!BotPicks.Enabled) return;
+        BotHealth.BeginRun();
+        if (!BotPicks.Enabled)
+        {
+            BotHealth.Off();
+            return;
+        }
         if (RunManager.Instance.DebugOnlyGetState() is not { } run || LocalContext.GetMe(run) is not { } me) return;
-        if (Refuse(run, me) != null) return;
-        BotNetService.Current?.Preload(me.Character.Id.Entry);
+        string character = me.Character.Id.Entry;
+        if (Refuse(run, me) is { } reason)
+        {
+            // A run the bot never covers is a plain skip; any other refusal is the bot being down.
+            if (BotHealth.IsLegitSkip(reason)) BotHealth.Skip($"{character} {reason}");
+            else if (reason == "skipped_no_network" && BotNetManifest.Current.Find(character) == null && !VanillaCharacters.Contains(character))
+                BotHealth.Skip($"{character} has no network in the manifest");
+            else BotHealth.Down(character, Why(character, reason));
+            return;
+        }
+        BotNetService.Current?.Preload(character, run.Players.Count);
+    }
+
+    private static readonly HashSet<string> VanillaCharacters = new(StringComparer.OrdinalIgnoreCase) { "IRONCLAD", "SILENT", "DEFECT", "NECROBINDER", "REGENT" };
+
+    /// <summary>In words, why the bot is not answering for this character (the service's own refusal when it has one).</summary>
+    private static string Why(string character, string reason)
+    {
+        if (BotNetService.Current is not { } svc) return "the bot service is not running (it failed to start; see the earlier BOT DOWN or error line)";
+        if (svc.Refused is { } shared) return $"the bot's shared files were refused: {shared}";
+        if (svc.RefusalOf(character) is { } why) return why;
+        if (BotNetManifest.Current.Find(character) == null) return $"the manifest has no network for {character}";
+        return reason;
     }
 
     private static void Skip(string reason)

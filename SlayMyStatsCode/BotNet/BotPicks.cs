@@ -249,27 +249,55 @@ public static class BotPicks
     }
 
     /// <summary>A screen the bot does not cover showed (or could show) ours: counted when ours had a call.</summary>
-    public static void Uncovered(bool oursHasCall)
+    public static void Uncovered(bool oursHasCall, string kind = "?", string? oursPick = null, string? why = null)
     {
-        if (!Enabled || !oursHasCall) return;
+        if (!oursHasCall)
+        {
+            // Nothing shown, and a reason (co-op without a table of ours, a screen skipped): never silent.
+            if (why != null) BotHealth.Suggest(kind, "none", why, null);
+            return;
+        }
+        // Not covered: the player turned the bot off ("opt_out"), or this kind is not switched on yet.
+        BotHealth.Suggest(kind, "rules", Enabled ? "kind_not_enabled" : "opt_out", oursPick);
+        if (!Enabled) return;
         lock (Gate) _uncoveredOurs++;
     }
 
     /// <summary>The covered screen's one outcome: the bot's pick shown, or ours with its reason, or none (neither had a call). Counted once per slot.</summary>
-    public static void Settle(BotPickSlot slot, bool oursHasCall)
+    public static void Settle(BotPickSlot slot, bool oursHasCall, string? oursPick = null, string? oursWhy = null)
     {
-        lock (Gate) Count(slot, oursHasCall);
+        lock (Gate) Count(slot, oursHasCall, oursPick, oursWhy);
     }
 
-    private static void Count(BotPickSlot slot, bool oursHasCall)
+    private static void Count(BotPickSlot slot, bool oursHasCall, string? oursPick = null, string? oursWhy = null)
     {
         if (slot.Settled) return;
         slot.Settled = true;
+        Record(slot, oursHasCall, oursPick, oursWhy);
         if (slot.State == BotPickState.Bot) _botShown++;
         else if (slot.State == BotPickState.Dropped) Ours["stale"] = Ours.GetValueOrDefault("stale") + 1;
         else if (slot.State == BotPickState.Closed) Ours["stale"] = Ours.GetValueOrDefault("stale") + 1;
         else if (oursHasCall) Ours[slot.Reason ?? "failed"] = Ours.GetValueOrDefault(slot.Reason ?? "failed") + 1;
         else _none++;
+    }
+
+    /// <summary>The covered screen's outcome as a suggest_log.jsonl line: where the shown call came from. A screen replaced before any answer shows nothing and is not recorded.</summary>
+    private static void Record(BotPickSlot slot, bool oursHasCall, string? oursPick, string? oursWhy)
+    {
+        switch (slot.State)
+        {
+            case BotPickState.Bot:
+                BotHealth.Suggest(slot.Kind, "bot", null, slot.Pick?.Id);
+                break;
+            case BotPickState.Closed:
+                BotHealth.Suggest(slot.Kind, "none", "stale", null);
+                break;
+            case BotPickState.Ours:
+                // "rules" only when a pick of ours is shown (card select counts a missing bot answer with oursHasCall but has no call of its own).
+                if (oursHasCall && oursPick != null) BotHealth.Suggest(slot.Kind, "rules", slot.Reason ?? "failed", oursPick);
+                else BotHealth.Suggest(slot.Kind, "none", (slot.Reason ?? "failed") + (oursWhy != null && oursWhy != slot.Reason ? "+" + oursWhy : ""), null);
+                break;
+        }
     }
 
     /// <summary>Covered screens that have no outcome yet (open and waiting, or never settled). Zero once every screen of a finished run has been settled.</summary>

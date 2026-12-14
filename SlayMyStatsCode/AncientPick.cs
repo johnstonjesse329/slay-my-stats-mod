@@ -85,6 +85,16 @@ public sealed class AncientPick
         return null;
     }
 
+    /// <summary>What a relic screen does, by <see cref="SkipReason"/> and whether the bot has a pick on it. Our own table is solo-only, so "multiplayer" only
+    /// withholds ours ("show bot" when the bot has a pick, else "none"); the bot's pick is never dropped for it. Any other reason skips the screen.</summary>
+    public static (string Action, string? Reason) Display(int players, bool modifiers, IReadOnlyList<string?> relicIds, bool botPick)
+    {
+        string? reason = SkipReason(players, modifiers, relicIds);
+        if (reason == null) return ("show", null);
+        if (reason == "multiplayer") return (botPick ? "show bot" : "none", reason);
+        return ("skip", reason);
+    }
+
     /// <summary>The call for one screen: <paramref name="encounter"/> like "NEOW", <paramref name="character"/> like "IRONCLAD",
     /// the offered relic ids like "GOLDEN_PEARL" in the order offered.</summary>
     public AncientCall Decide(string encounter, string character, IReadOnlyList<string> relicIds)

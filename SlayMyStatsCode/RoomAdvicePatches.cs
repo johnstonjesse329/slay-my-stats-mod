@@ -100,7 +100,7 @@ internal static class RoomAdvice
             else if (p.Kind is "skip" or "confirm" && skip != null && skip.Kind == p.Kind) { bot = -1; target = skip; }
             else BotPicks.Demote(slot, "failed");
         }
-        BotPicks.Settle(slot, oursIndex >= 0);
+        BotPicks.Settle(slot, oursIndex >= 0, oursIndex >= 0 ? oursId : null);
         ShownCall? call = bot > -2 ? new ShownCall("bot", bot, new BotShown(slot.Pick!.Kind, slot.Pick.Id, slot.Pick.Slot, slot.Net, slot.Ms))
             : oursIndex >= 0 ? new ShownCall("ours", oursIndex) : null;
         RunCheckpoint.EnsureLoaded();

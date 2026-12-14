@@ -69,6 +69,45 @@ public sealed class ModConfig
         Layered("bot_picks", true, userFolder, modFolder);
 
     /// <summary>
+    /// How "bot_picks" came to be what it is, so a bot that is down is told apart from one the player turned off: only an explicit false in a config
+    /// file is an opt-out. A missing key (default on), a value that isn't true or false, and a file that won't parse are never an opt-out.
+    /// </summary>
+    public static BotSwitch BotPicksSwitch(string userFolder, string modFolder) =>
+        ClassifyBool("bot_picks", true, userFolder, modFolder);
+
+    /// <summary>The same layering as <see cref="Layered{T}"/>, remembering which file set the value and what was wrong with the others.</summary>
+    public static BotSwitch ClassifyBool(string key, bool fallback, string userFolder, string modFolder)
+    {
+        bool value = fallback;
+        string? by = null;
+        List<string> problems = [];
+        foreach (string file in new[] { Path.Combine(modFolder, FileName), Path.Combine(userFolder, UserFileName) })
+        {
+            string shown = ModFiles.Show(file);
+            try
+            {
+                if (!ModFiles.Exists(file)) continue;
+                if (JsonNode.Parse(ModFiles.ReadAllText(file), documentOptions: Lenient) is not JsonObject layer)
+                {
+                    problems.Add($"{shown} isn't a JSON object");
+                    continue;
+                }
+                if (!layer.ContainsKey(key)) continue;
+                if (layer[key] is JsonValue v && v.TryGetValue(out bool b)) { value = b; by = shown; }
+                else problems.Add($"{shown}: \"{key}\" is not true or false");
+            }
+            catch (Exception e)
+            {
+                problems.Add($"{shown} can't be read ({e.GetType().Name}: {e.Message})");
+            }
+        }
+
+        BotSwitchKind kind = by == null ? (problems.Count > 0 ? BotSwitchKind.Invalid : BotSwitchKind.Default)
+            : value ? BotSwitchKind.On : BotSwitchKind.Off;
+        return new BotSwitch(value, kind, by, key, problems.Count > 0 ? string.Join("; ", problems) : null);
+    }
+
+    /// <summary>
     /// For the author: "botnet_log": true writes the network's pick for each screen it answers to a local file (botnet_log.jsonl). It only decides
     /// whether the file is written; "bot_picks" starts the network. Off unless set; nothing in the file is uploaded.
     /// </summary>
@@ -186,3 +225,9 @@ public sealed class ModConfig
         return config;
     }
 }
+
+public enum BotSwitchKind { Default, On, Off, Invalid }
+
+/// <summary><paramref name="Enabled"/> is what the game acts on; <paramref name="Kind"/> says whether a file set it (On, Off) or it is the default (key missing: Default; a
+/// bad value or unreadable file with no explicit setting: Invalid). Only <see cref="BotSwitchKind.Off"/> is a choice by the player.</summary>
+public sealed record BotSwitch(bool Enabled, BotSwitchKind Kind, string? File, string Key, string? Problem);

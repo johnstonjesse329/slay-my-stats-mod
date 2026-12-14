@@ -89,7 +89,7 @@ public sealed class BotNetService : IDisposable
     private sealed record ScreenItem(BotSnapshot Snapshot, DateTime Queued, long Stamp) : Item(Queued, Stamp);
     private sealed record ChoiceItem(BotChoice Choice, DateTime Queued, long Stamp) : Item(Queued, Stamp);
     private sealed record ReleaseItem(DateTime Queued, long Stamp) : Item(Queued, Stamp);
-    private sealed record PreloadItem(string Character, DateTime Queued, long Stamp) : Item(Queued, Stamp);
+    private sealed record PreloadItem(string Character, int Seats, DateTime Queued, long Stamp) : Item(Queued, Stamp);
 
     private readonly Func<string, IBotEngine> _engineFactory;
     private readonly Action? _loadShared;
@@ -125,6 +125,9 @@ public sealed class BotNetService : IDisposable
 
     /// <summary>True once a character's network was refused (files missing or not as pinned, model would not load); its screens are then skipped.</summary>
     public bool IsRefused(string character) => _refusedCharacters.ContainsKey(character);
+
+    /// <summary>Why this character's network was refused, or null when it was not.</summary>
+    public string? RefusalOf(string character) => _refusedCharacters.TryGetValue(character, out string? why) ? why : null;
 
     /// <summary>The character whose network is loaded right now, or null (the probe reads it).</summary>
     public string? LoadedCharacter => Volatile.Read(ref _engineCharacter);
@@ -177,7 +180,7 @@ public sealed class BotNetService : IDisposable
     public void Submit(BotChoice choice) => Enqueue(new ChoiceItem(choice, DateTime.UtcNow, Stopwatch.GetTimestamp()));
 
     /// <summary>A run started: the worker loads this character's network now, so the first screen does not wait for it.</summary>
-    public void Preload(string character) => Enqueue(new PreloadItem(character, DateTime.UtcNow, Stopwatch.GetTimestamp()));
+    public void Preload(string character, int seats = 1) => Enqueue(new PreloadItem(character, seats, DateTime.UtcNow, Stopwatch.GetTimestamp()));
 
     /// <summary>The run ended: the worker disposes the loaded network once everything queued before this is written.</summary>
     public void Release() => Enqueue(new ReleaseItem(DateTime.UtcNow, Stopwatch.GetTimestamp()));
@@ -226,7 +229,7 @@ public sealed class BotNetService : IDisposable
         catch (Exception e)
         {
             Refused = e is BotNetRefusedException ? e.Message : $"{e.GetType().Name}: {e.Message}";
-            _log($"Botnet log is off: {Refused}");
+            BotHealth.Down("ALL", $"the bot's shared files were refused: {Refused}");
             lock (_gate) _queue.Clear();
             return;
         }
@@ -280,11 +283,11 @@ public sealed class BotNetService : IDisposable
         }
         if (item is PreloadItem pre)
         {
-            EnsureEngine(pre.Character);
+            EnsureEngine(pre.Character, pre.Seats);
             return;
         }
         BotSnapshot s = ((ScreenItem)item).Snapshot;
-        if (!EnsureEngine(s.Character))
+        if (!EnsureEngine(s.Character, s.Seats))
         {
             Answer(s, null, "failed");
             return;
@@ -346,7 +349,7 @@ public sealed class BotNetService : IDisposable
     }
 
     /// <summary>Loads the network for <paramref name="character"/> (one at a time: a different character's is disposed first). False when it is refused; that is logged once per character.</summary>
-    private bool EnsureEngine(string character)
+    private bool EnsureEngine(string character, int seats)
     {
         if (_engine != null && string.Equals(_engineCharacter, character, StringComparison.OrdinalIgnoreCase)) return true;
         DisposeEngine();
@@ -355,13 +358,15 @@ public sealed class BotNetService : IDisposable
         {
             _engine = _engineFactory(character);
             Volatile.Write(ref _engineCharacter, character);
+            // From the instance that answers the run's picks, so a READY line means this service can answer.
+            BotHealth.Ready(character, _modVersion, ManifestHash, seats);
             return true;
         }
         catch (Exception e)
         {
             string why = e is BotNetRefusedException ? e.Message : $"{e.GetType().Name}: {e.Message}";
             _refusedCharacters[character] = why;
-            _log($"Botnet log is off for {character}: {why}");
+            BotHealth.Down(character, why);
             return false;
         }
     }

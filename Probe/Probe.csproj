@@ -68,6 +68,7 @@
         <Compile Include="..\SlayMyStatsCode\BotNet\BotNetService.cs" Link="BotNet\BotNetService.cs"/>
         <Compile Include="..\SlayMyStatsCode\BotNet\BotPicks.cs" Link="BotNet\BotPicks.cs"/>
         <Compile Include="..\SlayMyStatsCode\BotNet\BotKinds.cs" Link="BotNet\BotKinds.cs"/>
+        <Compile Include="..\SlayMyStatsCode\BotNet\BotHealth.cs" Link="BotNet\BotHealth.cs"/>
         <EmbeddedResource Include="..\SlayMyStatsCode\BotNet\botnet_manifest.json" LogicalName="botnet_manifest.json"/>
         <!-- The same built-in advice file the mod carries. -->
         <EmbeddedResource Include="..\data\advice.json" LogicalName="advice.json"/>

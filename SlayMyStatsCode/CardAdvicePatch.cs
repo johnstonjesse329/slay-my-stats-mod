@@ -411,8 +411,10 @@ public static class CardAdvicePatch
             }
             // The covered screen's one outcome (bot shown / ours with its reason / none), or ours on a screen the bot does not cover.
             bool oursCall = judged?.Suggestion != null || judged?.OursPick != null;
-            if (slot != null) BotPicks.Settle(slot, oursCall);
-            else BotPicks.Uncovered(oursCall);
+            int? oursIdx = judged?.Suggestion?.Card ?? judged?.OursPick;
+            string? oursId = oursIdx is { } oi ? (oi >= 0 && oi < offered.Count ? offered[oi].Id.ToString() : "SKIP") : null;
+            if (slot != null) BotPicks.Settle(slot, oursCall, oursId);
+            else BotPicks.Uncovered(oursCall, kind == "card" ? "card_reward" : kind, oursId);
             Note(kind, offered, judged, pickOne, asked: false, error);
         }
         catch (Exception e)
