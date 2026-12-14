@@ -15,10 +15,12 @@ public static class BotNetPickTest
     {
         BotNetManifest.CharacterEntry entry = BotNetManifest.Current.Require(character);
         var picks = new Dictionary<long, (int Pick, int N, int Kind)>();
+        var hists = new Dictionary<long, (string Hist, string Mask)>();
         foreach (string line in File.ReadLines(picksPath))
         {
             string[] p = line.Split(' ');
             if (p.Length >= 4) picks[long.Parse(p[0])] = (int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]));
+            if (p.Length >= 6) hists[long.Parse(p[0])] = (p[4], p[5]);
         }
 
         var frames = new List<(int Label, long Seq, int Episode, int Step, byte[] Frame, string[] Actions)>();
@@ -45,6 +47,8 @@ public static class BotNetPickTest
         var equal = new int[3];
         var missing = new int[3];
         var errors = new int[3];
+        var histDiff = new int[3];
+        var maskDiff = new int[3];
         foreach (var x in frames)
         {
             string name = x.Label == 1 ? "shop" : "card_select";
@@ -58,6 +62,13 @@ public static class BotNetPickTest
             try
             {
                 BotInputs inp = tok.Encode(x.Frame);
+                if (hists.TryGetValue(x.Seq, out var hm))
+                {
+                    string h = string.Join(",", inp.History.Select(v => (int)v));
+                    string m = new string(inp.ActMask.Select(v => v ? '1' : '0').ToArray());
+                    if (h != hm.Hist) { histDiff[x.Label]++; if (histDiff[x.Label] <= 3) Console.WriteLine($"{name} seq {x.Seq}: history differs, run last 8 [{string.Join(",", hm.Hist.Split(',').TakeLast(8))}] mod last 8 [{string.Join(",", h.Split(',').TakeLast(8))}]"); }
+                    if (m != hm.Mask) { maskDiff[x.Label]++; if (maskDiff[x.Label] <= 3) Console.WriteLine($"{name} seq {x.Seq}: act_mask differs, run {hm.Mask} mod {m}"); }
+                }
                 var o = exec.Run(inp.Tensors().Select(GraphBotEngine.ToTensor).ToArray());
                 long cols = o[0].Shape[^1];
                 float[] logits = o[0].F.Slice(0, (int)cols).ToArray();
@@ -83,7 +94,7 @@ public static class BotNetPickTest
 
         foreach (int l in new[] { 1, 2 })
         {
-            Console.WriteLine($"{(l == 1 ? "shop" : "card_select")}: frames {total[l]}, mod pick = host pick {equal[l]}, no host pick {missing[l]}, exceptions {errors[l]}");
+            Console.WriteLine($"{(l == 1 ? "shop" : "card_select")}: frames {total[l]}, mod pick = host pick {equal[l]}, no host pick {missing[l]}, exceptions {errors[l]}, history differs {histDiff[l]}, act_mask differs {maskDiff[l]}");
         }
         return errors[1] + errors[2] + missing[1] + missing[2] + (total[1] - equal[1]) + (total[2] - equal[2]) == 0 ? 0 : 1;
     }
