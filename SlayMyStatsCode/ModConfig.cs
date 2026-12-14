@@ -55,6 +55,14 @@ public sealed class ModConfig
         Layered("debug", false, userFolder, modFolder);
 
     /// <summary>
+    /// For the author: "botnet_log": true makes the mod log the Ironclad network's pick for each card reward and Neow/Ancient screen of a solo
+    /// run to a local file, when the network's files are in the mod's botnet folder and match botnet_manifest.json. Off unless set; nothing is
+    /// shown to the player and nothing is uploaded.
+    /// </summary>
+    public static bool BotnetLogEnabled(string userFolder, string modFolder) =>
+        Layered("botnet_log", false, userFolder, modFolder);
+
+    /// <summary>
     /// Where the in-game stats snapshot is downloaded from (see PackStore); the built-in address if no config file names a usable one. The
     /// player's file wins over the shipped one, and "enabled": false, which stops uploads, doesn't affect it.
     /// </summary>

@@ -70,6 +70,7 @@ The file holds one JSON object. Keep the commas between lines, and the quotes ar
 - `profiles` (default `"all"`): which of your game profiles may upload. `"all"`, or a list such as `["profile1"]` or `["profile1", "profile3"]` (`[1, 3]` works too). A profile is one of the game's three save slots; profile 1 is the first. Runs from a profile that isn't listed never upload.
 - `shareMultiplayerIds` (default `true`): `false` blanks your co-op partners' Steam IDs in a run before it is sent. Your own ID stays, so the site can tell which player you are. With it off, the site can't link your co-op run to the other players' copies.
 - `carry_progress` (default `true`): `false` stops the mod lifting your modded profiles to your normal ones (see [Your saves](#your-saves)).
+- `botnet_log` (default `false`): for the author's testing, `true` writes the Ironclad network's pick for each card reward and Neow/Ancient screen of a solo run to `botnet_log.jsonl` in the mod's storage folder, if the network's files are in a `botnet` folder next to the mod's `.dll`. Nothing is shown or uploaded.
 
 For example, to upload only profile 1 and keep your co-op partners' IDs private:
 
