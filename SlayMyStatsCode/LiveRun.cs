@@ -128,6 +128,28 @@ public static class LiveRun
         return EventLog.RecordsFor(LocalPlayer(), fights);
     }
 
+    /// <summary>What the local player has given the other players so far this run; null when playing solo, with an
+    /// incomplete log, or if anything goes wrong (the tooltip must never break).</summary>
+    public static TeamHelp? TeamHelpSoFar()
+    {
+        try
+        {
+            if (RunManager.Instance.DebugOnlyGetState() is not { Players.Count: > 1 }) return null;
+            RunCheckpoint.EnsureLoaded();
+            return EventLog.TeamHelpFor(LocalPlayer(), IsJunkCard);
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Team help: couldn't read the log: {e}");
+            return null;
+        }
+    }
+
+    /// <summary>Status and Curse cards, which enemies put in a deck and which don't count as cards created for a teammate.</summary>
+    private static bool IsJunkCard(string id) =>
+        ModelDb.GetByIdOrNull<CardModel>(ModelId.Deserialize(id)) is { } card &&
+        (card.Type.ToString() is "Status" or "Curse" || card.Rarity.ToString() is "Status" or "Curse");
+
     internal static RunChoices? ChoicesSoFar()
     {
         if (RunManager.Instance.DebugOnlyGetState() is not { } state || state.Players.Count == 0)

@@ -8,6 +8,12 @@ public sealed record CombatRecords(
     int Damage, int BiggestHit, int MostCardsPlayed, int MostBonusEnergy, int MostBlockGained, int MostCardsDrawn,
     int MaxTurnDamage);
 
+/// <summary>What one player gave the others over a run: damage their modifiers added to another seat's hits, Block, bonus energy, cards drawn for them, cards created for them.</summary>
+public sealed record TeamHelp(int DamageEnabled, int Block, int Energy, int Draws, int CardsCreated)
+{
+    public bool IsEmpty => DamageEnabled == 0 && Block == 0 && Energy == 0 && Draws == 0 && CardsCreated == 0;
+}
+
 /// <summary>
 /// Everything the game does, one line per event, recorded as it happens.
 ///
@@ -258,6 +264,140 @@ public static class EventLog
         return fightCount == 0 || fightCount < fights
             ? null : new CombatRecords(damage, biggest, mostCards, mostEnergy, mostBlock, mostDraws,
                 turnDamage.Values.DefaultIfEmpty().Max());
+    }
+
+    private static int? IntOf(JsonNode? n) => n is JsonValue v && v.TryGetValue(out int i) ? i : null;
+
+    private static int CountOf(JsonNode? n) => IntOf(n) is int i and >= 0 ? i : 0;
+
+    private static double? NumberOf(JsonNode? n) =>
+        n is JsonValue v && !(v.TryGetValue(out bool _)) &&
+        (v.TryGetValue(out double d) ? d : v.TryGetValue(out long l) ? l : v.TryGetValue(out int i) ? i : (double?)null) is double x && double.IsFinite(x) ? x : null;
+
+    /// <summary>after - before for a damage calculation, truncated as the site does; 0 when either isn't a finite number.</summary>
+    private static int DeltaOf(JsonObject a) =>
+        NumberOf(a["before"]) is double x && NumberOf(a["after"]) is double y ? (int)y - (int)x : 0;
+
+    private static string HitKey(JsonObject a) =>
+        string.Join("|", new[] { "action", "sourceSlot", "targetId", "card" }.Select(k => a[k]?.ToJsonString() ?? "null"));
+
+    /// <summary>
+    /// What the player in <paramref name="slot"/> gave to the other players over the finished fights of the run: the same
+    /// reading as the site's party_numbers (damage their modifier added to another seat's hit; Block by the given source
+    /// seat or else the action's owner; bonus energy and cards drawn for another seat by the action's owner; created
+    /// cards by their creator). A fight still in progress and attempts the player quit are left out; a missing giver
+    /// credits nobody. <paramref name="junk"/> says which card ids are Status or Curse cards, which are never counted as
+    /// created. Null with an incomplete log.
+    /// </summary>
+    public static TeamHelp? TeamHelpFor(int slot, Func<string, bool>? junk = null)
+    {
+        TeamHelp[]? all = TeamHelpAll(junk);
+        return all != null && slot >= 0 && slot < all.Length ? all[slot] : null;
+    }
+
+    /// <summary>Everyone's <see cref="TeamHelp"/>, by seat. Null with an incomplete log.</summary>
+    public static TeamHelp[]? TeamHelpAll(Func<string, bool>? junk = null)
+    {
+        if (_broken || _truncated) return null;
+        HashSet<int> abandoned = AbandonedFights();
+        // The party size is what the fight's start says; a start that doesn't say falls back to the most seats seen.
+        int seen = 0;
+        foreach (Entry e in Entries)
+            foreach (string key in new[] { "sourceSlot", "targetSlot" })
+                if (IntOf(e.Args[key]) is int s && s >= 0) seen = Math.Max(seen, s + 1);
+        int[][] total = [];
+        int[][] fight = [];
+        Dictionary<int, int?> actions = [];
+        Dictionary<int, (int? Helper, int? Dealer, int Hp)> resolved = [];
+        int size = 0;
+        bool open = false;
+        string? previousKind = null;
+        JsonObject previous = [];
+        foreach (Entry e in Entries)
+        {
+            if (abandoned.Contains(e.Fight)) continue;
+            JsonObject a = e.Args;
+            if (e.Kind == "fight0")
+            {
+                int n = IntOf(a["damageSlots"]) is int d and > 0 ? d : seen;
+                size = n;
+                if (total.Length < n)
+                {
+                    int[][] grown = new int[n][];
+                    for (int i = 0; i < n; i++) grown[i] = i < total.Length ? total[i] : new int[5];
+                    total = grown;
+                }
+                fight = new int[Math.Max(n, 1)][];
+                for (int i = 0; i < fight.Length; i++) fight[i] = new int[5];
+                actions.Clear();          // IDs restart when a saved run is resumed
+                resolved.Clear();
+                open = true;
+                previousKind = e.Kind;
+                previous = a;
+                continue;
+            }
+            if (!open) continue;
+            if (e.Kind == "fight1")
+            {
+                for (int i = 0; i < size; i++)
+                    for (int k = 0; k < 5; k++) total[i][k] += fight[i][k];
+                open = false;
+                continue;
+            }
+            int? Seat(JsonNode? v) => IntOf(v) is int s && s >= 0 && s < size ? s : null;
+            void Give(int? giver, int? receiver, int kind, int amount)
+            {
+                if (giver is int g && receiver is int r && g != r && amount > 0) fight[g][kind] += amount;
+            }
+            int? source = Seat(a["sourceSlot"]), target = Seat(a["targetSlot"]);
+            int action = CountOf(a["action"]);
+            int? actor = actions.TryGetValue(action, out int? o) ? o : null;
+            switch (e.Kind)
+            {
+                case "action0" when CountOf(a["id"]) is int id and > 0:
+                    actions[id] = source;
+                    break;
+                case "blk":
+                    Give(source ?? actor, target, 1, CountOf(a["n"]));
+                    break;
+                case "energy+":
+                    Give(actor, target, 2, CountOf(a["n"]));
+                    break;
+                case "draw1" when target != null && a["hand"] is JsonValue h && h.TryGetValue(out bool inHand) && !inHand:
+                    Give(actor, target, 3, 1);
+                    break;
+                case "gen" when !(a["card"] is JsonValue c && c.TryGetValue(out string? card) && card != null
+                                  && junk != null && junk(card)):
+                    Give(source, target, 4, 1);
+                    break;
+                case "damageResolved" when source == null && Seat(a["petOwnerSlot"]) == null && target != null:
+                    break;      // an enemy's hit on a player: not damage to enemies
+                case "damageResolved" when previousKind == "damageCalc" && action != 0
+                                           && (source != null || Seat(a["petOwnerSlot"]) != null):
+                    // Within one action the calculation just before must match the exact unredirected hit,
+                    // with a single seat behind its modifiers; mixed or unknown modifiers can't be split.
+                    int blocked = CountOf(a["blocked"]), intended = CountOf(a["intendedHpLoss"]), delta = DeltaOf(previous);
+                    if (CountOf(a["damageId"]) != 0 && HitKey(previous) == HitKey(a) && a["targetId"] != null
+                        && a["targetId"]!.ToJsonString() == (a["originalTargetId"]?.ToJsonString() ?? "null")
+                        && delta > 0 && NumberOf(previous["after"]) is double after
+                        && (int)after == blocked + intended)
+                    {
+                        HashSet<int?> helpers = previous["modifiers"] is JsonArray mods
+                            ? mods.OfType<JsonObject>().Select(m => Seat(m["sourceSlot"])).ToHashSet() : [];
+                        int? helper = helpers.Count == 1 ? helpers.First() : null;
+                        int? dealer = source ?? Seat(a["petOwnerSlot"]);
+                        resolved[CountOf(a["damageId"])] = (helper, dealer, Math.Max(0, CountOf(a["hpLost"]) - Math.Max(0, intended - delta)));
+                    }
+                    break;
+                case "hit" when a["enemy"] is JsonValue en && en.TryGetValue(out bool isEnemy) && isEnemy:
+                    if (resolved.Remove(CountOf(a["damageId"]), out var credit))
+                        Give(credit.Helper, credit.Dealer, 0, credit.Hp);
+                    break;
+            }
+            previousKind = e.Kind;
+            previous = a;
+        }
+        return total.Select(t => new TeamHelp(t[0], t[1], t[2], t[3], t[4])).ToArray();
     }
 
     /// <summary>Called when a hook itself fails: the log stops for this run rather

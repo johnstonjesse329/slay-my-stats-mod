@@ -99,7 +99,7 @@ public static class StrengthMarkPatch
             {
                 string description = strength == null ? "No fight data yet."
                     : Words(strength) + RecordWords(LiveRun.RecordsSoFar(strength.FightCount)) +
-                      ChoiceWords(LiveRun.ChoicesSoFar());
+                      TeamWords(LiveRun.TeamHelpSoFar()) + ChoiceWords(LiveRun.ChoicesSoFar());
                 // Its own first line when the stats snapshot can't be trusted (SnapshotHealth); nothing when it can.
                 if (SnapshotHealth.Warning(SnapshotHealth.Latest) is { } warning) description = $"{warning}\n{description}";
                 NHoverTipSet? tips =
@@ -281,6 +281,13 @@ public static class StrengthMarkPatch
             $"Draws {Blue(Whole(records.MostCardsDrawn))} · Block {Blue(Whole(records.MostBlockGained))} · " +
             $"Energy +{Blue(Whole(records.MostBonusEnergy))}";
     }
+
+    /// <summary>What the local player gave the others this run; nothing in solo or when all of it is zero.</summary>
+    private static string TeamWords(TeamHelp? help) => help == null || help.IsEmpty ? "" :
+        SectionGap + "[gold]Team help[/gold]\n" +
+        $"Dmg enabled {Blue(Whole(help.DamageEnabled))} · Block given {Blue(Whole(help.Block))} · " +
+        $"Energy given {Blue(Whole(help.Energy))} · Draws given {Blue(Whole(help.Draws))} · " +
+        $"Cards created {Blue(Whole(help.CardsCreated))}";
 
     private static List<string> Sums(string name, Totals sums) =>
         ComparisonRow(name, sums.Taken, sums.WinTaken, sums.Turns, sums.WinTurns);
