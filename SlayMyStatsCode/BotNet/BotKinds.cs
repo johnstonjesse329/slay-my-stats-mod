@@ -6,7 +6,7 @@ namespace SlayMyStats.SlayMyStatsCode.BotNet;
 /// </summary>
 public static class BotKinds
 {
-    public static readonly HashSet<string> Enabled = ["card_reward", "ancient", "shop", "card_select", "map", "rest", "reward", "treasure", "event"];
+    public static readonly HashSet<string> Enabled = ["card_reward", "ancient", "shop", "card_select", "map", "rest", "reward", "treasure", "event", "bundle"];
 
     /// <summary>Kinds with a display path that stay off until their gate passes: none (card bundles stay off: never seen in tests).</summary>
     public static bool IsOn(string kind) => Enabled.Contains(kind);
