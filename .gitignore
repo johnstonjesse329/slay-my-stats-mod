@@ -18,3 +18,6 @@ packages/
 .editorconfig
 *.user
 Directory.Build.props
+
+# Internal tuning log: kept on disk only.
+TUNING.md

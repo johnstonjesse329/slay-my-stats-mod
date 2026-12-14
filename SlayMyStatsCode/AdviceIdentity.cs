@@ -8,7 +8,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// of the code and rules that can change a suggestion (<see cref="Build"/>). Both go in the help log and in the replay
 /// output, so two calls or two replays can be told apart. <see cref="Build"/> is a checked-in constant; the Probe
 /// "adviceid" test recomputes it from <see cref="Files"/> and fails when the code changed without a new constant, or
-/// the constant changed without a new rev (see TUNING.md, "Advice rev"). No Godot or game code.
+/// the constant changed without a new rev (the rev bump rule: a new rev in data/advice.json and a new History line). No Godot or game code.
 /// </summary>
 public static class AdviceIdentity
 {
@@ -35,6 +35,7 @@ public static class AdviceIdentity
         (34, "6934a036a64a"),
         (35, "80cc9aee5127"),
         (36, "b94fb7228277"),
+        (37, "059792240e1f"),
     ];
 
     /// <summary>The fingerprint of the advice code and rules in this build (the newest history entry).</summary>

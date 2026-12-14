@@ -24,7 +24,7 @@ public sealed record KeyDef(string Counter, IReadOnlySet<string> Tags, IReadOnly
 /// nothing counts, so it is not gated; <c>follows</c> (the strong and costly lists) is kept only while the card keeps a job.
 /// The default number (<see cref="MinSources"/>) is measured: of 289 recent winning runs, winners took these cards 6 in 100 with no enabler,
 /// 24 in 100 with one and 23 in 100 with two (output/advice-review/enabler-threshold-study.md); the per-key numbers (exhaust, sadness, forge) are
-/// owner rules or the existing bars.
+/// relic-pairing rules or the existing bars.
 /// <para>
 /// The same shapes read the advice file's "sourceConditions" (<see cref="SourceRows"/>, <see cref="SourceClasses"/>): one row per
 /// (card or relic, made tag) of the synergy data saying what the effect that makes the tag needs before it counts for

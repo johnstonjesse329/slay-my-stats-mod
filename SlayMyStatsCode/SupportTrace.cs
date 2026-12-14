@@ -203,7 +203,7 @@ internal static class SupportRelicFlash
 {
     static void Postfix(RelicModel __instance, IEnumerable<Creature> targets) => EventHooks.Safe(() =>
     {
-        // Avoid walking a lazy sequence a second time. The owner is still known.
+        // Avoid walking a lazy sequence a second time. The sequence is still known.
         JsonArray slots = [];
         if (targets is IReadOnlyCollection<Creature> recipients)
             foreach (Creature target in recipients) slots.Add(EventHooks.Slot(target));

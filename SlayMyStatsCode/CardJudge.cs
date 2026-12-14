@@ -565,7 +565,7 @@ public static class CardJudge
             BareLines bare = PickReasons.BareWords(deck.Count(c => c == id), solves?.EnergySources(deck, relics) ?? 0, starShort, enoughCount, enoughNamed);
             string? leanLine = table != null && card.Has("Sly") && !PickReasons.Hungry.ContainsKey(id)
                 ? PickReasons.SlyLeanWords(Synergy.MakerCount(table, item, sources, PickReasons.DiscardKey), cards.Count) : null;
-            // An X-cost Attack with Chemical X held keeps its pairing green past act 1 (hard rule, see ChemicalXFit).
+            // An X-cost Attack with Chemical X held keeps its pairing green past act 1.
             CardReasons judged = PickReasons.Detailed(PickReasons.LateActs(act,
                 card.Is("Attack") && !ownJob && !strengthFed && !(card.CostsX && chemicalX != null),
                 // Only once the deck holds an all-enemy card: with none, the need stands in every act.

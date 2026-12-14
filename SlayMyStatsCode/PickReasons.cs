@@ -117,8 +117,7 @@ public sealed class SolveLists
     public const string Tracking = "CARD.TRACKING";
 
     /// <summary>A card that pays out on the kill is offered: the names of the owned cards and relics that grow its
-    /// own hit (<see cref="HitGrowers"/>, <see cref="Tracking"/>), which make the kill easier to land.
-    /// Empty for any other card.</summary>
+    /// own hit (<see cref="HitGrowers"/>, <see cref="Tracking"/>), which make the kill easier to land. Empty for any other card.</summary>
     /// <param name="owned">The deck and relics.</param>
     /// <param name="table">The synergy file; null leaves only <see cref="Tracking"/>.</param>
     public IEnumerable<string> KillHelpers(string card, IReadOnlyList<SynergyItem> owned,
@@ -631,7 +630,7 @@ public sealed record CardReasons(string Name, IReadOnlyList<string> With, IReadO
     /// the reason as its line, barred (<see cref="CardJudge.BarredWhy"/>) so the box never leads with it.</summary>
     public bool ArrowOver { get; init; }
 
-    /// <summary>The held relic's id when the row is green with an owner-rule relic pairing in it (<see cref="PickReasons.RelicFit"/>,
+    /// <summary>The held relic's id when the row is green with a relic pairing in it (<see cref="PickReasons.RelicFit"/>,
     /// <see cref="PickReasons.ChemicalXFit"/>); null otherwise. Such a card may lead the suggestion at 2 bars (<see cref="PickMarks.Compose"/>).</summary>
     public string? RelicPair { get; init; }
 
@@ -717,7 +716,7 @@ public static class PickReasons
     public static string? ShareArrowWords(bool shoot, IReadOnlyList<string> otherShots, bool arrowHelp, bool multiHit) =>
         shoot && otherShots.Count > 0 && !arrowHelp && !multiHit ? string.Format(ShareArrowLine, FetchNames(otherShots)) : null;
 
-    // Arrow balance (owner-approved rule, 2026-12-10, "Arrow balance"; both lines owner-approved as written, 2026-12-10). Every
+    // Arrow balance. Every
     // shooter (a card with the game's CardTag.Shoot) wants the Fool's one Arrow, and only some cards free it again: Recall, Uproot,
     // Wrest and Quiver count 1 each (ArrowFreeingCards), every hit of every non-shooter Attack counts 1 per ArrowHitsPerFree (3: the
     // Arrow returns after 3 hits on an enemy; a Strike is 1 hit, a multi-hit card its HitCount). Even is fine; a shooter whose pick
@@ -818,7 +817,7 @@ public static class PickReasons
     public static bool FewSummons(string id, int summonCards) => id == Reanimate && summonCards < SummonCardsTarget;
     // Energy per turn decides whether another Summon card is worth a slot.
     public static int EnergyPerTurnForSummon => Advice.Int("EnergyPerTurnForSummon"); // draft cut-off
-    public static string SummonEnergyLine => Advice.Line("SummonEnergyLine"); // owner-pending draft
+    public static string SummonEnergyLine => Advice.Line("SummonEnergyLine"); // draft
     /// <summary>The hand an energy card is averaged over: each deck card is in a 5-card hand 5 times in deck size.</summary>
     public static int EnergyHand => Advice.Int("EnergyHand");
 
@@ -1249,8 +1248,7 @@ public static class PickReasons
     public static string? HungryWords(string id, int makers) =>
         !Hungry.TryGetValue(id, out var h) || makers <= 0 || makers >= h.Enough ? null :
         makers == 1 ? h.One : string.Format(h.Many, makers);
-    /// <summary>Cards that cost the player Focus: no mark in an orb deck.
-    /// Only the ones named so far.</summary>
+    /// <summary>Cards that cost the player Focus: no mark in an orb deck (<see cref="Synergy.OrbBuild"/>). Only the ones named so far.</summary>
     public static HashSet<string> FocusLosers => Advice.Set("FocusLosers");
     /// <summary>Cards the game marks GainsBlock whose Block goes to another player, not to you (their OnPlay gains
     /// Block on cardPlay.Target, TargetType.AnyAlly): no mark, since they add nothing to your deck's Block or links
@@ -1325,7 +1323,7 @@ public static class PickReasons
     public static int SkipDeckSize(int act) => act >= 3 ? Math.Max(0, SkipDeckSizeAct3) : act == 2 ? Math.Max(0, SkipDeckSizeAct2) : 0;
 
     // Draft number: Vulnerable, with a card that pays it off held, is only enough from this
-    // many supplying deck cards (Bash and one Tremble with Colossus held is not yet enough).
+    // many supplying deck cards.
     public static int VulnerableEnoughWithPayoff => Advice.Int("VulnerableEnoughWithPayoff");
     public const string VulnerableTag = "power:Vulnerable";
 
@@ -1439,8 +1437,7 @@ public static class PickReasons
         string? arrowShare = null, string? fewCostlyCards = null, bool power = false, bool secondCopyOk = false,
         BareLines? bare = null, bool allSidesUnfed = false)
     {
-        // From the act after <see cref="SecondCopyWarnUntilAct"/> a held copy is no "situational, you already have one":
-        // the card shows the mark and
+        // From the act after <see cref="SecondCopyWarnUntilAct"/> a held copy is no "situational, you already have one": the card shows the mark and
         // line it would earn if it were not held. Only the SecondCopy warning is lifted; copies, Powers and Rule D are not.
         bool warnCopy = heldCopy && !secondCopyOk;
         CardReasons Lift(CardReasons r) => summonEnergy != null && !manyCopies && r.State is PickState.Plain or PickState.SecondCopy
@@ -1465,15 +1462,15 @@ public static class PickReasons
         // A fetch card whose targets the deck barely builds up is yellow, outranking a pairing or need green; a third
         // copy stays unmarked.
         if (fetchLittle != null && !manyCopies) return new(name, [], [], PickState.AlwaysGood, fetchLittle);
-        // A multi-hit Attack with a permanent Strength maker in the deck is a damage solve:
-        // green for the first copy, yellow for the second, whatever the surplus rules say.
+        // A multi-hit Attack with a permanent Strength maker in the deck is a damage solve (see
+        // <see cref="TemporaryStrength"/>): green for the first copy, yellow for the second, whatever the surplus rules say.
         if (strengthSolve && !manyCopies && (with.Count > 0 || warnCopy))
             return warnCopy ? new(name, [], [], PickState.SecondCopy) : new(name, with, [], PickState.PaysOff);
         // Draft rule: every copy of a card in <see cref="StackingScalers"/> adds more,
         // so a held copy is green at any count, before the copy and Power rules below.
         if (stackingLine != null && heldCopy) return new(name, [], [], PickState.Strong, stackingLine);
         // Rule D: a Power already owned is blank, unless its power stacks and the deck feeds it enough. It covers the
-        // third copy (case: two Shroud held), so it checks the held count, not manyCopies; a fourth stays blank.
+        // third copy, so it checks the held count, not manyCopies; a fourth stays blank.
         if (ownedPower && !freePower && copies <= CopiesPlenty && stacksPower && feederCards >= FeedersNeeded(deckSize))
             return new(name, [], [], PickState.StacksPower, string.Format(StacksLine, copies, name));
         CardReasons marked = Mark(name, with, needs, covered, listed, costsTwoOrMore, canLink, act, unfed, soft, enough,
@@ -1766,7 +1763,7 @@ public static class PickReasons
     public static int CopyLimit(string id) =>
         MaxCopies.TryGetValue(id, out int cap) && cap > 0 ? Math.Min(cap, CopiesPlenty) : CopiesPlenty;
 
-    /// <summary>The held relics whose pairing with this card is an owner rule: Chemical X with an X-cost card, a
+    /// <summary>The held relics whose pairing with this card is a relic-pairing rule: Chemical X with an X-cost card, a
     /// <see cref="RelicPairs"/> relic with its card, an <see cref="EnergyCarries"/> relic with a card that grants energy. The names
     /// <see cref="ChemicalXFit"/> and <see cref="RelicFit"/> add to a row's pairings.</summary>
     public static IReadOnlyList<SynergyItem> PairRelics(IEnumerable<SynergyItem> relics, string id, bool costsX, bool grantsEnergy) =>
@@ -1848,11 +1845,10 @@ public static class PickReasons
     /// held copy to <see cref="Judge"/> after it), and the last act a pairing alone marks
     /// an Attack green. From act 2 a card already
     /// held is taken more often than a new one (25 to 38 in 100 against 11 to 21), and an Attack is taken 12 in 100 in act 2
-    /// and 5 in act 3 whatever it pairs with ("All sound good").</summary>
+    /// and 5 in act 3 whatever it pairs with.</summary>
     public static int SecondCopyWarnUntilAct => Advice.Int("SecondCopyWarnUntilAct");
     public static int PairingDamageUntilAct => Advice.Int("PairingDamageUntilAct");
-    /// <summary>After those acts: a pairing green on an Attack that neither gains Block, gains energy nor draws becomes no mark. A multi-hit Attack with a Strength maker held keeps its green (owner's
-    /// earlier ruling: multi-hit is a Strength payoff).</summary>
+    /// <summary>After those acts: a pairing green on an Attack that neither gains Block, gains energy nor draws becomes no mark. A multi-hit Attack with a Strength maker held keeps its green (multi-hit is a Strength payoff).</summary>
     /// <param name="allEnemyOnly">An Attack that hits all enemies, is not multi-hit, and neither gains Block, gains energy nor
     /// draws. From <see cref="AllEnemyLateAct"/> it is too late whatever else the rules found, and is outlined red
     /// (<see cref="LateAllEnemy"/>); from <see cref="AllEnemyIffyAct"/> the all-enemy need alone no longer marks it.</param>
