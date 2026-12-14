@@ -548,7 +548,10 @@ public static class Advice
             PickReasons.Words([PickReasons.Detailed(new CardReasons("A", [], [], PickState.ThinStrong), 4, 1, 0)])
                 .EndsWith("[gold]A[/gold]: 4 Strikes, 1 curse to remove in combat"));
         // Held cards that remove Strikes/curses in a fight shrink what is left to thin (ThinCovers); the cover is split to leave the lowest level.
-        int HeldCover(params string[] held) => held.Sum(h => PickReasons.ThinCovers.GetValueOrDefault(h));
+        string thinDataPath = Environment.GetEnvironmentVariable("SMST_CARD_DATA") ?? @"E:\GitHub repos\slay-my-stats\card_data.json";
+        JsonObject? thinData = File.Exists(thinDataPath) ? JsonNode.Parse(File.ReadAllText(thinDataPath))!.AsObject() : null;
+        CardCatalog thinCatalog = new(thinData);
+        int HeldCover(params string[] held) => held.Sum(h => PickReasons.ThinCover(h, thinCatalog.Facts(new SynergyItem(h, h[(h.IndexOf('.') + 1)..])).Vars));
         (int s, int c) left4 = PickReasons.ThinLeft(4, 0, HeldCover("CARD.BEGONE", "CARD.CHARGE"));
         (int s, int c) left5 = PickReasons.ThinLeft(5, 0, HeldCover("CARD.BEGONE"));
         (int s, int c) left42 = PickReasons.ThinLeft(4, 2, HeldCover("CARD.CHARGE"));
@@ -565,18 +568,54 @@ public static class Advice
         Check("thin cover: the cover is split to leave the lowest level (4 Strikes, 2 curses, 2 cover -> 3 Strikes, 1 curse, level 1)",
             left42 == (3, 1) && PickReasons.ThinLevel(3, 1) == 1 && PickReasons.ThinLeft(1, 0, 5) == (0, 0) &&
             PickReasons.ThinLeft(2, 2, 1) == (2, 1) && PickReasons.ThinLeft(0, 0, 3) == (0, 0));
-        Check("thin cover: only BEGONE! is suggested; the covers are BEGONE 1, CHARGE 2, GUARDS 2, FLORESCENCE 1, SEANCE 1",
-            PickReasons.Thinners.SetEquals(["CARD.BEGONE"]) && PickReasons.ThinCovers.Count == 5 &&
-            PickReasons.ThinCovers["CARD.BEGONE"] == 1 && PickReasons.ThinCovers["CARD.CHARGE"] == 2 &&
-            PickReasons.ThinCovers["CARD.GUARDS"] == 2 && PickReasons.ThinCovers["CARD.FLORESCENCE"] == 1 &&
-            PickReasons.ThinCovers["CARD.SEANCE"] == 1);
+        Check("thin cover: BEGONE! and CHARGE!! are suggested; the covers are the five transformers, GUARDS! any number from the hand",
+            PickReasons.Thinners.SetEquals(["CARD.BEGONE", "CARD.CHARGE"]) &&
+            PickReasons.ThinCovers.SetEquals(["CARD.BEGONE", "CARD.CHARGE", "CARD.GUARDS", "CARD.FLORESCENCE", "CARD.SEANCE"]) &&
+            PickReasons.ThinCoversAnyHand.SetEquals(["CARD.GUARDS"]) && PickReasons.ThinAnyHand == 4 &&
+            PickReasons.Thinners.IsSubsetOf(PickReasons.ThinCovers));
         {
-            // Every cover id is a real game card: the site's card_data.json (SMST_CARD_DATA, else the sibling site repo's).
-            string dataPath = Environment.GetEnvironmentVariable("SMST_CARD_DATA") ?? @"E:\GitHub repos\slay-my-stats\card_data.json";
-            string missing = !File.Exists(dataPath) ? $"card_data.json not found at {dataPath}" :
-                string.Join(", ", PickReasons.ThinCovers.Keys.Where(id =>
-                    !JsonNode.Parse(File.ReadAllText(dataPath))!.AsObject().ContainsKey(id)).Select(id => "missing card " + id));
-            Check("thin cover: every ThinCovers id exists in the game card table" + (missing == "" ? "" : " (" + missing + ")"), missing == "");
+            // The cover the mod computes is read from the card's own data (card_data.json: SMST_CARD_DATA, else the sibling site repo's).
+            List<string> wrong = [], notTransform = [];
+            if (thinData == null) wrong.Add($"card_data.json not found at {thinDataPath}");
+            else
+                foreach (string id in PickReasons.ThinCovers)
+                {
+                    if (thinData[id] is not JsonObject card) { wrong.Add("missing card " + id); continue; }
+                    int expect = PickReasons.ThinCoversAnyHand.Contains(id) ? PickReasons.ThinAnyHand
+                        : (card["vars"] as JsonObject)?["Cards"] is { } cards ? (int)(double)cards : 1;
+                    int got = HeldCover(id);
+                    if (got != expect) wrong.Add($"{id} covers {got}, card data says {expect}");
+                    if (!((string?)card["desc"] ?? "").Contains("Transform")) notTransform.Add(id);
+                }
+            Check("thin cover: every ThinCovers card's cover is its Cards var (1 with none; ThinAnyHand for any number)" +
+                (wrong.Count == 0 ? "" : " (" + string.Join("; ", wrong) + ")"), wrong.Count == 0);
+            Check("thin cover: every ThinCovers card still says Transform in card_data.json (a rework fails here)" +
+                (notTransform.Count == 0 ? "" : " (" + string.Join(", ", notTransform) + ")"), notTransform.Count == 0);
+        }
+        Check("thin cover: the cover is the card's Cards var (CHARGE!! 2, SEANCE 1), 1 without, the rest of a hand for GUARDS!, 0 for other cards",
+            PickReasons.ThinCover("CARD.CHARGE", new Dictionary<string, int> { ["Cards"] = 2 }) == 2 &&
+            PickReasons.ThinCover("CARD.CHARGE", new Dictionary<string, int> { ["Cards"] = 3 }) == 3 &&
+            PickReasons.ThinCover("CARD.BEGONE", new Dictionary<string, int>()) == 1 &&
+            PickReasons.ThinCover("CARD.GUARDS", new Dictionary<string, int>()) == 4 &&
+            PickReasons.ThinCover("CARD.STRIKE_REGENT", new Dictionary<string, int> { ["Cards"] = 2 }) == 0);
+        {
+            (int s, int c) leftGuards = PickReasons.ThinLeft(4, 0, HeldCover("CARD.GUARDS"));
+            Check("thin cover: 4 Strikes with GUARDS! held leave 0, no mark", leftGuards == (0, 0) && PickReasons.ThinLevel(0, 0) == 0);
+        }
+        if (thinData != null)
+        {
+            // End to end through CardJudge: CHARGE!! offered, and the cover of what is held.
+            SolveLists thinLists = SolveLists.Parse(Encoding.UTF8.GetBytes("{}"));
+            JsonObject thinTable = JsonNode.Parse("""{"basic":[],"synergy":{"cards":{},"relics":{}}}""")!.AsObject();
+            SynergyItem ThinItem(string id) => new(id, id[(id.IndexOf('.') + 1)..]);
+            CardReasons ThinOffer(string offered, params string[] held) => Judge(thinLists, thinTable, thinCatalog, "REGENT",
+                [.. Enumerable.Repeat(ThinItem("CARD.STRIKE_REGENT"), 4), .. held.Select(ThinItem)], [(ThinItem(offered), 1)], 1, 0, 3)[0];
+            CardReasons chargeOffer = ThinOffer("CARD.CHARGE");
+            Check("thin cover: CHARGE!! offered to 4 Strikes, nothing held, is a green thin mark: 4 Strikes to remove in combat",
+                chargeOffer is { State: PickState.ThinStrong, Green: true } &&
+                PickReasons.Words([PickReasons.Detailed(chargeOffer, 4, 0, 0)]).EndsWith("4 Strikes to remove in combat"));
+            Check("thin cover: with BEGONE! and CHARGE!! held, 4 Strikes leave 1 and BEGONE! offered gets no thin mark",
+                ThinOffer("CARD.BEGONE", "CARD.BEGONE", "CARD.CHARGE").State is not (PickState.Thin or PickState.ThinStrong));
         }
         Check("forge: a Forge card is speculative until 2 other owned cards Forge or use the blade",
             Synergy.ForgeEarly(regent, RC("SPOILS"), [], 2) && Synergy.ForgeEarly(regent, RC("SPOILS"), [RC("REFINE")], 2) &&

@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "rev": 35,
+  "rev": 36,
   "SkipMinChance": 0.6,
   "PaysOffMaxBars": 1,
   "AllEnemyAct1Only": false,
@@ -1961,7 +1961,18 @@
       "CARD.STEADY_CADENCE"
     ],
     "Thinners": [
-      "CARD.BEGONE"
+      "CARD.BEGONE",
+      "CARD.CHARGE"
+    ],
+    "ThinCovers": [
+      "CARD.BEGONE",
+      "CARD.CHARGE",
+      "CARD.GUARDS",
+      "CARD.FLORESCENCE",
+      "CARD.SEANCE"
+    ],
+    "ThinCoversAnyHand": [
+      "CARD.GUARDS"
     ],
     "Gambles": [
       "CARD.HIDDEN_GEM"
@@ -2287,6 +2298,7 @@
     "ThinStrongStrikes": 4,
     "ThinStrongCurses": 2,
     "ThinSoftStrikes": 2,
+    "ThinAnyHand": 4,
     "EnergyUses": 3,
     "StretchGiversEnough": 2,
     "OrbKindsEnough": 3,
@@ -2362,8 +2374,7 @@
       "many": "DiscardLine"
     }
   },
-  "ThinCoversNote": "Strikes and curses one copy of a card removes per fight, for cards the deck already holds. They shrink what BEGONE! has left to thin (ThinLeft); they are not suggested.",
-  "ThinCovers": { "CARD.BEGONE": 1, "CARD.CHARGE": 2, "CARD.GUARDS": 2, "CARD.FLORESCENCE": 1, "CARD.SEANCE": 1 },
+  "ThinCoversNote": "Cards that transform Strikes and curses in a fight, for cards the deck already holds (sets.ThinCovers). Each one covers its own Cards var per play, else 1; the ones in sets.ThinCoversAnyHand (any number from the hand) cover numbers.ThinAnyHand. They shrink what a thinner has left to thin (ThinLeft).",
   "costlyNeeds": {
     "CARD.STAMPEDE": "StampedeCostlyAttacks"
   },
