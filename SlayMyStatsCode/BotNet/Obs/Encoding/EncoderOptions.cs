@@ -97,8 +97,18 @@ public sealed class EncoderOptions
         return !string.IsNullOrEmpty(v) && v != "0" && !string.Equals(v, "false", System.StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// The reset flags the card-reward / Ancient subset of this encoder reproduces byte for byte: exactly the bits the six released
+    /// checkpoints set (795 Silent, 6939 Defect, 15131 Ironclad/Regent/Necrobinder/Fool). Every other bit (DeckInCombat, the Calc* truth
+    /// flags, Calc4Truth, ...) changes combat-only output that this copy does not contain, so it is refused instead of silently ignored.
+    /// </summary>
+    public const int SupportedResetFlags = ResetFlag.AutoSingle | ResetFlag.MapInCombat | ResetFlag.UpgradePreviews | ResetFlag.TargetPreviews
+        | ResetFlag.Forecast | ResetFlag.Calc | ResetFlag.KnownDrawPositions | ResetFlag.StructuredRefs | ResetFlag.PublicInputsV2;
+
     public static EncoderOptions FromResetFlags(int flags, int viewMode, int viewSeat)
     {
+        if ((flags & ~SupportedResetFlags) != 0)
+            throw new ArgumentException($"reset_flags {flags} sets bits {flags & ~SupportedResetFlags} that the mod's encoder subset does not implement");
         return new EncoderOptions
         {
             MapInCombat = (flags & ResetFlag.MapInCombat) != 0,
