@@ -57,6 +57,10 @@ public sealed partial class ObsEncoder
         {
             EncodeMultiset(players[s].Deck.Cards, Zone.Deck, s);
         }
+        if (kind == DecisionKind.CardSelect && _d?.Context is CardSelectContext sel)
+        {
+            EncodeChoice(sel);
+        }
     }
 
     /// <summary>

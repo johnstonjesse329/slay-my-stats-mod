@@ -41,6 +41,12 @@ public sealed partial class ObsEncoder
             case DecisionKind.CardReward when context is CardRewardContext cr:
                 CardRewardOptions(cr, seat);
                 break;
+            case DecisionKind.Shop when context is ShopContext sc:
+                ShopOptions(sc, seat);
+                break;
+            case DecisionKind.CardSelect when context is CardSelectContext sel:
+                SelectionGlobals(sel);
+                break;
         }
     }
 
