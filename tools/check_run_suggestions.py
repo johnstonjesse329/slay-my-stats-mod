@@ -133,8 +133,10 @@ def main() -> int:
         rules = [r for r in rows if r.get("source") == "rules"]
         none = sum(1 for r in rows if r.get("source") == "none")
         reasons = Counter(r.get("reason") or "-" for r in rules)
+        hidden = sum(1 for r in rows if r.get("shown") is False)  # picked and logged, but no box shown (the reward screen's non-trade-offs)
         print(f"{kind:<12}{'n/a' if d is None else d:>10}{len(rows):>7}{bot:>6}{len(rules):>7}{none:>6}  "
-              f"{', '.join(f'{k}={v}' for k, v in sorted(reasons.items())) or '-'}")
+              f"{', '.join(f'{k}={v}' for k, v in sorted(reasons.items())) or '-'}"
+              f"{f'  (no box shown on {hidden})' if hidden else ''}")
         if kind not in KINDS:
             continue
         wrong = {k: v for k, v in reasons.items() if k not in FINE_REASONS}

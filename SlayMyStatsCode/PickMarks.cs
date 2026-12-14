@@ -402,6 +402,13 @@ public static class PickMarks
     /// Every screen's offer asks this with the options as presented to this player.</summary>
     public static bool SoleOption(int realOptions) => realOptions <= 1;
 
+    /// <summary>On the combat rewards screen the player simply takes every reward, which is no choice: a pick is worth a box and a highlight only when it is a
+    /// trade-off, meaning a reward is left (the skip / proceed button), or taking it means discarding something (a discard-potion action, or a potion reward
+    /// with the belt full: <paramref name="potionNeedsDiscard"/>).</summary>
+    public static bool RewardWorthSuggesting(string? pickKind, string? pickId, bool potionNeedsDiscard) =>
+        potionNeedsDiscard || pickKind is "skip" or "confirm" ||
+        (pickKind == "potion" && pickId != null && pickId.StartsWith("DISCARD.POTION.", StringComparison.Ordinal));
+
     /// <summary>The outline of option <paramref name="index"/> when the bot's pick (<paramref name="botPick"/>, -1 for Skip) is the shown call: "green" for the
     /// picked option, null for every other (the rules' red and every other outline go).</summary>
     public static string? BotOutline(int botPick, int index) => botPick >= 0 && botPick == index ? "green" : null;

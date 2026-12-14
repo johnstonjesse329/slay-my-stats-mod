@@ -59,7 +59,7 @@ internal static class RoomAdvice
     /// Waits for the slot, then makes the help entry and hands <paramref name="show"/> the shown pick (only while the screen is live and a call was shown).
     /// </summary>
     internal static void Resolve(string helpKind, BotPickSlot? slot, List<RoomOpt> options, RoomOpt? skip, string? oursId, Func<bool> screenLive,
-        Action<RoomShown> show)
+        Action<RoomShown> show, Func<RoomOpt?, bool>? worthShowing = null)
     {
         if (slot == null) return;
         if (SwitchedOff)
@@ -71,8 +71,8 @@ internal static class RoomAdvice
         {
             try
             {
-                if (s.State == BotPickState.Closed) Finish(helpKind, s, options, skip, oursId, show, offer: false);
-                else if (BotPicks.IsLive(s) && screenLive()) Finish(helpKind, s, options, skip, oursId, show, offer: true);
+                if (s.State == BotPickState.Closed) Finish(helpKind, s, options, skip, oursId, show, offer: false, worthShowing);
+                else if (BotPicks.IsLive(s) && screenLive()) Finish(helpKind, s, options, skip, oursId, show, offer: true, worthShowing);
             }
             catch (Exception e)
             {
@@ -82,7 +82,7 @@ internal static class RoomAdvice
     }
 
     private static void Finish(string helpKind, BotPickSlot slot, List<RoomOpt> options, RoomOpt? skip, string? oursId,
-        Action<RoomShown> show, bool offer)
+        Action<RoomShown> show, bool offer, Func<RoomOpt?, bool>? worthShowing)
     {
         if (RunManager.Instance.DebugOnlyGetState() is not { } state)
         {
@@ -100,13 +100,16 @@ internal static class RoomAdvice
             else if (p.Kind is "skip" or "confirm" && skip != null && skip.Kind == p.Kind) { bot = -1; target = skip; }
             else BotPicks.Demote(slot, "failed");
         }
-        BotPicks.Settle(slot, oursIndex >= 0, oursIndex >= 0 ? oursId : null);
+        RoomOpt? shownOpt = bot > -2 ? target : oursIndex >= 0 ? options[oursIndex] : null;
+        // A screen that only offers a trade-off (see PickMarks.RewardWorthSuggesting) gets no box and no highlight; the pick is still logged.
+        bool worth = worthShowing == null || !offer || worthShowing(shownOpt);
+        BotPicks.Settle(slot, oursIndex >= 0, oursIndex >= 0 ? oursId : null, shown: worth);
         ShownCall? call = bot > -2 ? new ShownCall("bot", bot, new BotShown(slot.Pick!.Kind, slot.Pick.Id, slot.Pick.Slot, slot.Net, slot.Ms))
             : oursIndex >= 0 ? new ShownCall("ours", oursIndex) : null;
         RunCheckpoint.EnsureLoaded();
         if (HelpLog.Room(helpKind, state.TotalFloor, ids, call, oursIndex >= 0 ? oursIndex : null, asked: false)) RunCheckpoint.Save();
-        if (!offer || call == null || PickMarks.SoleOption(options.Count)) return;
-        RoomOpt? shown = bot > -2 ? target : oursIndex >= 0 ? options[oursIndex] : null;
+        if (!offer || call == null || !worth || PickMarks.SoleOption(options.Count)) return;
+        RoomOpt? shown = shownOpt;
         // The offer's click flips the entry to asked (a screen may replace this noter before it shows).
         SetAsk(slot, () =>
         {
@@ -407,7 +410,10 @@ public static class BotRewardPatch
             });
             RoomAdvice.LastOptions["reward"] = options;
             RoomAdvice.Resolve("reward", slot, options, skip, null, () => GodotObject.IsInstanceValid(screen) && screen.IsVisibleInTree(),
-                shown => RoomAdvice.OfferTint(screen, "Reward suggestions", slot, shown, () => screen.IsVisibleInTree()));
+                shown => RoomAdvice.OfferTint(screen, "Reward suggestions", slot, shown, () => screen.IsVisibleInTree()),
+                // Taking every reward is no choice: only a left reward, or a potion that needs one discarded, is worth a box.
+                t => t != null && PickMarks.RewardWorthSuggesting(t.Kind, t.Id,
+                    t.Kind == "reward" && set.Rewards[t.Slot] is PotionReward && !set.Player.HasOpenPotionSlots));
         }
         catch (Exception e)
         {

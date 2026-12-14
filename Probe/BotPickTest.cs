@@ -326,6 +326,11 @@ public static class BotPickTest
         Check("every bot pick's body is non-empty: cards, Skip, items",
             Enumerable.Range(-1, 4).All(i => SuggestionWords.BotBody(null, i, cards) is { Length: > 0 }) && SuggestionWords.BotBody("Card Removal Service", -1, cards) is { Length: > 0 });
         Check("one real option shows no box or highlight; two or more do", PickMarks.SoleOption(0) && PickMarks.SoleOption(1) && !PickMarks.SoleOption(2) && !PickMarks.SoleOption(5));
+        Check("rewards screen: taking a reward is no suggestion; leaving one, or a potion that needs a discard, is",
+            !PickMarks.RewardWorthSuggesting("reward", "CARD", false) && !PickMarks.RewardWorthSuggesting("reward", "GOLD", false) &&
+            PickMarks.RewardWorthSuggesting("skip", "SKIP", false) && PickMarks.RewardWorthSuggesting("confirm", "PROCEED", false) &&
+            PickMarks.RewardWorthSuggesting("reward", "POTION", true) && !PickMarks.RewardWorthSuggesting("reward", "POTION", false) &&
+            PickMarks.RewardWorthSuggesting("potion", "DISCARD.POTION.FIRE_POTION", false) && !PickMarks.RewardWorthSuggesting("potion", "USE.POTION.FIRE_POTION", false));
     }
 
     /// <summary>Map, rest, reward, treasure and event: identity, the shown call and its fallbacks, the help entries, "taken", the loop-ban feed and the upload check.</summary>

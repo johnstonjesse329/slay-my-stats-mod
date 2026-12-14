@@ -268,16 +268,16 @@ public static class BotPicks
     }
 
     /// <summary>The covered screen's one outcome: the bot's pick shown, or ours with its reason, or none (neither had a call). Counted once per slot.</summary>
-    public static void Settle(BotPickSlot slot, bool oursHasCall, string? oursPick = null, string? oursWhy = null)
+    public static void Settle(BotPickSlot slot, bool oursHasCall, string? oursPick = null, string? oursWhy = null, bool shown = true)
     {
-        lock (Gate) Count(slot, oursHasCall, oursPick, oursWhy);
+        lock (Gate) Count(slot, oursHasCall, oursPick, oursWhy, shown);
     }
 
-    private static void Count(BotPickSlot slot, bool oursHasCall, string? oursPick = null, string? oursWhy = null)
+    private static void Count(BotPickSlot slot, bool oursHasCall, string? oursPick = null, string? oursWhy = null, bool shown = true)
     {
         if (slot.Settled) return;
         slot.Settled = true;
-        Record(slot, oursHasCall, oursPick, oursWhy);
+        Record(slot, oursHasCall, oursPick, oursWhy, shown);
         if (slot.State == BotPickState.Bot) _botShown++;
         else if (slot.State == BotPickState.Dropped) Ours["stale"] = Ours.GetValueOrDefault("stale") + 1;
         else if (slot.State == BotPickState.Closed) Ours["stale"] = Ours.GetValueOrDefault("stale") + 1;
@@ -286,19 +286,19 @@ public static class BotPicks
     }
 
     /// <summary>The covered screen's outcome as a suggest_log.jsonl line: where the shown call came from. A screen replaced before any answer shows nothing and is not recorded.</summary>
-    private static void Record(BotPickSlot slot, bool oursHasCall, string? oursPick, string? oursWhy)
+    private static void Record(BotPickSlot slot, bool oursHasCall, string? oursPick, string? oursWhy, bool shown = true)
     {
         switch (slot.State)
         {
             case BotPickState.Bot:
-                BotHealth.Suggest(slot.Kind, "bot", null, slot.Pick?.Id);
+                BotHealth.Suggest(slot.Kind, "bot", null, slot.Pick?.Id, shown);
                 break;
             case BotPickState.Closed:
                 BotHealth.Suggest(slot.Kind, "none", "stale", null);
                 break;
             case BotPickState.Ours:
                 // "rules" only when a pick of ours is shown (card select counts a missing bot answer with oursHasCall but has no call of its own).
-                if (oursHasCall && oursPick != null) BotHealth.Suggest(slot.Kind, "rules", slot.Reason ?? "failed", oursPick);
+                if (oursHasCall && oursPick != null) BotHealth.Suggest(slot.Kind, "rules", slot.Reason ?? "failed", oursPick, shown);
                 else BotHealth.Suggest(slot.Kind, "none", (slot.Reason ?? "failed") + (oursWhy != null && oursWhy != slot.Reason ? "+" + oursWhy : ""), null);
                 break;
         }

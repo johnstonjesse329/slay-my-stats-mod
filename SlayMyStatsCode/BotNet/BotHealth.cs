@@ -90,7 +90,7 @@ public static class BotHealth
     private static string OneLine(string s) => s.Replace("\r", " ").Replace("\n", " ");
 
     /// <summary>One covered screen's outcome, as a suggest_log.jsonl line. <paramref name="source"/>: "bot" | "rules" | "none".</summary>
-    public static string SuggestLine(DateTime utc, string runSeed, int floor, string screen, string source, string? reason, string? pick, string modVersion)
+    public static string SuggestLine(DateTime utc, string runSeed, int floor, string screen, string source, string? reason, string? pick, string modVersion, bool shown = true)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
@@ -105,13 +105,14 @@ public static class BotHealth
             w.WriteString("reason", reason);
             w.WriteString("pick", pick);
             w.WriteString("mod_version", modVersion);
+            if (!shown) w.WriteBoolean("shown", false); // the pick was made but no box or highlight was shown (written only then)
             w.WriteEndObject();
         }
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
     /// <summary>Records where the screen's suggestion came from. Never throws: a failed write is logged once and the game carries on.</summary>
-    public static void Suggest(string screen, string source, string? reason, string? pick)
+    public static void Suggest(string screen, string source, string? reason, string? pick, bool shown = true)
     {
         try
         {
@@ -127,7 +128,7 @@ public static class BotHealth
                 if (say) Warn($"SlayMyStats BOT FALLBACK {screen}: {OneLine(reason)}");
             }
             (string Seed, int Floor)? ctx = RunContext();
-            AppendSuggest(SuggestLine(DateTime.UtcNow, ctx?.Seed ?? "", ctx?.Floor ?? 0, screen, source, reason, pick, ModVersion));
+            AppendSuggest(SuggestLine(DateTime.UtcNow, ctx?.Seed ?? "", ctx?.Floor ?? 0, screen, source, reason, pick, ModVersion, shown));
         }
         catch (Exception e)
         {

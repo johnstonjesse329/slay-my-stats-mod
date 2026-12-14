@@ -151,6 +151,9 @@ public static class BotHealthTest
         }
         using (JsonDocument d = JsonDocument.Parse(BotHealth.SuggestLine(DateTime.UtcNow, "S", 1, "map", "bot", null, null, "v")))
             Check("no reason and no pick are JSON null", d.RootElement.GetProperty("reason").ValueKind == JsonValueKind.Null && d.RootElement.GetProperty("pick").ValueKind == JsonValueKind.Null);
+        using (JsonDocument d = JsonDocument.Parse(BotHealth.SuggestLine(DateTime.UtcNow, "S", 1, "reward", "bot", null, "CARD", "v", shown: false)))
+            Check("a pick with no box shown is logged with shown:false (the key is absent otherwise)",
+                d.RootElement.GetProperty("shown").ValueKind == JsonValueKind.False && d.RootElement.GetProperty("pick").GetString() == "CARD");
 
         // ---- each covered screen's outcome through BotPicks
         BotPicks.Enabled = true;
