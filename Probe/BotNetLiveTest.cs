@@ -246,12 +246,27 @@ public static class BotNetLiveTest
             Check(sw2.LoadedCharacter == null && live.Count == 0, "run end leaves no network loaded");
         }
 
+        // ---- the player's choice reaches the engine as the row of the frame it belonged to ----
+        var takenRows = new List<int>();
+        using (BotNetService st = BotNetService.Start(true, _ => new Stub(() => { }, takenRows), line => { }, line => { }, "v-test")!)
+        {
+            for (int i = 0; i < 200 && !st.Ready; i++) Thread.Sleep(10);
+            TokFixtureDecision one = fx[0];
+            st.Submit(Snap(one, 20, 0, "IRONCLAD"));
+            st.Submit(new BotChoice(20, 0, "card", "CARD_1", 1, 1, DateTime.UtcNow));           // on the frame: row 1
+            st.Submit(new BotChoice(20, 0, "card", "NOT_THERE", 0, 1, DateTime.UtcNow));        // not on the frame: nothing recorded
+            st.Submit(new BotChoice(99, 0, "card", "CARD_0", 0, 0, DateTime.UtcNow));           // another screen: nothing recorded
+            st.Drain(TimeSpan.FromSeconds(5));
+            Check(takenRows.SequenceEqual([1]) && st.TakenRecorded == 1 && st.TakenUnmatched == 2, "a choice on the frame is recorded as its row; one that is not on it is counted, not recorded");
+        }
+
         Console.WriteLine(_fail == 0 ? "PASS" : $"FAIL ({_fail})");
         return _fail == 0 ? 0 : 1;
     }
 
-    private sealed class Stub(Action onDispose) : IBotEngine
+    private sealed class Stub(Action onDispose, List<int>? taken = null) : IBotEngine
     {
+        public void RecordTaken(int row) { lock (taken!) taken.Add(row); }
         public BotInference Infer(byte[] frame) => new([0f], 0f, 0, 0);
         public void Dispose() => onDispose();
     }
