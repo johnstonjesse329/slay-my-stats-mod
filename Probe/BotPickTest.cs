@@ -317,6 +317,15 @@ public static class BotPickTest
         Check("only the bot's pick is outlined (green); the rules' red and every other option get none",
             Enumerable.Range(0, 3).Select(i => PickMarks.BotOutline(1, i)).SequenceEqual([null, "green", null])
             && Enumerable.Range(0, 3).All(i => PickMarks.BotOutline(-1, i) == null));
+        // A non-card pick (relic, potion, removal) in the shop: its own name, never a card's title or Skip, never empty.
+        string? potion = SuggestionWords.BotBody("Flex Potion", -1, cards);
+        Check("a non-card shop pick (potion) has a non-empty body that is its name, not a card title or Skip", potion == "[gold]Flex Potion[/gold]"
+            && cards.All(c => !potion.Contains(c.Name)) && !potion.Contains(SuggestionWords.Skip));
+        Check("a non-card pick with no name gives no body (the shop counts it failed instead of drawing an empty box)",
+            SuggestionWords.BotBody("", -1, cards) == null && SuggestionWords.BotBody("  ", 0, cards) == null && !SuggestionWords.Named(null));
+        Check("every bot pick's body is non-empty: cards, Skip, items",
+            Enumerable.Range(-1, 4).All(i => SuggestionWords.BotBody(null, i, cards) is { Length: > 0 }) && SuggestionWords.BotBody("Card Removal Service", -1, cards) is { Length: > 0 });
+        Check("one real option shows no box or highlight; two or more do", PickMarks.SoleOption(0) && PickMarks.SoleOption(1) && !PickMarks.SoleOption(2) && !PickMarks.SoleOption(5));
     }
 
     /// <summary>Map, rest, reward, treasure and event: identity, the shown call and its fallbacks, the help entries, "taken", the loop-ban feed and the upload check.</summary>

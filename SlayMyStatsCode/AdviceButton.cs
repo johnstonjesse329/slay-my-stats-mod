@@ -28,13 +28,15 @@ public static class AdviceButton
     private const float ButtonSize = 72;
     private const float TipGap = 20, TipScreenMargin = 16;
 
-    private sealed class Provider(Node owner, string title, Func<bool> live, Func<string?> toggle, Action off)
+    private sealed class Provider(Node owner, string title, Func<bool> live, Func<string?> toggle, Action off, bool auto)
     {
         public Node Owner { get; } = owner;
         public string Title { get; } = title;
         public Func<bool> Live { get; } = live;
         public Func<string?> Toggle { get; } = toggle;
         public Action Off { get; } = off;
+        /// <summary>The screen shows the bot's pick: the first hover turns it on (words and marks) without a click.</summary>
+        public bool Auto { get; } = auto;
     }
 
     // In the order offered: the last live one is the active one.
@@ -45,6 +47,7 @@ public static class AdviceButton
     private static SceneTree? _hooked;
     private static Provider? _active;
     private static string? _words;
+    private static bool _tried;
     private static bool _tickFailed;
 
     [HarmonyPostfix]
@@ -68,10 +71,10 @@ public static class AdviceButton
     /// <param name="toggle">Called on a click: turns the suggestions on and gives the tip's words, or turns them
     /// off and gives null.</param>
     /// <param name="off">Takes everything away (tints and so on); safe to call when already off.</param>
-    internal static void Offer(Node owner, string title, Func<bool> live, Func<string?> toggle, Action off)
+    internal static void Offer(Node owner, string title, Func<bool> live, Func<string?> toggle, Action off, bool auto = false)
     {
         Withdraw(owner);
-        Providers.Add(new Provider(owner, title, live, toggle, off));
+        Providers.Add(new Provider(owner, title, live, toggle, off, auto));
         if (!Watched.Add(owner)) return;
         owner.TreeExiting += () =>
         {
@@ -109,6 +112,7 @@ public static class AdviceButton
         if (_active is { } old) SafeOff(old);
         _active = null;
         _words = null;
+        _tried = false;
         if (_button != null && GodotObject.IsInstanceValid(_button)) NHoverTipSet.Remove(_button);
     }
 
@@ -137,6 +141,7 @@ public static class AdviceButton
             try
             {
                 if (_active is not { } active) return;
+                _tried = true;
                 _words = active.Toggle();
                 Show(button);
             }
@@ -216,6 +221,11 @@ public static class AdviceButton
     {
         NHoverTipSet.Remove(button);
         if (_active is not { } active) return;
+        if (active.Auto && !_tried && _words == null)
+        {
+            _tried = true;
+            _words = active.Toggle();
+        }
         NHoverTipSet? tips = NHoverTipSet.CreateAndShow(button, ModTip.Create(active.Title, _words ?? ""));
         if (tips == null) return;
         Control tip = tips.GetNode("textHoverTipContainer").GetChild<Control>(0);

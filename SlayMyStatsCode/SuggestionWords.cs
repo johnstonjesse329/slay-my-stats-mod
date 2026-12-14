@@ -37,6 +37,14 @@ public static class SuggestionWords
     public static string BotCard(int pick, IReadOnlyList<CardReasons> cards, string skipName = Skip) =>
         pick < 0 || pick >= cards.Count ? Row(NoBars, 0, skipName, null) : BotPick(cards[pick].Name);
 
+    /// <summary>Whether a pick's title can be shown: a blank one would draw an empty box.</summary>
+    public static bool Named(string? title) => !string.IsNullOrWhiteSpace(title);
+
+    /// <summary>The body of a bot pick's tip, the one place both card and non-card picks go through: a pick of a named item (relic, potion, card removal) is that name,
+    /// never a card's title or the Skip row; a card pick is the card's name or the Skip row. Null when the item has no name to show (the caller must not offer it).</summary>
+    public static string? BotBody(string? item, int card, IReadOnlyList<CardReasons> cards, string skipName = Skip) =>
+        item != null ? Named(item) ? BotPick(item) : null : BotCard(card, cards, skipName);
+
     public static string Lines(Suggestion suggestion, Func<int, string?> barsMarkup, IReadOnlyList<CardReasons> cards,
         IReadOnlyList<(string Title, IReadOnlyList<string> Keys)> links, IReadOnlySet<int>? barred = null, string skipName = Skip)
     {

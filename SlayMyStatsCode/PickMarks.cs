@@ -398,6 +398,10 @@ public static class PickMarks
     /// <see cref="OutlineName"/>; false would take red off there, as the white ones are, and the probe tests both values.</summary>
     public const bool RedOnNoBarRewards = true;
 
+    /// <summary>A screen with at most one real option (not counting Skip, Proceed or Leave) has nothing to suggest: no box and no highlight, from the bot or from our rules.
+    /// Every screen's offer asks this with the options as presented to this player.</summary>
+    public static bool SoleOption(int realOptions) => realOptions <= 1;
+
     /// <summary>The outline of option <paramref name="index"/> when the bot's pick (<paramref name="botPick"/>, -1 for Skip) is the shown call: "green" for the
     /// picked option, null for every other (the rules' red and every other outline go).</summary>
     public static string? BotOutline(int botPick, int index) => botPick >= 0 && botPick == index ? "green" : null;

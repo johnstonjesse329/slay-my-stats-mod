@@ -79,7 +79,7 @@ public static class EventAdvicePatch
         RunCheckpoint.EnsureLoaded();
         if (HelpLog.Event(state.TotalFloor, ev.Id.Entry, ids, shown, asked: false)) RunCheckpoint.Save();
         _open = new Open(ev, state.TotalFloor, ev.Id.Entry, ids, options);
-        if (!offer || bot < 0) return;
+        if (!offer || bot < 0 || PickMarks.SoleOption(options.Count)) return;
 
         string? words = null;
         List<(CanvasItem Node, Color Was)> painted = [];
@@ -114,7 +114,7 @@ public static class EventAdvicePatch
             {
                 words = null;
                 Away();
-            });
+            }, auto: true);
     }
 
     /// <summary>The game runs an event option: its text key or relic id goes in the help entry as "taken".</summary>

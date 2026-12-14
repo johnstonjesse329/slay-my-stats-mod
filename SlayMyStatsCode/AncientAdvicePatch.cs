@@ -169,7 +169,7 @@ public static class AncientAdvicePatch
         Bound bound = new(layout, ev, options, encounter, state.TotalFloor, ids, call, bot, shown);
         NoteOpen(bound);
         Tracker.Open(bound.Floor, bound.Encounter, bound.Ids, options.Cast<object>().ToList());
-        if (!offer) return;
+        if (!offer || PickMarks.SoleOption(options.Count)) return;
         // Neither has a pick: no button, but loudly in the game log (the help log entry was made above).
         if (shown == null)
         {
@@ -216,7 +216,7 @@ public static class AncientAdvicePatch
             {
                 words = null;
                 Away();
-            });
+            }, auto: bound.BotPick >= 0);
     }
 
     /// <summary>The offer still belongs to what is on screen: the same event instance, unfinished, the same option objects

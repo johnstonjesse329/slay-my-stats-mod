@@ -121,7 +121,7 @@ public static class ShopAdvicePatch
                     cardPaint(judged);
                     item.Paint(judged);
                 },
-                mark.Words, mark.Paint, Budget, slot: slot, shopBot: ResolveBot(inventory, mark));
+                mark.Words, mark.Paint, Budget, slot: slot, shopBot: ResolveBot(inventory, mark), realOptions: () => ForSale(inventory));
         }
     }
 
@@ -142,14 +142,16 @@ public static class ShopAdvicePatch
             // The removal service is shown like any other pick: its game title, its cost tinted; our own removal line and tint give way to it.
             if (inventory.CardRemovalEntry is not { IsStocked: true, Used: false }) return (0, false, ShopBotPick.NoEntry, null);
             mark.Allowed = false;
-            return (-1, true, null, new LocString("merchant_room", "MERCHANT.cardRemovalService.title").GetFormattedText());
+            string removal = new LocString("merchant_room", "MERCHANT.cardRemovalService.title").GetFormattedText();
+            return !SuggestionWords.Named(removal) ? (0, false, "failed", null) : (-1, true, null, removal);
         }
         if (ShopBotPick.IsItem(p.Id))
         {
             List<MerchantEntry> shelf = inventory.AllEntries;
             if (ShopBotPick.Decide(p.Id, p.Slot, shelf.Select(ItemId).ToList()) != ShopBotPick.ShowBot) return (0, false, ShopBotPick.NoEntry, null);
             mark.Allowed = false;
-            return (-1, false, null, ItemTitle(shelf[p.Slot]));
+            // A pick with no name to show would draw an empty box: it is counted as failed and ours stands.
+            return ItemTitle(shelf[p.Slot]) is { } title && SuggestionWords.Named(title) ? (-1, false, null, title) : (0, false, "failed", null);
         }
         if (p.Id.StartsWith("CARD.", StringComparison.Ordinal))
         {
@@ -164,6 +166,13 @@ public static class ShopAdvicePatch
         }
         return (0, false, "skipped_no_mark", null);
     };
+
+    /// <summary>How many things the shop has for sale now: cards, relics, potions, and the card removal while it is on offer.</summary>
+    private static int ForSale(MerchantInventory inventory)
+    {
+        int n = inventory.AllEntries.Count(e => e is not MerchantCardRemovalEntry && e.IsStocked);
+        return inventory.CardRemovalEntry is { IsStocked: true, Used: false } ? n + 1 : n;
+    }
 
     /// <summary>A relic or potion entry's id as the bot names it, null when it is another kind of entry or no longer for sale.</summary>
     private static string? ItemId(MerchantEntry entry) => entry switch

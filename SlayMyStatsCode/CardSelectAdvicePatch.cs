@@ -57,7 +57,7 @@ public static class CardSelectAdvicePatch
             RunCheckpoint.EnsureLoaded();
             if (HelpLog.CardSelect(state.TotalFloor, prompt.Prompt.Kind.ToString(), prompt.Prompt.SourceModel is { } m ? m.Id.Entry : null, ids, call, asked: false))
                 RunCheckpoint.Save();
-            if (!bot || slot.State == BotPickState.Closed) return;
+            if (!bot || slot.State == BotPickState.Closed || PickMarks.SoleOption(info?.Options.Count ?? ids.Count)) return;
             Offer(screen, slot, prompt, info, pick, ids);
         }
         catch (Exception e)
@@ -123,7 +123,7 @@ public static class CardSelectAdvicePatch
             {
                 words = null;
                 Off();
-            });
+            }, auto: true);
     }
 
     /// <summary>The card's node on a selection screen (a grid of the deck's cards, or the row of cards of choose-a-card); null when it is not showing.</summary>

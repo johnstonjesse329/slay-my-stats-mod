@@ -129,7 +129,7 @@ public static class CardAdvicePatch
         /// <summary>The tip's words: the bot's pick alone when it is the shown call (<see cref="SuggestionWords.BotCard"/>: its name, no other option, no reason);
         /// else led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>), else the rules' words for each card.</summary>
         public string Words => Bot != null
-            ? Bot.Item != null ? SuggestionWords.BotPick(Bot.Item) : SuggestionWords.BotCard(Bot.Card, Cards.Select(c => c.Reasons).ToList(), Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
+            ? SuggestionWords.BotBody(Bot.Item, Bot.Card, Cards.Select(c => c.Reasons).ToList(), Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip) ?? PickReasons.Nothing
             : (ActLines is { Count: > 0 } act ? string.Join("\n", act) + "\n" : "") + (Suggestion is { } s
             ? SuggestionWords.Lines(s, SuggestionWords.NoBars, Cards.Select(c => c.Reasons).ToList(), Links ?? [], Barred, Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
             : Grid is { } grid ? (Shop ? SuggestionWords.ShopLines(grid, SuggestionWords.NoBars, Cards.Select(c => c.Reasons).ToList())
@@ -529,10 +529,12 @@ public static class CardAdvicePatch
     internal static void Offer(Control screen, string kind, Func<bool>? live, Func<List<CardModel>> cards, bool pickOne,
         Action<Judged?>? paint = null, Func<string?>? extra = null, Action<bool>? paintExtra = null,
         Func<RunFacts, IReadOnlyList<CardFacts>, List<CardReasons>, List<CardReasons>>? shopBudget = null, int gridNeed = 0, BotPickSlot? slot = null,
-        ShopResolver? shopBot = null)
+        ShopResolver? shopBot = null, Func<int>? realOptions = null)
     {
         // The call is logged now, at screen open; a click only flips it to asked (HelpLog).
         NoteOpen(kind, cards, reward: kind == "card", pickOne, shopBudget, gridNeed: gridNeed, slot: slot, shopBot: shopBot);
+        // One real option (a card reward with one card, a shop with one thing for sale): no box and no highlight, whoever's call it would be.
+        if (PickMarks.SoleOption(realOptions?.Invoke() ?? (kind == "card" ? cards().Count : int.MaxValue))) return;
         string? words = null;
         AdviceButton.Offer(screen, PickReasons.TipTitle,
             () => !SwitchedOff && screen.IsVisibleInTree() && (live?.Invoke() ?? true),
@@ -557,6 +559,6 @@ public static class CardAdvicePatch
                 words = null;
                 paint?.Invoke(null);
                 paintExtra?.Invoke(false);
-            });
+            }, auto: slot is { State: BotPickState.Bot });
     }
 }
