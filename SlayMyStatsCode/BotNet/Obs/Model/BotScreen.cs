@@ -93,11 +93,12 @@ public sealed class SeatProgress
             {
                 status |= (int)SeatStatus.ActReady;
             }
+            if ((facts.Room == DecisionKind.Map || mapOpen) && sig.VotedMap(s))
+            {
+                status |= (int)SeatStatus.VotedMap;
+            }
             switch (facts.Room)
             {
-                case DecisionKind.Map when sig.VotedMap(s):
-                    status |= (int)SeatStatus.VotedMap;
-                    break;
                 case DecisionKind.Event when sig.VotedSharedPage(s):
                     status |= (int)SeatStatus.VotedSharedPage;
                     break;

@@ -42,6 +42,9 @@ public static class SeatSignalsTest
         // map room: all MAP, votes only there
         st = new Stub(); st.Map[1] = true; st.Map[3] = true; st.Event[0] = true; st.Net[0] = NetScreenType.Map;
         Check("map votes", SeatProgress.Compute(3, new SeatRoomFacts(false, DecisionKind.Map), st), [1, 1, 1, 0], [0, 2, 0, 0]);
+        // partner voted on a map opened from the room just left (local room is not the map room): VotedMap is kept
+        st = new Stub(); st.Net[1] = NetScreenType.Map; st.Map[1] = true; st.Map[2] = true;
+        Check("map vote while the room is not the map room", SeatProgress.Compute(3, new SeatRoomFacts(false, DecisionKind.None), st), [K, 1, K, 0], [0, 1 | 2, 0, 0]);
         st = new Stub(); st.Event[0] = true; st.Event[2] = true; st.Map[1] = true; st.Net[1] = NetScreenType.Room;
         Check("shared event votes", SeatProgress.Compute(4, new SeatRoomFacts(false, DecisionKind.Event), st), [6, 6, 6, 6], [8, 0, 8, 0]);
         st = new Stub(); st.Treasure[1] = true; st.Net[2] = NetScreenType.Map; st.Treasure[0] = true; st.Rest[0] = true;
