@@ -313,6 +313,9 @@ public static class BotPicks
         "alt" when string.Equals(a.Id, "Skip", StringComparison.OrdinalIgnoreCase) => new BotPickAction("skip", "SKIP", 0),
         "alt" when a.Id != null => new BotPickAction("alt", a.Id, a.Ordinal),
         "event_option" when a.Id != null => new BotPickAction("event_option", a.Id, a.Ordinal),
+        "map_node" or "rest_option" or "reward" or "treasure" when a.Id != null => new BotPickAction(a.Kind, a.Id, a.Ordinal),
+        "skip" => new BotPickAction("skip", "SKIP", 0),
+        "confirm" => new BotPickAction("confirm", "PROCEED", 0),
         _ => null,
     };
 }

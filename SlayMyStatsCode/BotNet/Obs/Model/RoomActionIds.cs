@@ -62,7 +62,7 @@ public static class RoomActionIds
         return (a.Verb.ToString(), s.Kind.ToString(), s.Index);
     }
 
-    private static string RewardId(Reward r) => r switch
+    public static string RewardId(Reward r) => r switch
     {
         RelicReward { Relic: { } relic } => relic.Id.Entry,
         PotionReward { Potion: { } potion } => potion.Id.Entry,

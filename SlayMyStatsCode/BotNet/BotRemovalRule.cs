@@ -31,7 +31,7 @@ internal sealed class BotRemovalRule
 
     public static BotRemovalRule Load(string path, VocabSet vocab)
     {
-        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
+        using JsonDocument doc = JsonDocument.Parse(ModFiles.ReadAllText(path));
         JsonElement t = doc.RootElement;
         if (t.GetProperty("version").GetInt32() != 1) throw new InvalidDataException("removal ratings: unknown table version");
         VocabSet.Category cards = vocab["card"], chars = vocab["character"];

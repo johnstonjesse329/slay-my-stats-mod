@@ -369,6 +369,51 @@ public static class HelpLog
         return true;
     }
 
+    /// <summary>A map, rest, reward or treasure screen (kinds "map_pick", "rest", "reward", "treasure"), made when it opens: { kind, floor, options: [id], asked, call: { src, pick },
+    /// bot, ours: { pick } (when the bot's pick was shown and ours had one), taken }. Options are the screen's choices in the bot's order (a map node is "col_row"; a
+    /// skip or proceed button is not an option: pick -1 is it). "taken" is what the player chose (an option id, "SKIP" or "PROCEED"), set by <see cref="RoomTaken"/>.
+    /// The same screen noted again with no choice made in between flips "asked" only; a screen that was left and opened again with the same options is a new entry.
+    /// Returns whether the log changed.</summary>
+    public static bool Room(string kind, int floor, IReadOnlyList<string> options, ShownCall? shownCall, int? oursPick, bool asked)
+    {
+        List<string> shown = options.Take(MaxOptions).Select(Clean).ToList();
+        string key = string.Join("|", shown);
+        JsonObject? same = Entries.LastOrDefault(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor && Key(e) == key && e["taken"] == null);
+        if (same != null)
+        {
+            if (!asked || same["asked"] is JsonValue v && v.TryGetValue(out bool was) && was) return false;
+            same["asked"] = true;
+            return true;
+        }
+        if (Entries.Count >= MaxEntries) return false;
+        JsonObject entry = new()
+        {
+            ["kind"] = kind, ["floor"] = floor,
+            ["options"] = new JsonArray(shown.Select(o => (JsonNode)o).ToArray()),
+            ["asked"] = asked, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
+        };
+        if (shownCall != null)
+        {
+            entry["call"] = new JsonObject { ["src"] = shownCall.Src, ["pick"] = shownCall.Pick };
+            if (shownCall.Bot is { } bot)
+            {
+                entry["bot"] = BotNode(bot);
+                if (oursPick is { } o) entry["ours"] = new JsonObject { ["pick"] = o };
+            }
+        }
+        Entries.Add(entry);
+        return true;
+    }
+
+    /// <summary>The player chose on a room screen: the latest entry of this kind and floor with no answer yet gets <paramref name="taken"/>. Returns whether it did.</summary>
+    public static bool RoomTaken(string kind, int floor, string taken)
+    {
+        JsonObject? entry = Entries.LastOrDefault(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor && e["taken"] == null);
+        if (entry == null) return false;
+        entry["taken"] = Clean(taken);
+        return true;
+    }
+
     /// <summary>Notes that help was asked for on the map. Returns false when this floor of this act has an entry
     /// already, or the run's entries are full.</summary>
     /// <param name="options">The nodes the player can move to, as (row, col).</param>

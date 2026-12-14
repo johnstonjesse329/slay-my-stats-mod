@@ -143,18 +143,22 @@ public static class BotPickTest
             BotPicks.Identify(acts[3]) == new BotPickAction("skip", "SKIP", 0) && BotPicks.Identify(acts[4])!.Kind == "alt" && BotPicks.Identify(acts[5]) == null);
 
         // ---- kinds ----
-        Check("kinds: card_reward and ancient on, the rest off",
-            BotKinds.Enabled.SetEquals(["card_reward", "ancient"]) && !BotKinds.IsOn("event") && !BotKinds.IsOn("shop"));
+        Check("kinds: card_reward, ancient, event, map, rest, reward and treasure on; shop, card_select and bundle off",
+            BotKinds.Enabled.SetEquals(["card_reward", "ancient", "event", "map", "rest", "reward", "treasure"]) && !BotKinds.IsOn("shop") &&
+            !BotKinds.IsOn("card_select") && !BotKinds.IsOn("bundle"));
 
         WorkerPath();
         HelpShapes();
+        RoomKinds();
 
         Console.WriteLine(_ok ? "PASS" : "FAIL");
         return _ok ? 0 : 1;
     }
 
-    private sealed class FakeEngine(int delayMs, float[] logits, Action? onDispose = null) : IBotEngine
+    private sealed class FakeEngine(int delayMs, float[] logits, Action? onDispose = null, List<int>? taken = null) : IBotEngine
     {
+        public void RecordTaken(int row) => taken?.Add(row);
+
         public BotInference Infer(byte[] frame)
         {
             Thread.Sleep(delayMs);
@@ -209,6 +213,140 @@ public static class BotPickTest
         BotPicks.Deliver(new BotAnswer(20, 0, new BotPickAction("skip", "SKIP", 0), null, "x"));
         Check("slow engine: ours after 1.5 s, the engine's answer is ignored", slot.State == BotPickState.Ours && slot.Reason == "late" && slot.Pick == null);
         BotPicks.Settle(slot, true);
+    }
+
+    /// <summary>Map, rest, reward, treasure and event: identity, the shown call and its fallbacks, the help entries, "taken", the loop-ban feed and the upload check.</summary>
+    private static void RoomKinds()
+    {
+        Console.WriteLine("room kinds");
+        BotPicks.Clock = () => _now;
+        BotPicks.Enabled = true;
+        BotPicks.Reset();
+        HelpLog.Reset();
+        _now = 0;
+        const string net = "abcdef012345";
+
+        // identity: the engine's chosen legal action of each kind
+        Check("identity: map node, rest option, reward, treasure, skip and proceed",
+            BotPicks.Identify(new("Travel", "map_node", "3_4", 0, 1)) == new BotPickAction("map_node", "3_4", 1) &&
+            BotPicks.Identify(new("ChooseOption", "rest_option", "SMITH", 0, 1)) == new BotPickAction("rest_option", "SMITH", 1) &&
+            BotPicks.Identify(new("ChooseOption", "reward", "CARD", 0, 2)) == new BotPickAction("reward", "CARD", 2) &&
+            BotPicks.Identify(new("ChooseOption", "treasure", "RELIC.X", 0, 0)) == new BotPickAction("treasure", "RELIC.X", 0) &&
+            BotPicks.Identify(new("Skip", "skip", "SKIP", 0, 0)) == new BotPickAction("skip", "SKIP", 0) &&
+            BotPicks.Identify(new("Proceed", "confirm", "PROCEED", 0, 0)) == new BotPickAction("confirm", "PROCEED", 0) &&
+            BotPicks.Identify(new("UsePotion", "potion", "USE.POTION.X", 0, 0)) == null);
+
+        // per kind: the bot answers in time, fails, or is late
+        foreach (string kind in new[] { "map", "rest", "reward", "treasure", "event" })
+        {
+            object s = new();
+            BotPickSlot ok = BotPicks.Open(s, kind, 100, 0);
+            _now += 80;
+            BotPicks.Deliver(Ok(100, 0, new BotPickAction(kind == "map" ? "map_node" : kind == "rest" ? "rest_option" : kind == "event" ? "event_option" : kind, "X", 1)));
+            Check($"{kind}: the bot's answer in time is the shown call", ok.State == BotPickState.Bot && BotPicks.IsLive(ok) && Math.Abs(ok.Ms - 80) < 1e-9);
+            BotPicks.Settle(ok, kind == "map");
+            object s2 = new();
+            BotPickSlot fail = BotPicks.Open(s2, kind, 101, 0);
+            BotPicks.Deliver(Fail(101, 0));
+            Check($"{kind}: a failure falls back (ours, or nothing where we have no call)", fail.State == BotPickState.Ours && fail.Reason == "failed");
+            BotPicks.Settle(fail, kind == "map");
+            object s3 = new();
+            BotPickSlot late = BotPicks.Open(s3, kind, 102, 0);
+            _now += 1600;
+            BotPicks.Tick();
+            BotPicks.Deliver(Ok(102, 0, new BotPickAction("skip", "SKIP", 0)));
+            Check($"{kind}: late is ours, the late answer is ignored", late.State == BotPickState.Ours && late.Reason == "late" && late.Pick == null);
+            BotPicks.Settle(late, false);
+            object s4 = new();
+            BotPickSlot chosen = BotPicks.Open(s4, kind, 103, 0);
+            BotPicks.Chosen(s4);
+            BotPicks.Deliver(Ok(103, 0, new BotPickAction("skip", "SKIP", 0)));
+            Check($"{kind}: a choice before the answer ends the wait and the answer is never shown", chosen.State == BotPickState.Closed && chosen.Pick == null);
+        }
+        Check("bot_health: every room screen has one outcome", BotPicks.Unreconciled == 0);
+
+        // help entries: the shown call, ours under ours, no bars, taken
+        var botMap = new BotShown("map_node", "3_4", 1, net, 61.2);
+        string[] nodes = ["2_4", "3_4", "5_4"];
+        HelpLog.Room("map_pick", 7, nodes, new ShownCall("bot", 1, botMap), 2, asked: false);
+        JsonObject m = (JsonObject)HelpLog.Snapshot()![0]!;
+        Check("map_pick/bot: call { src, pick }, bot identity with node 3_4, ours kept, not asked, no bars",
+            (string)m["kind"]! == "map_pick" && (string)m["call"]!["src"]! == "bot" && (int)m["call"]!["pick"]! == 1 && (string)m["bot"]!["id"]! == "3_4" &&
+            (int)m["bot"]!["slot"]! == 1 && (string)m["bot"]!["net"]! == net && (int)m["ours"]!["pick"]! == 2 && !(bool)m["asked"]! && !J(m).Contains("bars"));
+        Check("map_pick: a click on the same screen flips asked and adds no entry", HelpLog.Room("map_pick", 7, nodes, new ShownCall("bot", 1, botMap), 2, asked: true) &&
+            (bool)((JsonObject)HelpLog.Snapshot()![0]!)["asked"]! && HelpLog.Snapshot()!.Count == 1);
+        Check("map_pick: taken is the node moved to", HelpLog.RoomTaken("map_pick", 7, "5_4") && (string)((JsonObject)HelpLog.Snapshot()![0]!)["taken"]! == "5_4" && !HelpLog.RoomTaken("map_pick", 7, "2_4"));
+        HelpLog.Room("map_pick", 8, nodes, new ShownCall("ours", 2), null, asked: false);
+        JsonObject mo = (JsonObject)HelpLog.Snapshot()![1]!;
+        Check("map_pick/ours (the bot failed): call.src ours, no bot, no ours node", (string)mo["call"]!["src"]! == "ours" && (int)mo["call"]!["pick"]! == 2 && mo["bot"] == null && mo["ours"] == null);
+
+        HelpLog.Room("rest", 9, ["REST", "SMITH"], new ShownCall("bot", 1, new BotShown("rest_option", "SMITH", 1, net, 70)), null, asked: false);
+        HelpLog.Room("rest", 9, ["REST", "SMITH"], null, null, asked: false);
+        JsonObject r = (JsonObject)HelpLog.Snapshot()![2]!;
+        Check("rest: bot call, no ours (we have no rest call), and the same screen noted again adds nothing", (string)r["kind"]! == "rest" && (string)r["call"]!["src"]! == "bot" && r["ours"] == null && HelpLog.Snapshot()!.Count == 3);
+        Check("rest: taken is the option", HelpLog.RoomTaken("rest", 9, "SMITH"));
+
+        HelpLog.Room("reward", 10, ["CARD", "POTION"], new ShownCall("bot", -1, new BotShown("skip", "SKIP", 0, net, 55)), null, asked: false);
+        Check("reward/bot skip: pick is -1", (int)((JsonObject)HelpLog.Snapshot()![3]!)["call"]!["pick"]! == -1);
+        Check("reward: taken SKIP", HelpLog.RoomTaken("reward", 10, "SKIP"));
+        HelpLog.Room("reward", 10, ["CARD", "POTION"], new ShownCall("bot", 0, new BotShown("reward", "CARD", 0, net, 58)), null, asked: false);
+        Check("reward revisit: the same options after a choice are a new entry", HelpLog.Snapshot()!.Count == 5);
+        Check("reward revisit: taken goes to the new entry", HelpLog.RoomTaken("reward", 10, "CARD") && (string)((JsonObject)HelpLog.Snapshot()![4]!)["taken"]! == "CARD");
+
+        HelpLog.Room("treasure", 11, ["RELIC.ANCHOR", "RELIC.LANTERN"], new ShownCall("bot", 0, new BotShown("treasure", "RELIC.ANCHOR", 0, net, 40)), null, asked: false);
+        Check("treasure: taken is the relic", HelpLog.RoomTaken("treasure", 11, "RELIC.LANTERN"));
+        HelpLog.Room("event", 12, ["EVENT.OPT_A", "EVENT.OPT_B"], new ShownCall("bot", 1, new BotShown("event_option", "EVENT.OPT_B", 1, net, 99)), null, asked: false);
+        Check("event: bot call and its option", (string)((JsonObject)HelpLog.Snapshot()![6]!)["call"]!["src"]! == "bot" && (string)((JsonObject)HelpLog.Snapshot()![6]!)["bot"]!["id"]! == "EVENT.OPT_B");
+
+        // a room id with odd characters is cleaned on the way in
+        HelpLog.Room("rest", 13, ["REST", "WEIRD OPT:1,2"], new ShownCall("bot", 1, new BotShown("rest_option", "WEIRD OPT:1,2", 1, net, 70)), null, asked: false);
+        HelpLog.RoomTaken("rest", 13, "WEIRD OPT:1,2");
+        int bad = 0;
+        void Walk(JsonNode? n, string where)
+        {
+            switch (n)
+            {
+                case JsonObject ob:
+                    foreach ((string k, JsonNode? v) in ob) { if (!Safe(k)) { bad++; Console.WriteLine($"  bad key {k} at {where}"); } Walk(v, where + "." + k); }
+                    break;
+                case JsonArray ar:
+                    foreach (JsonNode? v in ar) Walk(v, where + "[]");
+                    break;
+                case JsonValue v when v.TryGetValue(out string? str):
+                    if (!Safe(str)) { bad++; Console.WriteLine($"  bad string \"{str}\" at {where}"); }
+                    break;
+            }
+        }
+        Walk(HelpLog.Snapshot(), "help");
+        Check("upload check: every string and key of the room entries matches ^[A-Za-z0-9_.\\-]{0,80}$", bad == 0);
+
+        // the loop-ban feed: every room kind's choice reaches the engine as the row of its frame
+        var rows = new List<int>();
+        using BotNetService svc = BotNetService.Start(true, c => new FakeEngine(0, [0f, 1f, 0f, 0f], null, rows), _ => { }, _ => { }, "test")!;
+        for (int i = 0; i < 200 && !svc.Ready; i++) Thread.Sleep(10);
+        long id = 500;
+        (string Screen, BotAction[] Acts, int Row)[] frames =
+        [
+            ("map", [new("Travel", "map_node", "2_4", 0, 0), new("Travel", "map_node", "3_4", 0, 1)], 1),
+            ("rest", [new("ChooseOption", "rest_option", "REST", 0, 0), new("ChooseOption", "rest_option", "SMITH", 0, 1)], 0),
+            ("reward", [new("ChooseOption", "reward", "CARD", 0, 0), new("ChooseOption", "reward", "POTION", 0, 1), new("Proceed", "skip", "SKIP", 0, 0)], 2),
+            ("treasure", [new("ChooseOption", "treasure", "RELIC.A", 0, 0), new("Skip", "skip", "SKIP", 0, 0)], 1),
+        ];
+        foreach ((string screen, BotAction[] acts, int row) in frames)
+        {
+            id++;
+            svc.Submit(Snap(id, 0, screen, acts));
+            svc.Submit(new BotChoice(id, 0, acts[row].Kind, acts[row].Id, 0, acts[row].Ordinal, DateTime.UtcNow));
+            svc.Drain(TimeSpan.FromSeconds(5));
+        }
+        Check("loop ban: each room kind's taken choice is recorded as its frame row", rows.SequenceEqual([1, 0, 2, 1]) && svc.TakenRecorded == 4 && svc.TakenUnmatched == 0);
+        id++;
+        svc.Submit(Snap(id, 0, "reward", frames[2].Acts));
+        svc.Submit(new BotChoice(id, 0, "reward", "GOLD", 0, 0, DateTime.UtcNow));
+        svc.Drain(TimeSpan.FromSeconds(5));
+        Check("loop ban: a choice that is not on its frame records nothing and is counted", rows.Count == 4 && svc.TakenUnmatched == 1);
+        HelpLog.Reset();
+        BotPicks.Reset();
     }
 
     private static bool Safe(string s) => s.Length <= 80 && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-');
