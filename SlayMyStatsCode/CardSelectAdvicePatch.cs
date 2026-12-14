@@ -107,7 +107,7 @@ public static class CardSelectAdvicePatch
                 }
                 Off();
                 On();
-                words = marked.Count > 0 ? $"[gold]{marked[0].Title}[/gold]" : SuggestionWords.Skip;
+                words = marked.Count > 0 ? SuggestionWords.BotPick(marked[0].Title) : SuggestionWords.Skip;
                 try
                 {
                     RunCheckpoint.EnsureLoaded();

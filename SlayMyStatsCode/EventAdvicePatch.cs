@@ -100,7 +100,7 @@ public static class EventAdvicePatch
                     return null;
                 }
                 EventOption option = options[bot];
-                words = $"[gold]{option.Title.GetFormattedText()}[/gold]";
+                words = SuggestionWords.BotPick(option.Title.GetFormattedText());
                 foreach (var button in layout.OptionButtons)
                 {
                     if (!ReferenceEquals(button.Option, option)) continue;

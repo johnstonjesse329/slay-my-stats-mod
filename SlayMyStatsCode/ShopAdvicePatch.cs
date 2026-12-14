@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Screens.Shops;
@@ -97,8 +98,8 @@ public static class ShopAdvicePatch
         }
     }
 
-    /// <summary>Reads the bot's pick against the shop as it stands: a card still on sale (marked like ours), leaving (nothing marked), or the card removal (its line, when
-    /// our rules have one to show), or a relic or potion still for sale (its cost tinted, its title in the tip). The bot's pick is the suggestion on every covered screen; ours stands only
+    /// <summary>Reads the bot's pick against the shop as it stands: a card still on sale (its glow, its name in the tip), leaving (nothing marked), the card removal still on offer, or a relic or
+    /// potion still for sale (the cost tinted, the title in the tip). The bot's pick is shown alone: no other card, no reason, none of our removal line or marks. Ours stands only
     /// when the bot's can't be shown (a potion action, an entry that is gone) and the reason is counted.</summary>
     private static CardAdvicePatch.ShopResolver ResolveBot(MerchantInventory inventory, RemovalMark mark) => (p, cards) =>
     {
@@ -111,9 +112,10 @@ public static class ShopAdvicePatch
         if (p.Kind != "shop_entry") return (0, false, "failed", null);
         if (p.Id == "CARD_REMOVAL")
         {
-            if (mark.Line() == null) return (0, false, "skipped_no_mark", null);
-            mark.Allowed = true;
-            return (-1, true, null, null);
+            // The removal service is shown like any other pick: its game title, its cost tinted; our own removal line and tint give way to it.
+            if (inventory.CardRemovalEntry is not { IsStocked: true, Used: false }) return (0, false, ShopBotPick.NoEntry, null);
+            mark.Allowed = false;
+            return (-1, true, null, new LocString("merchant_room", "MERCHANT.cardRemovalService.title").GetFormattedText());
         }
         if (ShopBotPick.IsItem(p.Id))
         {
@@ -152,7 +154,7 @@ public static class ShopAdvicePatch
         _ => null,
     };
 
-    /// <summary>The tint on the cost label of the relic or potion the bot picked, held every frame while the suggestion is on (the game resets the label's colour).</summary>
+    /// <summary>The tint on the cost label of the relic, potion or card removal the bot picked, held every frame while the suggestion is on (the game resets the label's colour).</summary>
     private sealed class ItemMark(NMerchantInventory screen, MerchantInventory inventory)
     {
         private NMerchantSlot? _slot;
@@ -175,9 +177,14 @@ public static class ShopAdvicePatch
                 _tree = null;
                 if (Label is { } was && GodotObject.IsInstanceValid(was) && _slot?.Entry is { } old) was.Modulate = old.EnoughGold ? StsColors.cream : StsColors.red;
                 _slot = null;
-                if (judged?.Bot is not { Item: not null } bot || bot.Action.Slot < 0 || bot.Action.Slot >= inventory.AllEntries.Count) return;
-                MerchantEntry entry = inventory.AllEntries[bot.Action.Slot];
-                _slot = screen.GetAllSlots().FirstOrDefault(s => ReferenceEquals(s.Entry, entry));
+                if (judged?.Bot is not { Item: not null } bot) return;
+                if (bot.Removal) _slot = screen.GetAllSlots().OfType<NMerchantCardRemoval>().FirstOrDefault();
+                else
+                {
+                    if (bot.Action.Slot < 0 || bot.Action.Slot >= inventory.AllEntries.Count) return;
+                    MerchantEntry entry = inventory.AllEntries[bot.Action.Slot];
+                    _slot = screen.GetAllSlots().FirstOrDefault(s => ReferenceEquals(s.Entry, entry));
+                }
                 if (_slot == null) return;
                 _tree = screen.GetTree();
                 _tree.ProcessFrame += Hold;

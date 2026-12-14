@@ -19,6 +19,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// yellow). A step two or three routes share gets one lane of dots per route, side by side. The game
 /// tweens the outlines when the mouse moves over them, so the tints are set again every frame while the hints are on.
 /// A second click, a new map or closing the screen puts the act's colours back.
+/// When the bot has a pick on the map (<see cref="Offer(NMapScreen, string?)"/>), only that pick is shown instead: the tip is the room type of its node and the one
+/// step to it is marked green; none of the hints above is drawn or said. With no bot pick the hints are as described.
 /// </summary>
 [HarmonyPatch(typeof(NMapScreen), nameof(NMapScreen.SetMap))]
 public static class MapAdvicePatch
@@ -56,7 +58,7 @@ public static class MapAdvicePatch
         }
     }
 
-    /// <summary>The map node the bot's pick named for this screen, "col_row" (set by <see cref="BotRoomPatches"/> before the offer is remade); null for none.</summary>
+    /// <summary>The map node the bot's pick named for this screen, "col_row"; the offer then shows that pick alone (our hints are not drawn or said); null for none, and our hints stand.</summary>
     internal static void Offer(NMapScreen screen, string? botNode) => Offer(screen, botNode == null ? null : BotCoord(botNode));
 
     private static MapCoord? BotCoord(string id)
@@ -84,6 +86,14 @@ public static class MapAdvicePatch
     }
 
     private static void Offer(NMapScreen screen) => Offer(screen, (MapCoord?)null);
+
+    /// <summary>The nodes the player can move to now (the start nodes before the first step, else the current node's children).</summary>
+    private static List<MapCoord> NextCoords(NMapScreen screen)
+    {
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state) return [];
+        ActMap map = Traverse.Create(screen).Field("_map").GetValue<ActMap>();
+        return (state.CurrentMapPoint is { } here ? here.Children : map.startMapPoints).Select(p => p.coord).ToList();
+    }
 
     private static void Offer(NMapScreen screen, MapCoord? bot)
     {
@@ -141,14 +151,18 @@ public static class MapAdvicePatch
         {
             bool was = words != null;
             Off();
-            if (was || Judge(screen) is not { } result) return null;
-            // Our route words describe routes we draw; when the bot's node is not on our green route they would describe a route that isn't shown,
-            // so the tip then names only the node's room (the game's own name for its type), with no reasoning.
-            words = bot is { } b && !result.ModerateRoute.Contains($"{b.col},{b.row}") ? BotNodeName(screen, b) : InMapColors(result.Words);
-            NoteAsk(screen, result);
+            if (was) return null;
+            // The bot's node is the shown call only while it is still one of the nodes the player can move to; a stale one (the player moved on) falls back to ours.
+            MapCoord? shownBot = bot is { } b && NextCoords(screen).Contains(b) ? b : null;
+            HintResult? result = shownBot == null ? Judge(screen) : null;
+            if (shownBot == null && result == null) return null;
+            // With the bot's pick shown, our own hints are not: no route marks, no elite tints, no route words; the tip names only the node's room (the game's
+            // own name for its type) and its path step is the one green mark.
+            words = shownBot is { } nodeCoord ? BotNodeName(screen, nodeCoord) : InMapColors(result!.Words);
+            if (result != null) NoteAsk(screen, result);
             Traverse fields = Traverse.Create(screen);
             var byCoord = fields.Field("_mapPointDictionary").GetValue<Dictionary<MapCoord, NMapPoint>>();
-            foreach (EliteHint elite in result.Elites)
+            foreach (EliteHint elite in result?.Elites ?? [])
             {
                 if (elite.Tint == HintTint.None) continue;
                 if (byCoord.TryGetValue(Coord(elite.Id), out NMapPoint? node) && node is NNormalMapPoint normal)
@@ -157,9 +171,8 @@ public static class MapAdvicePatch
             var paths = fields.Field("_paths").GetValue<Dictionary<(MapCoord, MapCoord), IReadOnlyList<TextureRect>>>();
             // Each step's routes in a fixed order, so the lanes sit the same way round all along the map.
             Dictionary<(MapCoord, MapCoord), List<Color>> steps = [];
-            // The bot's node, when it is the shown call, takes the green mark in place of our moderate route's.
-            var marked = bot == null ? new[] { (result.Route, RouteColor), (result.ModerateRoute, SafeColor), (result.ShopRoute, ShopColor) }
-                : new[] { (result.Route, RouteColor), (result.ShopRoute, ShopColor) };
+            (IReadOnlyList<string> Route, Color Color)[] marked = result == null ? []
+                : [(result.Route, RouteColor), (result.ModerateRoute, SafeColor), (result.ShopRoute, ShopColor)];
             foreach (var (route, color) in marked)
                 for (int i = 0; i + 1 < route.Count; i++)
                 {
@@ -167,7 +180,7 @@ public static class MapAdvicePatch
                     if (!steps.TryGetValue(key, out List<Color>? colors)) steps[key] = colors = [];
                     if (!colors.Contains(color)) colors.Add(color);
                 }
-            if (bot is { } botCoord && RunManager.Instance.DebugOnlyGetState() is { } here)
+            if (shownBot is { } botCoord && RunManager.Instance.DebugOnlyGetState() is { } here)
             {
                 MapCoord from = here.VisitedMapCoords.Count > 0 ? here.VisitedMapCoords[^1] : Traverse.Create(screen).Field("_map").GetValue<ActMap>().StartingMapPoint.coord;
                 var botKey = (from, botCoord);
@@ -207,7 +220,7 @@ public static class MapAdvicePatch
         }
 
         AdviceButton.Offer(screen, PathHints.TipTitle,
-            () => !SwitchedOff && CardAdvicePatch.Solves != null && screen.IsVisibleInTree() &&
+            () => !SwitchedOff && (bot != null || CardAdvicePatch.Solves != null) && screen.IsVisibleInTree() &&
                   RunManager.Instance.DebugOnlyGetState() != null,
             Toggle, Off);
     }

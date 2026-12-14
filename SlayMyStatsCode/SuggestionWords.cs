@@ -28,26 +28,14 @@ public static class SuggestionWords
     /// <summary>Bars markup that draws none: no suggestion shows confidence bars.</summary>
     public static readonly Func<int, string?> NoBars = static _ => null;
 
-    /// <summary>The tip over a bot pick on a card reward, laid out like one of our rules-led suggestions (no sentence on top): a row for the picked
-    /// card (or Skip), then a row for each other offered card in the order offered, then Skip; a row is the name and, when the rules have one, ": why".</summary>
-    /// <param name="pick">Index of the card the bot would take, or -1 for Skip.</param>
-    public static string BotLines(int pick, IReadOnlyList<CardReasons> cards, string skipName = Skip)
-    {
-        bool skip = pick < 0 || pick >= cards.Count;
-        List<string> lines = [];
-        if (skip) lines.Add(Row(NoBars, 0, skipName, null));
-        else lines.Add(CardRow(NoBars, cards[pick], 0));
-        for (int i = 0; i < cards.Count; i++)
-            if (i != pick) lines.Add(CardRow(NoBars, cards[i], 0));
-        if (!skip) lines.Add(Row(NoBars, 0, skipName, null));
-        return string.Join("\n", lines);
-    }
+    /// <summary>The tip over a bot pick, on every screen the bot covers: the picked option's name on its own line, and nothing else (no other option, no Skip row unless
+    /// Skip is the pick, no reason, no bars, no words about who picked).</summary>
+    public static string BotPick(string name) => Row(NoBars, 0, $"[gold]{name}[/gold]", null);
 
-    /// <summary>The tip over a bot pick that is a relic or potion for sale in the shop: its title on its own line, no reason.</summary>
-    public static string BotItemLine(string name) => Row(NoBars, 0, $"[gold]{name}[/gold]", null);
-
-    /// <summary>The tip over a bot pick in the shop: one row, the picked card's (name and the rules' reason when they have one), or the Skip row for leaving. No words about who picked.</summary>
-    public static string BotPickLine(CardReasons? card) => card == null ? Row(NoBars, 0, Skip, null) : CardRow(NoBars, card, 0);
+    /// <summary>The tip over a bot pick on a card screen: the picked card's name, or the Skip row when the bot would skip.</summary>
+    /// <param name="pick">Index of the card the bot would take, or -1 (or out of range) for Skip.</param>
+    public static string BotCard(int pick, IReadOnlyList<CardReasons> cards, string skipName = Skip) =>
+        pick < 0 || pick >= cards.Count ? Row(NoBars, 0, skipName, null) : BotPick(cards[pick].Name);
 
     public static string Lines(Suggestion suggestion, Func<int, string?> barsMarkup, IReadOnlyList<CardReasons> cards,
         IReadOnlyList<(string Title, IReadOnlyList<string> Keys)> links, IReadOnlySet<int>? barred = null, string skipName = Skip)

@@ -148,7 +148,7 @@ internal static class RoomAdvice
                     Away();
                     return null;
                 }
-                words = $"[gold]{shown.Target.Name}[/gold]";
+                words = SuggestionWords.BotPick(shown.Target.Name);
                 if (shown.Target.Node() is { } node && GodotObject.IsInstanceValid(node))
                 {
                     painted.Add((node, node.Modulate));

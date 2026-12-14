@@ -2,6 +2,7 @@ using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Events;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Blitz;
 using MegaCrit.Sts2.Core.Nodes.Events;
@@ -12,7 +13,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
 /// The bot's pick on Neow and Ancient relic screens (<see cref="AncientPick"/>), offered to the top bar's question mark
-/// (<see cref="AdviceButton"/>) and shown only after a click. Nothing is drawn on the options. The offer is made when the
+/// (<see cref="AdviceButton"/>) and shown only after a click. The tip is the pick's relic name alone; when the bot's pick is the shown call that option's button is
+/// also tinted green (nothing else is drawn; our own table's pick has no tint). The offer is made when the
 /// layout gets its option buttons (<c>NEventLayout.AddOptions</c>), only for an <see cref="AncientEventModel"/> in a solo run
 /// without modifiers or Blitz where every option is a relic, and always (the top option, even on a near tie) unless the table lacks the encounter or a relic.
 ///
@@ -178,6 +180,13 @@ public static class AncientAdvicePatch
         _current = bound;
 
         string? words = null;
+        List<(CanvasItem Node, Color Was)> painted = [];
+        void Away()
+        {
+            foreach ((CanvasItem node, Color was) in painted)
+                if (GodotObject.IsInstanceValid(node)) node.Modulate = was;
+            painted.Clear();
+        }
         AdviceButton.Offer(layout, AncientPick.TipTitle,
             () => Live(bound),
             () =>
@@ -186,15 +195,28 @@ public static class AncientAdvicePatch
                 if (words != null)
                 {
                     words = null;
+                    Away();
                     return null;
                 }
                 if (!Live(bound)) return null;
                 string name = options[shown.Pick].Relic!.Title.GetFormattedText();
-                words = AncientPick.Row(SuggestionWords.NoBars, name);
+                words = SuggestionWords.BotPick(name);
+                // Only the bot's pick is tinted, as on the event screen.
+                if (bound.BotPick >= 0)
+                    foreach (var button in layout.OptionButtons)
+                    {
+                        if (!ReferenceEquals(button.Option, options[bound.BotPick])) continue;
+                        painted.Add((button, button.Modulate));
+                        button.Modulate = new Color(StsColors.green, button.Modulate.A);
+                    }
                 NoteAsk(bound);
                 return words;
             },
-            () => words = null);
+            () =>
+            {
+                words = null;
+                Away();
+            });
     }
 
     /// <summary>The offer still belongs to what is on screen: the same event instance, unfinished, the same option objects

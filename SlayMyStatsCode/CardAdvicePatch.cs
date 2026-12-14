@@ -126,13 +126,11 @@ public static class CardAdvicePatch
         /// <summary>The index of the option the screen shows as the pick (-1 Skip), whoever made it; null when there is none.</summary>
         public int? ShownPick => Bot != null ? Bot.Card : Suggestion?.Card;
 
-        /// <summary>The tip's words: led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>),
-        /// else the rules' words for each card.</summary>
-        public string Words => (ActLines is { Count: > 0 } act ? string.Join("\n", act) + "\n" : "") + (Bot != null && Shop
-            ? Bot.Item != null ? SuggestionWords.BotItemLine(Bot.Item) : Bot.Removal ? PickReasons.Nothing : SuggestionWords.BotPickLine(Bot.Card >= 0 ? Cards[Bot.Card].Reasons : null)
-            : Bot != null
-            ? SuggestionWords.BotLines(Bot.Card, Cards.Select(c => c.Reasons).ToList(), Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
-            : Suggestion is { } s
+        /// <summary>The tip's words: the bot's pick alone when it is the shown call (<see cref="SuggestionWords.BotCard"/>: its name, no other option, no reason);
+        /// else led by the suggestion when the pick model made one (<see cref="SuggestionWords"/>), else the rules' words for each card.</summary>
+        public string Words => Bot != null
+            ? Bot.Item != null ? SuggestionWords.BotPick(Bot.Item) : SuggestionWords.BotCard(Bot.Card, Cards.Select(c => c.Reasons).ToList(), Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
+            : (ActLines is { Count: > 0 } act ? string.Join("\n", act) + "\n" : "") + (Suggestion is { } s
             ? SuggestionWords.Lines(s, SuggestionWords.NoBars, Cards.Select(c => c.Reasons).ToList(), Links ?? [], Barred, Sacrifice ? SuggestionWords.Sacrifice : SuggestionWords.Skip)
             : Grid is { } grid ? (Shop ? SuggestionWords.ShopLines(grid, SuggestionWords.NoBars, Cards.Select(c => c.Reasons).ToList())
                 : SuggestionWords.GridLines(grid, SuggestionWords.NoBars, Cards.Select(c => c.Reasons).ToList()))
@@ -140,8 +138,8 @@ public static class CardAdvicePatch
     }
 
     /// <summary>The bot's pick as the card screen shows it: <paramref name="Card"/> is the index into the offered cards, -1 for Skip.</summary>
-    /// <summary><paramref name="Removal"/>: in the shop, the pick is the card removal service (no card is marked; the removal's line is shown instead).
-    /// <paramref name="Item"/>: in the shop, the pick is a relic or potion for sale, by its title (no card is marked; the item's cost is tinted and its title is the tip).</summary>
+    /// <summary><paramref name="Removal"/>: in the shop, the pick is the card removal service (no card is marked; its cost is tinted and the game's own title for the service is the tip).
+    /// <paramref name="Item"/>: in the shop, the pick is a relic, a potion or the removal service, by its title (no card is marked; the item's cost is tinted and its title is the tip).</summary>
     internal sealed record BotCardPick(int Card, BotPickAction Action, double Ms, string Net, bool Removal = false, string? Item = null);
 
     /// <summary>Reads the bot's shop pick against what the shop shows now: (index into the cards on sale or -1 for leaving, whether it is the card removal, or why this screen can't show it).
@@ -459,7 +457,7 @@ public static class CardAdvicePatch
     /// only the suggested
     /// card glows, green when the model is sure (3 bars). A best guess (2 bars) and a 1-bar guess
     /// glow nothing, card or Skip; the tip and its bars say how sure. The rules' red "too late"
-    /// stays on other cards and their other outlines are put away, so one card stands out. Without a suggestion
+    /// stays on other cards and their other outlines are put away, so one card stands out. When the bot's pick is the shown call, only that card glows (green) and the rules' red goes too. Without a suggestion
     /// no card glows: there is no white outline; the red outline stays (<see cref="PickMarks.RedOnNoBarRewards"/>).</summary>
     internal static (Color? Colour, string? Name) Shown(Judged judged, int index)
     {
@@ -469,7 +467,8 @@ public static class CardAdvicePatch
             PickMarks.RedOnNoBarRewards);
         // The shown pick glows green whoever made it (the bot's, or ours when the bot has none); the rules' red stays on other cards. A shop or grid
         // glows the cards the model's values rate best (2 bars).
-        if (judged.Bot != null && judged.Shop) name = name == "red" ? "red" : judged.Bot.Card == index ? "green" : null; // the shop shows the bot's pick alone
+        // The bot's pick is shown alone on every screen: it glows green, nothing else glows (not the rules' red either).
+        if (judged.Bot != null) name = PickMarks.BotOutline(judged.Bot.Card, index);
         else if (name != "red" && judged.PickOne && judged.ShownPick == index) name = "green";
         else if (name != "red" && judged.Grid is { } grid && index < grid.Bars.Count && grid.Bars[index] >= 2) name = "green";
         return name switch

@@ -267,7 +267,7 @@ public static class BotPickTest
             ShopBotPick.Decide("RELIC.ANCHOR", 3, shelf) == "skipped_no_entry" && ShopBotPick.Decide("RELIC.ANCHOR", 2, shelf) == "skipped_no_entry"
             && ShopBotPick.Decide("POTION.STRENGTH_POTION", 9, shelf) == "skipped_no_entry" && ShopBotPick.Decide("POTION.STRENGTH_POTION", -1, shelf) == "skipped_no_entry");
         Check("shop: only RELIC.* and POTION.* ids are items", ShopBotPick.IsItem("RELIC.X") && ShopBotPick.IsItem("POTION.X") && !ShopBotPick.IsItem("CARD.X") && !ShopBotPick.IsItem("CARD_REMOVAL"));
-        Check("shop: the tip for an item is its title on its own line, no reason", SuggestionWords.BotItemLine("Anchor") == SuggestionWords.BotItemLine("Anchor") && SuggestionWords.BotItemLine("Anchor").Contains("Anchor"));
+        BotPickWords();
         object shopItem = new();
         BotPickSlot it = BotPicks.Open(shopItem, "shop", 310, 0);
         BotPicks.Deliver(Ok(310, 0, new BotPickAction("shop_entry", "POTION.STRENGTH_POTION", 2)));
@@ -293,6 +293,30 @@ public static class BotPickTest
         BotPicks.Skip(map2, "map", "failed");
         Check("map: a skipped ask (no network at room entry) asks again on open", BotPicks.AskAgainOnOpen(BotPicks.For(map2)));
         BotPicks.Reset();
+    }
+
+    /// <summary>The bot's pick is shown alone on every screen: the tip is the pick's name and nothing else (no other option, no Skip row unless Skip is the pick,
+    /// no reason), and only that option is outlined.</summary>
+    private static void BotPickWords()
+    {
+        // Cards with reasons of our own (a need and a pairing), so alternatives and reasons would show if they leaked into a bot pick's tip.
+        CardReasons[] cards =
+        [
+            new("Bash", ["Anchor"], ["Block"], PickState.Need),
+            new("Inflame", ["Anchor", "Bash"], [], PickState.PaysOff),
+            new("Strike", [], [], PickState.TooLate),
+        ];
+        Check("precondition: our own tip for these cards has several lines and reasons, so a leak would show",
+            PickReasons.Words(cards).Contains('\n') && PickReasons.Words(cards).Contains(':'));
+        bool Alone(string words, string name) => words == $"[gold]{name}[/gold]" && !words.Contains('\n') && !words.Contains(':') && !words.Contains(SuggestionWords.Skip);
+        Check("a bot pick on a card screen: the picked card's name alone, no other card, no Skip row, no reason", Alone(SuggestionWords.BotCard(1, cards), "Inflame"));
+        Check("a bot pick on the first and the last card is its name alone too", Alone(SuggestionWords.BotCard(0, cards), "Bash") && Alone(SuggestionWords.BotCard(2, cards), "Strike"));
+        Check("a bot Skip is the one Skip row, no card", SuggestionWords.BotCard(-1, cards) == SuggestionWords.Skip && SuggestionWords.BotCard(9, cards) == SuggestionWords.Skip
+            && SuggestionWords.BotCard(-1, cards, SuggestionWords.Sacrifice) == SuggestionWords.Sacrifice);
+        Check("a bot pick of an item, relic, node, option or removal: the name alone", Alone(SuggestionWords.BotPick("Anchor"), "Anchor") && Alone(SuggestionWords.BotPick("Card Removal Service"), "Card Removal Service"));
+        Check("only the bot's pick is outlined (green); the rules' red and every other option get none",
+            Enumerable.Range(0, 3).Select(i => PickMarks.BotOutline(1, i)).SequenceEqual([null, "green", null])
+            && Enumerable.Range(0, 3).All(i => PickMarks.BotOutline(-1, i) == null));
     }
 
     /// <summary>Map, rest, reward, treasure and event: identity, the shown call and its fallbacks, the help entries, "taken", the loop-ban feed and the upload check.</summary>

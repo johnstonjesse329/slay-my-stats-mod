@@ -398,6 +398,10 @@ public static class PickMarks
     /// <see cref="OutlineName"/>; false would take red off there, as the white ones are, and the probe tests both values.</summary>
     public const bool RedOnNoBarRewards = true;
 
+    /// <summary>The outline of option <paramref name="index"/> when the bot's pick (<paramref name="botPick"/>, -1 for Skip) is the shown call: "green" for the
+    /// picked option, null for every other (the rules' red and every other outline go).</summary>
+    public static string? BotOutline(int botPick, int index) => botPick >= 0 && botPick == index ? "green" : null;
+
     /// <summary>The help-log colour name of the outline one offered card gets, null for none (<paramref name="redOnNoBar"/> is the
     /// red policy; the game passes <see cref="RedOnNoBarRewards"/>): "green" (the model's sure pick, 3 bars) or "red" (never
     /// suggested, or late all-enemy; see <see cref="RedOnNoBarRewards"/>). There is no white or "yellow" outline: bars 1 to 3 are the
