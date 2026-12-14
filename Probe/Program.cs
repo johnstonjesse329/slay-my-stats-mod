@@ -121,6 +121,7 @@ public static class Program
         }
 
         if (args is ["storage"]) return StorageTest.SelfTest();
+        if (args is ["botnet-ort", var bFixture, var bModel]) return BotNetOrtTest.SelfTest(bFixture, bModel);
         if (args is ["health"]) return Health();
 
         if (args is ["configedit"]) return ConfigEdit();
