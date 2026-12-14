@@ -198,19 +198,15 @@ public static class HelpLog
     /// <summary>Our own call's fields, as they always were (<paramref name="bars"/> false leaves out "bars" and "model_bars": new entries carry none).</summary>
     private static JsonObject OursCall(Suggestion call, int count, bool bars)
     {
-        JsonObject node = new()
-        {
-            ["model"] = call.ModelBuilt, ["pick"] = call.Card, ["conf"] = R3(call.Confidence),
-            ["take"] = new JsonArray(call.Take.Take(count).Select(t => (JsonNode)R3(t)).ToArray()),
-            ["skip"] = R3(call.Skip),
-            ["path"] = call.Path, ["model_pick"] = call.ModelCard ?? call.Card,
-            ["barred"] = new JsonArray((call.BarredWhy ?? []).Select(b => (JsonNode)new JsonArray(b.Index, b.Why)).ToArray()),
-        };
-        if (bars)
-        {
-            node["bars"] = call.Bars;
-            node["model_bars"] = call.ModelBars ?? call.Bars;
-        }
+        JsonObject node = new() { ["model"] = call.ModelBuilt, ["pick"] = call.Card };
+        if (bars) node["bars"] = call.Bars;
+        node["conf"] = R3(call.Confidence);
+        node["take"] = new JsonArray(call.Take.Take(count).Select(t => (JsonNode)R3(t)).ToArray());
+        node["skip"] = R3(call.Skip);
+        node["path"] = call.Path;
+        node["model_pick"] = call.ModelCard ?? call.Card;
+        if (bars) node["model_bars"] = call.ModelBars ?? call.Bars;
+        node["barred"] = new JsonArray((call.BarredWhy ?? []).Select(b => (JsonNode)new JsonArray(b.Index, b.Why)).ToArray());
         if (call.SkipMargin > 0) node["margin"] = R3(call.SkipMargin);
         if (call.Rule != null) node["rule"] = call.Rule;
         if (call.Trigger != null) node["trigger"] = call.Trigger;
