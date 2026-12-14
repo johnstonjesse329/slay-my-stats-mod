@@ -353,7 +353,7 @@ public static class CardJudge
         int curses = cards.Count(c => PickReasons.ThinCurse(c.Is("Curse"), c.Has("Ethereal")));
         int strikes = cards.Count(c => !c.Is("Curse") && PickReasons.ThinTarget(c.Id, false));
         // Held cards that remove Strikes or curses in a fight (BEGONE!, CHARGE!!...) leave less to thin.
-        int thinCover = deck.Sum(d => PickReasons.ThinCovers.GetValueOrDefault(d));
+        int thinCover = cards.Sum(c => PickReasons.ThinCover(c.Id, c.Vars));
         (strikes, curses) = PickReasons.ThinLeft(strikes, curses, thinCover);
         int thinLevel = PickReasons.ThinLevel(strikes, curses);
         int costly = cards.Count(c => !c.CostsX && c.Cost >= PickReasons.FreePlayCost);

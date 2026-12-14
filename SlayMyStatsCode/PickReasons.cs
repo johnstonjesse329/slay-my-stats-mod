@@ -912,8 +912,17 @@ public static class PickReasons
     /// <summary>How much a deck wants a thinning card: 2 strong (green), 1 soft (yellow), 0 not at all.</summary>
     public static int ThinLevel(int strikes, int curses) =>
         strikes >= ThinStrongStrikes || curses >= ThinStrongCurses ? 2 : strikes >= ThinSoftStrikes ? 1 : 0;
-    /// <summary>Strikes and curses one copy of a held card removes per fight (BEGONE!, CHARGE!!...). Not suggested.</summary>
-    public static Dictionary<string, int> ThinCovers => Advice.Counts("ThinCovers");
+    /// <summary>Cards that transform other cards in a fight (BEGONE!, CHARGE!!, GUARDS!, FLORESCENCE, SEANCE). Held, they
+    /// count against what is left to thin (<see cref="ThinCover"/>). Whether one is suggested is <see cref="Thinners"/>.</summary>
+    public static HashSet<string> ThinCovers => Advice.Set("ThinCovers");
+    /// <summary>The cover ids that transform any number of cards from the hand (GUARDS!): they cover the rest of a hand.</summary>
+    public static HashSet<string> ThinCoversAnyHand => Advice.Set("ThinCoversAnyHand");
+    /// <summary>The rest of a hand: a 5-card hand minus the card itself.</summary>
+    public static int ThinAnyHand => Advice.Int("ThinAnyHand");
+    /// <summary>Cards one held copy transforms per play: the rest of a hand for an any-number card, else its own Cards var
+    /// (CHARGE!! 2), else 1; 0 for a card that is not a cover. Read from the card's own vars, so an upgrade that changes it counts.</summary>
+    public static int ThinCover(string id, IReadOnlyDictionary<string, int> vars) =>
+        !ThinCovers.Contains(id) ? 0 : ThinCoversAnyHand.Contains(id) ? ThinAnyHand : vars.GetValueOrDefault("Cards", 1);
     /// <summary>What is left to thin after the held cards' cover. The cover is split between Strikes and curses to
     /// leave the lowest <see cref="ThinLevel"/>; on a tie the split leaving fewer cards. Never below 0.</summary>
     public static (int Strikes, int Curses) ThinLeft(int strikes, int curses, int cover)
@@ -945,7 +954,8 @@ public static class PickReasons
         PickState.FreePlays => found with { Detail = FreePlaysWords(costly) },
         _ => found,
     };
-    /// <summary>Cards that thin the deck in a fight. Only the ones the owner named so far.</summary>
+    /// <summary>Cards that thin the deck in a fight and are suggested for it: BEGONE! (owner) and CHARGE!! (transforms 2 cards
+    /// for the same 1 energy). The other transformers (<see cref="ThinCovers"/>) only count as cover when held.</summary>
     public static HashSet<string> Thinners => Advice.Set("Thinners");
     /// <summary>True for a card worth thinning away: a starting Strike or a curse. Cards an enemy adds in a fight
     /// cannot be known at a reward.</summary>
