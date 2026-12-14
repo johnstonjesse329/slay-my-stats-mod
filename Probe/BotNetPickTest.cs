@@ -38,7 +38,7 @@ public static class BotNetPickTest
             }
         }
 
-        BotTokenizer tok = BotTokenizer.Load(paramsPath, entry, vocabPath ?? BotNetTokTest.DefaultVocab);
+        BotTokenizer tok = BotTokenizer.Load(paramsPath, entry, vocabPath ?? BotNetTokTest.DefaultVocab, BotNetTokTest.DefaultRatings);
         var graph = SlayMyStats.SlayMyStatsCode.BotNet.Graph.GraphModel.Load(Path.Combine(modelPath, "graph.json"), Path.Combine(modelPath, "weights.bin"));
         SlayMyStats.SlayMyStatsCode.BotNet.Graph.Ops.MaxDegree = 1;
         var exec = new SlayMyStats.SlayMyStatsCode.BotNet.Graph.GraphExecutor(graph);

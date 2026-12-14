@@ -23,6 +23,7 @@ MANIFEST = REPO / "SlayMyStatsCode" / "BotNet" / "botnet_manifest.json"
 SPIKE = Path(r"E:\GitHub repos\slay-my-stats\local_data\sim_learn\spirenet\onnx_spike")
 MODELS = Path(r"E:\GitHub repos\spirenet\models\manifest.json")
 VOCAB = Path(r"E:\GitHub repos\spirenet\host\vocab")
+RATINGS = Path(r"E:\GitHub repos\spirenet\py\configs\removal-ratings.json")   # the table the bot feeds on removal prompts (history slot 0)
 MANAGED = "managed"   # onnx_spike/managed/<character>/{graph.json, weights.bin}: the plain-C# engine's files (spirenet convert.py)
 ALL = ["ironclad", "silent", "defect", "regent", "necrobinder", "fool"]
 
@@ -56,6 +57,7 @@ def main() -> None:
     ap.add_argument("--characters", nargs="+", default=None, help="characters to (re)build; default: those already in the manifest")
     ap.add_argument("--spike", type=Path, default=SPIKE)
     ap.add_argument("--vocab", type=Path, default=VOCAB)
+    ap.add_argument("--ratings", type=Path, default=RATINGS)
     ap.add_argument("--models", type=Path, default=MODELS)
     ap.add_argument("--out", type=Path, default=MANIFEST)
     a = ap.parse_args()
@@ -84,7 +86,7 @@ def main() -> None:
         "version": 2,
         "network": "spirenet v2.1",
         "vocab_hash": sorted(vocab_hashes)[0],
-        "shared": {"vocab": entry(a.vocab / "vocab.json"), "catalog": entry(a.vocab / "catalog.json")},
+        "shared": {"vocab": entry(a.vocab / "vocab.json"), "catalog": entry(a.vocab / "catalog.json"), "removal_ratings": entry(a.ratings)},
         **contract,
         "characters": {c.upper(): chars[c] for c in ALL if c in chars},
     }
