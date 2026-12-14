@@ -107,7 +107,7 @@
 
     <!-- Installing is opt-in (-p:InstallMod=true): a loaded mod moves the game's saves to a separate
          "modded" folder, so a plain build must not touch the game. -->
-    <Target Name="CopyToModsFolderOnBuild" AfterTargets="PostBuildEvent" Condition="'$(InstallMod)' == 'true'">
+    <Target Name="CopyToModsFolderOnBuild" AfterTargets="PostBuildEvent" DependsOnTargets="CopyBotNetRuntime" Condition="'$(InstallMod)' == 'true'">
         <Message Text="Copying .dll and .json to mods folder." Importance="high"/>
         <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"/>
         <Copy SourceFiles="$(AssemblyName).json" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"/>
