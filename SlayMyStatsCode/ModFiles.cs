@@ -21,6 +21,10 @@ public interface IModStore
     IReadOnlyList<string> List(string folder);
     /// <summary>A file the mod shipped with (next to its .dll), or null.</summary>
     string? ReadShippedText(string name);
+    /// <summary>A file the mod shipped with, as bytes (weights, binary tables), or null. The game's <c>ReadModFolderBytes</c>.</summary>
+    byte[]? ReadShippedBytes(string name) => null;
+    /// <summary>Whether the mod shipped a file of that name, without reading it.</summary>
+    bool ShippedExists(string name) => ReadShippedText(name) != null;
 }
 
 /// <summary>
@@ -82,14 +86,14 @@ public static class ModFiles
     public static bool Exists(string path)
     {
         if (Name(path) is not { } name) return File.Exists(path);
-        if (Shipped(path)) return _store?.ReadShippedText(name) != null;
+        if (Shipped(path)) return _store?.ShippedExists(name) == true;
         return _store != null && name.Length > 0 && _store.Exists(name);
     }
 
     public static byte[] ReadAllBytes(string path)
     {
         if (Name(path) is not { } name) return File.ReadAllBytes(path);
-        if (Shipped(path)) return Encoding.UTF8.GetBytes(ReadAllText(path));
+        if (Shipped(path)) return Need().ReadShippedBytes(name) ?? throw new FileNotFoundException("not in the mod's folder", Show(path));
         return Need().ReadBytes(name) ?? throw new FileNotFoundException("not in the mod's storage", Show(path));
     }
 

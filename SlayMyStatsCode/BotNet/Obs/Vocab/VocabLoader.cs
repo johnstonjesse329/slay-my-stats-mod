@@ -29,7 +29,7 @@ public static class VocabLoader
     /// <summary>Reads vocab.json (and optionally catalog.json, for its hash only) and checks the vocabulary hash. Throws InvalidDataException on a different vocabulary.</summary>
     public static Loaded Load(string vocabPath, string? catalogPath = null, uint expectedVocabHash = TrainedVocabHash)
     {
-        if (!File.Exists(vocabPath))
+        if (!SlayMyStats.SlayMyStatsCode.ModFiles.Exists(vocabPath))
         {
             throw new FileNotFoundException("vocabulary not found", vocabPath);
         }

@@ -81,10 +81,15 @@ if (Test-Path $content) { Remove-Item $content -Recurse -Force }
 New-Item -ItemType Directory $content | Out-Null
 Copy-Item $dll, "$repo\SlayMyStats.json", "$repo\THIRD_PARTY_NOTICES.md" $content
 
-# Mega Crit's Workshop rules 1-4 on everything about to ship: native or non-.NET dlls, P/Invoke, runtime code
-# generation, unlisted dlls (tools/package_scan.py). Also the source. A hit stops here, nothing is left staged.
 $py = (Get-Command python3 -ErrorAction SilentlyContinue) ?? (Get-Command python -ErrorAction SilentlyContinue)
 if (-not $py) { Remove-Item $content -Recurse -Force; throw "No python found; can't run the Workshop rules check, so nothing was staged." }
+# The bot network's data (six characters' graph.json + weights.bin + tokenizer files, the vocabulary), read by the mod
+# through its own folder. botnet_stage.py checks every file's size and sha256 against the manifest before and after the copy.
+& $py.Source "$repo\tools\botnet_stage.py" --dest (Join-Path $content "botnet")
+if ($LASTEXITCODE -ne 0) { Remove-Item $content -Recurse -Force; throw "Staging the bot network data failed; nothing was staged." }
+
+# Mega Crit's Workshop rules 1-4 on everything about to ship: native or non-.NET dlls, P/Invoke, runtime code
+# generation, unlisted dlls (tools/package_scan.py). Also the source. A hit stops here, nothing is left staged.
 & $py.Source "$repo\tools\check_mod_rules.py" --package $content --manifest "$repo\SlayMyStats.json"
 $packageOk = $LASTEXITCODE -eq 0
 $source = & $py.Source "$repo\tools\check_mod_rules.py"

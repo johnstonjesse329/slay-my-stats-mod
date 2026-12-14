@@ -19,5 +19,7 @@ internal sealed class GameStore(ModStorage storage) : IModStore
     public bool Delete(string name) => storage.Delete(name);
     public bool Move(string from, string to) => storage.Move(from, to);
     public IReadOnlyList<string> List(string folder) => folder.Length == 0 ? storage.List() : storage.List(folder);
+    public byte[]? ReadShippedBytes(string name) => storage.ModFolderFileExists(name) ? storage.ReadModFolderBytes(name) : null;
+    public bool ShippedExists(string name) => storage.ModFolderFileExists(name);
     public string? ReadShippedText(string name) => storage.ModFolderFileExists(name) ? storage.ReadModFolderText(name) : null;
 }

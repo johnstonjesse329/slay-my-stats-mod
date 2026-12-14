@@ -52,7 +52,7 @@ public sealed class GraphModel
 
     public static GraphModel Load(string graphJsonPath, string weightsPath)
     {
-        byte[] json = File.ReadAllBytes(graphJsonPath);
+        byte[] json = ModFiles.ReadAllBytes(graphJsonPath);
         using JsonDocument doc = JsonDocument.Parse(json);
         JsonElement root = doc.RootElement;
         if (Str(root, "format") != Format) throw new BotNetRefusedException($"graph: format {Str(root, "format")} is not {Format}");
@@ -83,10 +83,10 @@ public sealed class GraphModel
 
         // initializers, read straight from weights.bin
         var inits = new List<(int Slot, Tensor T)>();
-        using (FileStream f = File.OpenRead(weightsPath))
         {
+            byte[] weights = ModFiles.ReadAllBytes(weightsPath);
             long want = root.GetProperty("weights_bytes").GetInt64();
-            if (f.Length != want) throw new BotNetRefusedException($"graph: weights.bin has {f.Length} bytes, graph.json says {want}");
+            if (weights.LongLength != want) throw new BotNetRefusedException($"graph: weights.bin has {weights.LongLength} bytes, graph.json says {want}");
             foreach (JsonElement e in root.GetProperty("initializers").EnumerateArray())
             {
                 string name = Str(e, "name");
@@ -96,9 +96,7 @@ public sealed class GraphModel
                 if (slots.ContainsKey(name)) throw new BotNetRefusedException($"graph: {name} is defined twice");
                 if (len != (long)Shapes.Count(shape) * DTypes.Size(dt)) throw new BotNetRefusedException($"graph: initializer {name}: {len} bytes for {DTypes.Name(dt)}{Shapes.Text(shape)}");
                 if (off < 0 || off + len > want) throw new BotNetRefusedException($"graph: initializer {name} lies outside weights.bin");
-                var data = new byte[len];
-                f.Position = off;
-                f.ReadExactly(data);
+                var data = weights.AsSpan((int)off, (int)len).ToArray();
                 int s = Slot(name);
                 types[name] = dt;
                 inits.Add((s, new Tensor(dt, shape, data)));

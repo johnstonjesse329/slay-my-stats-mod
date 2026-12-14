@@ -85,9 +85,9 @@ public sealed class BotTokenizer
     {
         BotNetManifest.RequireFile(character.TokParams, paramsBinPath);
         BotNetManifest.RequireFile(character.TokJson, Path.ChangeExtension(paramsBinPath, ".json"));
-        byte[] bin = File.ReadAllBytes(paramsBinPath);
+        byte[] bin = ModFiles.ReadAllBytes(paramsBinPath);
         string jsonPath = Path.ChangeExtension(paramsBinPath, ".json");
-        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(jsonPath));
+        using JsonDocument doc = JsonDocument.Parse(ModFiles.ReadAllText(jsonPath));
         JsonElement root = doc.RootElement;
         JsonElement cfg = root.GetProperty("tokenizer").GetProperty("config");
         if (cfg.GetProperty("public_history").GetBoolean())

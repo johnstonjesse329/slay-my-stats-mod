@@ -92,23 +92,15 @@ public sealed class BotNetManifest
     public CharacterEntry Require(string? characterId) =>
         Find(characterId) ?? throw new BotNetRefusedException($"the botnet manifest has no entry for {characterId ?? "no character"}");
 
-    // path -> (length, last write ticks) of a file already hashed and found right, so a second loader does not hash 80 MB again
-    private static readonly Dictionary<string, (long Length, long Ticks)> Verified = [];
-
     /// <summary>Checks that the file at <paramref name="path"/> is the one the manifest pins in <paramref name="e"/> (size first, then sha256).
     /// Throws <see cref="BotNetRefusedException"/> when it is missing or differs.</summary>
     public static void RequireFile(Entry e, string path)
     {
-        var info = new FileInfo(path);
-        if (!info.Exists) throw new BotNetRefusedException($"{e.Name}: not found at {path}");
-        if (info.Length != e.Bytes) throw new BotNetRefusedException($"{e.Name}: {info.Length} bytes, the manifest pins {e.Bytes}");
-        string key = info.FullName + "|" + e.Sha256;
-        lock (Verified)
-            if (Verified.TryGetValue(key, out var seen) && seen == (info.Length, info.LastWriteTimeUtc.Ticks)) return;
-        string sha;
-        using (FileStream f = File.OpenRead(path)) sha = Convert.ToHexString(SHA256.HashData(f)).ToLowerInvariant();
+        if (!ModFiles.Exists(path)) throw new BotNetRefusedException($"{e.Name}: not found at {ModFiles.Show(path)}");
+        byte[] bytes = ModFiles.ReadAllBytes(path);
+        if (bytes.LongLength != e.Bytes) throw new BotNetRefusedException($"{e.Name}: {bytes.LongLength} bytes, the manifest pins {e.Bytes}");
+        string sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         if (sha != e.Sha256) throw new BotNetRefusedException($"{e.Name}: sha256 {sha} is not the pinned {e.Sha256}");
-        lock (Verified) Verified[key] = (info.Length, info.LastWriteTimeUtc.Ticks);
     }
 
     /// <summary>Checks a shared file by role ("vocab" or "catalog"); the vocabulary loader calls this.</summary>

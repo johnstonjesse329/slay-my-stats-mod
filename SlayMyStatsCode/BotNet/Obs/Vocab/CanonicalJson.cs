@@ -202,7 +202,7 @@ public static class CanonicalJson
         return Convert(doc.RootElement);
     }
 
-    public static object? ParseFile(string path) => Parse(File.ReadAllText(path, System.Text.Encoding.UTF8));
+    public static object? ParseFile(string path) => Parse(SlayMyStats.SlayMyStatsCode.ModFiles.ReadAllText(path));
 
     private static object? Convert(JsonElement e)
     {
