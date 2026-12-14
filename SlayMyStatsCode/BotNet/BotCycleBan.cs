@@ -7,8 +7,9 @@ namespace SlayMyStats.SlayMyStatsCode.BotNet;
 /// slot i = (banned action row + 1), 0 = unused. Only the dominated-potion-discard mask is reproduced (tokenizer config
 /// mask_dominated_potion_discard, on for Silent): it reads this frame alone. The room-local cycle-loop bans (a screen the player returns to
 /// bans the action that left it) depend on the decisions before and are not reproduced, so a returning visit differs from the bot's;
-/// the commit_select / removal-rule rows (Kind.CARD_SELECT) and the reward relic-before-card mask (Kind.REWARD) are not reproduced either,
-/// and the mod only feeds card-reward and event (Ancient) screens, which none of them touch.
+/// the reward relic-before-card mask (Kind.REWARD) is not reproduced either. Kind.CARD_SELECT is: commit_select (the CANCEL row of an upgrade /
+/// enchant prompt, plus the early CONFIRM of a beneficial multi-select enchant) and the free-rules removal rule (slot 0 = -(rule row + 1),
+/// then the dominated-potion rows), both on the first visit.
 /// Schema numbers (kinds, verbs, columns, zones) are those of py/spire/schema.py; the table positions come from tok_params.bin.
 /// </summary>
 internal sealed class BotCycleBan
@@ -29,12 +30,26 @@ internal sealed class BotCycleBan
     private const int OptRefTable = 7;
     private const int ActVerb = 0, ActSrcTable = 2, ActSrcRow = 3;
 
-    private readonly int _beltBuckle, _delicateFrond, _petrifiedToad, _entropicBrew;
+    // CARD_SELECT: GLOBAL slots and sub-kinds, columns
+    private const int VerbSelectCard = 7, VerbConfirm = 8, VerbCancel = 9;
+    private const int SubDeckUpgrade = 7, SubDeckEnchant = 9, SubDeckRemoval = 10;
+    private const int GSelMax = 28, GSelCount = 29, GSelEnchantId = 60;
+    private const int CardZone = 0, CardEnchantId = 12, ZonePreview = 9;
 
-    /// <summary>Ids by name (-1 = not in the vocabulary), as CycleBan.__init__ resolves them.</summary>
-    public BotCycleBan(int beltBuckle, int delicateFrond, int petrifiedToad, int entropicBrew)
+    private readonly int _beltBuckle, _delicateFrond, _petrifiedToad, _entropicBrew;
+    private readonly bool _maskPotion, _commitSelect, _freeRules;
+    private readonly BotRemovalRule? _removal;
+    private readonly HashSet<int> _beneficialEnchants;
+
+    /// <summary>Ids by name (-1 = not in the vocabulary), as CycleBan.__init__ resolves them. <paramref name="maskPotion"/> = tokenizer config
+    /// mask_dominated_potion_discard; <paramref name="commitSelect"/> = commit_select; <paramref name="removal"/> = the removal rule (null = off);
+    /// <paramref name="freeRules"/> = rules_mode "free"; <paramref name="beneficialEnchants"/> = the SHARP / ADROIT enchantment ids.</summary>
+    public BotCycleBan(int beltBuckle, int delicateFrond, int petrifiedToad, int entropicBrew, bool maskPotion = true,
+                       bool commitSelect = false, BotRemovalRule? removal = null, bool freeRules = false, IEnumerable<int>? beneficialEnchants = null)
     {
         _beltBuckle = beltBuckle; _delicateFrond = delicateFrond; _petrifiedToad = petrifiedToad; _entropicBrew = entropicBrew;
+        _maskPotion = maskPotion; _commitSelect = commitSelect; _removal = removal; _freeRules = freeRules;
+        _beneficialEnchants = [.. beneficialEnchants ?? []];
     }
 
     /// <summary>Stamps the last <see cref="Slots"/> elements of <paramref name="history"/> for the frame (zeros first).</summary>
@@ -44,10 +59,14 @@ internal sealed class BotCycleBan
         long g = P[NP.GLOB_W0];
         int kind = W[g + P[NP.G_KIND]];
         long nAct = n[P[NP.T_ACTIONS]];
-        if (kind == KCardSelect)
-            throw new System.IO.InvalidDataException("cycle ban: CARD_SELECT cancel / removal rows are not reproduced");
-        List<int> pot = DominatedPotionDiscardRows(W, P, n, o, kind, g);
+        List<int> pot = _maskPotion ? DominatedPotionDiscardRows(W, P, n, o, kind, g) : [];
         bool menu = System.Array.IndexOf(MenuKinds, kind) >= 0 && W[g + P[NP.G_IN_COMBAT]] != 1;
+        if (menu && kind == KCardSelect)
+        {
+            StampCardSelect(history, W, P, n, o, g, pot);
+            return;
+        }
+
         List<int> merged = [];
         if (menu)
         {
@@ -60,6 +79,72 @@ internal sealed class BotCycleBan
         }
 
         for (int i = 0; i < merged.Count; i++) history[history.Length - Slots + i] = (short)(merged[i] + 1);
+    }
+
+    /// <summary>CycleBan.observe for a CARD_SELECT outside combat on its first visit (no loop bans).</summary>
+    private void StampCardSelect(short[] history, int[] W, long[] P, long[] n, long[] o, long g, List<int> pot)
+    {
+        int sub = W[g + P[NP.G_SUB]];
+        long nAct = n[P[NP.T_ACTIONS]];
+        int slot0 = history.Length - Slots;
+        if (_removal != null && sub == SubDeckRemoval && W[g + GSelMax] < 5)
+        {
+            int row = _removal.Choose(W, P, n, o, g);
+            history[slot0] = (short)-(row + 1);
+            if (_freeRules)
+            {
+                List<int> merged = pot.Where(a => a != row).Distinct().Take(Slots - 1).ToList();
+                for (int i = 0; i < merged.Count; i++) history[slot0 + 1 + i] = (short)(merged[i] + 1);
+            }
+
+            return;
+        }
+
+        List<int> core = _commitSelect ? CancelRows(W, P, n, o, g, sub, nAct) : [];
+        core = core.Take(Slots).ToList();
+        bool allBanned = core.Count > 0 && core.Count == nAct;
+        List<int> res = [.. core];
+        long potCap = System.Math.Min(Slots, System.Math.Max(0, nAct - 1));
+        if (pot.Count > 0 && res.Count < potCap)
+            foreach (int a in pot)
+                if (!res.Contains(a) && res.Count < potCap) res.Add(a);
+        if (res.Count > 0 && !allBanned)
+            for (int i = 0; i < res.Count; i++) history[slot0 + i] = (short)(res[i] + 1);
+    }
+
+    /// <summary>CycleBan._cancel_rows: the CANCEL row of an upgrade / enchant prompt, plus the CONFIRM rows when a beneficial enchant is still to be
+    /// applied to more cards (confirming early would throw those away).</summary>
+    private List<int> CancelRows(int[] W, long[] P, long[] n, long[] o, long g, int sub, long nAct)
+    {
+        if (sub != SubDeckUpgrade && sub != SubDeckEnchant) return [];
+        long tAct = P[NP.T_ACTIONS], ncAct = P[NP.NCOLS + tAct];
+        var rows = new List<int>();
+        var confirm = new List<int>();
+        for (int r = 0; r < nAct; r++)
+        {
+            int verb = W[o[tAct] + r * ncAct + ActVerb];
+            if (verb == VerbCancel) rows.Add(r);
+            else if (verb == VerbConfirm) confirm.Add(r);
+        }
+
+        if (rows.Count > 1) throw new System.IO.InvalidDataException("cycle ban: a card prompt has one CANCEL");
+        if (sub == SubDeckEnchant && _beneficialEnchants.Count > 0 && W[g + GSelMax] > 1 && W[g + GSelCount] < W[g + GSelMax])
+        {
+            bool beneficial = _beneficialEnchants.Contains(W[g + GSelEnchantId]);
+            if (!beneficial)
+            {
+                long tCard = P[NP.T_CARDS], ncCard = P[NP.NCOLS + tCard];
+                for (long r = 0; r < n[tCard] && !beneficial; r++)
+                {
+                    long b = o[tCard] + r * ncCard;
+                    if (W[b + CardZone] == ZonePreview && _beneficialEnchants.Contains(W[b + CardEnchantId])) beneficial = true;
+                }
+            }
+
+            if (beneficial && confirm.Count > 0 && rows.Count + confirm.Count < nAct) rows.AddRange(confirm);
+        }
+
+        return rows.Count < nAct ? rows : [];
     }
 
     private List<int> DominatedPotionDiscardRows(int[] W, long[] P, long[] n, long[] o, int kind, long g)

@@ -5,7 +5,7 @@
 
 Layout written (names come from SlayMyStatsCode/BotNet/botnet_manifest.json):
     <dest>\\<character>\\tok_params.bin, tok_params.json, graph.json, weights.bin     (character in lower case)
-    <dest>\\vocab\\vocab.json, catalog.json
+    <dest>\\vocab\\vocab.json, catalog.json, removal-ratings.json
 
 Every file is checked against the manifest's size and sha256 before and after the copy; a file that does not match stops the run, so what
 is staged is exactly what the mod will accept. Sources use the same export layout as tools/botnet_manifest.py.
@@ -16,7 +16,7 @@ import json
 import shutil
 from pathlib import Path
 
-from botnet_manifest import MANAGED, MANIFEST, SPIKE, VOCAB, character_dir
+from botnet_manifest import MANAGED, MANIFEST, RATINGS, SPIKE, VOCAB, character_dir
 
 
 def check(path: Path, e: dict) -> None:
@@ -39,6 +39,7 @@ def main() -> None:
     ap.add_argument("--characters", nargs="+", default=None)
     ap.add_argument("--spike", type=Path, default=SPIKE)
     ap.add_argument("--vocab", type=Path, default=VOCAB)
+    ap.add_argument("--ratings", type=Path, default=RATINGS)
     ap.add_argument("--manifest", type=Path, default=MANIFEST)
     a = ap.parse_args()
     m = json.loads(a.manifest.read_text(encoding="utf-8"))
@@ -48,7 +49,7 @@ def main() -> None:
     if missing:
         raise SystemExit(f"not in the manifest: {missing}")
     for name, e in m["shared"].items():
-        put(a.vocab / e["name"], a.dest / "vocab" / e["name"], e)
+        put(a.ratings if name == "removal_ratings" else a.vocab / e["name"], a.dest / "vocab" / e["name"], e)
     for ch in want:
         for role in ("tok_params", "tok_json", "graph", "weights"):
             e = chars[ch].get(role)

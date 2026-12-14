@@ -79,6 +79,7 @@ public static class BotNetTokTest
 
     /// <summary>Where the pinned vocabulary sits on the author's machine; the tokenizer of a character with mask_dominated_potion_discard reads four ids from it.</summary>
     public const string DefaultVocab = @"E:\GitHub repos\spirenet\host\vocab\vocab.json";
+    public const string DefaultRatings = @"E:\GitHub repos\spirenet\py\configs\removal-ratings.json";
 
     public static int SelfTest(string character, string fixturePath, string paramsPath, string? vocabPath = null)
     {
@@ -86,7 +87,7 @@ public static class BotNetTokTest
         Console.WriteLine($"character {entry.Id}, checkpoint {entry.CheckpointVersion}");
         var fx = TokFixtureDecision.Read(fixturePath);
         var sw = Stopwatch.StartNew();
-        BotTokenizer tok = BotTokenizer.Load(paramsPath, entry, vocabPath ?? DefaultVocab);
+        BotTokenizer tok = BotTokenizer.Load(paramsPath, entry, vocabPath ?? DefaultVocab, DefaultRatings);
         double loadMs = sw.Elapsed.TotalMilliseconds;
         var names = BotInputs.Names;
         var bad = new int[names.Length];
@@ -172,7 +173,7 @@ public static class BotNetTokTest
         BotNetManifest.CharacterEntry entry = BotNetManifest.Current.Require(character);
         Console.WriteLine($"character {entry.Id}, checkpoint {entry.CheckpointVersion}");
         var fx = TokFixtureDecision.Read(fixturePath);
-        BotTokenizer tok = BotTokenizer.Load(paramsPath, entry, vocabPath ?? DefaultVocab);
+        BotTokenizer tok = BotTokenizer.Load(paramsPath, entry, vocabPath ?? DefaultVocab, DefaultRatings);
         var graph = SlayMyStats.SlayMyStatsCode.BotNet.Graph.GraphModel.Load(Path.Combine(modelPath, "graph.json"), Path.Combine(modelPath, "weights.bin"));
         SlayMyStats.SlayMyStatsCode.BotNet.Graph.Ops.MaxDegree = 1;
         var exec = new SlayMyStats.SlayMyStatsCode.BotNet.Graph.GraphExecutor(graph);
