@@ -103,7 +103,7 @@ internal static class BotNetLive
     /// <summary>Why the bot does not answer in this run, as the counted skip reason; null when it may.</summary>
     private static string? Refuse(RunState run, Player me)
     {
-        if (run.Players.Count != 1) return "skipped_coop";
+        if (run.Players.Count < 1 || run.Players.Count > 4) return "skipped_coop";
         if (run.Modifiers.Count > 0 || run.RunModels.OfType<MegaCrit.Sts2.Core.Models.Blitz.BlitzRunModel>().Any()) return "skipped_modifiers";
         if (!string.Equals(run.GameMode.ToString(), "Standard", StringComparison.OrdinalIgnoreCase)) return "skipped_gamemode";
         string character = me.Character.Id.Entry;
@@ -259,7 +259,15 @@ internal static class BotNetLive
             return;
         }
         long t0 = Stopwatch.GetTimestamp();
-        BotScreen bs = BotScreen.ForEvent(who.Run, who.Seat, ev, Counters(who.Run));
+        BotScreen bs;
+        try
+        {
+            bs = BotScreen.ForEvent(who.Run, who.Seat, ev, Counters(who.Run));
+        }
+        catch (InvalidOperationException)
+        {
+            return; // co-op: this seat has already voted on the shared page, so there is no decision to ask
+        }
         long id = ++_nextId;
         long unknownBefore = _encoder!.Vocab.UnknownLookups;
         byte[] frame = Encode(bs, id);
@@ -405,7 +413,7 @@ internal static class BotNetLive
         {
             bs = build(w.Run, w.Me, w.Seat, Counters(w.Run));
         }
-        catch (NotSupportedException)
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) // unsupported screen, or a co-op seat that already voted (no decision to ask)
         {
             if (pick) BotPicks.Skip(screen, kind, "skipped_unsupported", revision);
             return pick ? BotPicks.For(screen) : null;

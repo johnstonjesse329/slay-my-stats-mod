@@ -18,15 +18,16 @@ public sealed partial class BotScreen
     /// potion actions. The bot buys one thing at a time: build the screen again after every purchase. Single seat only.
     /// Action ordinal (Source.Index) of a ChooseOption = index in inventory.AllEntries.
     /// </summary>
-    public static BotScreen ForShop(RunState run, int seat, MerchantInventory inventory, EpisodeCounters counters, ISet<PotionModel>? pendingDiscard = null, bool fakeMerchant = false)
+    public static BotScreen ForShop(RunState run, int seat, MerchantInventory inventory, EpisodeCounters counters, ISet<PotionModel>? pendingDiscard = null, bool fakeMerchant = false,
+        SeatProgress? progress = null, Func<PotionModel, bool>? isPotionQueued = null)
     {
-        if (run.Players.Count != 1)
-        {
-            throw new NotSupportedException("BotScreen.ForShop: single-seat runs only");
-        }
         Player player = run.Players[seat];
         var s = new BotScreen { Kind = DecisionKind.Shop, ActingSeat = seat, Run = run, Counters = counters };
         s.Context = new ShopContext { Inventory = inventory, FakeMerchant = fakeMerchant };
+        if (isPotionQueued != null)
+        {
+            s.IsPotionQueued = isPotionQueued;
+        }
         List<MerchantEntry> entries = inventory.AllEntries;
         for (int i = 0; i < entries.Count; i++)
         {
@@ -38,6 +39,7 @@ public sealed partial class BotScreen
         }
         s.Add(Verb.Proceed, seat);
         s.AddOutOfCombatPotions(seat, pendingDiscard);
+        SeatProgress.Apply(s, run, progress);
         s.Seal();
         return s;
     }

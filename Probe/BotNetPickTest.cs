@@ -16,25 +16,49 @@ public static class BotNetPickTest
         BotNetManifest.CharacterEntry entry = BotNetManifest.Current.Require(character);
         var picks = new Dictionary<long, (int Pick, int N, int Kind)>();
         var hists = new Dictionary<long, (string Hist, string Mask)>();
+        var runPicks = new Dictionary<long, int>(); // the action the host's run took (bf16): what the loop-ban memory records
         foreach (string line in File.ReadLines(picksPath))
         {
             string[] p = line.Split(' ');
             if (p.Length >= 4) picks[long.Parse(p[0])] = (int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]));
             if (p.Length >= 6) hists[long.Parse(p[0])] = (p[4], p[5]);
+            if (p.Length >= 7) runPicks[long.Parse(p[0])] = int.Parse(p[6]);
         }
 
-        var frames = new List<(int Label, long Seq, int Episode, int Step, byte[] Frame, string[] Actions)>();
+        var labels = new List<string> { "?", "shop", "card_select" };
+        bool v2 = framesPath.EndsWith(".frames2.bin", StringComparison.Ordinal); // every kind, with the acting seat and the seat count
+        var frames = new List<(int Label, long Seq, int Episode, int Step, byte[] Frame, string[] Actions, int Seat, int Seats)>();
         using (var f = new BinaryReader(File.OpenRead(framesPath), Encoding.UTF8))
         {
             while (f.BaseStream.Position < f.BaseStream.Length)
             {
-                int label = f.ReadInt32();
+                int label;
+                if (v2)
+                {
+                    string name2 = f.ReadString();
+                    label = labels.IndexOf(name2);
+                    if (label < 0)
+                    {
+                        labels.Add(name2);
+                        label = labels.Count - 1;
+                    }
+                }
+                else
+                {
+                    label = f.ReadInt32();
+                }
                 long seq = f.ReadInt64();
                 int ep = f.ReadInt32(), step = f.ReadInt32();
+                int seat = 0, seats = 1;
+                if (v2)
+                {
+                    seat = f.ReadInt32();
+                    seats = f.ReadInt32();
+                }
                 byte[] frame = f.ReadBytes(f.ReadInt32());
                 var acts = new string[f.ReadInt32()];
                 for (int i = 0; i < acts.Length; i++) acts[i] = f.ReadString();
-                frames.Add((label, seq, ep, step, frame, acts));
+                frames.Add((label, seq, ep, step, frame, acts, seat, seats));
             }
         }
 
@@ -43,15 +67,18 @@ public static class BotNetPickTest
         SlayMyStats.SlayMyStatsCode.BotNet.Graph.Ops.MaxDegree = 1;
         var exec = new SlayMyStats.SlayMyStatsCode.BotNet.Graph.GraphExecutor(graph);
 
-        var total = new int[3];
-        var equal = new int[3];
-        var missing = new int[3];
-        var errors = new int[3];
-        var histDiff = new int[3];
-        var maskDiff = new int[3];
+        int nl = labels.Count;
+        // The mod keeps one loop-ban memory for its own seat (BotNetService): one state per acting seat, fed in frame order (v2 files only).
+        var cycles = new Dictionary<(int Episode, int Seat), BotCycleState>();
+        var total = new int[nl];
+        var equal = new int[nl];
+        var missing = new int[nl];
+        var errors = new int[nl];
+        var histDiff = new int[nl];
+        var maskDiff = new int[nl];
         foreach (var x in frames)
         {
-            string name = x.Label == 1 ? "shop" : "card_select";
+            string name = labels[x.Label];
             total[x.Label]++;
             if (!picks.TryGetValue(x.Seq, out var hp))
             {
@@ -61,7 +88,13 @@ public static class BotNetPickTest
             }
             try
             {
-                BotInputs inp = tok.Encode(x.Frame);
+                BotCycleState? cyc = null;
+                if (v2 && runPicks.Count > 0)
+                {
+                    if (!cycles.TryGetValue((x.Episode, x.Seat), out cyc)) cycles[(x.Episode, x.Seat)] = cyc = new BotCycleState();
+                }
+                BotInputs inp = tok.Encode(x.Frame, cyc);
+                if (cyc != null && runPicks.TryGetValue(x.Seq, out int rp)) cyc.Record(rp);
                 if (hists.TryGetValue(x.Seq, out var hm))
                 {
                     string h = string.Join(",", inp.History.Select(v => (int)v));
@@ -82,7 +115,7 @@ public static class BotNetPickTest
                 else
                 {
                     float margin = hp.Pick < logits.Length ? logits[arg] - logits[hp.Pick] : float.NaN;
-                    Console.WriteLine($"{name} seq {x.Seq} ep {x.Episode} step {x.Step}: mod pick {arg} ({x.Actions[arg]}) != host pick {hp.Pick} ({(hp.Pick < x.Actions.Length ? x.Actions[hp.Pick] : "?")}), logit margin {margin:G4}, n_actions {x.Actions.Length}, logits {logits.Length}");
+                    Console.WriteLine($"{name} seq {x.Seq} ep {x.Episode} step {x.Step} seat {x.Seat}/{x.Seats}: mod pick {arg} ({x.Actions[arg]}) != host pick {hp.Pick} ({(hp.Pick < x.Actions.Length ? x.Actions[hp.Pick] : "?")}), logit margin {margin:G4}, n_actions {x.Actions.Length}, logits {logits.Length}");
                 }
             }
             catch (Exception e)
@@ -92,10 +125,12 @@ public static class BotNetPickTest
             }
         }
 
-        foreach (int l in new[] { 1, 2 })
+        int bad = 0;
+        for (int l = 1; l < nl; l++)
         {
-            Console.WriteLine($"{(l == 1 ? "shop" : "card_select")}: frames {total[l]}, mod pick = host pick {equal[l]}, no host pick {missing[l]}, exceptions {errors[l]}, history differs {histDiff[l]}, act_mask differs {maskDiff[l]}");
+            Console.WriteLine($"{labels[l]}: frames {total[l]}, mod pick = host pick {equal[l]}, no host pick {missing[l]}, exceptions {errors[l]}, history differs {histDiff[l]}, act_mask differs {maskDiff[l]}");
+            bad += errors[l] + missing[l] + (total[l] - equal[l]);
         }
-        return errors[1] + errors[2] + missing[1] + missing[2] + (total[1] - equal[1]) + (total[2] - equal[2]) == 0 ? 0 : 1;
+        return bad == 0 ? 0 : 1;
     }
 }

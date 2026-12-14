@@ -18,12 +18,9 @@ public sealed partial class BotScreen
     /// Actions: SelectCard per class with an unpicked member (Source.Index = class ordinal), Skip, ConfirmSelection (a multi-pick that has
     /// enough cards), Cancel (cancelable deck screens). Nested screen: no potion actions. Single seat only.
     /// </summary>
-    public static BotScreen ForCardSelect(RunState run, int seat, CardSelectPrompt prompt, IReadOnlyList<CardModel> picked, EpisodeCounters counters, ObsEncoder classes)
+    public static BotScreen ForCardSelect(RunState run, int seat, CardSelectPrompt prompt, IReadOnlyList<CardModel> picked, EpisodeCounters counters, ObsEncoder classes,
+        SeatProgress? progress = null)
     {
-        if (run.Players.Count != 1)
-        {
-            throw new NotSupportedException("BotScreen.ForCardSelect: single-seat runs only");
-        }
         IReadOnlyList<CardModel> raw = prompt.RawOptions;
         int n = raw.Count;
         var ctx = new CardSelectContext();
@@ -126,6 +123,7 @@ public sealed partial class BotScreen
             s.Add(Verb.Cancel, seat);
         }
         s.CaptureParents(seat);
+        SeatProgress.Apply(s, run, progress);
         s.Seal();
         return s;
     }

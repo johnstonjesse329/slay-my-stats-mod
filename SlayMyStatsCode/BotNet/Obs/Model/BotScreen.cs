@@ -190,9 +190,9 @@ public sealed partial class BotScreen
     /// <summary>Out-of-combat potion use already requested (host: PotionModel.IsQueued for a local seat).</summary>
     public Func<PotionModel, bool> IsPotionQueued = static p => p.IsQueued;
 
-    public void Add(Verb verb, int seat, GameRef source = default)
+    public void Add(Verb verb, int seat, GameRef source = default, int aux = 0)
     {
-        Actions.Add(new LegalAction(verb, seat, source));
+        Actions.Add(new LegalAction(verb, seat, source, aux: aux));
     }
 
     /// <summary>
@@ -347,11 +347,14 @@ public sealed partial class BotScreen
     /// The map screen: one Travel action per node the UI marks travelable (the next row of the current node, the start row on a fresh act,
     /// the boss rows), in (row, col) order, plus the out-of-combat potion actions. Single seat only.
     /// </summary>
-    public static BotScreen ForMap(RunState run, int seat, EpisodeCounters counters, ISet<PotionModel>? pendingDiscard = null)
+    public static BotScreen ForMap(RunState run, int seat, EpisodeCounters counters, ISet<PotionModel>? pendingDiscard = null,
+        SeatProgress? progress = null, Func<PotionModel, bool>? isPotionQueued = null)
     {
-        if (run.Players.Count != 1)
+        bool multi = run.Players.Count > 1;
+        MapSelectionSynchronizer? msync = RunManager.Instance?.MapSelectionSynchronizer;
+        if (multi && msync != null && MapVoteOf(msync, run.Players[seat]) != null)
         {
-            throw new NotSupportedException("BotScreen.ForMap: single-seat runs only");
+            throw new InvalidOperationException("BotScreen.ForMap: seat " + seat + " has voted on the map (no decision to build)");
         }
         ActMap map = run.Map;
         var ctx = new MapContext { Map = map };
@@ -389,14 +392,35 @@ public sealed partial class BotScreen
             }
         }
         travelable.Sort(static (a, b) => a.coord.row != b.coord.row ? a.coord.row.CompareTo(b.coord.row) : a.coord.col.CompareTo(b.coord.col));
+        if (multi && msync != null)
+        {
+            // The votes cast so far are public (MapSelectionSynchronizer.GetVote of the current map generation).
+            for (int p = 0; p < run.Players.Count; p++)
+            {
+                MapCoord? vc = MapVoteOf(msync, run.Players[p]);
+                ctx.SeatVotes.Add(vc.HasValue ? map.GetPoint(vc.Value) : null);
+            }
+        }
         var s = new BotScreen { Kind = DecisionKind.Map, ActingSeat = seat, Run = run, Counters = counters, Context = ctx };
+        if (isPotionQueued != null)
+        {
+            s.IsPotionQueued = isPotionQueued;
+        }
         for (int i = 0; i < travelable.Count; i++)
         {
             s.Add(Verb.Travel, seat, GameRef.OfMapPoint(travelable[i]));
         }
         s.AddOutOfCombatPotions(seat, pendingDiscard);
+        SeatProgress.Apply(s, run, progress);
         s.Seal();
         return s;
+    }
+
+    /// <summary>The map location the player voted for in this map generation, or null.</summary>
+    private static MapCoord? MapVoteOf(MapSelectionSynchronizer sync, Player player)
+    {
+        MapVote? v = sync.GetVote(player);
+        return v.HasValue && v.Value.mapGenerationCount == sync.MapGenerationCount ? v.Value.coord : null;
     }
 
     // =====================================================================================================
@@ -409,18 +433,30 @@ public sealed partial class BotScreen
     /// A MEND option has no target in a single-seat run and so no action. Single seat only.
     /// </summary>
     public static BotScreen ForRest(RunState run, int seat, IReadOnlyList<RestSiteOption> options, int successes, EpisodeCounters counters,
-        ISet<PotionModel>? pendingDiscard = null)
+        ISet<PotionModel>? pendingDiscard = null, SeatProgress? progress = null, Func<PotionModel, bool>? isPotionQueued = null)
     {
-        if (run.Players.Count != 1)
-        {
-            throw new NotSupportedException("BotScreen.ForRest: single-seat runs only");
-        }
         var s = new BotScreen { Kind = DecisionKind.Rest, ActingSeat = seat, Run = run, Counters = counters };
+        if (isPotionQueued != null)
+        {
+            s.IsPotionQueued = isPotionQueued;
+        }
         s.Context = new RestContext { Options = options, Successes = successes };
         for (int i = 0; i < options.Count; i++)
         {
-            if (!options[i].IsEnabled || options[i] is MendRestSiteOption)
+            if (!options[i].IsEnabled)
             {
+                continue;
+            }
+            if (options[i] is MendRestSiteOption)
+            {
+                // One action per target: every player except the owner (none in a single-seat run).
+                for (int t = 0; t < run.Players.Count; t++)
+                {
+                    if (t != seat)
+                    {
+                        s.Add(Verb.ChooseOption, seat, GameRef.OfRestOption(options[i], i), aux: t);
+                    }
+                }
                 continue;
             }
             s.Add(Verb.ChooseOption, seat, GameRef.OfRestOption(options[i], i));
@@ -430,6 +466,7 @@ public sealed partial class BotScreen
             s.Add(Verb.Proceed, seat);
         }
         s.AddOutOfCombatPotions(seat, pendingDiscard);
+        SeatProgress.Apply(s, run, progress);
         s.Seal();
         return s;
     }
@@ -444,9 +481,14 @@ public sealed partial class BotScreen
     /// rewards left, then the potion actions. The host answers gold itself (AutoGold) and so never asks the bot while a gold reward is
     /// untaken: build this screen after the gold is taken to match what the bot was trained on.
     /// </summary>
-    public static BotScreen ForReward(RunState run, int seat, RewardsSet set, bool terminal, EpisodeCounters counters, ISet<PotionModel>? pendingDiscard = null)
+    public static BotScreen ForReward(RunState run, int seat, RewardsSet set, bool terminal, EpisodeCounters counters, ISet<PotionModel>? pendingDiscard = null,
+        SeatProgress? progress = null, Func<PotionModel, bool>? isPotionQueued = null)
     {
         var s = new BotScreen { Kind = DecisionKind.Reward, ActingSeat = seat, Run = run, Counters = counters };
+        if (isPotionQueued != null)
+        {
+            s.IsPotionQueued = isPotionQueued;
+        }
         s.Context = new RewardContext { Set = set, Terminal = terminal };
         Player player = set.Player;
         List<Reward> rewards = set.Rewards;
@@ -475,6 +517,7 @@ public sealed partial class BotScreen
             s.Add(Verb.Proceed, seat);
         }
         s.AddOutOfCombatPotions(seat, pendingDiscard);
+        SeatProgress.Apply(s, run, progress);
         s.Seal();
         return s;
     }
@@ -515,24 +558,45 @@ public sealed partial class BotScreen
     /// The relic page of an opened chest: one ChooseOption per offered relic (ordinal = index in <paramref name="relics"/>), SKIP, then the potion
     /// actions; once picking is <paramref name="finished"/> (or the chest was empty) only PROCEED and the potion actions. (The chest page, the empty chest and the finished page have one action and the host never asks the bot there.) Single seat only.
     /// </summary>
-    public static BotScreen ForTreasure(RunState run, int seat, IReadOnlyList<RelicModel> relics, EpisodeCounters counters, ISet<PotionModel>? pendingDiscard = null, bool finished = false)
+    public static BotScreen ForTreasure(RunState run, int seat, IReadOnlyList<RelicModel> relics, EpisodeCounters counters, ISet<PotionModel>? pendingDiscard = null, bool finished = false,
+        SeatProgress? progress = null, Func<PotionModel, bool>? isPotionQueued = null)
     {
-        if (run.Players.Count != 1)
-        {
-            throw new NotSupportedException("BotScreen.ForTreasure: single-seat runs only");
-        }
+        bool multi = run.Players.Count > 1;
         var s = new BotScreen { Kind = DecisionKind.Treasure, SubKind = (int)TreasurePhase.Relic, ActingSeat = seat, Run = run, Counters = counters };
         if (finished)
         {
             relics = Array.Empty<RelicModel>(); // relic picking done (or an empty chest): only the proceed button is left
         }
-        s.Context = new TreasureContext { Relics = relics };
+        var tctx = new TreasureContext { Relics = relics };
+        s.Context = tctx;
+        if (isPotionQueued != null)
+        {
+            s.IsPotionQueued = isPotionQueued;
+        }
+        if (multi && !finished)
+        {
+            // The votes cast so far are public (TreasureRoomRelicSynchronizer.GetPlayerVote); no skip with more than one player.
+            TreasureRoomRelicSynchronizer? tsync = RunManager.Instance?.TreasureRoomRelicSynchronizer;
+            for (int p = 0; p < run.Players.Count; p++)
+            {
+                TreasureRoomRelicSynchronizer.PlayerVote? pv = tsync?.GetPlayerVote(run.Players[p]);
+                tctx.SeatVotes.Add(pv != null && pv.voteReceived && pv.index.HasValue ? pv.index.Value : -1);
+            }
+        }
         for (int i = 0; i < relics.Count; i++)
         {
             s.Add(Verb.ChooseOption, seat, GameRef.OfTreasureRelic(relics[i], i));
         }
-        s.Add(finished ? Verb.Proceed : Verb.Skip, seat);
+        if (finished)
+        {
+            s.Add(Verb.Proceed, seat);
+        }
+        else if (!multi)
+        {
+            s.Add(Verb.Skip, seat);
+        }
         s.AddOutOfCombatPotions(seat, pendingDiscard);
+        SeatProgress.Apply(s, run, progress);
         s.Seal();
         return s;
     }
@@ -542,7 +606,7 @@ public sealed partial class BotScreen
     // =====================================================================================================
 
     /// <summary>The choose-a-bundle screen: one ChooseOption per bundle, SKIP when <paramref name="canSkip"/>; no potion actions (nested screen).</summary>
-    public static BotScreen ForBundle(RunState run, int seat, IReadOnlyList<IReadOnlyList<CardModel>> bundles, bool canSkip, EpisodeCounters counters)
+    public static BotScreen ForBundle(RunState run, int seat, IReadOnlyList<IReadOnlyList<CardModel>> bundles, bool canSkip, EpisodeCounters counters, SeatProgress? progress = null)
     {
         var s = new BotScreen { Kind = DecisionKind.Bundle, ActingSeat = seat, Run = run, Counters = counters };
         s.Context = new BundleContext { Player = run.Players[seat], Bundles = bundles, CanSkip = canSkip };
@@ -555,6 +619,7 @@ public sealed partial class BotScreen
             s.Add(Verb.Skip, seat);
         }
         s.CaptureParents(seat);
+        SeatProgress.Apply(s, run, progress);
         s.Seal();
         return s;
     }
