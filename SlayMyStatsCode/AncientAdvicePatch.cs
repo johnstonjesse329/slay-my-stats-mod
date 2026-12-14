@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Blitz;
 using MegaCrit.Sts2.Core.Nodes.Events;
 using MegaCrit.Sts2.Core.Runs;
+using SlayMyStats.SlayMyStatsCode.BotNet;
 
 namespace SlayMyStats.SlayMyStatsCode;
 
@@ -25,8 +26,11 @@ public static class AncientAdvicePatch
 {
     /// <summary>The offer the screen holds now, if any.</summary>
     private sealed class Bound(NEventLayout layout, EventModel ev, IReadOnlyList<EventOption> options, string encounter,
-        int floor, IReadOnlyList<string> ids, AncientCall call)
+        int floor, IReadOnlyList<string> ids, AncientCall call, int botPick, ShownCall? shown)
     {
+        /// <summary>The option index of the bot's pick when it is the shown call; -1 otherwise (ours, or none).</summary>
+        public int BotPick { get; } = botPick;
+        public ShownCall? Shown { get; } = shown;
         public NEventLayout Layout { get; } = layout;
         public EventModel Event { get; } = ev;
         public IReadOnlyList<EventOption> Options { get; } = options;
@@ -95,20 +99,67 @@ public static class AncientAdvicePatch
 
     private static void Make(NEventLayout layout, List<EventOption> options)
     {
-        if (SwitchedOff || AncientPick.Builtin is not { } table) return;
         if (Traverse.Create(layout).Field("_event").GetValue<EventModel>() is not AncientEventModel ev) return;
-        if (RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) is not { } me) return;
+        // A screen the bot covers waits for its answer (at most 1.5 s) before anything is offered or noted; ours is never offered first and swapped.
+        BotPickSlot? slot = BotPicks.For(ev);
+        if (SwitchedOff)
+        {
+            if (slot != null) BotPicks.Settle(slot, false);
+            return;
+        }
+        if (slot == null)
+        {
+            Finish(layout, ev, options, null, offer: true);
+            return;
+        }
+        slot.WhenResolved(s =>
+        {
+            try
+            {
+                if (s.State == BotPickState.Closed) Finish(layout, ev, options, s, offer: false);
+                else if (BotPicks.IsLive(s)) Finish(layout, ev, options, s, offer: true);
+            }
+            catch (Exception e)
+            {
+                MainFile.Logger.Error($"Ancient relics: couldn't offer the pick on the relic screen: {e}");
+            }
+        });
+    }
+
+    private static void Finish(NEventLayout layout, AncientEventModel ev, List<EventOption> options, BotPickSlot? slot, bool offer)
+    {
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state || LocalContext.GetMe(state) is not { } me)
+        {
+            if (slot != null) BotPicks.Settle(slot, false);
+            return;
+        }
         List<string?> relics = options.Select(o => o.Relic?.Id.Entry).ToList();
         bool modifiers = state.Modifiers.Count > 0 || state.RunModels.OfType<BlitzRunModel>().Any();
-        if (AncientPick.SkipReason(state.Players.Count, modifiers, relics) != null) return;
+        if (AncientPick.SkipReason(state.Players.Count, modifiers, relics) != null)
+        {
+            if (slot != null) BotPicks.Settle(slot, false);
+            return;
+        }
         List<string> ids = relics.Select(r => r!).ToList();
         string encounter = ev.Id.Entry;
-        AncientCall call = table.Decide(encounter, me.Character.Id.Entry, ids);
-        Bound bound = new(layout, ev, options, encounter, state.TotalFloor, ids, call);
+        AncientCall call = AncientPick.Builtin is { } table ? table.Decide(encounter, me.Character.Id.Entry, ids) : new AncientCall(-1, "unknown", 0, []);
+        // The bot's pick, by identity: the relic id and its slot among the options.
+        int bot = -1;
+        if (slot is { State: BotPickState.Bot, Pick: { } p })
+        {
+            if (p.Kind == "event_option" && p.Slot >= 0 && p.Slot < ids.Count && ids[p.Slot] == p.Id) bot = p.Slot;
+            else BotPicks.Demote(slot, "failed");
+        }
+        if (slot != null) BotPicks.Settle(slot, call.Suggests);
+        else BotPicks.Uncovered(call.Suggests);
+        ShownCall? shown = bot >= 0 ? new ShownCall("bot", bot, new BotShown(slot!.Pick!.Kind, slot.Pick.Id, slot.Pick.Slot, slot.Net, slot.Ms))
+            : call.Suggests ? new ShownCall("ours", call.Pick) : null;
+        Bound bound = new(layout, ev, options, encounter, state.TotalFloor, ids, call, bot, shown);
         NoteOpen(bound);
         Tracker.Open(bound.Floor, bound.Encounter, bound.Ids, options.Cast<object>().ToList());
-        // Unknown to the table: no button, but loudly in the game log (the help log entry is made by NoteOpen).
-        if (!call.Suggests)
+        if (!offer) return;
+        // Neither has a pick: no button, but loudly in the game log (the help log entry was made above).
+        if (shown == null)
         {
             string what = call.UnknownEncounter ? $"encounter {encounter} is not in the table" : "relics not in the table";
             MainFile.Logger.Warn($"Ancient relics: no suggestion for {encounter} (floor {state.TotalFloor}): {what}; missing ids: {string.Join(", ", call.Missing ?? [])}");
@@ -117,7 +168,7 @@ public static class AncientAdvicePatch
         _current = bound;
 
         string? words = null;
-        AdviceButton.Offer(layout, AncientPick.TipTitle,
+        AdviceButton.Offer(layout, bot >= 0 ? SuggestionWords.BotTitle : AncientPick.TipTitle,
             () => Live(bound),
             () =>
             {
@@ -128,8 +179,8 @@ public static class AncientAdvicePatch
                     return null;
                 }
                 if (!Live(bound)) return null;
-                string name = options[call.Pick].Relic!.Title.GetFormattedText();
-                words = AncientPick.Row(StrengthMarkPatch.ConfidenceTipBars, name);
+                string name = options[shown.Pick].Relic!.Title.GetFormattedText();
+                words = AncientPick.Row(SuggestionWords.NoBars, name);
                 NoteAsk(bound);
                 return words;
             },
@@ -190,7 +241,7 @@ public static class AncientAdvicePatch
             RunCheckpoint.EnsureLoaded();
             AncientCall call = bound.Call;
             if (HelpLog.Ancient(bound.Floor, bound.Encounter, bound.Ids, call.Suggests ? bound.Ids[call.Pick] : null,
-                    call.Reason, call.Weight, asked, call.BelowCut, call.Missing, call.Weights))
+                    call.Reason, call.Weight, asked, call.BelowCut, call.Missing, call.Weights, bound.Shown))
                 RunCheckpoint.Save();
         }
         catch (Exception e)

@@ -237,6 +237,8 @@ internal static class BotNetLive
     {
         string kind = ev is AncientEventModel ? "ancient" : "event";
         bool pick = BotPicks.Enabled && BotKinds.IsOn(kind);
+        // An Ancient page is covered only when every option is a relic (the dialogue pages are not choices).
+        if (ev is AncientEventModel && ev.CurrentOptions.Any(o => o.Relic == null)) pick = false;
         if (ev is not AncientEventModel && !pick) return;
         int revision = _event != null && ReferenceEquals(_event.Event, ev) ? _event.Revision + 1 : 0;
         if (!Ready(out BotNetService service))

@@ -34,7 +34,7 @@ from pathlib import Path
 DEFAULT_STATS_URL = "https://slay-my-stats.com/mod/v1/pack.json.gz"
 MOD_ID = "SlayMyStats"
 # Config keys that change where data goes or what the mod does, beyond a player's own display choices.
-OVERRIDE_KEYS = {"statsUrl", "endpoints", "sites", "feedbackSite", "debug", "enabled", "carry_progress", "mimic_picks", "botnet_log"}
+OVERRIDE_KEYS = {"statsUrl", "endpoints", "sites", "feedbackSite", "debug", "enabled", "carry_progress", "mimic_picks", "botnet_log", "bot_picks"}
 URL_KEYS = {"statsUrl", "feedbackSite"}
 
 

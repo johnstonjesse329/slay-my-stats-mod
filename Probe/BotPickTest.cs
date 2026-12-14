@@ -1,0 +1,281 @@
+using System.Text.Json.Nodes;
+using SlayMyStats.SlayMyStatsCode;
+using SlayMyStats.SlayMyStatsCode.BotNet;
+
+namespace SlayMyStats.Probe;
+
+/// <summary>
+/// botpick: the bot's pick as the shown suggestion, off the game, with a fake engine and a fake clock. Precedence (bot answers / fails / late / reroll /
+/// chosen first / answers out of order / co-op), identity for duplicate cards, the worker's answer path, and the help entry shapes (call.src, no bars, taken).
+/// </summary>
+public static class BotPickTest
+{
+    private static bool _ok = true;
+
+    private static void Check(string what, bool passed)
+    {
+        Console.WriteLine($"{(passed ? "ok  " : "FAIL")} {what}");
+        _ok &= passed;
+    }
+
+    private static double _now;
+
+    private static BotAnswer Ok(long id, int rev, BotPickAction pick) => new(id, rev, pick, null, "abcdef012345");
+    private static BotAnswer Fail(long id, int rev, string reason = "failed") => new(id, rev, null, reason, "abcdef012345");
+
+    private static Suggestion Ours(int card) => new(card, 2, 0.6, [0.6, 0.2, 0.1], 0.1, 1234);
+
+    private static HelpOption O(string id) => new(id, 0, null);
+
+    public static int SelfTest()
+    {
+        BotPicks.Clock = () => _now;
+        BotPicks.Enabled = true;
+        BotPicks.Reset();
+        _now = 0;
+        var cardPick = new BotPickAction("card", "CARD.B", 1);
+
+        // ---- the bot answers in time: the bot is the shown call ----
+        object s1 = new();
+        BotPickSlot a = BotPicks.Open(s1, "card_reward", 1, 0);
+        int fired = 0;
+        a.WhenResolved(_ => fired++);
+        Check("pending: nothing is resolved or drawn yet", a.State == BotPickState.Pending && fired == 0 && !BotPicks.IsLive(a));
+        _now = 120;
+        BotPicks.Deliver(Ok(1, 0, cardPick));
+        Check("answer in time: the bot's pick is shown, once", a.State == BotPickState.Bot && a.Pick == cardPick && fired == 1 && Math.Abs(a.Ms - 120) < 1e-9 && BotPicks.IsLive(a));
+        BotPicks.Settle(a, true);
+        BotPicks.Deliver(Ok(1, 0, new BotPickAction("card", "CARD.A", 0)));
+        Check("a second answer for the same request changes nothing", a.Pick == cardPick && fired == 1);
+
+        // ---- the bot fails: ours ----
+        object s2 = new();
+        BotPickSlot b = BotPicks.Open(s2, "card_reward", 2, 0);
+        BotPicks.Deliver(Fail(2, 0));
+        Check("bot fails: ours is shown, reason failed", b.State == BotPickState.Ours && b.Reason == "failed" && b.Pick == null);
+        BotPicks.Settle(b, true);
+
+        // ---- the answer comes after 1.5 s: ours, the late answer is ignored ----
+        object s3 = new();
+        _now = 1000;
+        BotPickSlot c = BotPicks.Open(s3, "card_reward", 3, 0);
+        _now = 1000 + 1499;
+        BotPicks.Tick();
+        Check("before 1.5 s the wait goes on", c.State == BotPickState.Pending);
+        _now = 1000 + 1500;
+        BotPicks.Tick();
+        Check("at 1.5 s ours is shown, reason late", c.State == BotPickState.Ours && c.Reason == "late");
+        BotPicks.Deliver(Ok(3, 0, cardPick));
+        Check("the late answer is ignored", c.State == BotPickState.Ours && c.Pick == null);
+        BotPicks.Settle(c, true);
+        object s3b = new();
+        BotPickSlot c2 = BotPicks.Open(s3b, "card_reward", 31, 0);
+        _now += 1600;
+        BotPicks.Deliver(Ok(31, 0, cardPick));
+        Check("an answer that arrives after 1.5 s before any tick is late too", c2.State == BotPickState.Ours && c2.Reason == "late");
+        BotPicks.Settle(c2, false);
+
+        // ---- reroll mid-flight: the stale answer is dropped ----
+        object s4 = new();
+        BotPickSlot r0 = BotPicks.Open(s4, "card_reward", 4, 0);
+        BotPickSlot r1 = BotPicks.Open(s4, "card_reward", 5, 1);
+        int firedOld = 0;
+        r0.WhenResolved(_ => firedOld++);
+        Check("reroll: the first slot is dropped and never fires", r0.State == BotPickState.Dropped && firedOld == 0 && BotPicks.For(s4) == r1);
+        BotPicks.Deliver(Ok(4, 0, cardPick));
+        Check("reroll: the old answer is ignored", r1.State == BotPickState.Pending && firedOld == 0);
+        // two answers in reverse order: only the current one counts
+        BotPicks.Deliver(Ok(5, 1, new BotPickAction("card", "CARD.A", 0)));
+        BotPicks.Deliver(Ok(4, 0, cardPick));
+        Check("two answers in reverse order: only the current one is shown", r1.State == BotPickState.Bot && r1.Pick!.Id == "CARD.A");
+        BotPicks.Settle(r1, true);
+        // wrong revision for the current request
+        object s4b = new();
+        BotPickSlot r2 = BotPicks.Open(s4b, "card_reward", 6, 3);
+        BotPicks.Deliver(Ok(6, 2, cardPick));
+        Check("an answer with another revision is dropped", r2.State == BotPickState.Pending);
+        BotPicks.Deliver(Ok(6, 3, cardPick));
+        BotPicks.Settle(r2, true);
+
+        // ---- the player chooses before the answer: nothing recorded for the bot ----
+        object s5 = new();
+        BotPickSlot d = BotPicks.Open(s5, "card_reward", 7, 0);
+        BotPickState? seen = null;
+        d.WhenResolved(s => seen = s.State);
+        BotPicks.Chosen(s5);
+        Check("choice first: the slot closes (ours is recorded), the waiter sees Closed", d.State == BotPickState.Closed && seen == BotPickState.Closed && !BotPicks.IsLive(d));
+        BotPicks.Deliver(Ok(7, 0, cardPick));
+        Check("choice first: the answer afterwards is ignored", d.Pick == null && d.State == BotPickState.Closed);
+        HelpLog.Reset();
+        HelpLog.Card("card", 5, [O("CARD.A"), O("CARD.B")], false, _ => 0, Ours(0), 1, asked: false, shownCall: new ShownCall("ours", 0));
+        JsonObject closed = (JsonObject)HelpLog.Take()![0]!;
+        Check("choice first: the entry has ours as the call and nothing from the bot", closed["call"]!["src"]!.ToString() == "ours" && closed["bot"] == null && closed["ours"] == null);
+
+        // ---- co-op: ours, counted ----
+        object s6 = new();
+        BotPickSlot e = BotPicks.Skip(s6, "card_reward", "skipped_coop");
+        int firedCoop = 0;
+        e.WhenResolved(_ => firedCoop++);
+        Check("co-op: resolved at once with ours, reason skipped_coop", e.Final && e.State == BotPickState.Ours && e.Reason == "skipped_coop" && firedCoop == 1);
+        BotPicks.Settle(e, true);
+        BotPickSlot e2 = BotPicks.Skip(new object(), "card_reward", "skipped_unknown_id");
+        BotPicks.Settle(e2, false);
+        BotPicks.Uncovered(true);
+        BotPicks.Uncovered(false);
+
+        // ---- counts: one outcome per covered screen ----
+        JsonObject h = BotPicks.HealthJson()!;
+        Console.WriteLine("  " + h.ToJsonString());
+        Check("bot_health: shape and counts",
+            (long)h["covered"]! == 10 && (long)h["bot_shown"]! == 3 && (long)h["none"]! == 2 && (long)h["uncovered_ours"]! == 1 &&
+            (long)h["ours"]!["failed"]! == 1 && (long)h["ours"]!["late"]! == 1 && (long)h["ours"]!["skipped_coop"]! == 1 && (long)h["ours"]!["stale"]! == 2);
+        Check("bot_health: every covered screen has exactly one outcome", BotPicks.Unreconciled == 0);
+
+        // ---- identity: duplicate offered cards ----
+        var acts = new List<BotAction>
+        {
+            new("pick_card", "card", "CARD.X", 0, 0), new("pick_card", "card", "CARD.X", 1, 1), new("pick_card", "card", "CARD.Y", 0, 2),
+            new("choose_option", "alt", "Skip", 0, 0), new("choose_option", "alt", "Reroll", 0, 1), new("proceed", "proceed", null, 0, 0),
+        };
+        BotPickAction? second = BotPicks.Identify(acts[1]);
+        Check("identity: the second copy of a card is slot 1, not slot 0", second == new BotPickAction("card", "CARD.X", 1) && BotPicks.Identify(acts[0]) == new BotPickAction("card", "CARD.X", 0));
+        Check("identity: Skip is skip, another button is alt, proceed has none",
+            BotPicks.Identify(acts[3]) == new BotPickAction("skip", "SKIP", 0) && BotPicks.Identify(acts[4])!.Kind == "alt" && BotPicks.Identify(acts[5]) == null);
+
+        // ---- kinds ----
+        Check("kinds: card_reward and ancient on, the rest off",
+            BotKinds.Enabled.SetEquals(["card_reward", "ancient"]) && !BotKinds.IsOn("event") && !BotKinds.IsOn("shop"));
+
+        WorkerPath();
+        HelpShapes();
+
+        Console.WriteLine(_ok ? "PASS" : "FAIL");
+        return _ok ? 0 : 1;
+    }
+
+    private sealed class FakeEngine(int delayMs, float[] logits, Action? onDispose = null) : IBotEngine
+    {
+        public BotInference Infer(byte[] frame)
+        {
+            Thread.Sleep(delayMs);
+            return new BotInference(logits, 0f, 0, 0);
+        }
+
+        public void Dispose() => onDispose?.Invoke();
+    }
+
+    private static BotSnapshot Snap(long id, int rev, string screen, IReadOnlyList<BotAction> actions) =>
+        new(id, screen, rev, "SEED", 3, 1, 10, 1, "IRONCLAD", null, [1], actions, 0.5, DateTime.UtcNow);
+
+    /// <summary>The worker with a fake engine: the answer carries the chosen legal action's identity; failures answer; Preload loads before the first screen.</summary>
+    private static void WorkerPath()
+    {
+        Console.WriteLine("worker answers");
+        var answers = new List<BotAnswer>();
+        int engines = 0;
+        float[] logits = [0f, 5f, 1f];
+        IReadOnlyList<BotAction> acts =
+        [
+            new("pick_card", "card", "CARD.X", 0, 0), new("pick_card", "card", "CARD.X", 1, 1), new("choose_option", "alt", "Skip", 0, 0),
+        ];
+        using BotNetService svc = BotNetService.Start(true, c =>
+        {
+            if (c == "BROKEN") throw new BotNetRefusedException("no files");
+            Interlocked.Increment(ref engines);
+            return new FakeEngine(60, logits);
+        }, _ => { }, _ => { }, "test")!;
+        svc.OnAnswer = a => { lock (answers) answers.Add(a); };
+        for (int i = 0; i < 200 && !svc.Ready; i++) Thread.Sleep(10);
+        svc.Preload("IRONCLAD");
+        svc.Drain(TimeSpan.FromSeconds(5));
+        Check("preload: the character's network is loaded before any screen, and no answer is made for it", engines == 1 && svc.LoadedCharacter == "IRONCLAD" && answers.Count == 0);
+        svc.Submit(Snap(10, 2, "card_reward", acts));
+        svc.Drain(TimeSpan.FromSeconds(5));
+        BotAnswer? got = answers.SingleOrDefault();
+        Check("answer: request id, revision and the best legal action by identity (the second copy: slot 1)",
+            got is { RequestId: 10, Revision: 2, Reason: null } && got.Pick == new BotPickAction("card", "CARD.X", 1) && got.Net == BotPicks.NetOf(svc.ManifestHash));
+        Check("answer: net is the first 12 hex of the manifest hash", got!.Net.Length == 12);
+        svc.Submit(Snap(11, 0, "card_reward", acts) with { Character = "BROKEN" });
+        svc.Drain(TimeSpan.FromSeconds(5));
+        Check("a character whose network will not load answers failed", answers.Count == 2 && answers[1].Pick == null && answers[1].Reason == "failed");
+        Check("log off: the worker still answers with no log sink", svc.Errors == 0);
+
+        // slow engine (fake delay): the game side times out at 1.5 s and ignores the answer when it comes
+        object screen = new();
+        _now = 0;
+        BotPickSlot slot = BotPicks.Open(screen, "card_reward", 20, 0);
+        _now = 1500;
+        BotPicks.Tick();
+        BotPicks.Deliver(new BotAnswer(20, 0, new BotPickAction("skip", "SKIP", 0), null, "x"));
+        Check("slow engine: ours after 1.5 s, the engine's answer is ignored", slot.State == BotPickState.Ours && slot.Reason == "late" && slot.Pick == null);
+        BotPicks.Settle(slot, true);
+    }
+
+    private static string J(JsonNode? n) => n?.ToJsonString() ?? "null";
+
+    private static void HelpShapes()
+    {
+        Console.WriteLine("help entry shapes");
+        HelpLog.Reset();
+        var deck = new Dictionary<string, int> { ["CARD.A"] = 0, ["CARD.B"] = 0 };
+        Func<string, int> count = id => deck.GetValueOrDefault(id);
+        var bot = new BotShown("card", "CARD.B", 1, "abcdef012345", 131.6);
+
+        // card, bot shown, not asked
+        HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B")], false, count, Ours(0), 1, asked: false, shownCall: new ShownCall("bot", 1, bot));
+        JsonObject e = (JsonObject)HelpLog.Snapshot()![0]!;
+        Check("card/bot: call is { src, pick } of the shown pick, the bot's identity and ms are there, ours is kept under ours",
+            e["call"]!["src"]!.ToString() == "bot" && (int)e["call"]!["pick"]! == 1 && (string)e["bot"]!["kind"]! == "card" && (string)e["bot"]!["id"]! == "CARD.B" &&
+            (int)e["bot"]!["slot"]! == 1 && (string)e["bot"]!["net"]! == "abcdef012345" && (double)e["bot"]!["ms"]! == 132 && (int)e["ours"]!["pick"]! == 0);
+        Check("card/bot: not asked, and still carries call.src; no bars anywhere", !(bool)e["asked"]! && e["call"]!["src"] != null && !J(e).Contains("bars"));
+        deck["CARD.B"] = 1;
+        HelpLog.Resolve(count);
+        Check("card: taken is recorded from the deck", J(((JsonObject)HelpLog.Take()![0]!)["taken"]) == "[\"CARD.B\"]");
+
+        // card, ours shown
+        HelpLog.Reset();
+        deck["CARD.B"] = 0;
+        HelpLog.Card("card", 5, [O("CARD.A"), O("CARD.B")], false, count, Ours(0), 1, asked: false, shownCall: new ShownCall("ours", 0));
+        JsonObject o = (JsonObject)HelpLog.Snapshot()![0]!;
+        Check("card/ours: call carries src ours, pick and today's fields, no bars", o["call"]!["src"]!.ToString() == "ours" && (int)o["call"]!["pick"]! == 0 &&
+            o["call"]!["path"] != null && o["bot"] == null && !J(o).Contains("bars"));
+        // a click on the same screen flips asked, and a click with the same call changes nothing else
+        HelpLog.Card("card", 5, [O("CARD.A"), O("CARD.B")], false, count, Ours(0), 1, asked: true, shownCall: new ShownCall("ours", 0));
+        JsonObject o2 = (JsonObject)HelpLog.Snapshot()![0]!;
+        Check("card: a click flips asked and adds no askedDiffers", (bool)o2["asked"]! && o2["askedDiffers"] == null);
+        // skip taken (nothing gained, the player moved on)
+        HelpLog.Resolve(count, moved: true);
+        Check("skip: taken is [SKIP] when the deck gained nothing", J(((JsonObject)HelpLog.Take()![0]!)["taken"]) == "[\"SKIP\"]");
+
+        // bot's skip (-1)
+        HelpLog.Reset();
+        HelpLog.Card("card", 6, [O("CARD.A")], false, count, null, 1, asked: false, shownCall: new ShownCall("bot", -1, new BotShown("skip", "SKIP", 0, "abcdef012345", 90)));
+        JsonObject sk = (JsonObject)HelpLog.Snapshot()![0]!;
+        Check("card/bot skip: pick is -1", (int)sk["call"]!["pick"]! == -1 && (string)sk["bot"]!["kind"]! == "skip" && sk["ours"] == null);
+
+        // ancient, bot shown; taken
+        HelpLog.Reset();
+        string[] relics = ["RELIC.A", "RELIC.B", "RELIC.C"];
+        HelpLog.Ancient(1, "NEOW", relics, "RELIC.A", null, 0.8, asked: false, shownCall: new ShownCall("bot", 2, new BotShown("event_option", "RELIC.C", 2, "abcdef012345", 140)));
+        JsonObject an = (JsonObject)HelpLog.Snapshot()![0]!;
+        Check("ancient/bot: call.src bot, pick 2, bot identity, ours kept under ours, no bars, not asked",
+            (string)an["call"]!["src"]! == "bot" && (int)an["call"]!["pick"]! == 2 && (string)an["bot"]!["id"]! == "RELIC.C" &&
+            (string)an["ours"]!["suggestion"]! == "RELIC.A" && !J(an).Contains("bars") && !(bool)an["asked"]!);
+        Check("ancient: taken is the relic chosen", HelpLog.AncientTaken(1, "NEOW", relics, "RELIC.B") && (string)((JsonObject)HelpLog.Snapshot()![0]!)["taken"]! == "RELIC.B");
+        HelpLog.Reset();
+        HelpLog.Ancient(2, "NEOW", relics, "RELIC.A", null, 0.8, asked: false, shownCall: new ShownCall("ours", 0));
+        JsonObject ao = (JsonObject)HelpLog.Snapshot()![0]!;
+        Check("ancient/ours: call.src ours, suggestion and weight stay, no bars", (string)ao["call"]!["src"]! == "ours" && (string)ao["suggestion"]! == "RELIC.A" && !J(ao).Contains("bars"));
+
+        // regular event: option text key; taken
+        HelpLog.Reset();
+        string[] keys = ["EVENT.OPT_A", "EVENT.OPT_B"];
+        HelpLog.Event(9, "SOME_EVENT", keys, new ShownCall("bot", 1, new BotShown("event_option", "EVENT.OPT_B", 1, "abcdef012345", 100)), asked: false);
+        JsonObject ev = (JsonObject)HelpLog.Snapshot()![0]!;
+        Check("event: kind event, call.src bot and the option identity, not asked", (string)ev["kind"]! == "event" && (string)ev["call"]!["src"]! == "bot" && (string)ev["bot"]!["id"]! == "EVENT.OPT_B" && !(bool)ev["asked"]!);
+        Check("event: taken is the option's text key", HelpLog.EventTaken(9, "SOME_EVENT", keys, "EVENT.OPT_A") && (string)((JsonObject)HelpLog.Snapshot()![0]!)["taken"]! == "EVENT.OPT_A");
+        Check("event: taken is set once", !HelpLog.EventTaken(9, "SOME_EVENT", keys, "EVENT.OPT_B"));
+        HelpLog.Reset();
+        BotPicks.Reset();
+    }
+}
