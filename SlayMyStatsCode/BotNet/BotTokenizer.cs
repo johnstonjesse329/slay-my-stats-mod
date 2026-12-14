@@ -81,6 +81,8 @@ public sealed class BotTokenizer
     /// <summary>Loads tok_params.bin (checks its sha256) and the tok_params.json beside it (checks the tokenizer config).</summary>
     public static BotTokenizer Load(string paramsBinPath)
     {
+        BotNetManifest.Current.RequireFile("tok_params", paramsBinPath);
+        BotNetManifest.Current.RequireFile("tok_json", Path.ChangeExtension(paramsBinPath, ".json"));
         byte[] bin = File.ReadAllBytes(paramsBinPath);
         string sha = Convert.ToHexString(SHA256.HashData(bin)).ToLowerInvariant();
         if (sha != ExpectedParamsSha256)

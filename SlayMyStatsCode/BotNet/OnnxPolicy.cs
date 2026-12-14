@@ -9,13 +9,30 @@ public readonly record struct OnnxInput(string Name, Array Data, long[] Shape);
 public sealed class OnnxPolicy : IDisposable
 {
     private readonly SessionOptions _options;
-    private readonly InferenceSession _session;
+    private readonly InferenceSession _session = null!;
     private readonly RunOptions _runOptions = new();
 
+    /// <summary>Policies created in this process (the flag-off test reads it).</summary>
+    public static int Created;
+
+    /// <summary>Loads the model after the manifest has vouched for the file; refuses (BotNetRefusedException) a file or a graph that differs.</summary>
     public OnnxPolicy(string modelPath, int intraOpThreads = 4)
     {
+        BotNetManifest.Current.RequireFile("model", modelPath);
+        BotNetNative.Install();
         _options = new SessionOptions { IntraOpNumThreads = intraOpThreads, InterOpNumThreads = 1 };
-        _session = new InferenceSession(modelPath, _options);
+        try
+        {
+            _session = new InferenceSession(modelPath, _options);
+            BotNetManifest.Current.RequireGraph(InputInfo, _session.OutputMetadata.Keys.ToList());
+        }
+        catch
+        {
+            _session?.Dispose();
+            _options.Dispose();
+            throw;
+        }
+        Interlocked.Increment(ref Created);
     }
 
     /// <summary>The graph's input names and element types, in the order the graph declares them.</summary>

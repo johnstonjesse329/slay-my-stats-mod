@@ -36,8 +36,6 @@
         <None Include="project.godot"/>
         <!-- The probe is its own project; it borrows this one's uploader, not the other way round. -->
         <Compile Remove="Probe/**"/>
-        <!-- ORT joins the mod build in the in-game step; until then only the probe compiles this. -->
-        <Compile Remove="SlayMyStatsCode\BotNet\OnnxPolicy.cs"/>
     </ItemGroup>
 
     <!-- The stats snapshot a fresh install starts with, fetched by workshop/stage.ps1; a build without it just
@@ -57,6 +55,17 @@
         <EmbeddedResource Include="data/advice.json" LogicalName="advice.json"/>
         <!-- The bot's scores for Neow and Ancient relic screens. -->
         <EmbeddedResource Include="data/ancients.json" LogicalName="ancients.json"/>
+    </ItemGroup>
+
+    <!-- ONNX Runtime, for the botnet log. SlayMyStats.json lists the managed assembly in extra_dlls (the game loads it); the native library
+         (win-x64) must sit in the same folder, see the CopyBotNetRuntime target. Nothing of it is touched while botnet_log is off. -->
+    <ItemGroup>
+        <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0"/>
+    </ItemGroup>
+
+    <!-- The botnet log (config key botnet_log, off by default): the pinned names, sizes and hashes of the network's files. -->
+    <ItemGroup>
+        <EmbeddedResource Include="SlayMyStatsCode/BotNet/botnet_manifest.json" LogicalName="botnet_manifest.json"/>
     </ItemGroup>
 
     <!-- The mod's own art. -->
@@ -84,6 +93,18 @@
                 Condition="'$(Sts2DataDir)' == '' or !Exists('$(Sts2DataDir)')"/>
     </Target>
 
+    <!-- What the botnet log needs beside the mod's .dll, flat in the output folder: the managed ONNX Runtime and the one library it needs that the game
+         does not ship (both listed in SlayMyStats.json extra_dlls, which is how the game is told to load them), and the win-x64 native onnxruntime
+         (BotNetNative points the managed assembly at it). Only these: never GodotSharp or the other copies the package restore knows of. -->
+    <Target Name="CopyBotNetRuntime" AfterTargets="Build">
+        <ItemGroup>
+            <BotNetRuntime Include="@(RuntimeCopyLocalItems);@(RuntimeTargetsCopyLocalItems)"
+                           Condition="'%(Filename)%(Extension)' == 'Microsoft.ML.OnnxRuntime.dll' Or '%(Filename)%(Extension)' == 'System.Numerics.Tensors.dll'
+                                      Or ('%(Extension)' == '.dll' And $([System.String]::new('%(FullPath)').Replace('\', '/').Contains('/runtimes/win-x64/native/')) And ('%(Filename)' == 'onnxruntime' Or '%(Filename)' == 'onnxruntime_providers_shared'))"/>
+        </ItemGroup>
+        <Copy SourceFiles="@(BotNetRuntime)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"/>
+    </Target>
+
     <!-- Installing is opt-in (-p:InstallMod=true): a loaded mod moves the game's saves to a separate
          "modded" folder, so a plain build must not touch the game. -->
     <Target Name="CopyToModsFolderOnBuild" AfterTargets="PostBuildEvent" Condition="'$(InstallMod)' == 'true'">
@@ -91,6 +112,7 @@
         <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"/>
         <Copy SourceFiles="$(AssemblyName).json" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"/>
         <Copy SourceFiles="THIRD_PARTY_NOTICES.md" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"/>
+        <Copy SourceFiles="@(BotNetRuntime)" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"/>
         <!-- Your own config (not in git) says where to upload. Without one the mod loads and sends nothing. -->
         <Copy SourceFiles="$(AssemblyName).config.json" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"
               Condition="Exists('$(AssemblyName).config.json')"/>

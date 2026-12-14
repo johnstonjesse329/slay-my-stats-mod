@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using MegaCrit.Sts2.Core.Models;
+using SlayMyStats.SlayMyStatsCode.BotNet;
 
 namespace SlayMyStats.BotNet.Obs;
 
@@ -31,6 +32,11 @@ public static class VocabLoader
         if (!File.Exists(vocabPath))
         {
             throw new FileNotFoundException("vocabulary not found", vocabPath);
+        }
+        BotNetManifest.Current.RequireFile("vocab", vocabPath);
+        if (catalogPath != null)
+        {
+            BotNetManifest.Current.RequireFile("catalog", catalogPath);
         }
         var l = new Loaded { Vocab = VocabSet.FromJson(CanonicalJson.ParseFile(vocabPath)) };
         uint got = unchecked((uint)l.Vocab.Hash);
