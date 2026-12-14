@@ -71,6 +71,7 @@ The file holds one JSON object. Keep the commas between lines, and the quotes ar
 - `shareMultiplayerIds` (default `true`): `false` blanks your co-op partners' Steam IDs in a run before it is sent. Your own ID stays, so the site can tell which player you are. With it off, the site can't link your co-op run to the other players' copies.
 - `carry_progress` (default `true`): `false` stops the mod lifting your modded profiles to your normal ones (see [Your saves](#your-saves)).
 - `mimic_picks` (default `false`): a local test option. `true` makes the card reward suggestion copy a bot's choice, and keeps a log of each screen in the mod's storage folder (`mimic_log.ndjson`, never uploaded). Read at launch.
+- `botnet_log` (default `false`): for the author's testing, `true` writes the network's pick for each card reward and Neow/Ancient screen of a solo run to `botnet_log.jsonl` in the mod's storage folder, if that character's network files are in the `botnet` folder next to the mod's `.dll` (`botnet\<character>\` plus the shared `botnet\vocab\`; `tools/botnet_stage.py` lays them out). Characters without a network are skipped. Nothing is shown or uploaded.
 
 For example, to upload only profile 1 and keep your co-op partners' IDs private:
 
@@ -139,6 +140,10 @@ page: every upload sends them again.
 site's tests can copy it.
 
 The site's code is in [slay-my-stats](https://github.com/johnstonjesse329/slay-my-stats).
+
+## Credits
+
+Card and relic suggestions build on [spirenet](https://github.com/YuuLuo/spirenet) by YuuLuo (MIT). See THIRD_PARTY_NOTICES.md.
 
 ## License
 

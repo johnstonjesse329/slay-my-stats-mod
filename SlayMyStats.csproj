@@ -59,6 +59,11 @@
         <EmbeddedResource Include="data/mimic.json" LogicalName="mimic.json"/>
     </ItemGroup>
 
+    <!-- The botnet log (config key botnet_log, off by default): the pinned names, sizes and hashes of the network's files. -->
+    <ItemGroup>
+        <EmbeddedResource Include="SlayMyStatsCode/BotNet/botnet_manifest.json" LogicalName="botnet_manifest.json"/>
+    </ItemGroup>
+
     <!-- The mod's own art. -->
     <ItemGroup>
         <EmbeddedResource Include="art/advice_help.png" LogicalName="advice_help.png"/>
@@ -90,6 +95,7 @@
         <Message Text="Copying .dll and .json to mods folder." Importance="high"/>
         <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"/>
         <Copy SourceFiles="$(AssemblyName).json" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"/>
+        <Copy SourceFiles="THIRD_PARTY_NOTICES.md" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"/>
         <!-- Your own config (not in git) says where to upload. Without one the mod loads and sends nothing. -->
         <Copy SourceFiles="$(AssemblyName).config.json" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/"
               Condition="Exists('$(AssemblyName).config.json')"/>

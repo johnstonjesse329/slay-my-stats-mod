@@ -121,6 +121,19 @@ public static class Program
         }
 
         if (args is ["storage"]) return StorageTest.SelfTest();
+        if (args is ["botnet-graph", var gChar]) return BotNetGraphTest.SelfTest(gChar, null);
+        if (args is ["botnet-graph", var gChar2, var gSpike]) return BotNetGraphTest.SelfTest(gChar2, gSpike);
+        if (args is ["botnet-engine", var eg1, var eg2, var eg3]) return BotNetGraphTest.EngineCheck(eg1, eg2, eg3);
+        if (args is ["botnet-graph-prof", var pChar]) return BotNetGraphTest.Profile(pChar, 20);
+        if (args is ["botnet-graph-nodes", var nChar, var nIdx]) return BotNetGraphTest.NodeCheck(nChar, int.Parse(nIdx), null, false);
+        if (args is ["botnet-graph-nodes", var nChar2, var nIdx2, var nMode]) return BotNetGraphTest.NodeCheck(nChar2, int.Parse(nIdx2), null, nMode == "chained");
+        if (args is ["botnet-tok", var tChar, var tFixture, var tParams]) return BotNetTokTest.SelfTest(tChar, tFixture, tParams);
+        if (args is ["botnet-tok", var tChar2, var tFixture2, var tParams2, var tVocab]) return BotNetTokTest.SelfTest(tChar2, tFixture2, tParams2, tVocab);
+        if (args is ["botnet-e2e", var eChar, var eFixture, var eParams, var eModel]) return BotNetTokTest.EndToEnd(eChar, eFixture, eParams, eModel);
+        if (args is ["botnet-e2e", var eChar2, var eFixture2, var eParams2, var eModel2, var eVocab]) return BotNetTokTest.EndToEnd(eChar2, eFixture2, eParams2, eModel2, eVocab);
+        if (args is ["botnet-live", var lChar, var lFixture, var lSpike, var lVocab]) return BotNetLiveTest.SelfTest(lChar, lFixture, lSpike, lVocab);
+        if (args is ["botnet-vocab", var vPath]) return BotNetVocabTest.SelfTest(vPath, null);
+        if (args is ["botnet-vocab", var vPath2, var cPath]) return BotNetVocabTest.SelfTest(vPath2, cPath);
         if (args is ["health"]) return Health();
 
         if (args is ["configedit"]) return ConfigEdit();

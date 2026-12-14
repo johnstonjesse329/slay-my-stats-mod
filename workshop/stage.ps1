@@ -79,7 +79,7 @@ $dll = (dotnet msbuild "$repo\SlayMyStats.csproj" -p:Configuration=ExportRelease
 $content = Join-Path $workshop "content"
 if (Test-Path $content) { Remove-Item $content -Recurse -Force }
 New-Item -ItemType Directory $content | Out-Null
-Copy-Item $dll, "$repo\SlayMyStats.json" $content
+Copy-Item $dll, "$repo\SlayMyStats.json", "$repo\THIRD_PARTY_NOTICES.md" $content
 [ordered]@{ enabled = ($Uploads -eq "On"); statsUrl = $statsUrl; endpoints = [ordered]@{ prod = "$($url.Trim().TrimEnd('/'))/mod" } } |
     ConvertTo-Json | Set-Content (Join-Path $content "SlayMyStats.config.json")
 
