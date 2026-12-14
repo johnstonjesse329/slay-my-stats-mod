@@ -94,15 +94,15 @@ public static partial class GraphSupport
         },
         ["Gemm"] = new()
         {
-            ["alpha"] = ["f0000803f"],
-            ["beta"] = ["f0000803f"],
+            ["alpha"] = ["f3f800000"],
+            ["beta"] = ["f3f800000"],
             ["transA"] = ["0"],
             ["transB"] = ["1"],
         },
         ["LayerNormalization"] = new()
         {
             ["axis"] = ["-1"],
-            ["epsilon"] = ["facc52737"],
+            ["epsilon"] = ["f3727c5ac"],
             ["stash_type"] = ["1"],
         },
         ["Mod"] = new()

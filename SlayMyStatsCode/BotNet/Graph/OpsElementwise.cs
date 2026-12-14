@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace SlayMyStats.SlayMyStatsCode.BotNet.Graph;
 
@@ -86,8 +87,86 @@ public static partial class Ops
         return o;
     }
 
+    private interface IVecOp
+    {
+        static abstract Vector<float> V(Vector<float> a, Vector<float> b);
+        static abstract float S(float a, float b);
+    }
+    private struct VAdd : IVecOp { public static Vector<float> V(Vector<float> a, Vector<float> b) => a + b; public static float S(float a, float b) => a + b; }
+    private struct VSub : IVecOp { public static Vector<float> V(Vector<float> a, Vector<float> b) => a - b; public static float S(float a, float b) => a - b; }
+    private struct VMul : IVecOp { public static Vector<float> V(Vector<float> a, Vector<float> b) => a * b; public static float S(float a, float b) => a * b; }
+    private struct VDiv : IVecOp { public static Vector<float> V(Vector<float> a, Vector<float> b) => a / b; public static float S(float a, float b) => a / b; }
+
+    /// <summary>Float Add / Sub / Mul / Div over Vector&lt;float&gt; (the same IEEE results as the scalar loop) for the common layouts: equal shapes, a scalar on either
+    /// side, or one operand that is a repeating trailing block of the other (a bias row). Null when the layout is another one.</summary>
+    private static Tensor? FloatFast<TOp>(Tensor a, Tensor b) where TOp : IVecOp
+    {
+        Tensor big, small;
+        bool bSmall;
+        if (Shapes.Same(a.Shape, b.Shape)) { big = a; small = b; bSmall = true; }
+        else if (b.Count == 1 && b.Rank <= a.Rank) { big = a; small = b; bSmall = true; }
+        else if (a.Count == 1 && a.Rank <= b.Rank) { big = b; small = a; bSmall = false; }
+        else if (b.Rank <= a.Rank && IsTrailingBlock(a.Shape, b.Shape)) { big = a; small = b; bSmall = true; }
+        else if (a.Rank <= b.Rank && IsTrailingBlock(b.Shape, a.Shape)) { big = b; small = a; bSmall = false; }
+        else return null;
+        int period = small.Count, n = big.Count;
+        Tensor o = Tensor.Alloc(DType.Float, big.Shape);
+        ReadOnlySpan<float> sb = big.F, ss = small.F;
+        Span<float> d = o.F;
+        int W = Vector<float>.Count;
+        if (n == 0) return o;
+        if (period == 1)
+        {
+            float x = ss[0];
+            var vx = new Vector<float>(x);
+            int i = 0;
+            for (; i + W <= n; i += W) (bSmall ? TOp.V(new Vector<float>(sb.Slice(i)), vx) : TOp.V(vx, new Vector<float>(sb.Slice(i)))).CopyTo(d.Slice(i));
+            for (; i < n; i++) d[i] = bSmall ? TOp.S(sb[i], x) : TOp.S(x, sb[i]);
+        }
+        else
+        {
+            for (int r = 0; r < n; r += period)
+            {
+                ReadOnlySpan<float> row = sb.Slice(r, period);
+                Span<float> dr = d.Slice(r, period);
+                int i = 0;
+                for (; i + W <= period; i += W)
+                {
+                    var va = new Vector<float>(row.Slice(i));
+                    var vb = new Vector<float>(ss.Slice(i));
+                    (bSmall ? TOp.V(va, vb) : TOp.V(vb, va)).CopyTo(dr.Slice(i));
+                }
+                for (; i < period; i++) dr[i] = bSmall ? TOp.S(row[i], ss[i]) : TOp.S(ss[i], row[i]);
+            }
+        }
+        return o;
+    }
+
+    /// <summary>True when <paramref name="small"/> (leading 1s dropped) equals the last dimensions of <paramref name="big"/>.</summary>
+    private static bool IsTrailingBlock(int[] big, int[] small)
+    {
+        int s = 0;
+        while (s < small.Length && small[s] == 1) s++;
+        int len = small.Length - s;
+        if (len == 0 || len > big.Length) return false;
+        for (int i = 0; i < len; i++) if (small[s + i] != big[big.Length - len + i]) return false;
+        return true;
+    }
+
     private static Tensor Num<T>(string op, Tensor a, Tensor b) where T : unmanaged, INumber<T>
     {
+        if (typeof(T) == typeof(float))
+        {
+            Tensor? fast = op switch
+            {
+                "Add" => FloatFast<VAdd>(a, b),
+                "Sub" => FloatFast<VSub>(a, b),
+                "Mul" => FloatFast<VMul>(a, b),
+                "Div" => FloatFast<VDiv>(a, b),
+                _ => null
+            };
+            if (fast != null) return fast;
+        }
         DType t = a.Type;
         return op switch
         {
@@ -222,11 +301,46 @@ public static partial class Ops
             case "Floor": for (int i = 0; i < d.Length; i++) d[i] = MathF.Floor(s[i]); break;
             case "Round": for (int i = 0; i < d.Length; i++) d[i] = MathF.Round(s[i], MidpointRounding.ToEven); break;
             case "Log": for (int i = 0; i < d.Length; i++) d[i] = MathF.Log(s[i]); break;
-            case "Tanh": for (int i = 0; i < d.Length; i++) d[i] = MathF.Tanh(s[i]); break;
+            case "Tanh": TanhF(s, d); break;
             default: throw new BotNetRefusedException($"graph: {n.Op} is not a float unary op");
         }
         return [o];
     }
+
+    // tanh as a rational polynomial in x (odd numerator / even denominator) over [-9, 9]: relative error ~1e-7, the form ORT's CPU provider uses
+    private const float TA1 = 4.89352455891786e-03f, TA3 = 6.37261928875436e-04f, TA5 = 1.48572235717979e-05f, TA7 = 5.12229709037114e-08f,
+        TA9 = -8.60467152213735e-11f, TA11 = 2.00018790482477e-13f, TA13 = -2.76076847742355e-16f,
+        TB0 = 4.89352518554385e-03f, TB2 = 2.26843463243900e-03f, TB4 = 1.18534705686654e-04f, TB6 = 1.19825839466702e-06f;
+
+    private static void TanhF(ReadOnlySpan<float> s, Span<float> d)
+    {
+        int W = Vector<float>.Count, i = 0;
+        var lo = new Vector<float>(-9f); var hi = new Vector<float>(9f);
+        for (; i + W <= s.Length; i += W)
+        {
+            Vector<float> x = Vector.Min(Vector.Max(new Vector<float>(s.Slice(i)), lo), hi);
+            Vector<float> x2 = x * x;
+            Vector<float> p = Mad(x2, new Vector<float>(TA13), new Vector<float>(TA11));
+            p = Mad(x2, p, new Vector<float>(TA9)); p = Mad(x2, p, new Vector<float>(TA7)); p = Mad(x2, p, new Vector<float>(TA5));
+            p = Mad(x2, p, new Vector<float>(TA3)); p = Mad(x2, p, new Vector<float>(TA1)); p *= x;
+            Vector<float> q = Mad(x2, new Vector<float>(TB6), new Vector<float>(TB4));
+            q = Mad(x2, q, new Vector<float>(TB2)); q = Mad(x2, q, new Vector<float>(TB0));
+            (p / q).CopyTo(d.Slice(i));
+        }
+        for (; i < s.Length; i++)
+        {
+            float v = s[i];
+            if (float.IsNaN(v)) { d[i] = v; continue; }
+            float x = Math.Clamp(v, -9f, 9f), x2 = x * x;
+            float p = Fm(x2, TA13, TA11);
+            p = Fm(x2, p, TA9); p = Fm(x2, p, TA7); p = Fm(x2, p, TA5); p = Fm(x2, p, TA3); p = Fm(x2, p, TA1); p *= x;
+            float q = Fm(x2, TB6, TB4);
+            q = Fm(x2, q, TB2); q = Fm(x2, q, TB0);
+            d[i] = p / q;
+        }
+    }
+
+    private static float Fm(float a, float b, float c) => UseFma ? MathF.FusedMultiplyAdd(a, b, c) : a * b + c;
 
     private static Tensor ClipT<T>(Tensor a, Tensor? lo, Tensor? hi) where T : unmanaged, INumber<T>
     {

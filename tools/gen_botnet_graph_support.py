@@ -21,7 +21,7 @@ CHARS = ["ironclad", "regent", "necrobinder", "silent", "fool", "defect"]
 
 
 def f32(v: float) -> str:
-    return struct.pack("<f", v).hex()
+    return struct.pack(">f", v).hex()
 
 
 def canon(a: dict) -> str:

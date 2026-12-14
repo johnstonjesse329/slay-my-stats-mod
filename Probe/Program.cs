@@ -124,6 +124,7 @@ public static class Program
         if (args is ["botnet-ort", var bChar, var bFixture, var bModel]) return BotNetOrtTest.SelfTest(bChar, bFixture, bModel);
         if (args is ["botnet-graph", var gChar]) return BotNetGraphTest.SelfTest(gChar, null);
         if (args is ["botnet-graph", var gChar2, var gSpike]) return BotNetGraphTest.SelfTest(gChar2, gSpike);
+        if (args is ["botnet-graph-prof", var pChar]) return BotNetGraphTest.Profile(pChar, 20);
         if (args is ["botnet-graph-nodes", var nChar, var nIdx]) return BotNetGraphTest.NodeCheck(nChar, int.Parse(nIdx), null, false);
         if (args is ["botnet-graph-nodes", var nChar2, var nIdx2, var nMode]) return BotNetGraphTest.NodeCheck(nChar2, int.Parse(nIdx2), null, nMode == "chained");
         if (args is ["botnet-tok", var tChar, var tFixture, var tParams]) return BotNetTokTest.SelfTest(tChar, tFixture, tParams);

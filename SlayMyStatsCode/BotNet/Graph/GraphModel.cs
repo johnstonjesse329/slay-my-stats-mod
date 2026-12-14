@@ -45,6 +45,8 @@ public sealed class GraphModel
     /// <summary>Per node: the slots whose last reader it is (dropped right after it ran).</summary>
     public int[][] FreeAfter { get; private set; } = [];
     public string WeightsSha256 { get; private set; } = "";
+    /// <summary>Rank of intermediate tensors the exporter declared (value_info), by name; scalars are rank 0.</summary>
+    public IReadOnlyDictionary<string, int> DeclaredRanks { get; private set; } = new Dictionary<string, int>();
 
     private GraphModel() { }
 
@@ -104,7 +106,13 @@ public sealed class GraphModel
         }
 
         var valueInfo = new Dictionary<string, DType>();
-        foreach (JsonElement e in root.GetProperty("value_info").EnumerateArray()) valueInfo[Str(e, "name")] = DTypes.Parse(Str(e, "dtype"));
+        var ranks = new Dictionary<string, int>();
+        foreach (JsonElement e in root.GetProperty("value_info").EnumerateArray())
+        {
+            valueInfo[Str(e, "name")] = DTypes.Parse(Str(e, "dtype"));
+            if (e.GetProperty("dims").ValueKind == JsonValueKind.Array) ranks[Str(e, "name")] = e.GetProperty("dims").GetArrayLength();
+        }
+        m.DeclaredRanks = ranks;
 
         var nodes = new List<GNode>();
         int idx = 0;

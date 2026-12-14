@@ -48,7 +48,7 @@ internal static class BotNetLive
         string dir = Path.Combine(modFolder, "botnet");
         string logPath = ModFiles.UserRoot + "/botnet_log.jsonl";
         BotNetNative.Install(modFolder);
-        BotNetService? s = BotNetService.Start(true, character => new OrtBotEngine(dir, character),
+        BotNetService? s = BotNetService.Start(true, BotNetService.EngineFactory(BotNetService.KindFromEnvironment(), dir),
             line => ModFiles.AppendAllText(logPath, line + "\n"), log, modVersion, loadShared: () =>
             {
                 BotNetManifest m = BotNetManifest.Current;

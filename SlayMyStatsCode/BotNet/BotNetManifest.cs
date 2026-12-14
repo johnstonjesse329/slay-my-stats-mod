@@ -22,7 +22,8 @@ public sealed class BotNetManifest
     public sealed record Entry(string Role, string Name, long Bytes, string Sha256);
 
     /// <summary>One character's network: its three files, the checkpoint it came from and the encoder's reset flags.</summary>
-    public sealed record CharacterEntry(string Id, int CheckpointVersion, int ResetFlags, Entry Model, Entry TokParams, Entry TokJson)
+    public sealed record CharacterEntry(string Id, int CheckpointVersion, int ResetFlags, Entry Model, Entry TokParams, Entry TokJson,
+        Entry? Graph = null, Entry? Weights = null)
     {
         /// <summary>The folder under botnet\ holding this character's files.</summary>
         public string FolderName => Id.ToLowerInvariant();
@@ -76,7 +77,9 @@ public sealed class BotNetManifest
             JsonElement c = p.Value;
             string id = p.Name.ToUpperInvariant();
             chars[id] = new CharacterEntry(id, c.GetProperty("checkpoint_version").GetInt32(), c.GetProperty("reset_flags").GetInt32(),
-                ReadEntry("model", c.GetProperty("model")), ReadEntry("tok_params", c.GetProperty("tok_params")), ReadEntry("tok_json", c.GetProperty("tok_json")));
+                ReadEntry("model", c.GetProperty("model")), ReadEntry("tok_params", c.GetProperty("tok_params")), ReadEntry("tok_json", c.GetProperty("tok_json")),
+                c.TryGetProperty("graph", out JsonElement g) ? ReadEntry("graph", g) : null,
+                c.TryGetProperty("weights", out JsonElement w) ? ReadEntry("weights", w) : null);
         }
         var inputs = root.GetProperty("onnx_inputs").EnumerateArray()
             .Select(e => (e[0].GetString()!, e[1].GetString()!)).ToList();
@@ -127,6 +130,14 @@ public sealed class BotNetManifest
     public void RequireCharacter(string botnetDir, CharacterEntry c)
     {
         foreach (Entry e in new[] { c.Model, c.TokParams, c.TokJson }) RequireFile(e, Path.Combine(botnetDir, c.FolderName, e.Name));
+    }
+
+    /// <summary>The files of the plain-C# engine in <paramref name="botnetDir"/>\&lt;character&gt;: tokenizer parameters, tokenizer config, graph.json and weights.bin, every one verified.
+    /// Refuses when the manifest pins no graph / weights for the character.</summary>
+    public void RequireManagedCharacter(string botnetDir, CharacterEntry c)
+    {
+        if (c.Graph == null || c.Weights == null) throw new BotNetRefusedException($"the botnet manifest pins no graph.json / weights.bin for {c.Id}");
+        foreach (Entry e in new[] { c.TokParams, c.TokJson, c.Graph, c.Weights }) RequireFile(e, Path.Combine(botnetDir, c.FolderName, e.Name));
     }
 
     public static string PathOf(string botnetDir, CharacterEntry c, Entry e) => Path.Combine(botnetDir, c.FolderName, e.Name);

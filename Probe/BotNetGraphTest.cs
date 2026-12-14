@@ -177,10 +177,11 @@ public static class BotNetGraphTest
         {
             string dir = Path.Combine(spike, "managed", ch);
             Ops.MaxDegree = int.TryParse(Environment.GetEnvironmentVariable("SMST_GRAPH_THREADS"), out int th) ? th : 1;
-            long mem0 = GC.GetTotalMemory(true);
+            
             var sw = Stopwatch.StartNew();
             GraphModel model = GraphModel.Load(Path.Combine(dir, "graph.json"), Path.Combine(dir, "weights.bin"));
             double loadMs = sw.Elapsed.TotalMilliseconds;
+            long mem0 = GC.GetTotalMemory(true);
             var ex = new GraphExecutor(model);
             List<Screen> fx = ReadFixture(FixturePath(spike, ch)), edge = ReadFixture(Path.Combine(dir, "edge.bin"));
             ex.Run(fx[0].Inputs); // warm-up (JIT), not timed
@@ -200,6 +201,36 @@ public static class BotNetGraphTest
         foreach (string r in rows) Console.WriteLine(r);
         Console.WriteLine(ok ? "PASS" : "FAIL");
         return ok ? 0 : 1;
+    }
+
+    /// <summary>Time per op type over the first screens of a character (where the milliseconds go).</summary>
+    public static int Profile(string ch, int screens)
+    {
+        string dir = Path.Combine(DefaultSpike, "managed", ch);
+        Ops.MaxDegree = int.TryParse(Environment.GetEnvironmentVariable("SMST_GRAPH_THREADS"), out int th) ? th : 1;
+        var model = GraphModel.Load(Path.Combine(dir, "graph.json"), Path.Combine(dir, "weights.bin"));
+        var ex = new GraphExecutor(model);
+        List<Screen> fx = ReadFixture(FixturePath(DefaultSpike, ch));
+        ex.Run(fx[0].Inputs);
+        var total = new Dictionary<string, double>();
+        var perNode = new Dictionary<int, double>();
+        var desc = new Dictionary<int, string>();
+        for (int d = 0; d < Math.Min(screens, fx.Count); d++)
+        {
+            long last = Stopwatch.GetTimestamp();
+            ex.Run(fx[d].Inputs, (i, n, o) =>
+            {
+                long now = Stopwatch.GetTimestamp();
+                double ms = Stopwatch.GetElapsedTime(last, now).TotalMilliseconds;
+                last = now;
+                total[n.Op] = total.GetValueOrDefault(n.Op) + ms;
+                perNode[i] = perNode.GetValueOrDefault(i) + ms;
+                if (d == 3) desc[i] = $"{i} {n.Name} {string.Join(" ", n.In.Select(s => s < 0 ? "-" : model.Initial[s]?.ToString() ?? "t"))} -> {string.Join(" ", o.Select(t => t?.ToString()))}";
+            });
+        }
+        foreach (var (op, ms) in total.OrderByDescending(kv => kv.Value).Take(14)) Console.WriteLine($"  {op,-20} {ms / screens,8:F2} ms/screen");
+        foreach (var (i, ms) in perNode.OrderByDescending(w => w.Value).Take(10)) Console.WriteLine($"  {ms / screens:F2} ms  {desc.GetValueOrDefault(i)}");
+        return 0;
     }
 
     // ---------------------------------------------------------------- per-node comparison
@@ -232,7 +263,9 @@ public static class BotNetGraphTest
             var b = new byte[r.Length];
             bin.Position = r.Offset;
             bin.ReadExactly(b);
-            return new Tensor(RefType(r.Dtype), r.Shape, b);
+            // the dump writes a scalar as shape [1]; the graph declares which tensors are scalars
+            int[] shape = r.Shape.Length == 1 && r.Shape[0] == 1 && model.DeclaredRanks.TryGetValue(r.Name, out int rk) && rk == 0 ? [] : r.Shape;
+            return new Tensor(RefType(r.Dtype), shape, b);
         }
 
         var perOp = new SortedDictionary<string, (int N, double MaxAbs, double MaxRel, int Bad)>();

@@ -25,41 +25,64 @@ public static partial class Ops
         Parallel.For(0, blocks, new ParallelOptions { MaxDegreeOfParallelism = MaxDegree }, b => body(b * block, Math.Min(count, (b + 1) * block)));
     }
 
-    /// <summary>C[m0..m1, :] = A[m, :K] * B[:K, :N] (row-major, no transposes). Each element is a fused multiply-add chain over k in order.</summary>
-    private static void GemmNN(ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> c, int m0, int m1, int K, int N)
+    /// <summary>C[:, j0..j1] = A[:, :K] * B[:K, j0..j1] (row-major, no transposes). Each element is a fused multiply-add chain over k in order.
+    /// Panel by panel (2 vectors wide) so the panel of B stays in the cache while every row passes over it; register tile of 4 rows x 2 vectors.</summary>
+    private static void GemmNN(ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> c, int M, int K, int N, int j0, int j1)
     {
         int W = Vector<float>.Count;
         ref float rb = ref MemoryMarshal.GetReference(b);
-        for (int i = m0; i < m1; i++)
+        ref float ra = ref MemoryMarshal.GetReference(a);
+        ref float rc = ref MemoryMarshal.GetReference(c);
+        int j = j0;
+        for (; j + 2 * W <= j1; j += 2 * W)
+        {
+            int i = 0;
+            for (; i + 4 <= M; i += 4)
+            {
+                Vector<float> c00 = Vector<float>.Zero, c01 = c00, c10 = c00, c11 = c00, c20 = c00, c21 = c00, c30 = c00, c31 = c00;
+                int a0 = i * K, a1 = a0 + K, a2 = a1 + K, a3 = a2 + K;
+                for (int k = 0; k < K; k++)
+                {
+                    nuint o = (nuint)(k * N + j);
+                    Vector<float> b0 = Vector.LoadUnsafe(ref rb, o), b1 = Vector.LoadUnsafe(ref rb, o + (nuint)W);
+                    var x0 = new Vector<float>(Unsafe_Get(ref ra, a0 + k));
+                    c00 = Mad(x0, b0, c00); c01 = Mad(x0, b1, c01);
+                    var x1 = new Vector<float>(Unsafe_Get(ref ra, a1 + k));
+                    c10 = Mad(x1, b0, c10); c11 = Mad(x1, b1, c11);
+                    var x2 = new Vector<float>(Unsafe_Get(ref ra, a2 + k));
+                    c20 = Mad(x2, b0, c20); c21 = Mad(x2, b1, c21);
+                    var x3 = new Vector<float>(Unsafe_Get(ref ra, a3 + k));
+                    c30 = Mad(x3, b0, c30); c31 = Mad(x3, b1, c31);
+                }
+                c00.StoreUnsafe(ref rc, (nuint)(i * N + j)); c01.StoreUnsafe(ref rc, (nuint)(i * N + j + W));
+                c10.StoreUnsafe(ref rc, (nuint)((i + 1) * N + j)); c11.StoreUnsafe(ref rc, (nuint)((i + 1) * N + j + W));
+                c20.StoreUnsafe(ref rc, (nuint)((i + 2) * N + j)); c21.StoreUnsafe(ref rc, (nuint)((i + 2) * N + j + W));
+                c30.StoreUnsafe(ref rc, (nuint)((i + 3) * N + j)); c31.StoreUnsafe(ref rc, (nuint)((i + 3) * N + j + W));
+            }
+            GemmNNEdge(a, b, c, i, M, j, j + 2 * W, K, N);
+        }
+        GemmNNEdge(a, b, c, 0, M, j, j1, K, N);
+    }
+
+    /// <summary>Rows i0..i1, columns j0..j1, one row and one vector at a time, then single columns.</summary>
+    private static void GemmNNEdge(ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> c, int i0, int i1, int j0, int j1, int K, int N)
+    {
+        if (j0 >= j1) return;
+        int W = Vector<float>.Count;
+        ref float rb = ref MemoryMarshal.GetReference(b);
+        for (int i = i0; i < i1; i++)
         {
             ref float ra = ref MemoryMarshal.GetReference(a.Slice(i * K, K));
             ref float rc = ref MemoryMarshal.GetReference(c.Slice(i * N, N));
-            int j = 0;
-            for (; j + 4 * W <= N; j += 4 * W)
-            {
-                Vector<float> c0 = Vector<float>.Zero, c1 = c0, c2 = c0, c3 = c0;
-                for (int k = 0; k < K; k++)
-                {
-                    var av = new Vector<float>(Unsafe_Get(ref ra, k));
-                    nuint o = (nuint)(k * N + j);
-                    c0 = Mad(av, Vector.LoadUnsafe(ref rb, o), c0);
-                    c1 = Mad(av, Vector.LoadUnsafe(ref rb, o + (nuint)W), c1);
-                    c2 = Mad(av, Vector.LoadUnsafe(ref rb, o + (nuint)(2 * W)), c2);
-                    c3 = Mad(av, Vector.LoadUnsafe(ref rb, o + (nuint)(3 * W)), c3);
-                }
-                c0.StoreUnsafe(ref rc, (nuint)j);
-                c1.StoreUnsafe(ref rc, (nuint)(j + W));
-                c2.StoreUnsafe(ref rc, (nuint)(j + 2 * W));
-                c3.StoreUnsafe(ref rc, (nuint)(j + 3 * W));
-            }
-            for (; j + W <= N; j += W)
+            int j = j0;
+            for (; j + W <= j1; j += W)
             {
                 Vector<float> c0 = Vector<float>.Zero;
                 for (int k = 0; k < K; k++)
                     c0 = Mad(new Vector<float>(Unsafe_Get(ref ra, k)), Vector.LoadUnsafe(ref rb, (nuint)(k * N + j)), c0);
                 c0.StoreUnsafe(ref rc, (nuint)j);
             }
-            for (; j < N; j++)
+            for (; j < j1; j++)
             {
                 float acc = 0;
                 for (int k = 0; k < K; k++) acc = UseFma ? MathF.FusedMultiplyAdd(Unsafe_Get(ref ra, k), b[k * N + j], acc) : acc + Unsafe_Get(ref ra, k) * b[k * N + j];
@@ -88,8 +111,9 @@ public static partial class Ops
         for (int t = 0; t < batches; t++)
         {
             int oa = offA * M * K, ob = offB * K * N, oc = t * M * N;
-            ForRange(M, 8, (long)M * K * N, (m0, m1) =>
-                GemmNN(a.F.Slice(oa, M * K), b.F.Slice(ob, K * N), o.F.Slice(oc, M * N), m0, m1, K, N));
+            int panel = 2 * Vector<float>.Count;
+            ForRange((N + panel - 1) / panel, 4, (long)M * K * N, (p0, p1) =>
+                GemmNN(a.F.Slice(oa, M * K), b.F.Slice(ob, K * N), o.F.Slice(oc, M * N), M, K, N, p0 * panel, Math.Min(N, p1 * panel)));
             for (int d = bs.Length - 1; d >= 0; d--)
             {
                 idx[d]++; offA += sa[d]; offB += sb[d];
@@ -100,8 +124,54 @@ public static partial class Ops
         return [o];
     }
 
-    /// <summary>Y[m, n0..n1] = A[m, :] . B[n, :] + C (B holds one output unit per row, ONNX transB=1).</summary>
+    /// <summary>Y[m, n0..n1] = A[m, :] . B[n, :] + C (B holds one output unit per row, ONNX transB=1). Register tile of 2 rows x 4 units.</summary>
     private static void GemmNT(ReadOnlySpan<float> a, ReadOnlySpan<float> b, ReadOnlySpan<float> c, int cm, int cn, Span<float> y,
+        int m0, int m1, int n0, int n1, int K, int N)
+    {
+        int W = Vector<float>.Count;
+        ref float rb = ref MemoryMarshal.GetReference(b);
+        ref float ra = ref MemoryMarshal.GetReference(a);
+        int m = m0;
+        for (; m + 2 <= m1; m += 2)
+        {
+            int n = n0;
+            for (; n + 4 <= n1; n += 4)
+            {
+                Vector<float> s00 = Vector<float>.Zero, s01 = s00, s02 = s00, s03 = s00, s10 = s00, s11 = s00, s12 = s00, s13 = s00;
+                int ma = m * K, mb = ma + K;
+                int k = 0;
+                for (; k + W <= K; k += W)
+                {
+                    Vector<float> a0 = Vector.LoadUnsafe(ref ra, (nuint)(ma + k)), a1 = Vector.LoadUnsafe(ref ra, (nuint)(mb + k));
+                    Vector<float> b0 = Vector.LoadUnsafe(ref rb, (nuint)(n * K + k));
+                    s00 = Mad(a0, b0, s00); s10 = Mad(a1, b0, s10);
+                    b0 = Vector.LoadUnsafe(ref rb, (nuint)((n + 1) * K + k));
+                    s01 = Mad(a0, b0, s01); s11 = Mad(a1, b0, s11);
+                    b0 = Vector.LoadUnsafe(ref rb, (nuint)((n + 2) * K + k));
+                    s02 = Mad(a0, b0, s02); s12 = Mad(a1, b0, s12);
+                    b0 = Vector.LoadUnsafe(ref rb, (nuint)((n + 3) * K + k));
+                    s03 = Mad(a0, b0, s03); s13 = Mad(a1, b0, s13);
+                }
+                float t00 = Vector.Sum(s00), t01 = Vector.Sum(s01), t02 = Vector.Sum(s02), t03 = Vector.Sum(s03);
+                float t10 = Vector.Sum(s10), t11 = Vector.Sum(s11), t12 = Vector.Sum(s12), t13 = Vector.Sum(s13);
+                for (; k < K; k++)
+                {
+                    float x0 = Unsafe_Get(ref ra, ma + k), x1 = Unsafe_Get(ref ra, mb + k);
+                    float w0 = b[n * K + k], w1 = b[(n + 1) * K + k], w2 = b[(n + 2) * K + k], w3 = b[(n + 3) * K + k];
+                    t00 += x0 * w0; t01 += x0 * w1; t02 += x0 * w2; t03 += x0 * w3;
+                    t10 += x1 * w0; t11 += x1 * w1; t12 += x1 * w2; t13 += x1 * w3;
+                }
+                y[m * N + n] = t00 + Bias(c, cm, cn, m, n); y[m * N + n + 1] = t01 + Bias(c, cm, cn, m, n + 1);
+                y[m * N + n + 2] = t02 + Bias(c, cm, cn, m, n + 2); y[m * N + n + 3] = t03 + Bias(c, cm, cn, m, n + 3);
+                y[(m + 1) * N + n] = t10 + Bias(c, cm, cn, m + 1, n); y[(m + 1) * N + n + 1] = t11 + Bias(c, cm, cn, m + 1, n + 1);
+                y[(m + 1) * N + n + 2] = t12 + Bias(c, cm, cn, m + 1, n + 2); y[(m + 1) * N + n + 3] = t13 + Bias(c, cm, cn, m + 1, n + 3);
+            }
+            GemmNTEdge(a, b, c, cm, cn, y, m, m + 2, n, n1, K, N);
+        }
+        GemmNTEdge(a, b, c, cm, cn, y, m, m1, n0, n1, K, N);
+    }
+
+    private static void GemmNTEdge(ReadOnlySpan<float> a, ReadOnlySpan<float> b, ReadOnlySpan<float> c, int cm, int cn, Span<float> y,
         int m0, int m1, int n0, int n1, int K, int N)
     {
         int W = Vector<float>.Count;
@@ -109,31 +179,7 @@ public static partial class Ops
         for (int m = m0; m < m1; m++)
         {
             ref float ra = ref MemoryMarshal.GetReference(a.Slice(m * K, K));
-            int n = n0;
-            for (; n + 4 <= n1; n += 4)
-            {
-                Vector<float> s0 = Vector<float>.Zero, s1 = s0, s2 = s0, s3 = s0;
-                int k = 0;
-                for (; k + W <= K; k += W)
-                {
-                    Vector<float> av = Vector.LoadUnsafe(ref ra, (nuint)k);
-                    s0 = Mad(av, Vector.LoadUnsafe(ref rb, (nuint)(n * K + k)), s0);
-                    s1 = Mad(av, Vector.LoadUnsafe(ref rb, (nuint)((n + 1) * K + k)), s1);
-                    s2 = Mad(av, Vector.LoadUnsafe(ref rb, (nuint)((n + 2) * K + k)), s2);
-                    s3 = Mad(av, Vector.LoadUnsafe(ref rb, (nuint)((n + 3) * K + k)), s3);
-                }
-                float t0 = Vector.Sum(s0), t1 = Vector.Sum(s1), t2 = Vector.Sum(s2), t3 = Vector.Sum(s3);
-                for (; k < K; k++)
-                {
-                    float av = Unsafe_Get(ref ra, k);
-                    t0 += av * b[n * K + k]; t1 += av * b[(n + 1) * K + k]; t2 += av * b[(n + 2) * K + k]; t3 += av * b[(n + 3) * K + k];
-                }
-                y[m * N + n] = t0 + Bias(c, cm, cn, m, n);
-                y[m * N + n + 1] = t1 + Bias(c, cm, cn, m, n + 1);
-                y[m * N + n + 2] = t2 + Bias(c, cm, cn, m, n + 2);
-                y[m * N + n + 3] = t3 + Bias(c, cm, cn, m, n + 3);
-            }
-            for (; n < n1; n++)
+            for (int n = n0; n < n1; n++)
             {
                 Vector<float> s0 = Vector<float>.Zero;
                 int k = 0;
