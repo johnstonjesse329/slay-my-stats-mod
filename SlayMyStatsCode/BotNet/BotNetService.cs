@@ -8,18 +8,19 @@ public interface IBotEngine : IDisposable
     BotInference Infer(byte[] frame);
 }
 
-/// <summary>The real engine: the tokenizer port and the ONNX network, both loaded from a folder whose files the manifest vouches for.</summary>
+/// <summary>The real engine for one character: the tokenizer port and the ONNX network, loaded from the botnet folder after the manifest vouched for the files.</summary>
 public sealed class OrtBotEngine : IBotEngine
 {
     private readonly BotTokenizer _tokenizer;
     private readonly OnnxPolicy _policy;
 
-    public OrtBotEngine(string dir, int threads = 2)
+    public OrtBotEngine(string botnetDir, string character, int threads = 2)
     {
         BotNetManifest m = BotNetManifest.Current;
-        m.RequireDirectory(dir);
-        _tokenizer = BotTokenizer.Load(m.PathOf(dir, "tok_params"));
-        _policy = new OnnxPolicy(m.PathOf(dir, "model"), threads);
+        BotNetManifest.CharacterEntry c = m.Require(character);
+        m.RequireCharacter(botnetDir, c);
+        _tokenizer = BotTokenizer.Load(BotNetManifest.PathOf(botnetDir, c, c.TokParams), c);
+        _policy = new OnnxPolicy(BotNetManifest.PathOf(botnetDir, c, c.Model), c, threads);
     }
 
     public BotInference Infer(byte[] frame)
@@ -39,7 +40,8 @@ public sealed class OrtBotEngine : IBotEngine
 /// <summary>
 /// The botnet logger's back half: ONE background worker with a bounded queue (the oldest entry goes when it is full, and is counted), which
 /// tokenizes and runs the network for each captured screen and appends a JSON line. Created only by <see cref="Start"/> with the flag on; with it
-/// off nothing is created, loaded, read or written. No game types, so the probe runs the same code.
+/// off nothing is created, loaded, read or written. One network is held at a time: the one for the character of the screens it is given, loaded on
+/// the first screen of that character, kept while that character plays, disposed on <see cref="Release"/> (run end), a different character, or Dispose. No game types, so the probe runs the same code.
 /// </summary>
 public sealed class BotNetService : IDisposable
 {
@@ -52,8 +54,10 @@ public sealed class BotNetService : IDisposable
     private abstract record Item(DateTime Queued, long Stamp);
     private sealed record ScreenItem(BotSnapshot Snapshot, DateTime Queued, long Stamp) : Item(Queued, Stamp);
     private sealed record ChoiceItem(BotChoice Choice, DateTime Queued, long Stamp) : Item(Queued, Stamp);
+    private sealed record ReleaseItem(DateTime Queued, long Stamp) : Item(Queued, Stamp);
 
-    private readonly Func<IBotEngine> _engineFactory;
+    private readonly Func<string, IBotEngine> _engineFactory;
+    private readonly Action? _loadShared;
     private readonly Action<string> _append;
     private readonly Action<string> _log;
     private readonly string _modVersion;
@@ -64,13 +68,21 @@ public sealed class BotNetService : IDisposable
     private readonly Thread _thread;
     private volatile bool _stop;
     private IBotEngine? _engine;
+    private string? _engineCharacter;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _refusedCharacters = new(StringComparer.OrdinalIgnoreCase);
     private long _dropped, _processed, _errors, _submitted;
 
-    /// <summary>True once the files verified and the engine is loaded; screens before that are not captured.</summary>
+    /// <summary>True once the shared files (vocabulary, catalog) verified and loaded; screens before that are not captured.</summary>
     public volatile bool Ready;
 
-    /// <summary>The reason the service gave up (files do not match the manifest, the model would not load), or null.</summary>
+    /// <summary>The reason the service gave up altogether (the shared files do not match the manifest), or null.</summary>
     public volatile string? Refused;
+
+    /// <summary>True once a character's network was refused (files missing or not as pinned, model would not load); its screens are then skipped.</summary>
+    public bool IsRefused(string character) => _refusedCharacters.ContainsKey(character);
+
+    /// <summary>The character whose network is loaded right now, or null (the probe reads it).</summary>
+    public string? LoadedCharacter => Volatile.Read(ref _engineCharacter);
 
     public string ManifestHash => BotNetManifest.Current.Hash;
     public long Dropped => Interlocked.Read(ref _dropped);
@@ -78,9 +90,10 @@ public sealed class BotNetService : IDisposable
     public long Errors => Interlocked.Read(ref _errors);
     public long Submitted => Interlocked.Read(ref _submitted);
 
-    private BotNetService(Func<IBotEngine> engineFactory, Action<string> append, Action<string> log, string modVersion, int capacity)
+    private BotNetService(Func<string, IBotEngine> engineFactory, Action? loadShared, Action<string> append, Action<string> log, string modVersion, int capacity)
     {
         _engineFactory = engineFactory;
+        _loadShared = loadShared;
         _append = append;
         _log = log;
         _modVersion = modVersion;
@@ -88,22 +101,23 @@ public sealed class BotNetService : IDisposable
         _thread = new Thread(Run) { IsBackground = true, Name = "SlayMyStats botnet", Priority = ThreadPriority.BelowNormal };
     }
 
-    /// <summary>With <paramref name="flag"/> off: returns null and does nothing. On: starts the worker, which verifies and loads
-    /// through <paramref name="engineFactory"/> before the first screen is taken, and sets <see cref="Current"/>.</summary>
+    /// <summary>With <paramref name="flag"/> off: returns null and does nothing. On: starts the worker, which runs <paramref name="loadShared"/>
+    /// (verify and load the vocabulary) before the first screen is taken, and sets <see cref="Current"/>. <paramref name="engineFactory"/> builds
+    /// the network for a character the first time a screen of that character arrives.</summary>
     /// <param name="append">Writes one JSON line (without its newline) to the log.</param>
-    public static BotNetService? Start(bool flag, Func<IBotEngine> engineFactory, Action<string> append, Action<string> log, string modVersion, int capacity = 8)
+    public static BotNetService? Start(bool flag, Func<string, IBotEngine> engineFactory, Action<string> append, Action<string> log, string modVersion, int capacity = 8, Action? loadShared = null)
     {
         if (!flag) return null;
-        var s = new BotNetService(engineFactory, append, log, modVersion, capacity);
+        var s = new BotNetService(engineFactory, loadShared, append, log, modVersion, capacity);
         Interlocked.Increment(ref Starts);
         Current = s;
         s._thread.Start();
         return s;
     }
 
-    /// <summary>Which runs are logged: a solo run of the Ironclad, the character the network was trained for (the flag and the verified files are the other two conditions).</summary>
+    /// <summary>Which runs are logged: a solo run of a character the manifest has a network for (the flag and the verified files are the other two conditions).</summary>
     public static bool Eligible(int seats, string? characterId) =>
-        seats == 1 && string.Equals(characterId, "IRONCLAD", StringComparison.OrdinalIgnoreCase);
+        seats == 1 && BotNetManifest.Current.Find(characterId) != null;
 
     /// <summary>The game thread hands a captured screen over. Never blocks; a full queue drops its oldest entry.</summary>
     public void Submit(BotSnapshot snapshot)
@@ -114,6 +128,9 @@ public sealed class BotNetService : IDisposable
 
     public void Submit(BotChoice choice) => Enqueue(new ChoiceItem(choice, DateTime.UtcNow, Stopwatch.GetTimestamp()));
 
+    /// <summary>The run ended: the worker disposes the loaded network once everything queued before this is written.</summary>
+    public void Release() => Enqueue(new ReleaseItem(DateTime.UtcNow, Stopwatch.GetTimestamp()));
+
     private void Enqueue(Item item)
     {
         lock (_gate)
@@ -122,7 +139,10 @@ public sealed class BotNetService : IDisposable
             _queue.AddLast(item);
             while (_queue.Count > _capacity)
             {
-                _queue.RemoveFirst();
+                LinkedListNode<Item>? n = _queue.First;
+                while (n != null && n.Value is ReleaseItem) n = n.Next; // a run-end marker is never the one dropped
+                if (n == null) break;
+                _queue.Remove(n);
                 Interlocked.Increment(ref _dropped);
             }
         }
@@ -148,7 +168,7 @@ public sealed class BotNetService : IDisposable
     {
         try
         {
-            _engine = _engineFactory();
+            _loadShared?.Invoke();
             Ready = true;
         }
         catch (Exception e)
@@ -198,11 +218,46 @@ public sealed class BotNetService : IDisposable
             _append(BotNetLog.Choice(c.Choice, _modVersion, ManifestHash));
             return;
         }
+        if (item is ReleaseItem)
+        {
+            DisposeEngine();
+            return;
+        }
         BotSnapshot s = ((ScreenItem)item).Snapshot;
+        if (!EnsureEngine(s.Character)) return;
         double wait = Stopwatch.GetElapsedTime(item.Stamp).TotalMilliseconds;
         BotInference inf = _engine!.Infer(s.Frame);
         _append(BotNetLog.Screen(s, inf, wait, Dropped, _modVersion, ManifestHash));
         Interlocked.Increment(ref _processed);
+    }
+
+    private void DisposeEngine()
+    {
+        IBotEngine? e = _engine;
+        _engine = null;
+        Volatile.Write(ref _engineCharacter, null);
+        e?.Dispose();
+    }
+
+    /// <summary>Loads the network for <paramref name="character"/> (one at a time: a different character's is disposed first). False when it is refused; that is logged once per character.</summary>
+    private bool EnsureEngine(string character)
+    {
+        if (_engine != null && string.Equals(_engineCharacter, character, StringComparison.OrdinalIgnoreCase)) return true;
+        DisposeEngine();
+        if (_refusedCharacters.ContainsKey(character)) return false;
+        try
+        {
+            _engine = _engineFactory(character);
+            Volatile.Write(ref _engineCharacter, character);
+            return true;
+        }
+        catch (Exception e)
+        {
+            string why = e is BotNetRefusedException ? e.Message : $"{e.GetType().Name}: {e.Message}";
+            _refusedCharacters[character] = why;
+            _log($"Botnet log is off for {character}: {why}");
+            return false;
+        }
     }
 
     public void Dispose()
@@ -211,6 +266,6 @@ public sealed class BotNetService : IDisposable
         _signal.Release();
         if (ReferenceEquals(Current, this)) Current = null;
         _thread.Join(2000);
-        _engine?.Dispose();
+        DisposeEngine();
     }
 }

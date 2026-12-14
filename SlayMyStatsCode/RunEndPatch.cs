@@ -5,6 +5,8 @@ using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Saves.Managers;
 
+using SlayMyStats.SlayMyStatsCode.BotNet;
+
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
@@ -21,6 +23,7 @@ public static class RunEndPatch
         // A failure here must never reach the game's save code.
         try
         {
+            BotNetLive.OnRunEnd();
             if (MainFile.Uploaders.Count == 0) return;
 
             // Only turning the run into text happens here, on the game's thread, while the run can't change.

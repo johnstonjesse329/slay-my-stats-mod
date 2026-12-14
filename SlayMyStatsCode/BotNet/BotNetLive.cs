@@ -17,7 +17,7 @@ namespace SlayMyStats.SlayMyStatsCode.BotNet;
 
 /// <summary>
 /// The game thread's half of the botnet log (config key "botnet_log", off by default): when a card reward screen opens or rerolls, or an
-/// Ancient or Neow event shows its options, in a solo Ironclad run, it builds the screen the way the bot's driver does, encodes it to frame bytes
+/// Ancient or Neow event shows its options, in a solo run of a character the manifest has a network for, it builds the screen the way the bot's driver does, encodes it to frame bytes
 /// right there (the encoder reads live game objects), times that, and hands an immutable <see cref="BotSnapshot"/> to
 /// <see cref="BotNetService"/>. Everything slow (tokenizing, the network, the file) happens on the service's worker. Logging only: nothing here
 /// changes what the player sees or does.
@@ -25,6 +25,7 @@ namespace SlayMyStats.SlayMyStatsCode.BotNet;
 internal static class BotNetLive
 {
     private static ObsEncoder? _encoder;
+    private static string? _encoderCharacter;
     private static long _nextId;
 
     /// <summary>Screens skipped, by reason, since the game started (the first of each reason is also written to the game log).</summary>
@@ -47,17 +48,14 @@ internal static class BotNetLive
         string dir = Path.Combine(modFolder, "botnet");
         string logPath = ModFiles.UserRoot + "/botnet_log.jsonl";
         BotNetNative.Install(modFolder);
-        BotNetService? s = BotNetService.Start(true, () =>
-        {
-            BotNetManifest m = BotNetManifest.Current;
-            m.RequireDirectory(dir);
-            VocabLoader.Loaded v = VocabLoader.Load(m.PathOf(dir, "vocab"), m.PathOf(dir, "catalog"));
-            ObsEncoder enc = VocabLoader.NewEncoder(v);
-            enc.Options = EncoderOptions.FromResetFlags(m.ResetFlags, 0, -1);
-            var engine = new OrtBotEngine(dir);
-            _encoder = enc; // last: the hooks read it only once the service says Ready
-            return engine;
-        }, line => ModFiles.AppendAllText(logPath, line + "\n"), log, modVersion);
+        BotNetService? s = BotNetService.Start(true, character => new OrtBotEngine(dir, character),
+            line => ModFiles.AppendAllText(logPath, line + "\n"), log, modVersion, loadShared: () =>
+            {
+                BotNetManifest m = BotNetManifest.Current;
+                m.RequireShared(dir);
+                VocabLoader.Loaded v = VocabLoader.Load(m.SharedPath(dir, "vocab"), m.SharedPath(dir, "catalog"));
+                _encoder = VocabLoader.NewEncoder(v); // last: the hooks read it only once the service says Ready
+            });
         log(s == null ? "Botnet log: off." : $"Botnet log: on; looking for the network in {dir}.");
     }
 
@@ -82,7 +80,20 @@ internal static class BotNetLive
     private static (RunState Run, Player Me, int Seat)? Eligible()
     {
         if (RunManager.Instance.DebugOnlyGetState() is not { } run || LocalContext.GetMe(run) is not { } me) return null;
-        if (!BotNetService.Eligible(run.Players.Count, me.Character.Id.Entry)) return null;
+        if (run.Players.Count != 1) return null;
+        string character = me.Character.Id.Entry;
+        BotNetManifest.CharacterEntry? entry = BotNetManifest.Current.Find(character);
+        if (entry == null)
+        {
+            Skip($"no network for {character}");
+            return null;
+        }
+        if (BotNetService.Current is not { } svc || svc.IsRefused(character)) return null;
+        if (!string.Equals(_encoderCharacter, character, StringComparison.OrdinalIgnoreCase) && _encoder != null)
+        {
+            _encoder.Options = EncoderOptions.FromResetFlags(entry.ResetFlags, 0, -1);
+            _encoderCharacter = character;
+        }
         for (int i = 0; i < run.Players.Count; i++)
             if (ReferenceEquals(run.Players[i], me)) return (run, me, i);
         return null;
@@ -167,6 +178,14 @@ internal static class BotNetLive
         int i = _event.Options.ToList().FindIndex(o => ReferenceEquals(o, option));
         if (i < 0) return;
         service.Submit(new BotChoice(_event.Id, _event.Revision, "event_option", option.Relic?.Id.Entry ?? option.TextKey, 0, i, DateTime.UtcNow));
+    }
+
+    /// <summary>The run ended (the game saved its history): the loaded network is disposed once the queue is written.</summary>
+    public static void OnRunEnd()
+    {
+        _card = null;
+        _event = null;
+        BotNetService.Current?.Release();
     }
 
     // ---- shared ----
