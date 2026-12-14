@@ -111,16 +111,30 @@ public static class MimicTest
         Mimic? even = Mimic.Parse(Json(third, "[0,0]"));
         MimicCall? at = Mimic.Decide(even, true, "X", row);
         Check($"a tie goes to the first option: choice {at?.Choice}, p {at?.P:0.0000}", at is { Choice: 0 } && at.P == third);
-        Check("p exactly at the cut speaks; the suggestion is the mimic's card at 2 bars, with the native take and skip kept",
+        Check("p exactly at the cut speaks; the suggestion is the mimic's card at 2 bars (p under 0.90), with the native take and skip kept",
             at is { Speaks: true } && Mimic.Replace(native, at) is { Card: 0, Bars: 2, Path: "mimic", Skip: 0.2, ModelBuilt: 123 } r1 &&
             r1.Confidence == third && r1.Take.SequenceEqual([0.1, 0.9]));
+        MimicCall sure = new(0, Mimic.SureP, [Mimic.SureP, 0.1], 0.5), almost = new(0, Math.BitDecrement(Mimic.SureP), [0.8, 0.2], 0.5);
+        Check("p exactly 0.90 shows 3 bars; just below 0.90 shows 2", Mimic.Replace(native, sure) is { Bars: 3 } && Mimic.Replace(native, almost) is { Bars: 2 });
+        CardReasons[] two = [new("Alpha", [], []), new("Beta", [], [])];
+        string[] mTip(Suggestion s) => SuggestionWords.Lines(s, b => $"[b{b}]", two, []).Split('\n');
+        Check("tip, mimic card pick: 'The bot would take Beta here.' at 2 and at 3 bars",
+            mTip(Mimic.Replace(native, new(1, 0.95, [0.05, 0.95, 0], 0.5))!)[0] == "The bot would take Beta here." &&
+            mTip(Mimic.Replace(native, new(1, 0.6, [0.2, 0.6, 0.2], 0.5))!)[0] == "The bot would take Beta here.");
+        Check("tip, mimic skip: 'The bot would skip here.' at 2 and at 3 bars",
+            mTip(Mimic.Replace(native, new(-1, 0.95, [0.025, 0.025, 0.95], 0.5))!)[0] == "The bot would skip here." &&
+            mTip(Mimic.Replace(native, new(-1, 0.6, [0.2, 0.2, 0.6], 0.5))!)[0] == "The bot would skip here.");
+        Check("tip: a native suggestion keeps its sentence",
+            mTip(native)[0] == "Winning runs took Beta about 9 in 10 with a deck like yours." &&
+            mTip(new(-1, 2, 0.6, [0.1, 0.1], 0.6, 1))[0] == "Winning runs skipped about 6 in 10 with a deck like yours." &&
+            mTip(new(0, 1, 0.5, [0.5, 0.2], 0.1, 1))[0] == "No clear pick here.");
         MimicCall? under = Mimic.Decide(Mimic.Parse(Json(Math.BitIncrement(third), "[0,0]")), true, "X", row);
         Check("just below the cut does not speak: no suggestion at all", under is { Speaks: false } && Mimic.Replace(native, under) == null);
         Check("with no native suggestion the mimic still answers (an event reward)",
             Mimic.Replace(null, at!) is { Card: 0, Bars: 2, Path: "mimic" } r2 && r2.Take.Count == 0);
 
         MimicCall? skip = Mimic.Decide(Mimic.Parse(Json(0.5, "[0,9]")), true, "X", row);
-        Check($"a Skip choice is -1 ({skip?.Choice}, p {skip?.P:0.000})", skip is { Choice: -1, Speaks: true } && Mimic.Replace(native, skip) is { Card: -1, Bars: 2 });
+        Check($"a Skip choice is -1 ({skip?.Choice}, p {skip?.P:0.000})", skip is { Choice: -1, Speaks: true } && Mimic.Replace(native, skip) is { Card: -1, Bars: 3 });
 
         Check("config off: no call, the native suggestion stands", Mimic.Decide(even, false, "X", row) == null);
         Check("a character with no table: no call, the native suggestion stands", Mimic.Decide(even, true, "Y", row) == null);

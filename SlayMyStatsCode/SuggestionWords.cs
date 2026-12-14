@@ -31,7 +31,10 @@ public static class SuggestionWords
         bool skip = suggestion.Card < 0 || suggestion.Card >= cards.Count;
         int tens = Math.Clamp((int)Math.Round(suggestion.Confidence * 10, MidpointRounding.AwayFromZero), 1, 9);
         string n = tens.ToString(CultureInfo.InvariantCulture);
-        string top = suggestion.Bars <= 1 ? "No clear pick here."
+        // The mimic's own words (a local test option, see Mimic): it names the bot, not winning runs.
+        string top = suggestion.Path == Mimic.PathMimic
+            ? skip ? "The bot would skip here." : $"The bot would take {cards[suggestion.Card].Name} here."
+            : suggestion.Bars <= 1 ? "No clear pick here."
             : skip ? $"Winning runs skipped about {n} in 10 with a deck like yours."
             : $"Winning runs took {cards[suggestion.Card].Name} about {n} in 10 with a deck like yours.";
 

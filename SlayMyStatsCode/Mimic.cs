@@ -274,11 +274,14 @@ public sealed class Mimic
     public static MimicCall? Decide(Mimic? table, bool on, string character, MimicRow row) =>
         on && table != null && table.Has(character) ? table.Pick(character, row) : null;
 
-    /// <summary>The suggestion the screen shows when the mimic is on: its choice at 2 bars when it speaks (the native
+    /// <summary>From this chance up the mimic's choice shows 3 bars; from its cut up to this, 2.</summary>
+    public const double SureP = 0.90;
+
+    /// <summary>The suggestion the screen shows when the mimic is on: its choice at 3 bars when p is at least <see cref="SureP"/>, else 2, when it speaks (the native
     /// call's take and skip chances stay for other readers), none when it does not.</summary>
     public static Suggestion? Replace(Suggestion? native, MimicCall call) =>
         call.Speaks
-            ? new(call.Choice, 2, call.P, native?.Take ?? [], native?.Skip ?? 0, native?.ModelBuilt ?? 0, Path: PathMimic)
+            ? new(call.Choice, call.P >= SureP ? 3 : 2, call.P, native?.Take ?? [], native?.Skip ?? 0, native?.ModelBuilt ?? 0, Path: PathMimic)
             : null;
 
     public const string PathMimic = "mimic";
