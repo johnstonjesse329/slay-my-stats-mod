@@ -222,7 +222,7 @@ public static class MapAdvicePatch
         AdviceButton.Offer(screen, PathHints.TipTitle,
             () => !SwitchedOff && (bot != null || CardAdvicePatch.Solves != null) && screen.IsVisibleInTree() &&
                   RunManager.Instance.DebugOnlyGetState() != null && !PickMarks.SoleOption(NextCoords(screen).Count),
-            Toggle, Off, auto: bot != null);
+            Toggle, Off);
     }
 
     /// <summary>The room type of a map node as the game's own map legend names it (localization table "map", key LEGEND_*.title); "" when the game has no name for the type.</summary>

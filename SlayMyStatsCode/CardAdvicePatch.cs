@@ -559,6 +559,6 @@ public static class CardAdvicePatch
                 words = null;
                 paint?.Invoke(null);
                 paintExtra?.Invoke(false);
-            }, auto: slot is { State: BotPickState.Bot });
+            });
     }
 }

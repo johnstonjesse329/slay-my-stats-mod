@@ -123,7 +123,7 @@ public static class CardSelectAdvicePatch
             {
                 words = null;
                 Off();
-            }, auto: true);
+            });
     }
 
     /// <summary>The card's node on a selection screen (a grid of the deck's cards, or the row of cards of choose-a-card); null when it is not showing.</summary>

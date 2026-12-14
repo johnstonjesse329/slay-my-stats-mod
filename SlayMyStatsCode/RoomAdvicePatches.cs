@@ -161,7 +161,7 @@ internal static class RoomAdvice
             {
                 words = null;
                 Away();
-            }, auto: slot.State == BotPickState.Bot);
+            });
     }
 
     /// <summary>The player chose (or left) on a room screen: the bot's wait ends, the engine's loop-ban memory gets the row, and the help entry gets "taken".</summary>

@@ -216,7 +216,7 @@ public static class AncientAdvicePatch
             {
                 words = null;
                 Away();
-            }, auto: bound.BotPick >= 0);
+            });
     }
 
     /// <summary>The offer still belongs to what is on screen: the same event instance, unfinished, the same option objects

@@ -114,7 +114,7 @@ public static class EventAdvicePatch
             {
                 words = null;
                 Away();
-            }, auto: true);
+            });
     }
 
     /// <summary>The game runs an event option: its text key or relic id goes in the help entry as "taken".</summary>
