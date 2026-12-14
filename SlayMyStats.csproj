@@ -36,6 +36,8 @@
         <None Include="project.godot"/>
         <!-- The probe is its own project; it borrows this one's uploader, not the other way round. -->
         <Compile Remove="Probe/**"/>
+        <!-- ORT joins the mod build in the in-game step; until then only the probe compiles this. -->
+        <Compile Remove="SlayMyStatsCode\BotNet\OnnxPolicy.cs"/>
     </ItemGroup>
 
     <!-- The stats snapshot a fresh install starts with, fetched by workshop/stage.ps1; a build without it just

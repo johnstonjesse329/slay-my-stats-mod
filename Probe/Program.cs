@@ -124,6 +124,8 @@ public static class Program
         if (args is ["botnet-ort", var bFixture, var bModel]) return BotNetOrtTest.SelfTest(bFixture, bModel);
         if (args is ["botnet-tok", var tFixture, var tParams]) return BotNetTokTest.SelfTest(tFixture, tParams);
         if (args is ["botnet-e2e", var eFixture, var eParams, var eModel]) return BotNetTokTest.EndToEnd(eFixture, eParams, eModel);
+        if (args is ["botnet-vocab", var vPath]) return BotNetVocabTest.SelfTest(vPath, null);
+        if (args is ["botnet-vocab", var vPath2, var cPath]) return BotNetVocabTest.SelfTest(vPath2, cPath);
         if (args is ["health"]) return Health();
 
         if (args is ["configedit"]) return ConfigEdit();
