@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "rev": 34,
+  "rev": 35,
   "SkipMinChance": 0.6,
   "PaysOffMaxBars": 1,
   "AllEnemyAct1Only": false,
@@ -2362,6 +2362,8 @@
       "many": "DiscardLine"
     }
   },
+  "ThinCoversNote": "Strikes and curses one copy of a card removes per fight, for cards the deck already holds. They shrink what BEGONE! has left to thin (ThinLeft); they are not suggested.",
+  "ThinCovers": { "CARD.BEGONE": 1, "CARD.CHARGE": 2, "CARD.GUARDS": 2, "CARD.FLORESCENCE": 1, "CARD.SEANCE": 1 },
   "costlyNeeds": {
     "CARD.STAMPEDE": "StampedeCostlyAttacks"
   },

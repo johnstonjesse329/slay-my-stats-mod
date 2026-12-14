@@ -912,6 +912,22 @@ public static class PickReasons
     /// <summary>How much a deck wants a thinning card: 2 strong (green), 1 soft (yellow), 0 not at all.</summary>
     public static int ThinLevel(int strikes, int curses) =>
         strikes >= ThinStrongStrikes || curses >= ThinStrongCurses ? 2 : strikes >= ThinSoftStrikes ? 1 : 0;
+    /// <summary>Strikes and curses one copy of a held card removes per fight (BEGONE!, CHARGE!!...). Not suggested.</summary>
+    public static Dictionary<string, int> ThinCovers => Advice.Counts("ThinCovers");
+    /// <summary>What is left to thin after the held cards' cover. The cover is split between Strikes and curses to
+    /// leave the lowest <see cref="ThinLevel"/>; on a tie the split leaving fewer cards. Never below 0.</summary>
+    public static (int Strikes, int Curses) ThinLeft(int strikes, int curses, int cover)
+    {
+        (int S, int C) best = (strikes, curses);
+        int bestLevel = int.MaxValue;
+        for (int onStrikes = 0; onStrikes <= Math.Max(0, cover); onStrikes++)
+        {
+            int s = Math.Max(0, strikes - onStrikes), c = Math.Max(0, curses - (Math.Max(0, cover) - onStrikes));
+            int level = ThinLevel(s, c);
+            if (level < bestLevel || (level == bestLevel && s + c < best.S + best.C)) { best = (s, c); bestLevel = level; }
+        }
+        return best;
+    }
     public static string ThinWords(int strikes, int curses)
     {
         List<string> parts = [];
