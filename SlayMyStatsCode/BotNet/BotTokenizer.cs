@@ -177,7 +177,15 @@ public sealed class BotTokenizer
         long diff = W[fb + P[NP.H_N_TABLES]] - baseNtab;
         bool hasSr = false;
         int nPv2 = 0;
-        if (diff == 0) { }
+        // The host always sends the PublicInputsV2 trailers when the parity / eval harness asks for them (habit_eval ORs the bit in); a model whose
+        // tok_params do not consume them (Silent, Defect) never reads them there (the bot strips them), so they are skipped here too.
+        bool ignoreTrailers = false;
+        if (P[NP.PUBLIC_INPUTS_V2] == 0 && (diff == 6 || (diff == 7 && P[NP.STRUCTURED_OBS] != 0)))
+        {
+            hasSr = diff == 7;
+            ignoreTrailers = true;
+        }
+        else if (diff == 0) { }
         else if (diff == 1 && P[NP.STRUCTURED_OBS] != 0) hasSr = true;
         else if (diff == 4 && P[NP.PUBLIC_INPUTS_V2] != 0) nPv2 = 4;
         else if (diff == 5 && P[NP.STRUCTURED_OBS] != 0 && P[NP.PUBLIC_INPUTS_V2] != 0) { hasSr = true; nPv2 = 4; }
@@ -222,7 +230,7 @@ public sealed class BotTokenizer
                 x0 = off + rows * nc;
             }
 
-            if (!hasSr && nPv2 == 0 && P[NP.HIDDEN] == 0 && x0 != len)
+            if (!hasSr && nPv2 == 0 && !ignoreTrailers && P[NP.HIDDEN] == 0 && x0 != len)
                 throw new InvalidDataException("calc trailer chain does not end at the frame end");
         }
 
@@ -237,7 +245,7 @@ public sealed class BotTokenizer
                 throw new InvalidDataException("STRUCT_REF entry of a frame is malformed or out of bounds");
             n[tsr] = rows; o[tsr] = fb + off;
             x0 = off + rows * nc;
-            if (nPv2 == 0 && P[NP.HIDDEN] == 0 && x0 != len)
+            if (nPv2 == 0 && !ignoreTrailers && P[NP.HIDDEN] == 0 && x0 != len)
                 throw new InvalidDataException("STRUCT_REF trailer chain does not end at the frame end");
         }
 
