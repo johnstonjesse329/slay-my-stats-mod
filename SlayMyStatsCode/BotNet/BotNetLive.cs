@@ -49,9 +49,8 @@ internal static class BotNetLive
         BotPicks.Enabled = picks;
         _logOn = logFlag;
         if (!picks && !logFlag) return;
-        string modFolder = Path.GetDirectoryName(typeof(BotNetLive).Assembly.Location) ?? AppContext.BaseDirectory;
-        // TODO(merge with botpick-pack): the data folder becomes the shipped-folder path the ModFiles shipped reads take (ModFiles.ShippedRoot + "/botnet"); that API is not on this branch.
-        string dir = Path.Combine(modFolder, "botnet");
+        // The data folder is the mod's shipped folder (read through the game's mod storage when ModFiles has a store).
+        string dir = MainFile.ModDir().TrimEnd('/', '\\') + "/botnet";
         string logPath = ModFiles.UserRoot + "/botnet_log.jsonl";
         BotNetService? s = BotNetService.Start(true, BotNetService.EngineFactory(dir),
             line =>

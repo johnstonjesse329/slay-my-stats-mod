@@ -264,7 +264,11 @@ public static class HelpLog
         double weight, bool asked, bool belowCut = false, IReadOnlyList<string>? missing = null, IReadOnlyList<double>? weights = null,
         ShownCall? shownCall = null)
     {
-        List<string> shown = options.Take(MaxOptions).ToList();
+        // The site rejects a whole run for any string outside [A-Za-z0-9_.-]{0,80}: ids are cleaned on the way in (and the same way on lookup).
+        encounter = Clean(encounter);
+        suggestion = suggestion == null ? null : Clean(suggestion);
+        missing = missing?.Select(Clean).ToList();
+        List<string> shown = options.Take(MaxOptions).Select(Clean).ToList();
         string key = string.Join("|", shown);
         JsonObject? same = Entries.FirstOrDefault(e => (string?)e["kind"] == "ancient" && (int?)e["floor"] == floor &&
             (string?)e["encounter"] == encounter && Key(e) == key);
@@ -317,7 +321,8 @@ public static class HelpLog
     /// Returns whether the log changed.</summary>
     public static bool Event(int floor, string eventId, IReadOnlyList<string> options, ShownCall? shownCall, bool asked)
     {
-        List<string> shown = options.Take(MaxOptions).ToList();
+        eventId = Clean(eventId);
+        List<string> shown = options.Take(MaxOptions).Select(Clean).ToList();
         string key = string.Join("|", shown);
         JsonObject? same = Entries.FirstOrDefault(e => (string?)e["kind"] == "event" && (int?)e["floor"] == floor &&
             (string?)e["encounter"] == eventId && Key(e) == key);
@@ -354,7 +359,9 @@ public static class HelpLog
 
     private static bool TakenOn(string kind, int floor, string encounter, IReadOnlyList<string> options, string taken)
     {
-        string key = string.Join("|", options.Take(MaxOptions));
+        encounter = Clean(encounter);
+        taken = Clean(taken);
+        string key = string.Join("|", options.Take(MaxOptions).Select(Clean));
         JsonObject? entry = Entries.LastOrDefault(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor &&
             (string?)e["encounter"] == encounter && Key(e) == key);
         if (entry == null || entry["taken"] != null) return false;

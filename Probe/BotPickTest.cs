@@ -211,6 +211,8 @@ public static class BotPickTest
         BotPicks.Settle(slot, true);
     }
 
+    private static bool Safe(string s) => s.Length <= 80 && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-');
+
     private static string J(JsonNode? n) => n?.ToJsonString() ?? "null";
 
     private static void HelpShapes()
@@ -275,6 +277,48 @@ public static class BotPickTest
         Check("event: kind event, call.src bot and the option identity, not asked", (string)ev["kind"]! == "event" && (string)ev["call"]!["src"]! == "bot" && (string)ev["bot"]!["id"]! == "EVENT.OPT_B" && !(bool)ev["asked"]!);
         Check("event: taken is the option's text key", HelpLog.EventTaken(9, "SOME_EVENT", keys, "EVENT.OPT_A") && (string)((JsonObject)HelpLog.Snapshot()![0]!)["taken"]! == "EVENT.OPT_A");
         Check("event: taken is set once", !HelpLog.EventTaken(9, "SOME_EVENT", keys, "EVENT.OPT_B"));
+
+        // ---- the site's upload check: every string (values and keys) must match ^[A-Za-z0-9_.\-]{0,80}$ or the whole run is rejected ----
+        HelpLog.Reset();
+        BotPicks.Reset();
+        string[] relics2 = ["RELIC.A", "RELIC.B"];
+        string[] keys2 = ["EVENT.OPT_A", "EVENT.OPT-B.0"];
+        string[] odd = ["EVENT.OPT A", "EVENT:OPT,B"];
+        HelpLog.Card("card", 1, [O("CARD.A"), O("CARD.B")], false, count, Ours(0), 1, asked: false, shownCall: new ShownCall("bot", 1, bot));
+        HelpLog.Card("card", 2, [O("CARD.A")], false, count, Ours(0), 1, asked: false, shownCall: new ShownCall("bot", -1, new BotShown("skip", "SKIP", 0, "abcdef012345", 90)));
+        HelpLog.Card("card", 3, [O("CARD.A")], false, count, Ours(0), 1, asked: false, shownCall: new ShownCall("ours", 0));
+        HelpLog.Ancient(4, "NEOW", relics2, "RELIC.A", null, 0.8, asked: false, shownCall: new ShownCall("bot", 1, new BotShown("event_option", "RELIC.B", 1, "abcdef012345", 140)));
+        HelpLog.Event(5, "SOME_EVENT", keys2, new ShownCall("bot", 1, new BotShown("event_option", "EVENT.OPT-B.0", 1, "abcdef012345", 100)), asked: false);
+        HelpLog.Event(6, "SOME_EVENT", odd, new ShownCall("bot", 1, new BotShown("event_option", "EVENT:OPT,B", 1, "abcdef012345", 100)), asked: false);
+        HelpLog.Card("card", 7, [O("CARD.A")], false, count, null, 1, asked: false, shownCall: new ShownCall("bot", 0, new BotShown("map_node", "3,4", 0, "abcdef012345", 100)));
+        HelpLog.EventTaken(5, "SOME_EVENT", keys2, "EVENT.OPT_A");
+        // bot_health: every outcome the bot's counts can name, including reasons with odd characters
+        BotPickSlot h1 = BotPicks.Open(new object(), "card_reward", 90, 0);
+        BotPicks.Deliver(Ok(90, 0, new BotPickAction("card", "CARD.B", 1)));
+        BotPicks.Settle(h1, true);
+        BotPickSlot h2 = BotPicks.Open(new object(), "card_reward", 91, 0);
+        BotPicks.Deliver(Fail(91, 0, "skipped_no network:for X,y"));
+        BotPicks.Settle(h2, true);
+        JsonObject? health = BotPicks.HealthJson();
+        int bad = 0;
+        void Walk(JsonNode? n, string where)
+        {
+            switch (n)
+            {
+                case JsonObject ob:
+                    foreach ((string k, JsonNode? v) in ob) { if (!Safe(k)) { bad++; Console.WriteLine($"  bad key {k} at {where}"); } Walk(v, where + "." + k); }
+                    break;
+                case JsonArray ar:
+                    foreach (JsonNode? v in ar) Walk(v, where + "[]");
+                    break;
+                case JsonValue v when v.TryGetValue(out string? str):
+                    if (!Safe(str)) { bad++; Console.WriteLine($"  bad string \"{str}\" at {where}"); }
+                    break;
+            }
+        }
+        Walk(HelpLog.Snapshot(), "help");
+        Walk(health, "bot_health");
+        Check("upload check: every string and key in every help entry and bot_health matches ^[A-Za-z0-9_.\\-]{0,80}$", bad == 0 && health != null);
         HelpLog.Reset();
         BotPicks.Reset();
     }

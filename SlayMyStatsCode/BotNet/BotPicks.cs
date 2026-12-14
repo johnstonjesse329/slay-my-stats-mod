@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace SlayMyStats.SlayMyStatsCode.BotNet;
 
 /// <summary>The bot's chosen legal action, by identity (never a raw network index). Kind: "card" | "skip" | "alt" | "event_option" | "map_node" |
-/// "rest_option" | "reward" | "treasure" | "shop_entry" | "card_select" | "confirm". Id: the model id (CARD.X, RELIC.X, an option's text key, "x,y" for a
+/// "rest_option" | "reward" | "treasure" | "shop_entry" | "card_select" | "confirm". Id: the model id (CARD.X, RELIC.X, an option's text key, "x_y" for a
 /// map node). Slot: which occurrence / index on screen; duplicates differ by slot.</summary>
 public sealed record BotPickAction(string Kind, string Id, int Slot);
 
@@ -289,12 +289,18 @@ public static class BotPicks
             if (!Enabled && _covered == 0 && _uncoveredOurs == 0) return null;
             if (_covered == 0 && _uncoveredOurs == 0) return null;
             JsonObject ours = [];
-            foreach ((string k, long v) in Ours) ours[k] = v;
+            foreach ((string k, long v) in Ours) ours[SafeKey(k)] = ours[SafeKey(k)] is { } had ? (long)had + v : v; // the site rejects a run with any string outside [A-Za-z0-9_.-]{0,80}
             return new JsonObject
             {
                 ["covered"] = _covered, ["bot_shown"] = _botShown, ["ours"] = ours, ["none"] = _none, ["uncovered_ours"] = _uncoveredOurs,
             };
         }
+    }
+
+    private static string SafeKey(string key)
+    {
+        string safe = new(key.Select(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-' ? c : '_').ToArray());
+        return safe.Length > 80 ? safe[..80] : safe;
     }
 
     /// <summary>The first 12 hex characters of a manifest hash, the "net" of a bot entry.</summary>
