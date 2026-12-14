@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Screens.Shops;
 using MegaCrit.Sts2.Core.Runs;
+using SlayMyStats.SlayMyStatsCode.BotNet;
 
 namespace SlayMyStats.SlayMyStatsCode;
 
@@ -28,16 +29,50 @@ public static class ShopAdvicePatch
     {
         try
         {
+            // A screen the bot covers waits for its answer (at most 1.5 s) before anything is offered: ours is never offered first and swapped.
+            BotPickSlot? slot = BotPicks.For(__instance);
+            if (slot == null)
+            {
+                Make(__instance, inventory, null);
+                return;
+            }
+            slot.WhenResolved(s =>
+            {
+                try
+                {
+                    if (s.State == BotPickState.Closed || BotPicks.IsLive(s)) Make(__instance, inventory, s);
+                    else BotPicks.Settle(s, false);
+                }
+                catch (Exception e)
+                {
+                    MainFile.Logger.Error($"Advice: couldn't offer the card suggestions in the shop: {e}");
+                }
+            });
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Advice: couldn't offer the card suggestions in the shop: {e}");
+        }
+    }
+
+    /// <summary>Makes the shop's help entry and offers its suggestions; <paramref name="slot"/> is the bot's wait for this shop (null when the bot does not cover it).</summary>
+    private static void Make(NMerchantInventory __instance, MerchantInventory inventory, BotPickSlot? slot)
+    {
+        {
             bool noData = CardAdvicePatch.Solves == null && LiveRun.Pack?.Synergy == null;
             // Every card still in stock, each with its own entry for the cost (a sale is already taken off, MerchantCardEntry.cs:121-124).
             List<MerchantCardEntry> Stock() => inventory.CharacterCardEntries.Concat(inventory.ColorlessCardEntries)
                 .Where(e => e.CreationResult != null).ToList();
             List<CardModel> OnSale() => Stock().Select(e => e.CreationResult!.Card).ToList();
             if (!inventory.CharacterCardEntries.Concat(inventory.ColorlessCardEntries).Any() &&
-                inventory.CardRemovalEntry == null) return;
+                inventory.CardRemovalEntry == null)
+            {
+                if (slot != null) BotPicks.Settle(slot, false);
+                return;
+            }
             if (noData)
             {
-                CardAdvicePatch.NoteOpen("shop", OnSale, false, false, noData: "no-data");
+                CardAdvicePatch.NoteOpen("shop", OnSale, false, false, noData: "no-data", slot: slot);
                 return;
             }
             RemovalMark mark = new(__instance, inventory);
@@ -51,14 +86,41 @@ public static class ShopAdvicePatch
             }
             CardAdvicePatch.Offer(__instance, "shop", () => __instance.IsOpen, OnSale, pickOne: false,
                 CardAdvicePatch.Painter(() => __instance.GetAllSlots().OfType<NMerchantCard>()
-                    .Select(slot => Traverse.Create(slot).Field("_cardNode").GetValue<NCard?>()).OfType<NCard>()),
-                mark.Words, mark.Paint, Budget);
-        }
-        catch (Exception e)
-        {
-            MainFile.Logger.Error($"Advice: couldn't offer the card suggestions in the shop: {e}");
+                    .Select(shelf => Traverse.Create(shelf).Field("_cardNode").GetValue<NCard?>()).OfType<NCard>()),
+                mark.Words, mark.Paint, Budget, slot: slot, shopBot: ResolveBot(inventory, mark));
         }
     }
+
+    /// <summary>Reads the bot's pick against the shop as it stands: a card still on sale (marked like ours), leaving (nothing marked), or the card removal (its line, when
+    /// our rules have one to show). A relic, a potion action or an entry that is gone has no mark here: ours stands and the reason is counted.</summary>
+    private static CardAdvicePatch.ShopResolver ResolveBot(MerchantInventory inventory, RemovalMark mark) => (p, cards) =>
+    {
+        if (p.Kind == "skip")
+        {
+            mark.Allowed = false;
+            return (-1, false, null);
+        }
+        if (p.Kind == "potion") return (0, false, "skipped_potion");
+        if (p.Kind != "shop_entry") return (0, false, "failed");
+        if (p.Id == "CARD_REMOVAL")
+        {
+            if (mark.Line() == null) return (0, false, "skipped_no_mark");
+            mark.Allowed = true;
+            return (-1, true, null);
+        }
+        if (p.Id.StartsWith("CARD.", StringComparison.Ordinal))
+        {
+            List<MerchantEntry> all = inventory.AllEntries;
+            if (p.Slot >= 0 && p.Slot < all.Count && all[p.Slot] is MerchantCardEntry { CreationResult: { } made } &&
+                made.Card.Id.Category + "." + made.Card.Id.Entry == p.Id && cards.IndexOf(made.Card) is var at and >= 0)
+            {
+                mark.Allowed = false;
+                return (at, false, null);
+            }
+            return (0, false, "skipped_no_entry");
+        }
+        return (0, false, "skipped_no_mark");
+    };
 
     /// <summary>The removal service's line and the tint on its cost label while the suggestions are on.</summary>
     private sealed class RemovalMark(NMerchantInventory screen, MerchantInventory inventory)

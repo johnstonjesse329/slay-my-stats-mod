@@ -1,6 +1,7 @@
 // Adapted from spirenet host/SpireHost.Driver/DecisionContexts.cs. MIT, Copyright (c) 2026 YuuLuo, see THIRD_PARTY_NOTICES.md.
 using System;
 using System.Collections.Generic;
+using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -209,3 +210,90 @@ public sealed class EventContext
     }
 }
 
+// =========================================================================================================
+//  ENC-B: SHOP and CARD_SELECT contexts (host: SpireHost.Driver/DecisionContexts.cs)
+// =========================================================================================================
+
+public sealed class ShopContext
+{
+    public MerchantInventory Inventory = null!;
+
+    /// <summary>True for the FakeMerchant event (relics only, no card removal, no price hooks).</summary>
+    public bool FakeMerchant;
+}
+
+/// <summary>
+/// What the game told CardSelectCmd about one selection prompt (the mod's equivalent of the host's SelectionPrompt, read from the
+/// live game): the INPUT of <see cref="BotScreen.ForCardSelect"/>. Out-of-combat grids only (deck remove / upgrade / transform /
+/// enchant / generic, ChooseACard, SimpleGrid); hand and combat-pile prompts are not supported.
+/// </summary>
+public sealed class CardSelectPrompt
+{
+    public CardSelectKind Kind;
+    public Player Player = null!;
+
+    /// <summary>The candidates exactly as the game handed them to ICardSelector.GetSelectedCards (display order).</summary>
+    public IReadOnlyList<CardModel> RawOptions = Array.Empty<CardModel>();
+
+    /// <summary>The prefs of the entry point; null for ChooseACard and HandUpgrade (no prefs).</summary>
+    public CardSelectorPrefs? Prefs;
+
+    /// <summary>ChooseACard: the skip button is shown.</summary>
+    public bool CanSkip;
+
+    /// <summary>The model that asked (relic, event, card ...), as the host attributes it (explicit source, else the model on top of the choice context, else the caller found on the stack).</summary>
+    public AbstractModel? SourceModel;
+
+    /// <summary>Deck for the deck entries, null for generated lists (ChooseACard, SimpleGrid).</summary>
+    public PileType? Pile;
+
+    public EnchantmentModel? Enchantment;
+    public int EnchantmentAmount;
+
+    /// <summary>FromDeckForTransformation: the caller-supplied deterministic transformation factory, or null.</summary>
+    public Func<CardModel, CardTransformation>? CardToTransformation;
+}
+
+public sealed class CardSelectContext
+{
+    public CardSelectKind Kind;
+    public Player Player = null!;
+
+    /// <summary>Candidates in canonical order (the ordinal of a SELECT_CARD action indexes this list).</summary>
+    public IReadOnlyList<CardModel> Options = Array.Empty<CardModel>();
+
+    /// <summary>For merged candidates: how many identical instances each option stands for; null = all 1.</summary>
+    public IReadOnlyList<int>? OptionCounts;
+
+    /// <summary>For merged candidates: the instances of each option (class), in the order the game listed them; null = Options[i] is the only instance.</summary>
+    public IReadOnlyList<IReadOnlyList<CardModel>>? Members;
+
+    /// <summary>Effective bounds after applying the UI-only rules.</summary>
+    public int MinSelect;
+    public int MaxSelect;
+
+    public bool Cancelable;
+    public bool CanSkip;
+    public bool RequireManualConfirmation;
+
+    /// <summary>Cards picked so far in this prompt, in pick order (the instances handed to the game).</summary>
+    public readonly List<CardModel> Picked = new List<CardModel>(8);
+
+    public CardSelectorPrefs? Prefs;
+    public AbstractModel? SourceModel;
+    public PileType? Pile;
+
+    /// <summary>Ordinal (index in <see cref="Options"/>) of every pick so far, in pick order. Parallel to <see cref="Picked"/>.</summary>
+    public readonly List<int> PickedOrdinals = new List<int>(8);
+
+    /// <summary>Per option: how many of its instances are already picked (obs-schema-v1 CARDS col 24 sel_count).</summary>
+    public int[] OptionPicked = Array.Empty<int>();
+
+    public EnchantmentModel? Enchantment;
+    public int EnchantmentAmount;
+    public Func<CardModel, CardTransformation>? CardToTransformation;
+
+    /// <summary>Header of the screen as localisation table + key (GLOBAL 24 prompt_key); empty = no header.</summary>
+    public string PromptTable = "";
+    public string PromptKey = "";
+}

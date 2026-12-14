@@ -32,7 +32,7 @@ public sealed class EpisodeCounters
 /// Replaces the host's Decision + RunContext. Build it with <see cref="ForCardReward"/> / <see cref="ForEvent"/>; nothing here
 /// applies an action.
 /// </summary>
-public sealed class BotScreen
+public sealed partial class BotScreen
 {
     public DecisionKind Kind;
 

@@ -143,8 +143,20 @@ public static class BotPickTest
             BotPicks.Identify(acts[3]) == new BotPickAction("skip", "SKIP", 0) && BotPicks.Identify(acts[4])!.Kind == "alt" && BotPicks.Identify(acts[5]) == null);
 
         // ---- kinds ----
-        Check("kinds: card_reward and ancient on, the rest off",
-            BotKinds.Enabled.SetEquals(["card_reward", "ancient"]) && !BotKinds.IsOn("event") && !BotKinds.IsOn("shop"));
+        Check("kinds: card_reward, ancient, shop and card_select on, the rest off",
+            BotKinds.Enabled.SetEquals(["card_reward", "ancient", "shop", "card_select"]) && !BotKinds.IsOn("event") && BotKinds.IsOn("shop") && BotKinds.IsOn("card_select"));
+
+        // ---- identity: shop and card-select actions (the decoded identity BotNetLive hands over) ----
+        BotPickAction? buy = BotPicks.Identify(new("shop", "shop_entry", "CARD.X", 0, 3));
+        Check("identity: a shop entry keeps its id and its index in the inventory", buy == new BotPickAction("shop_entry", "CARD.X", 3));
+        Check("identity: leaving the shop is skip LEAVE, a potion action is a potion",
+            BotPicks.Identify(new("shop", "skip", "LEAVE", 0, 0)) == new BotPickAction("skip", "LEAVE", 0) &&
+            BotPicks.Identify(new("shop", "potion", "USE.POTION.FIRE", 0, 1)) == new BotPickAction("potion", "USE.POTION.FIRE", 1));
+        Check("identity: a card-select candidate keeps its class ordinal, cancel is skip CANCEL, confirm is confirm",
+            BotPicks.Identify(new("card_select", "card_select", "CARD.STRIKE", 0, 2)) == new BotPickAction("card_select", "CARD.STRIKE", 2) &&
+            BotPicks.Identify(new("card_select", "skip", "CANCEL", 0, 0)) == new BotPickAction("skip", "CANCEL", 0) &&
+            BotPicks.Identify(new("card_select", "confirm", "CONFIRM", 0, 0)) == new BotPickAction("confirm", "CONFIRM", 0));
+        ShopAndSelectSlots();
 
         WorkerPath();
         HelpShapes();
@@ -209,6 +221,39 @@ public static class BotPickTest
         BotPicks.Deliver(new BotAnswer(20, 0, new BotPickAction("skip", "SKIP", 0), null, "x"));
         Check("slow engine: ours after 1.5 s, the engine's answer is ignored", slot.State == BotPickState.Ours && slot.Reason == "late" && slot.Pick == null);
         BotPicks.Settle(slot, true);
+    }
+
+    /// <summary>The wait for the bot on a shop and on a card selection: shown when in time, ours (with the reason counted) on a failure or when late.</summary>
+    private static void ShopAndSelectSlots()
+    {
+        Console.WriteLine("shop and card_select slots");
+        BotPicks.Reset();
+        _now = 0;
+        object shop = new(), sel = new(), sel2 = new(), shop2 = new();
+        BotPickSlot a = BotPicks.Open(shop, "shop", 300, 0);
+        _now = 90;
+        BotPicks.Deliver(Ok(300, 0, new BotPickAction("shop_entry", "CARD.X", 1)));
+        Check("shop: the bot's pick in time is the shown call", a.State == BotPickState.Bot && a.Pick == new BotPickAction("shop_entry", "CARD.X", 1) && BotPicks.IsLive(a));
+        BotPicks.Settle(a, true);
+        BotPickSlot b = BotPicks.Open(shop2, "shop", 301, 0);
+        BotPicks.Deliver(Fail(301, 0));
+        Check("shop: the bot fails, ours is shown with reason failed", b.State == BotPickState.Ours && b.Reason == "failed" && b.Pick == null);
+        BotPicks.Settle(b, true);
+        BotPickSlot c = BotPicks.Open(sel, "card_select", 302, 0);
+        _now = 1500 + 90;
+        BotPicks.Tick();
+        BotPicks.Deliver(Ok(302, 0, new BotPickAction("card_select", "CARD.STRIKE", 0)));
+        Check("card_select: an answer after 1.5 s is late, ours stands", c.State == BotPickState.Ours && c.Reason == "late" && c.Pick == null);
+        BotPicks.Settle(c, true);
+        BotPickSlot d = BotPicks.Open(sel2, "card_select", 303, 0);
+        BotPicks.Deliver(Ok(303, 0, new BotPickAction("potion", "USE.POTION.FIRE", 0)));
+        BotPicks.Demote(d, "skipped_potion");
+        Check("shop/card_select: a potion pick has no mark, ours stands and the reason is counted", d.State == BotPickState.Ours && d.Reason == "skipped_potion");
+        BotPicks.Settle(d, true);
+        JsonObject h = BotPicks.HealthJson()!;
+        Check("shop/card_select: bot_health counts one outcome each and every screen is reconciled",
+            (long)h["covered"]! == 4 && (long)h["bot_shown"]! == 1 && (long)h["ours"]!["failed"]! == 1 && (long)h["ours"]!["late"]! == 1 && (long)h["ours"]!["skipped_potion"]! == 1 && BotPicks.Unreconciled == 0);
+        BotPicks.Reset();
     }
 
     private static bool Safe(string s) => s.Length <= 80 && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-');
@@ -278,6 +323,42 @@ public static class BotPickTest
         Check("event: taken is the option's text key", HelpLog.EventTaken(9, "SOME_EVENT", keys, "EVENT.OPT_A") && (string)((JsonObject)HelpLog.Snapshot()![0]!)["taken"]! == "EVENT.OPT_A");
         Check("event: taken is set once", !HelpLog.EventTaken(9, "SOME_EVENT", keys, "EVENT.OPT_B"));
 
+        // shop: bot shown, ours kept under ours, purchases are "taken"
+        HelpLog.Reset();
+        BotShown shopBot = new("shop_entry", "CARD.B", 4, "abcdef012345", 121.4);
+        HelpLog.Card("shop", 8, [O("CARD.A"), O("CARD.B")], false, count, null, 1, asked: false, shownCall: new ShownCall("bot", 1, shopBot, 0));
+        JsonObject sh = (JsonObject)HelpLog.Snapshot()![0]!;
+        Check("shop/bot: call.src bot, pick 1, the bot's identity, ours under ours, no bars, not asked, no deck-diff key",
+            (string)sh["kind"]! == "shop" && (string)sh["call"]!["src"]! == "bot" && (int)sh["call"]!["pick"]! == 1 && (string)sh["bot"]!["id"]! == "CARD.B" && (int)sh["bot"]!["slot"]! == 4 &&
+            (int)sh["ours"]!["pick"]! == 0 && !J(sh).Contains("bars") && !(bool)sh["asked"]! && sh["_had"] == null);
+        Check("shop: purchases (a card, a relic, the removal) are taken, in order", HelpLog.ShopBought(8, "CARD.B") && HelpLog.ShopBought(8, "RELIC.ANCHOR") && HelpLog.ShopBought(8, "CARD_REMOVAL") &&
+            J(((JsonObject)HelpLog.Snapshot()![0]!)["taken"]) == "[\"CARD.B\",\"RELIC.ANCHOR\",\"CARD_REMOVAL\"]");
+        Check("shop: a purchase on a floor with no shop entry is ignored", !HelpLog.ShopBought(9, "CARD.A"));
+        HelpLog.Reset();
+        HelpLog.Card("shop", 8, [O("CARD.A"), O("CARD.B")], false, count, null, 1, asked: false, shownCall: new ShownCall("ours", 0, null, 0));
+        JsonObject so = (JsonObject)HelpLog.Snapshot()![0]!;
+        Check("shop/ours: call.src ours with the pick, no bot node", (string)so["call"]!["src"]! == "ours" && (int)so["call"]!["pick"]! == 0 && so["bot"] == null && so["ours"] == null);
+        HelpLog.Card("shop", 8, [O("CARD.A"), O("CARD.B")], false, count, null, 1, asked: true, shownCall: new ShownCall("ours", 0, null, 0));
+        Check("shop: a click flips asked with no askedDiffers", (bool)((JsonObject)HelpLog.Snapshot()![0]!)["asked"]! && ((JsonObject)HelpLog.Snapshot()![0]!)["askedDiffers"] == null);
+        HelpLog.Reset();
+        HelpLog.Card("shop", 8, [O("CARD.A")], false, count, null, 1, asked: false, shownCall: new ShownCall("bot", -1, new BotShown("skip", "LEAVE", 0, "abcdef012345", 80)));
+        Check("shop/bot leave: pick is -1 and the identity is LEAVE", (int)((JsonObject)HelpLog.Snapshot()![0]!)["call"]!["pick"]! == -1 && (string)((JsonObject)HelpLog.Snapshot()![0]!)["bot"]!["id"]! == "LEAVE");
+
+        // card_select: bot shown / ours (none) / taken, asked flips
+        HelpLog.Reset();
+        string[] cs = ["CARD.STRIKE_IRONCLAD", "CARD.DEFEND_IRONCLAD", "CARD.BASH"];
+        HelpLog.CardSelect(10, "DeckRemoval", "EVENT.BIG_FISH", cs, new ShownCall("bot", 0, new BotShown("card_select", "CARD.STRIKE_IRONCLAD", 0, "abcdef012345", 140)), asked: false);
+        JsonObject ce = (JsonObject)HelpLog.Snapshot()![0]!;
+        Check("card_select/bot: kind, the prompt's kind and source, call.src bot, pick, bot identity, not asked, no bars",
+            (string)ce["kind"]! == "card_select" && (string)ce["select"]! == "DeckRemoval" && (string)ce["source"]! == "EVENT.BIG_FISH" && (string)ce["call"]!["src"]! == "bot" &&
+            (int)ce["call"]!["pick"]! == 0 && (string)ce["bot"]!["kind"]! == "card_select" && (int)ce["bot"]!["slot"]! == 0 && !(bool)ce["asked"]! && !J(ce).Contains("bars"));
+        Check("card_select: a click flips asked, the same prompt is not a second entry", HelpLog.CardSelect(10, "DeckRemoval", null, cs, null, asked: true) && HelpLog.Snapshot()!.Count == 1 && (bool)((JsonObject)HelpLog.Snapshot()![0]!)["asked"]!);
+        Check("card_select: taken is the cards the player chose", HelpLog.CardSelectTaken(10, cs, ["CARD.BASH"]) && J(((JsonObject)HelpLog.Snapshot()![0]!)["taken"]) == "[\"CARD.BASH\"]");
+        HelpLog.CardSelect(10, "DeckRemoval", "EVENT.BIG_FISH", cs, null, asked: false);
+        Check("card_select: the same options again once the first prompt ended is its own entry, with no call when the bot had none (ours has none here)",
+            HelpLog.Snapshot()!.Count == 2 && ((JsonObject)HelpLog.Snapshot()![1]!)["call"] == null);
+        Check("card_select: a skip or cancel is taken [] ", HelpLog.CardSelectTaken(10, cs, []) && J(((JsonObject)HelpLog.Snapshot()![1]!)["taken"]) == "[]");
+
         // ---- the site's upload check: every string (values and keys) must match ^[A-Za-z0-9_.\-]{0,80}$ or the whole run is rejected ----
         HelpLog.Reset();
         BotPicks.Reset();
@@ -292,6 +373,16 @@ public static class BotPickTest
         HelpLog.Event(6, "SOME_EVENT", odd, new ShownCall("bot", 1, new BotShown("event_option", "EVENT:OPT,B", 1, "abcdef012345", 100)), asked: false);
         HelpLog.Card("card", 7, [O("CARD.A")], false, count, null, 1, asked: false, shownCall: new ShownCall("bot", 0, new BotShown("map_node", "3,4", 0, "abcdef012345", 100)));
         HelpLog.EventTaken(5, "SOME_EVENT", keys2, "EVENT.OPT_A");
+        HelpLog.Card("shop", 11, [O("CARD.A"), O("CARD.B")], false, count, null, 1, asked: false, shownCall: new ShownCall("bot", 1, new BotShown("shop_entry", "CARD.B", 4, "abcdef012345", 121), 0));
+        HelpLog.Card("shop", 12, [O("CARD.A")], false, count, null, 1, asked: false, shownCall: new ShownCall("bot", -1, new BotShown("potion", "USE.POTION.FIRE", 0, "abcdef012345", 121)));
+        HelpLog.Card("shop", 13, [O("CARD.A")], false, count, null, 1, asked: false, shownCall: new ShownCall("ours", 0, null, 0));
+        HelpLog.ShopBought(11, "CARD.B");
+        HelpLog.ShopBought(11, "RELIC.ANCHOR");
+        HelpLog.ShopBought(11, "CARD_REMOVAL");
+        HelpLog.ShopBought(12, "POTION.FIRE_POTION");
+        HelpLog.CardSelect(14, "DeckUpgrade", "RELIC.WAR_PAINT", ["CARD.STRIKE_IRONCLAD", "CARD.BASH"], new ShownCall("bot", 1, new BotShown("card_select", "CARD.BASH", 1, "abcdef012345", 140)), asked: true);
+        HelpLog.CardSelect(15, "DeckGeneric", "odd source:with spaces,and,commas", ["CARD.A"], new ShownCall("bot", -1, new BotShown("skip", "CANCEL", 0, "abcdef012345", 140)), asked: false);
+        HelpLog.CardSelectTaken(14, ["CARD.STRIKE_IRONCLAD", "CARD.BASH"], ["CARD.BASH"]);
         // bot_health: every outcome the bot's counts can name, including reasons with odd characters
         BotPickSlot h1 = BotPicks.Open(new object(), "card_reward", 90, 0);
         BotPicks.Deliver(Ok(90, 0, new BotPickAction("card", "CARD.B", 1)));

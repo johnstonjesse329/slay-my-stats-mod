@@ -41,6 +41,7 @@ public static class AdviceIdentity
         (40, "e852662c7ad1"),
         (41, "b5e5985784ba"),
         (42, "3e2ce4eeecbc"),
+        (43, "f98f66ff50b9"),
     ];
 
     /// <summary>The fingerprint of the advice code and rules in this build (the newest history entry).</summary>
@@ -63,6 +64,7 @@ public static class AdviceIdentity
         "SlayMyStatsCode/Advice.cs",
         "SlayMyStatsCode/CardAdvicePatch.cs",
         "SlayMyStatsCode/CardGridAdvicePatch.cs",
+        "SlayMyStatsCode/CardSelectAdvicePatch.cs",
         "SlayMyStatsCode/CardJudge.cs",
         "SlayMyStatsCode/EventRates.cs",
         "SlayMyStatsCode/JobConditions.cs",

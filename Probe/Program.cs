@@ -132,6 +132,8 @@ public static class Program
         if (args is ["botnet-e2e", var eChar, var eFixture, var eParams, var eModel]) return BotNetTokTest.EndToEnd(eChar, eFixture, eParams, eModel);
         if (args is ["botnet-e2e", var eChar2, var eFixture2, var eParams2, var eModel2, var eVocab]) return BotNetTokTest.EndToEnd(eChar2, eFixture2, eParams2, eModel2, eVocab);
         if (args is ["botnet-live", var lChar, var lFixture, var lSpike, var lVocab]) return BotNetLiveTest.SelfTest(lChar, lFixture, lSpike, lVocab);
+        if (args is ["botnet-pick", var pkChar, var pkFrames, var pkPicks, var pkModel, var pkParams]) return BotNetPickTest.Run(pkChar, pkFrames, pkPicks, pkModel, pkParams);
+        if (args is ["botnet-pick", var pkChar2, var pkFrames2, var pkPicks2, var pkModel2, var pkParams2, var pkVocab]) return BotNetPickTest.Run(pkChar2, pkFrames2, pkPicks2, pkModel2, pkParams2, pkVocab);
         if (args is ["botnet-vocab", var vPath]) return BotNetVocabTest.SelfTest(vPath, null);
         if (args is ["botnet-vocab", var vPath2, var cPath]) return BotNetVocabTest.SelfTest(vPath2, cPath);
         if (args is ["health"]) return Health();

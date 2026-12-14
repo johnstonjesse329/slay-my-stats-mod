@@ -313,6 +313,11 @@ public static class BotPicks
         "alt" when string.Equals(a.Id, "Skip", StringComparison.OrdinalIgnoreCase) => new BotPickAction("skip", "SKIP", 0),
         "alt" when a.Id != null => new BotPickAction("alt", a.Id, a.Ordinal),
         "event_option" when a.Id != null => new BotPickAction("event_option", a.Id, a.Ordinal),
+        // Shop and card-select screens (BotNetLive.Decode hands the decoded identity): a shelf entry, a candidate class, confirm, skip/leave/cancel, or a potion action.
+        "shop_entry" or "card_select" when a.Id != null => new BotPickAction(a.Kind, a.Id, a.Ordinal),
+        "confirm" => new BotPickAction("confirm", "CONFIRM", 0),
+        "skip" when a.Id != null => new BotPickAction("skip", a.Id, 0),
+        "potion" when a.Id != null => new BotPickAction("potion", a.Id, a.Ordinal),
         _ => null,
     };
 }

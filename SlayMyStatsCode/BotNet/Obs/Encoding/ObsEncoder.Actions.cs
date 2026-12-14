@@ -64,6 +64,10 @@ public sealed partial class ObsEncoder
             case RefKind.None:
                 return (-1, -1);
             case RefKind.Card:
+                if (a.Verb == Verb.SelectCard)
+                {
+                    return Mapped(T.Cards, s.Index < _choiceRow.Length && s.Index >= 0 && _d?.Context is CardSelectContext ? _choiceRow[s.Index] : -1);
+                }
                 if (a.Verb == Verb.PickOfferCard)
                 {
                     return Mapped(T.Cards, s.Index >= 0 && s.Index < _offerCardRow.Length && _d?.Context is CardRewardContext ? _offerCardRow[s.Index] : -1);

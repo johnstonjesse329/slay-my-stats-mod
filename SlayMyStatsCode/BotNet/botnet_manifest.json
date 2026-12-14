@@ -12,6 +12,11 @@
    "name": "catalog.json",
    "bytes": 1584704,
    "sha256": "c97635b22832d751ebfddbe0856bd67aaaf82670565432e9020e1bd7430a5cf1"
+  },
+  "removal_ratings": {
+   "name": "removal-ratings.json",
+   "bytes": 14726,
+   "sha256": "a154600b419cd62b7f9caf5f254ca27445b7167e29c1d8045718ea9d5480e99a"
   }
  },
  "onnx_inputs": [

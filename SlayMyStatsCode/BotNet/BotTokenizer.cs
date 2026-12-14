@@ -80,8 +80,9 @@ public sealed class BotTokenizer
 
     /// <summary>Loads tok_params.bin and the tok_params.json beside it, both checked against the character's manifest entry
     /// (size and sha256 of params | prog | progn | poly, little-endian int64), then the tokenizer config. A config with
-    /// mask_dominated_potion_discard needs the vocabulary (<paramref name="vocabJsonPath"/>) for four ids; the others ignore it.</summary>
-    public static BotTokenizer Load(string paramsBinPath, BotNetManifest.CharacterEntry character, string? vocabJsonPath = null)
+    /// mask_dominated_potion_discard, commit_select or removal_rule needs the vocabulary (<paramref name="vocabJsonPath"/>); a removal_rule also the pinned
+    /// removal-ratings.json (<paramref name="removalRatingsPath"/>, default: beside the vocabulary file).</summary>
+    public static BotTokenizer Load(string paramsBinPath, BotNetManifest.CharacterEntry character, string? vocabJsonPath = null, string? removalRatingsPath = null)
     {
         BotNetManifest.RequireFile(character.TokParams, paramsBinPath);
         BotNetManifest.RequireFile(character.TokJson, Path.ChangeExtension(paramsBinPath, ".json"));
@@ -109,15 +110,29 @@ public sealed class BotTokenizer
         if (prog.Length != p[NP.N_ENT] * p[NP.WIDTH] || progn.Length != p[NP.N_ENT])
             throw new InvalidDataException("tok_params: prog / progn sizes");
         BotCycleBan? cycleBan = null;
-        if (cfg.TryGetProperty("mask_dominated_potion_discard", out JsonElement mdp) && mdp.GetBoolean())
+        bool Flag(string name) => cfg.TryGetProperty(name, out JsonElement f) && f.GetBoolean();
+        bool maskPotion = Flag("mask_dominated_potion_discard"), commit = Flag("commit_select"), removal = Flag("removal_rule");
+        if (maskPotion || commit || removal)
         {
             if (!cfg.GetProperty("cycle_ban").GetBoolean())
-                throw new InvalidDataException("tok_params.json: mask_dominated_potion_discard without cycle_ban");
+                throw new InvalidDataException("tok_params.json: mask_dominated_potion_discard / commit_select / removal_rule without cycle_ban");
             if (vocabJsonPath == null)
-                throw new InvalidDataException("tok_params.json: mask_dominated_potion_discard needs the vocabulary for the history input");
+                throw new InvalidDataException("tok_params.json: the history input needs the vocabulary (potion mask, commit_select, removal rule)");
             VocabSet v = VocabSet.FromJson(CanonicalJson.ParseFile(vocabJsonPath));
             int Id(string cat, string name) => v[cat].Index.TryGetValue(name, out int i) ? i : -1;
-            cycleBan = new BotCycleBan(Id("relic", "BELT_BUCKLE"), Id("relic", "DELICATE_FROND"), Id("relic", "PETRIFIED_TOAD"), Id("potion", "ENTROPIC_BREW"));
+            BotRemovalRule? rule = null;
+            if (removal)
+            {
+                // the rule reads the pinned removal-ratings.json (manifest shared role "removal_ratings"), not the name the config records
+                string ratings = removalRatingsPath ?? Path.Combine(Path.GetDirectoryName(vocabJsonPath) ?? "", "removal-ratings.json");
+                BotNetManifest.Current.RequireFile("removal_ratings", ratings);
+                rule = BotRemovalRule.Load(ratings, v);
+            }
+
+            string rules = cfg.TryGetProperty("rules_mode", out JsonElement rm) ? rm.GetString() ?? "mask" : "mask";
+            cycleBan = new BotCycleBan(Id("relic", "BELT_BUCKLE"), Id("relic", "DELICATE_FROND"), Id("relic", "PETRIFIED_TOAD"), Id("potion", "ENTROPIC_BREW"),
+                                       maskPotion, commit, rule, rules == "free",
+                                       new[] { Id("enchantment", "SHARP"), Id("enchantment", "ADROIT") }.Where(i => i >= 0));
         }
 
         long[] buckets = cfg.GetProperty("token_buckets").EnumerateArray().Select(e => e.GetInt64()).ToArray();
@@ -162,7 +177,15 @@ public sealed class BotTokenizer
         long diff = W[fb + P[NP.H_N_TABLES]] - baseNtab;
         bool hasSr = false;
         int nPv2 = 0;
-        if (diff == 0) { }
+        // The host always sends the PublicInputsV2 trailers when the parity / eval harness asks for them (habit_eval ORs the bit in); a model whose
+        // tok_params do not consume them (Silent, Defect) never reads them there (the bot strips them), so they are skipped here too.
+        bool ignoreTrailers = false;
+        if (P[NP.PUBLIC_INPUTS_V2] == 0 && (diff == 6 || (diff == 7 && P[NP.STRUCTURED_OBS] != 0)))
+        {
+            hasSr = diff == 7;
+            ignoreTrailers = true;
+        }
+        else if (diff == 0) { }
         else if (diff == 1 && P[NP.STRUCTURED_OBS] != 0) hasSr = true;
         else if (diff == 4 && P[NP.PUBLIC_INPUTS_V2] != 0) nPv2 = 4;
         else if (diff == 5 && P[NP.STRUCTURED_OBS] != 0 && P[NP.PUBLIC_INPUTS_V2] != 0) { hasSr = true; nPv2 = 4; }
@@ -207,7 +230,7 @@ public sealed class BotTokenizer
                 x0 = off + rows * nc;
             }
 
-            if (!hasSr && nPv2 == 0 && P[NP.HIDDEN] == 0 && x0 != len)
+            if (!hasSr && nPv2 == 0 && !ignoreTrailers && P[NP.HIDDEN] == 0 && x0 != len)
                 throw new InvalidDataException("calc trailer chain does not end at the frame end");
         }
 
@@ -222,7 +245,7 @@ public sealed class BotTokenizer
                 throw new InvalidDataException("STRUCT_REF entry of a frame is malformed or out of bounds");
             n[tsr] = rows; o[tsr] = fb + off;
             x0 = off + rows * nc;
-            if (nPv2 == 0 && P[NP.HIDDEN] == 0 && x0 != len)
+            if (nPv2 == 0 && !ignoreTrailers && P[NP.HIDDEN] == 0 && x0 != len)
                 throw new InvalidDataException("STRUCT_REF trailer chain does not end at the frame end");
         }
 
