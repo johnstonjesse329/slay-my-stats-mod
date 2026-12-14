@@ -182,6 +182,7 @@ public sealed partial class ObsEncoder
     private void EncodePublicInputsV2()
     {
         EncodePubRun();
+        EncodePubMapNodeOdds();
         EncodePubParentMenu();
     }
 
@@ -268,12 +269,46 @@ public sealed partial class ObsEncoder
 
     private void ComputeUnknownRoomEffectiveProbs(out int pMon, out int pEli, out int pTre, out int pShp, out int pEvt)
     {
-        // (the MAP-screen refinement of this method is dead for card reward / event frames)
+        // On a MAP screen, check if EVERY reachable Unknown node has all-Shop children (for aggregate Table 21 PUB_RUN).
         bool allReachableUnknownsLeadOnlyToShop = false;
+        if (_d != null && _d.Kind == DecisionKind.Map)
+        {
+            int unkReachable = 0;
+            int unkAllShopChildren = 0;
+            List<LegalAction> actions = _d.Actions;
+            for (int i = 0; i < actions.Count; i++)
+            {
+                GameRef src = actions[i].Source;
+                if (src.Kind == RefKind.MapPoint && src.MapPoint != null && src.MapPoint.PointType == MapPointType.Unknown)
+                {
+                    unkReachable++;
+                    IReadOnlyCollection<MapPoint> children = src.MapPoint.Children;
+                    if (children.Count > 0)
+                    {
+                        bool allShop = true;
+                        foreach (MapPoint ch in children)
+                        {
+                            if (ch.PointType != MapPointType.Shop)
+                            {
+                                allShop = false;
+                                break;
+                            }
+                        }
+                        if (allShop)
+                        {
+                            unkAllShopChildren++;
+                        }
+                    }
+                }
+            }
+            if (unkReachable > 0 && unkReachable == unkAllShopChildren)
+            {
+                allReachableUnknownsLeadOnlyToShop = true;
+            }
+        }
         ComputeUnknownRoomEffectiveProbsCore(Array.Empty<MapPoint>(), forceBlacklistShop: allReachableUnknownsLeadOnlyToShop,
             out pMon, out pEli, out pTre, out pShp, out pEvt, out _);
     }
-
 
     private void ComputeUnknownRoomEffectiveProbsCore(
         IReadOnlyCollection<MapPoint> nextPoints,
@@ -455,6 +490,27 @@ public sealed partial class ObsEncoder
     //  Table 25 (PUB_MAP_NODE_ODDS): per-reachable '?' map node effective odds (Winged Boots / lookahead)
     // =====================================================================================================
 
+    private void EncodePubMapNodeOdds()
+    {
+        if (_d == null || _d.Kind != DecisionKind.Map || _nodes.Count == 0)
+        {
+            return;
+        }
+        MapPoint? curPoint = _run.CurrentMapPoint;
+        for (int i = 0; i < _nodes.Count; i++)
+        {
+            MapPoint pt = _nodes[i];
+            if (pt.PointType != MapPointType.Unknown || !_reachable.Contains(pt))
+            {
+                continue;
+            }
+            ComputeUnknownRoomEffectiveProbsCore(pt.Children, forceBlacklistShop: false,
+                out int pMon, out int pEli, out int pTre, out int pShp, out int pEvt, out int blMask);
+            bool winged = curPoint != null && !curPoint.Children.Contains(pt);
+            int flags = blMask | (winged ? PubMapNodeOddsFlag.WingedReachable : 0);
+            _w.AddPubMapNodeOdds(i, pMon, pEli, pTre, pShp, pEvt, flags);
+        }
+    }
 
 
     // =====================================================================================================

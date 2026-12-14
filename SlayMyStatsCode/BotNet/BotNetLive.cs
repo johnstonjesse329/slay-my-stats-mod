@@ -76,6 +76,7 @@ internal static class BotNetLive
         BotPicks.Reset();
         _card = null;
         _event = null;
+        _rooms.Clear();
         if (!BotPicks.Enabled) return;
         if (RunManager.Instance.DebugOnlyGetState() is not { } run || LocalContext.GetMe(run) is not { } me) return;
         if (Refuse(run, me) != null) return;
@@ -241,6 +242,11 @@ internal static class BotNetLive
         // An Ancient page is covered only when every option is a relic (the dialogue pages are not choices).
         if (ev is AncientEventModel && ev.CurrentOptions.Any(o => o.Relic == null)) pick = false;
         if (ev is not AncientEventModel && !pick) return;
+        // Not a choice page: the unstarted FakeMerchant event is a shop screen, and a finished event only has Proceed.
+        if (ev is not AncientEventModel && (ev.IsFinished || ev is MegaCrit.Sts2.Core.Models.Events.FakeMerchant { StartedFight: false }))
+        {
+            return;
+        }
         int revision = _event != null && ReferenceEquals(_event.Event, ev) ? _event.Revision + 1 : 0;
         if (!Ready(out BotNetService service))
         {
@@ -363,11 +369,75 @@ internal static class BotNetLive
         }
     }
 
+    // ---- map, rest, reward and treasure screens ----
+
+    /// <summary>The last open of each room kind ("map", "rest", "reward", "treasure"): the screen object, its id and revision, for the choice that leaves it.</summary>
+    private sealed record RoomOpen(object Screen, long Id, int Revision);
+
+    private static readonly Dictionary<string, RoomOpen> _rooms = [];
+
+    /// <summary>The screen kinds of <see cref="BotKinds"/> this section covers.</summary>
+    public static bool IsRoomKind(string kind) => kind is "map" or "rest" or "reward" or "treasure";
+
+    /// <summary>
+    /// A map, rest, reward or treasure frame: builds it the way the bot's driver does, encodes it and hands it to the worker. Opens the wait for the bot
+    /// when the kind is on (the caller then shows the answer once <see cref="BotPickSlot.WhenResolved"/> fires). Returns the slot, or null when nothing
+    /// is covered (kind off, no network, not eligible; a skip reason is counted when the kind is on). <paramref name="screen"/> is the object the choice
+    /// will be reported against; the same object opening again is the next revision of the same screen.
+    /// </summary>
+    internal static BotPickSlot? OnRoomScreen(string kind, object screen, Func<RunState, Player, int, EpisodeCounters, BotScreen> build, Func<bool> alive, bool cover = true)
+    {
+        bool pick = cover && BotPicks.Enabled && BotKinds.IsOn(kind);
+        int revision = _rooms.TryGetValue(kind, out RoomOpen? last) && ReferenceEquals(last.Screen, screen) ? last.Revision + 1 : 0;
+        if (!Ready(out BotNetService service))
+        {
+            if (pick) BotPicks.Skip(screen, kind, "failed", revision);
+            return pick ? BotPicks.For(screen) : null;
+        }
+        if (Eligible(out string? why) is not { } w)
+        {
+            if (pick && why != null) BotPicks.Skip(screen, kind, why, revision);
+            return pick && why != null ? BotPicks.For(screen) : null;
+        }
+        long t0 = Stopwatch.GetTimestamp();
+        BotScreen bs;
+        try
+        {
+            bs = build(w.Run, w.Me, w.Seat, Counters(w.Run));
+        }
+        catch (NotSupportedException)
+        {
+            if (pick) BotPicks.Skip(screen, kind, "skipped_unsupported", revision);
+            return pick ? BotPicks.For(screen) : null;
+        }
+        long id = ++_nextId;
+        long unknownBefore = _encoder!.Vocab.UnknownLookups;
+        byte[] frame = Encode(bs, id);
+        bool unknown = _encoder.Vocab.UnknownLookups != unknownBefore;
+        double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+        bool send = Cover(pick, screen, kind, id, revision, null, unknown, alive);
+        if (send)
+            service.Submit(new BotSnapshot(id, kind, revision, w.Run.Rng.StringSeed, w.Run.TotalFloor, w.Run.CurrentActIndex + 1,
+                w.Run.AscensionLevel, w.Run.Players.Count, w.Me.Character.Id.Entry, null, frame, Decode(bs), ms, DateTime.UtcNow));
+        _rooms[kind] = new RoomOpen(screen, id, revision);
+        return pick ? BotPicks.For(screen) : null;
+    }
+
+    /// <summary>The player took something on a room screen (or left it): ends the wait and tells the engine's loop-ban memory which row left the frame.</summary>
+    internal static void OnRoomChosen(string kind, object screen, string actionKind, string id, int ordinal)
+    {
+        BotPicks.Chosen(screen);
+        if (!_rooms.TryGetValue(kind, out RoomOpen? open) || !ReferenceEquals(open.Screen, screen)) return;
+        if (!Ready(out BotNetService service)) return;
+        service.Submit(new BotChoice(open.Id, open.Revision, actionKind, id, 0, ordinal, DateTime.UtcNow));
+    }
+
     /// <summary>The run ended (the game saved its history): the loaded network is disposed once the queue is written.</summary>
     public static void OnRunEnd()
     {
         _card = null;
         _event = null;
+        _rooms.Clear();
         BotNetService.Current?.Release();
     }
 
@@ -417,6 +487,17 @@ internal static class BotNetLive
             {
                 (string kind, string id, int slot) = screen.DecodeSelectAndShop(i);
                 list.Add(new BotAction(screen.Kind == DecisionKind.Shop ? "shop" : "card_select", kind, id, 0, slot));
+            }
+
+            return list;
+        }
+
+        if (screen.Kind is DecisionKind.Map or DecisionKind.Rest or DecisionKind.Reward or DecisionKind.Treasure)
+        {
+            for (int i = 0; i < screen.Actions.Count; i++)
+            {
+                (string kind, string id, int slot) = RoomActionIds.Decode(screen, i);
+                list.Add(new BotAction(screen.Actions[i].Verb.ToString(), kind, id, 0, slot));
             }
             return list;
         }

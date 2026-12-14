@@ -314,10 +314,12 @@ public static class BotPicks
         "alt" when a.Id != null => new BotPickAction("alt", a.Id, a.Ordinal),
         "event_option" when a.Id != null => new BotPickAction("event_option", a.Id, a.Ordinal),
         // Shop and card-select screens (BotNetLive.Decode hands the decoded identity): a shelf entry, a candidate class, confirm, skip/leave/cancel, or a potion action.
-        "shop_entry" or "card_select" when a.Id != null => new BotPickAction(a.Kind, a.Id, a.Ordinal),
-        "confirm" => new BotPickAction("confirm", "CONFIRM", 0),
+        // Room screens: a map node, a rest option, a reward or a treasure; skip and "proceed" confirm carry their fixed ids.
+        "shop_entry" or "card_select" or "map_node" or "rest_option" or "reward" or "treasure" when a.Id != null => new BotPickAction(a.Kind, a.Id, a.Ordinal),
+        "confirm" => new BotPickAction("confirm", a.Id == "CONFIRM" ? "CONFIRM" : "PROCEED", 0),
         "skip" when a.Id != null => new BotPickAction("skip", a.Id, 0),
-        "potion" when a.Id != null => new BotPickAction("potion", a.Id, a.Ordinal),
+        "skip" => new BotPickAction("skip", "SKIP", 0),
+        "potion" when a.Id != null && a.Verb is "shop" or "card_select" => new BotPickAction("potion", a.Id, a.Ordinal),
         _ => null,
     };
 }

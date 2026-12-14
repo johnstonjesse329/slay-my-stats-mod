@@ -47,6 +47,22 @@ public sealed partial class ObsEncoder
             case DecisionKind.CardSelect when context is CardSelectContext sel:
                 SelectionGlobals(sel);
                 break;
+            case DecisionKind.Rest when context is RestContext rc:
+                RestOptions(rc, seat);
+                break;
+            case DecisionKind.Reward when context is RewardContext rw:
+                RewardOptions(rw, seat);
+                break;
+            case DecisionKind.Treasure:
+                _w.Global[Gl.TreasurePhase] = _d.SubKind;
+                if (context is TreasureContext tc && _d.SubKind == (int)TreasurePhase.Relic)
+                {
+                    TreasureOptions(tc, seat);
+                }
+                break;
+            case DecisionKind.Bundle when context is BundleContext bc:
+                BundleOptions(bc, seat);
+                break;
         }
     }
 
@@ -152,6 +168,9 @@ public sealed partial class ObsEncoder
     }
 
 
+    private readonly List<KeyValuePair<string, int>> _locVars = new List<KeyValuePair<string, int>>(8);
+
+
     /// <summary>OPTIONS VARS rows from (name, shown) pairs: base = enchanted = shown (errata E-27), flags bit1 (LocString-rendered).</summary>
     private void AddOptionVars(int optRow, List<KeyValuePair<string, int>> vars)
     {
@@ -247,6 +266,14 @@ public sealed partial class ObsEncoder
                     }
                 }
             }
+            if (Options.StructuredRefs && ev is TheFutureOfPotions fop && TryGetFutureOfPotionsCardType(fop, b, out CardType rewardCardType))
+            {
+                int typeId = Enum(Ev.CardType, (int)rewardCardType);
+                if (typeId > VocabSet.PadId)
+                {
+                    _w.AddStructRef(T.Options, r, StructRefRole.OptionRewardCardType, typeId, 0, 0, 1);
+                }
+            }
             for (int c = 0; c < b.Cards.Count; c++)
             {
                 int cr = OfferCard(b.Cards[c], seat, i, -1);
@@ -258,6 +285,48 @@ public sealed partial class ObsEncoder
             }
             CloseRefs(r, firstRef);
         }
+    }
+
+
+    /// <summary>
+    /// Language-independent reward CardType of a TheFutureOfPotions INITIAL option button: reads the already-populated
+    /// <c>_cardTypes</c> map directly (never calls <c>PotionToCardType</c>, which draws RNG on first access).
+    /// GenerateInitialOptions builds options 0..min(3, potions.Count)-1 in Owner.Potions order while CanUseOrRemovePotions is false.
+    /// </summary>
+    private static bool TryGetFutureOfPotionsCardType(TheFutureOfPotions fop, EventOptionInfo b, out CardType cardType)
+    {
+        cardType = CardType.None;
+        Dictionary<PotionModel, CardType>? map = BotNetAccess.FutureOfPotionsCardTypes(fop);
+        if (map == null || map.Count == 0 || b.Index < 0 || b.TextKey != "THE_FUTURE_OF_POTIONS.pages.INITIAL.options.POTION")
+        {
+            return false;
+        }
+        if (fop.Owner != null)
+        {
+            int idx = 0;
+            foreach (PotionModel p in fop.Owner.Potions)
+            {
+                if (idx == b.Index)
+                {
+                    return map.TryGetValue(p, out cardType) && cardType != CardType.None;
+                }
+                idx++;
+            }
+        }
+        if (b.Index < map.Count)
+        {
+            int idx = 0;
+            foreach (KeyValuePair<PotionModel, CardType> kv in map)
+            {
+                if (idx == b.Index)
+                {
+                    cardType = kv.Value;
+                    return cardType != CardType.None;
+                }
+                idx++;
+            }
+        }
+        return false;
     }
 
 
@@ -286,6 +355,92 @@ public sealed partial class ObsEncoder
     }
 
 
+    // ---------------------------------------------------------------------------------------------- REST
+
+    private void RestOptions(RestContext rc, int seat)
+    {
+        ResetOptionMap();
+        IReadOnlyList<RestSiteOption> options = rc.Options;
+        bool any = false;
+        for (int i = 0; i < options.Count; i++)
+        {
+            RestSiteOption o = options[i];
+            int r = AddOption(OptionKind.RestOption, seat, i, _v.Id("rest_option", o.OptionId));
+            MapOption(RefKind.RestOption, i, r);
+            if (!o.IsEnabled)
+            {
+                _w.Set(T.Options, r, OptionC.Flags, OptionFlag.Locked);
+            }
+            else
+            {
+                any = true;
+            }
+            _locVars.Clear();
+            LocText.PrintedVars(null, o.Description, _locVars);
+            if (o is HealRestSiteOption)
+            {
+                int healAmt = (int)HealRestSiteOption.GetHealAmount(_run.Players[seat]);
+                bool replaced = false;
+                for (int k = 0; k < _locVars.Count; k++)
+                {
+                    if (_locVars[k].Key == "Heal")
+                    {
+                        _locVars[k] = new KeyValuePair<string, int>("Heal", healAmt);
+                        replaced = true;
+                        break;
+                    }
+                }
+                if (!replaced)
+                {
+                    _locVars.Add(new KeyValuePair<string, int>("Heal", healAmt));
+                }
+            }
+            AddOptionVars(r, _locVars);
+        }
+        _w.Global[Gl.RestFlags] = (any ? 1 : 0) | (rc.Successes > 0 ? 2 : 0);
+    }
+
+    // ---------------------------------------------------------------------------------------------- REWARD
+
+    private void RewardOptions(RewardContext rc, int seat)
+    {
+        ResetOptionMap();
+        RewardsSet set = rc.Set;
+        _w.Global[Gl.RewardFlags] = set.DisallowSkipping ? 1 : 0;
+        List<Reward> rewards = set.Rewards;
+        Player player = set.Player;
+        for (int i = 0; i < rewards.Count; i++)
+        {
+            Reward rw = rewards[i];
+            if (rw.SuccessfullySelected)
+            {
+                continue; // taken rewards disappear from the screen
+            }
+            int r = AddOption(OptionKind.RewardItem, seat, i, Enum(Ev.RewardType, BotNetAccess.RewardType(rw)));
+            MapOption(RefKind.Reward, i, r);
+            switch (rw)
+            {
+                case GoldReward gr:
+                    _w.Set(T.Options, r, OptionC.Amount, gr.Amount); // NRewardButton (Nodes.Rewards/NRewardButton.cs:180)
+                    break;
+                case PotionReward pr when pr.Potion != null:
+                    SetRef(r, T.Potions, AddPotionRow(pr.Potion, seat, ItemZone.Offer, i));
+                    if (!player.HasOpenPotionSlots)
+                    {
+                        _w.Set(T.Options, r, OptionC.Flags, OptionFlag.Locked);
+                    }
+                    break;
+                case RelicReward rr when rr.Relic != null:
+                    SetRef(r, T.Relics, AddRelicRow(rr.Relic, seat, ItemZone.Offer, i));
+                    break;
+                case SpecialCardReward sr when BotNetAccess.SpecialCard(sr) is { } specialCard:
+                    SetRef(r, T.Cards, OfferCard(specialCard, seat, i, -1));
+                    break;
+                // CardReward: the three cards are NOT shown before the reward is opened (DECISIONS-H1 F.4)
+            }
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------- CARD_REWARD
 
     private void CardRewardOptions(CardRewardContext cr, int seat)
@@ -307,6 +462,62 @@ public sealed partial class ObsEncoder
         {
             int r = AddOption(OptionKind.CardRewardAlt, seat, k, _v.Id("card_reward_alt", alts[k].OptionId.ToUpperInvariant()));
             MapOption(RefKind.CardRewardAlt, k, r);
+        }
+    }
+
+
+    // ---------------------------------------------------------------------------------------------- TREASURE / BUNDLE
+
+    private void TreasureOptions(TreasureContext tc, int seat)
+    {
+        ResetOptionMap();
+        IReadOnlyList<RelicModel> relics = tc.Relics;
+        for (int i = 0; i < relics.Count; i++)
+        {
+            int r = AddOption(OptionKind.TreasureRelic, seat, i, 0);
+            MapOption(RefKind.TreasureRelic, i, r);
+            SetRef(r, T.Relics, AddRelicRow(relics[i], seat, ItemZone.Offer, i));
+            int f = 0;
+            for (int s = 0; s < tc.SeatVotes.Count; s++)
+            {
+                if (tc.SeatVotes[s] == i)
+                {
+                    f |= OptionFlag.VoteSeat0 << s; // erratum H5: the treasure votes are public (NTreasureRoomRelicCollection)
+                }
+            }
+            if (f != 0)
+            {
+                _w.Set(T.Options, r, OptionC.Flags, f);
+            }
+        }
+    }
+
+    private void BundleOptions(BundleContext bc, int seat)
+    {
+        ResetOptionMap();
+        _w.Global[Gl.BundleFlags] = bc.CanSkip ? 1 : 0;
+        IReadOnlyList<IReadOnlyList<CardModel>> bundles = bc.Bundles;
+        // cards first (zone OFFER, aux = bundle index), then one option per bundle referencing its cards
+        int[] firstCard = new int[bundles.Count];
+        for (int b = 0; b < bundles.Count; b++)
+        {
+            firstCard[b] = _w.Count(T.Cards);
+            for (int k = 0; k < bundles[b].Count; k++)
+            {
+                OfferCard(bundles[b][k], seat, k, b);
+            }
+        }
+        for (int b = 0; b < bundles.Count; b++)
+        {
+            int r = AddOption(OptionKind.Bundle, seat, b, 0);
+            MapOption(RefKind.Bundle, b, r);
+            _w.Set(T.Options, r, OptionC.Group, b);
+            int firstRef = _w.Count(T.Refs);
+            for (int k = 0; k < bundles[b].Count; k++)
+            {
+                AddRefRow(r, RefCategory.Card, _v.Model("card", bundles[b][k]), T.Cards, firstCard[b] + k);
+            }
+            CloseRefs(r, firstRef);
         }
     }
 

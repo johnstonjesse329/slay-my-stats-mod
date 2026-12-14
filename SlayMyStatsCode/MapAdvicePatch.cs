@@ -56,7 +56,36 @@ public static class MapAdvicePatch
         }
     }
 
-    private static void Offer(NMapScreen screen)
+    /// <summary>The map node the bot's pick named for this screen, "col_row" (set by <see cref="BotRoomPatches"/> before the offer is remade); null for none.</summary>
+    internal static void Offer(NMapScreen screen, string? botNode) => Offer(screen, botNode == null ? null : BotCoord(botNode));
+
+    private static MapCoord? BotCoord(string id)
+    {
+        string[] part = id.Split('_');
+        return part.Length == 2 && int.TryParse(part[0], out int col) && int.TryParse(part[1], out int row) ? new MapCoord(col, row) : null;
+    }
+
+    /// <summary>Our own call for the choice on screen as a node id "col_row": the first step of the moderate route among the nodes the player can move to; null when we have none.</summary>
+    internal static string? OursNode(NMapScreen screen)
+    {
+        try
+        {
+            if (RunManager.Instance.DebugOnlyGetState() is not { } state || Judge(screen) is not { } result) return null;
+            ActMap map = Traverse.Create(screen).Field("_map").GetValue<ActMap>();
+            IEnumerable<MapPoint> next = state.CurrentMapPoint is { } here ? here.Children : map.startMapPoints;
+            List<string> ids = next.Select(p => $"{p.coord.col},{p.coord.row}").ToList();
+            return result.ModerateRoute.FirstOrDefault(ids.Contains)?.Replace(',', '_');
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Map: couldn't work out our own pick: {e}");
+            return null;
+        }
+    }
+
+    private static void Offer(NMapScreen screen) => Offer(screen, (MapCoord?)null);
+
+    private static void Offer(NMapScreen screen, MapCoord? bot)
     {
         string? words = null;
         List<(NNormalMapPoint Point, Color Tint)> tinted = [];
@@ -113,7 +142,9 @@ public static class MapAdvicePatch
             bool was = words != null;
             Off();
             if (was || Judge(screen) is not { } result) return null;
-            words = InMapColors(result.Words);
+            // Our route words describe routes we draw; when the bot's node is not on our green route they would describe a route that isn't shown,
+            // so the tip then names only the node's room (the game's own name for its type), with no reasoning.
+            words = bot is { } b && !result.ModerateRoute.Contains($"{b.col},{b.row}") ? BotNodeName(screen, b) : InMapColors(result.Words);
             NoteAsk(screen, result);
             Traverse fields = Traverse.Create(screen);
             var byCoord = fields.Field("_mapPointDictionary").GetValue<Dictionary<MapCoord, NMapPoint>>();
@@ -126,14 +157,23 @@ public static class MapAdvicePatch
             var paths = fields.Field("_paths").GetValue<Dictionary<(MapCoord, MapCoord), IReadOnlyList<TextureRect>>>();
             // Each step's routes in a fixed order, so the lanes sit the same way round all along the map.
             Dictionary<(MapCoord, MapCoord), List<Color>> steps = [];
-            foreach (var (route, color) in new[] { (result.Route, RouteColor), (result.ModerateRoute, SafeColor),
-                         (result.ShopRoute, ShopColor) })
+            // The bot's node, when it is the shown call, takes the green mark in place of our moderate route's.
+            var marked = bot == null ? new[] { (result.Route, RouteColor), (result.ModerateRoute, SafeColor), (result.ShopRoute, ShopColor) }
+                : new[] { (result.Route, RouteColor), (result.ShopRoute, ShopColor) };
+            foreach (var (route, color) in marked)
                 for (int i = 0; i + 1 < route.Count; i++)
                 {
                     var key = (Coord(route[i]), Coord(route[i + 1]));
                     if (!steps.TryGetValue(key, out List<Color>? colors)) steps[key] = colors = [];
                     if (!colors.Contains(color)) colors.Add(color);
                 }
+            if (bot is { } botCoord && RunManager.Instance.DebugOnlyGetState() is { } here)
+            {
+                MapCoord from = here.VisitedMapCoords.Count > 0 ? here.VisitedMapCoords[^1] : Traverse.Create(screen).Field("_map").GetValue<ActMap>().StartingMapPoint.coord;
+                var botKey = (from, botCoord);
+                if (!steps.TryGetValue(botKey, out List<Color>? botColors)) steps[botKey] = botColors = [];
+                if (!botColors.Contains(SafeColor)) botColors.Add(SafeColor);
+            }
             foreach (var (key, colors) in steps)
             {
                 // An edge the screen has no dots for is skipped.
@@ -170,6 +210,14 @@ public static class MapAdvicePatch
             () => !SwitchedOff && CardAdvicePatch.Solves != null && screen.IsVisibleInTree() &&
                   RunManager.Instance.DebugOnlyGetState() != null,
             Toggle, Off);
+    }
+
+    /// <summary>The room type of a map node as the game names it (MapPointType), for the tip when the bot's node is not on our route.</summary>
+    private static string BotNodeName(NMapScreen screen, MapCoord node)
+    {
+        ActMap map = Traverse.Create(screen).Field("_map").GetValue<ActMap>();
+        MapPoint? point = map.GetAllMapPoints().FirstOrDefault(p => p.coord.Equals(node));
+        return point?.PointType.ToString() ?? $"{node.col},{node.row}";
     }
 
     /// <summary>Notes that the player turned the hints on here (<see cref="HelpLog"/>): the nodes they can move to

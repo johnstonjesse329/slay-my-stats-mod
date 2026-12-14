@@ -25,6 +25,9 @@ public static class BotNetAccess
     private static FieldInfo? _cost;
     private static PropertyInfo? _weak;
     private static PropertyInfo? _disableOnChosen;
+    private static PropertyInfo? _rewardType;
+    private static FieldInfo? _cardTypes;
+    private static FieldInfo? _specialCard;
     private static FieldInfo? _rewardStates, _rewardsStack, _set;
 
     private static FieldInfo Field(ref FieldInfo? cache, System.Type owner, string name)
@@ -37,6 +40,26 @@ public static class BotNetAccess
     {
         return owner.GetNestedType(name, BindingFlags.Public | BindingFlags.NonPublic)
             ?? throw new MissingMemberException(owner.FullName, name);
+    }
+
+    /// <summary>Reward.RewardType (protected abstract property): the reward's kind, as the enum value (the vocabulary enum RewardType).</summary>
+    public static int RewardType(Reward reward)
+    {
+        _rewardType ??= typeof(Reward).GetProperty("RewardType", Any)
+            ?? throw new MissingMemberException(typeof(Reward).FullName, "RewardType");
+        return Convert.ToInt32(_rewardType.GetValue(reward)!);
+    }
+
+    /// <summary>TheFutureOfPotions._cardTypes (private field, filled when the event is generated; read directly so no RNG is drawn).</summary>
+    public static Dictionary<PotionModel, MegaCrit.Sts2.Core.Entities.Cards.CardType>? FutureOfPotionsCardTypes(MegaCrit.Sts2.Core.Models.Events.TheFutureOfPotions ev)
+    {
+        return (Dictionary<PotionModel, MegaCrit.Sts2.Core.Entities.Cards.CardType>?)Field(ref _cardTypes, typeof(MegaCrit.Sts2.Core.Models.Events.TheFutureOfPotions), "_cardTypes").GetValue(ev);
+    }
+
+    /// <summary>SpecialCardReward._card (non-public field): the card the reward button shows.</summary>
+    public static MegaCrit.Sts2.Core.Models.CardModel? SpecialCard(SpecialCardReward reward)
+    {
+        return (MegaCrit.Sts2.Core.Models.CardModel?)Field(ref _specialCard, typeof(SpecialCardReward), "_card").GetValue(reward);
     }
 
     /// <summary>EventOption.DisableOnChosen (non-public property; the host's event handler skips an already chosen option that has it).</summary>

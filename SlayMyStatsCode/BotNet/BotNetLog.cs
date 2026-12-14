@@ -17,7 +17,8 @@ public sealed record BotSnapshot(long ScreenId, string Screen, int Revision, str
 public sealed record BotChoice(long ScreenId, int Revision, string Kind, string? Id, int Upgrade, int Ordinal, DateTime Utc);
 
 /// <summary>The network's answer for one frame.</summary>
-public sealed record BotInference(float[] Logits, float Value, double TokenizeMs, double InferMs);
+/// <summary><paramref name="History"/> = the six history slots (the last of the history input), exactly as fed to the network; null when the model has no history input.</summary>
+public sealed record BotInference(float[] Logits, float Value, double TokenizeMs, double InferMs, short[]? History = null);
 
 /// <summary>The JSON lines of botnet_log.jsonl (a local dev file, never uploaded): one per screen, one per choice, one per failure.</summary>
 public static class BotNetLog
@@ -85,6 +86,13 @@ public static class BotNetLog
             for (int i = 0; i < s.Actions.Count && i < inf.Logits.Length; i++) WriteFloat(w, inf.Logits[i]);
             w.WriteEndArray();
             w.WriteNumber("value", inf.Value);
+            if (inf.History is { } hist)
+            {
+                w.WriteStartArray("history");
+                foreach (short h in hist) w.WriteNumberValue(h);
+                w.WriteEndArray();
+            }
+            else w.WriteNull("history");
             w.WriteNumber("pick", pick);
             w.WritePropertyName("pick_action");
             if (pick >= 0) WriteAction(w, s.Actions[pick]);

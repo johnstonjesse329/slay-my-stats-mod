@@ -6,6 +6,9 @@ namespace SlayMyStats.SlayMyStatsCode.BotNet;
 public interface IBotEngine : IDisposable
 {
     BotInference Infer(byte[] frame);
+
+    /// <summary>The row (in the last inferred frame's action list) the player took, so the engine's loop-ban memory follows the run. Engines without one ignore it.</summary>
+    void RecordTaken(int row) { }
 }
 
 /// <summary>The tokenizer port and the plain-C# graph engine for one character: loaded from the botnet folder after the manifest vouched for the files.</summary>
@@ -13,6 +16,7 @@ public sealed class GraphBotEngine : IBotEngine
 {
     private readonly BotTokenizer _tokenizer;
     private readonly Graph.GraphExecutor _executor;
+    private readonly BotCycleState _cycle = new(); // one run's local seat: this service only captures the local player's screens
 
     public GraphBotEngine(string botnetDir, string character, int threads = 2)
     {
@@ -49,7 +53,7 @@ public sealed class GraphBotEngine : IBotEngine
     public BotInference Infer(byte[] frame)
     {
         long t0 = Stopwatch.GetTimestamp();
-        BotInputs inp = _tokenizer.Encode(frame);
+        BotInputs inp = _tokenizer.Encode(frame, _cycle);
         Graph.Tensor[] ins = inp.Tensors().Select(ToTensor).ToArray();
         long t1 = Stopwatch.GetTimestamp();
         Graph.Tensor[] outs = _executor.Run(ins);
@@ -58,8 +62,11 @@ public sealed class GraphBotEngine : IBotEngine
         if (logits.Length != cols) logits = logits.AsSpan(0, (int)cols).ToArray();   // row 0
         float value = outs[1].F[0];
         long t2 = Stopwatch.GetTimestamp();
-        return new BotInference(logits, value, Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds, Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds);
+        short[] hist = inp.History.Length >= BotCycleBan.Slots ? inp.History[^BotCycleBan.Slots..] : inp.History;
+        return new BotInference(logits, value, Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds, Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds, hist);
     }
+
+    public void RecordTaken(int row) => _cycle.Record(row);
 
     public void Dispose() => Graph.BufferPool.Clear();
 }
@@ -96,6 +103,12 @@ public sealed class BotNetService : IDisposable
     private readonly Thread _thread;
     private volatile bool _stop;
     private IBotEngine? _engine;
+    private BotSnapshot? _lastShown;
+    private long _takenUnmatched, _takenRecorded;
+
+    /// <summary>Choices whose action was not on the frame it belonged to (nothing recorded), and choices recorded.</summary>
+    public long TakenUnmatched => Interlocked.Read(ref _takenUnmatched);
+    public long TakenRecorded => Interlocked.Read(ref _takenRecorded);
     private string? _engineCharacter;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _refusedCharacters = new(StringComparer.OrdinalIgnoreCase);
     private long _dropped, _processed, _errors, _submitted;
@@ -256,10 +269,12 @@ public sealed class BotNetService : IDisposable
         if (item is ChoiceItem c)
         {
             _append(BotNetLog.Choice(c.Choice, _modVersion, ManifestHash));
+            NoteTaken(c.Choice);
             return;
         }
         if (item is ReleaseItem)
         {
+            _lastShown = null;
             DisposeEngine();
             return;
         }
@@ -277,6 +292,7 @@ public sealed class BotNetService : IDisposable
         double wait = Stopwatch.GetElapsedTime(item.Stamp).TotalMilliseconds;
         BotInference inf = _engine!.Infer(s.Frame);
         Answer(s, inf, null);
+        _lastShown = s;
         _append(BotNetLog.Screen(s, inf, wait, Dropped, _modVersion, ManifestHash));
         Interlocked.Increment(ref _processed);
     }
@@ -301,6 +317,24 @@ public sealed class BotNetService : IDisposable
         {
             _log($"Botnet answer hand-off failed: {e.GetType().Name}: {e.Message}");
         }
+    }
+
+    /// <summary>The player's choice becomes the row of the frame it belonged to (same screen id and revision, same kind, id and ordinal); a choice that is not on that frame records nothing and is counted.</summary>
+    private void NoteTaken(BotChoice c)
+    {
+        BotSnapshot? s = _lastShown;
+        int row = -1;
+        if (s != null && s.ScreenId == c.ScreenId && s.Revision == c.Revision)
+            for (int i = 0; i < s.Actions.Count; i++)
+                if (s.Actions[i].Kind == c.Kind && s.Actions[i].Id == c.Id && s.Actions[i].Ordinal == c.Ordinal) { row = i; break; }
+        if (row < 0)
+        {
+            Interlocked.Increment(ref _takenUnmatched);
+            return;
+        }
+
+        _engine?.RecordTaken(row);
+        Interlocked.Increment(ref _takenRecorded);
     }
 
     private void DisposeEngine()

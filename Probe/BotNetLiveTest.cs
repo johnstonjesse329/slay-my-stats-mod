@@ -153,18 +153,19 @@ public static class BotNetLiveTest
         string[] lines = File.ReadAllLines(log);
         Check(lines.Length == fx.Count + 1 && svc.Dropped == 0 && svc.Errors == 0, $"{lines.Length} lines for {fx.Count} screens + 1 choice; dropped {svc.Dropped}, errors {svc.Errors}");
 
-        int rtOk = 0, pickOk = 0, logitOk = 0, fieldsOk = 0;
+        int rtOk = 0, pickOk = 0, logitOk = 0, fieldsOk = 0, histOk = 0;
         double maxDiff = 0;
         var tokMs = new List<double>();
         var infMs = new List<double>();
         string[] need = ["type", "time", "run_seed", "floor", "act", "ascension", "seats", "character", "screen", "event_id", "screen_id", "revision", "frame_bytes", "frame_b64",
-            "actions", "logits", "value", "pick", "pick_action", "gap_top2", "capture_ms", "tokenize_ms", "inference_ms", "queue_wait_ms", "mod_version", "manifest_hash"];
+            "actions", "logits", "value", "history", "pick", "pick_action", "gap_top2", "capture_ms", "tokenize_ms", "inference_ms", "queue_wait_ms", "mod_version", "manifest_hash"];
         foreach (string line in lines.Where(l => l.Contains("\"type\":\"screen\"")))
         {
             using JsonDocument doc = JsonDocument.Parse(line);
             JsonElement r = doc.RootElement;
             int d = (int)r.GetProperty("screen_id").GetInt64() - 1;
             if (need.All(k => r.TryGetProperty(k, out _))) fieldsOk++;
+            if (r.GetProperty("history") is { ValueKind: JsonValueKind.Array } hj && hj.GetArrayLength() == BotCycleBan.Slots && hj.EnumerateArray().All(e => e.ValueKind == JsonValueKind.Number)) histOk++;
             if (Convert.FromBase64String(r.GetProperty("frame_b64").GetString()!).AsSpan().SequenceEqual(fx[d].Frame) && r.GetProperty("revision").GetInt32() == d % 3
                 && r.GetProperty("manifest_hash").GetString() == m.Hash && r.GetProperty("mod_version").GetString() == "v-test") rtOk++;
             float[] lg = r.GetProperty("logits").EnumerateArray().Select(e => e.ValueKind == JsonValueKind.Null ? float.NegativeInfinity : e.GetSingle()).ToArray();
@@ -182,6 +183,7 @@ public static class BotNetLiveTest
             infMs.Add(r.GetProperty("inference_ms").GetDouble());
         }
         Check(fieldsOk == fx.Count, $"every screen line has all {need.Length} fields ({fieldsOk}/{fx.Count})");
+        Check(histOk == fx.Count, $"every screen line carries the {BotCycleBan.Slots} history slots as numbers ({histOk}/{fx.Count})");
         Check(rtOk == fx.Count, $"frame bytes, revision, version and manifest hash round-trip through the log ({rtOk}/{fx.Count})");
         Check(logitOk == fx.Count, $"logged logits equal the Python ORT logits on all legal actions, max |diff| {maxDiff:G3} ({logitOk}/{fx.Count})");
         Check(pickOk == fx.Count, $"logged pick equals Python ORT argmax ({pickOk}/{fx.Count})");
@@ -246,12 +248,27 @@ public static class BotNetLiveTest
             Check(sw2.LoadedCharacter == null && live.Count == 0, "run end leaves no network loaded");
         }
 
+        // ---- the player's choice reaches the engine as the row of the frame it belonged to ----
+        var takenRows = new List<int>();
+        using (BotNetService st = BotNetService.Start(true, _ => new Stub(() => { }, takenRows), line => { }, line => { }, "v-test")!)
+        {
+            for (int i = 0; i < 200 && !st.Ready; i++) Thread.Sleep(10);
+            TokFixtureDecision one = fx[0];
+            st.Submit(Snap(one, 20, 0, "IRONCLAD"));
+            st.Submit(new BotChoice(20, 0, "card", "CARD_1", 1, 1, DateTime.UtcNow));           // on the frame: row 1
+            st.Submit(new BotChoice(20, 0, "card", "NOT_THERE", 0, 1, DateTime.UtcNow));        // not on the frame: nothing recorded
+            st.Submit(new BotChoice(99, 0, "card", "CARD_0", 0, 0, DateTime.UtcNow));           // another screen: nothing recorded
+            st.Drain(TimeSpan.FromSeconds(5));
+            Check(takenRows.SequenceEqual([1]) && st.TakenRecorded == 1 && st.TakenUnmatched == 2, "a choice on the frame is recorded as its row; one that is not on it is counted, not recorded");
+        }
+
         Console.WriteLine(_fail == 0 ? "PASS" : $"FAIL ({_fail})");
         return _fail == 0 ? 0 : 1;
     }
 
-    private sealed class Stub(Action onDispose) : IBotEngine
+    private sealed class Stub(Action onDispose, List<int>? taken = null) : IBotEngine
     {
+        public void RecordTaken(int row) { lock (taken!) taken.Add(row); }
         public BotInference Infer(byte[] frame) => new([0f], 0f, 0, 0);
         public void Dispose() => onDispose();
     }
