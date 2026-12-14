@@ -185,12 +185,15 @@ public static class BotNetTokTest
         }
         var tokMs = new List<double>();
         var infMs = new List<double>();
-        int argOrt = 0, argRun = 0, ortVsRunPick = 0, infPattern = 0, errors = 0;
+        int argMasked = 0, argOrt = 0, argRun = 0, ortVsRunPick = 0, infPattern = 0, errors = 0;
+        var byKind = new SortedDictionary<int, int[]>(); // kind -> frames, pattern diffs, argmax vs ORT, argmax vs run pick
         double maxDiff = 0, maxValDiff = 0;
         var sw = new Stopwatch();
         for (int d = 0; d < fx.Count; d++)
         {
             TokFixtureDecision x = fx[d];
+            if (!byKind.TryGetValue(x.Kind, out int[]? kc)) byKind[x.Kind] = kc = new int[4];
+            kc[0]++;
             try
             {
                 sw.Restart();
@@ -211,12 +214,21 @@ public static class BotNetTokTest
                     if (fa) maxDiff = Math.Max(maxDiff, Math.Abs((double)logits[i] - x.OrtLogits[i]));
                 }
 
-                if (!patternOk) infPattern++;
+                if (!patternOk)
+                {
+                    infPattern++; kc[1]++;
+                    var diff = new List<string>();
+                    for (int i = 0; i < n; i++) if (float.IsFinite(logits[i]) != float.IsFinite(x.OrtLogits[i])) diff.Add($"{i}:{(float.IsFinite(logits[i]) ? "cs-finite" : "ort-finite")}");
+                    if (kc[1] <= 3) Console.WriteLine($"  pattern diff, decision {d} kind {x.Kind}, n {n}: {string.Join(" ", diff)}; identity of pick: {x.Identity}");
+                }
                 maxValDiff = Math.Max(maxValDiff, Math.Abs((double)value - x.OrtValue));
                 int arg = 0;
                 for (int i = 1; i < n; i++) if (logits[i] > logits[arg]) arg = i;
-                if (arg != x.OrtArgmax) argOrt++;
-                if (arg != x.Picked) argRun++;
+                int argLegal = -1; // C# argmax among the actions the Python path left legal (its cycle-ban / rules masks are history the frame does not carry)
+                for (int i = 0; i < n; i++) if (float.IsFinite(x.OrtLogits[i]) && (argLegal < 0 || logits[i] > logits[argLegal])) argLegal = i;
+                if (argLegal != x.OrtArgmax) argMasked++;
+                if (arg != x.OrtArgmax) { argOrt++; kc[2]++; }
+                if (arg != x.Picked) { argRun++; kc[3]++; }
                 if (x.OrtArgmax != x.Picked) ortVsRunPick++;
             }
             catch (Exception e)
@@ -231,7 +243,9 @@ public static class BotNetTokTest
         double Med(List<double> l) => l.Count == 0 ? 0 : l[l.Count / 2];
         double P95(List<double> l) => l.Count == 0 ? 0 : l[Math.Min(l.Count - 1, (int)Math.Ceiling(l.Count * 0.95) - 1)];
         Console.WriteLine($"decisions {fx.Count}; errors {errors}");
+        foreach (var kv in byKind) Console.WriteLine($"  kind {kv.Key}: frames {kv.Value[0]}, -inf pattern diffs {kv.Value[1]}, argmax != ORT {kv.Value[2]}, argmax != run pick {kv.Value[3]}");
         Console.WriteLine($"vs Python ORT fp32 on the expected tensors: argmax disagreements {argOrt}, -inf pattern diffs {infPattern}, max |logit diff| {maxDiff:G4}, max |value diff| {maxValDiff:G4}");
+        Console.WriteLine($"C# argmax over the actions the Python path left legal differs from the ORT argmax on {argMasked}");
         Console.WriteLine($"vs the run's pick (bf16 GPU): C# argmax differs on {argRun}; Python ORT fp32 argmax differs on {ortVsRunPick}");
         Console.WriteLine($"time per decision (B=1, graph engine, 1 thread): tokenize median {Med(tokMs):F2} ms (p95 {P95(tokMs):F2}), inference median {Med(infMs):F1} ms (p95 {P95(infMs):F1})");
         bool pass = errors == 0 && argOrt == 0 && infPattern == 0 && maxDiff <= 1e-4 && tokMs.Count == fx.Count;
