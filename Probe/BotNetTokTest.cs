@@ -77,11 +77,13 @@ public static class BotNetTokTest
 {
     private static int Code(Array a) => a switch { long[] => 2, short[] => 4, bool[] => 5, _ => 0 };
 
-    public static int SelfTest(string fixturePath, string paramsPath)
+    public static int SelfTest(string character, string fixturePath, string paramsPath)
     {
+        BotNetManifest.CharacterEntry entry = BotNetManifest.Current.Require(character);
+        Console.WriteLine($"character {entry.Id}, checkpoint {entry.CheckpointVersion}");
         var fx = TokFixtureDecision.Read(fixturePath);
         var sw = Stopwatch.StartNew();
-        BotTokenizer tok = BotTokenizer.Load(paramsPath);
+        BotTokenizer tok = BotTokenizer.Load(paramsPath, entry);
         double loadMs = sw.Elapsed.TotalMilliseconds;
         var names = BotInputs.Names;
         var bad = new int[names.Length];
@@ -161,11 +163,13 @@ public static class BotNetTokTest
         return pass ? 0 : 1;
     }
 
-    public static int EndToEnd(string fixturePath, string paramsPath, string modelPath)
+    public static int EndToEnd(string character, string fixturePath, string paramsPath, string modelPath)
     {
+        BotNetManifest.CharacterEntry entry = BotNetManifest.Current.Require(character);
+        Console.WriteLine($"character {entry.Id}, checkpoint {entry.CheckpointVersion}");
         var fx = TokFixtureDecision.Read(fixturePath);
-        BotTokenizer tok = BotTokenizer.Load(paramsPath);
-        using var policy = new OnnxPolicy(modelPath, 4);
+        BotTokenizer tok = BotTokenizer.Load(paramsPath, entry);
+        using var policy = new OnnxPolicy(modelPath, entry, 4);
         var tokMs = new List<double>();
         var infMs = new List<double>();
         int argOrt = 0, argRun = 0, ortVsRunPick = 0, infPattern = 0, errors = 0;

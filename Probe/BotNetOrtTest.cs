@@ -11,15 +11,17 @@ public static class BotNetOrtTest
     private static readonly string[] Names =
         ["types", "raw", "rel", "dest", "edges", "tok_mask", "act_mask", "kid_mask", "var_mask", "cond", "history"];
 
-    public static int SelfTest(string fixturePath, string modelPath)
+    public static int SelfTest(string character, string fixturePath, string modelPath)
     {
+        BotNetManifest.CharacterEntry entry = BotNetManifest.Current.Require(character);
+        Console.WriteLine($"character {entry.Id}, checkpoint {entry.CheckpointVersion}");
         using var f = new BinaryReader(File.OpenRead(fixturePath));
         if (new string(f.ReadChars(8)) != "SMSTFX01") { Console.WriteLine("bad fixture header"); return 1; }
         int n = f.ReadInt32();
         if (f.ReadInt32() != Names.Length) { Console.WriteLine("input count mismatch"); return 1; }
 
         var sw = Stopwatch.StartNew();
-        using var policy = new OnnxPolicy(modelPath, 4);
+        using var policy = new OnnxPolicy(modelPath, entry, 4);
         double loadMs = sw.Elapsed.TotalMilliseconds;
 
         var diffs = new List<double>();

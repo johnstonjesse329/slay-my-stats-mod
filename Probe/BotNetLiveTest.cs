@@ -20,11 +20,13 @@ public static class BotNetLiveTest
         if (!ok) _fail++;
     }
 
-    private static BotSnapshot Snap(TokFixtureDecision x, long id, int revision = 0)
+    private static string _char = "IRONCLAD";
+
+    private static BotSnapshot Snap(TokFixtureDecision x, long id, int revision = 0, string? character = null)
     {
         var actions = new List<BotAction>();
         for (int i = 0; i < x.NActions; i++) actions.Add(new BotAction("pick_card", "card", $"CARD_{i}", i % 2, i));
-        return new BotSnapshot(id, x.Kind == 5 ? "card_reward" : x.Kind == 6 ? "event" : $"kind{x.Kind}", revision, "SEED123", 7, 1, 10, 1, "IRONCLAD",
+        return new BotSnapshot(id, x.Kind == 5 ? "card_reward" : x.Kind == 6 ? "event" : $"kind{x.Kind}", revision, "SEED123", 7, 1, 10, 1, character ?? _char,
             x.Kind == 6 ? "NEOW" : null, x.Frame, actions, 1.25, DateTime.UtcNow);
     }
 
@@ -35,8 +37,10 @@ public static class BotNetLiveTest
         return dir;
     }
 
-    public static int SelfTest(string fixturePath, string spikeDir, string vocabDir)
+    /// <summary>One character's checks over its own fixture; <paramref name="spikeDir"/> is that character's export folder, <paramref name="vocabDir"/> the shared vocabulary's.</summary>
+    public static int SelfTest(string character, string fixturePath, string spikeDir, string vocabDir)
     {
+        _char = character.ToUpperInvariant();
         string tmp = Path.Combine(Path.GetTempPath(), "smst-botnet-live-" + Guid.NewGuid().ToString("N")[..8]);
         try
         {
@@ -51,22 +55,24 @@ public static class BotNetLiveTest
     private static int Run(string fixturePath, string spikeDir, string vocabDir, string tmp)
     {
         BotNetManifest m = BotNetManifest.Current;
-        Console.WriteLine($"manifest hash {m.Hash}, {m.Files.Count} files, {m.OnnxInputs.Count} inputs, reset flags {m.ResetFlags}");
+        BotNetManifest.CharacterEntry ce = m.Require(_char);
+        string ch = _char;
+        Console.WriteLine($"manifest hash {m.Hash}, characters {string.Join(",", m.Characters.Keys)}, {m.OnnxInputs.Count} inputs; testing {ce.Id}: reset flags {ce.ResetFlags}, checkpoint {ce.CheckpointVersion}");
 
         // ---- flag off: nothing is created, loaded or written ----
         Console.WriteLine("flag off");
         int starts = BotNetService.Starts, created = OnnxPolicy.Created;
         bool factoryRan = false;
         string offLog = Path.Combine(tmp, "off.jsonl");
-        BotNetService? off = BotNetService.Start(false, () => { factoryRan = true; throw new InvalidOperationException("must not run"); },
+        BotNetService? off = BotNetService.Start(false, _ => { factoryRan = true; throw new InvalidOperationException("must not run"); },
             line => File.AppendAllText(offLog, line), _ => { }, "test");
         Thread.Sleep(100);
         Check(off == null && BotNetService.Current == null, "Start(false) returns no service and sets no Current");
         Check(!factoryRan && BotNetService.Starts == starts && OnnxPolicy.Created == created, "no engine factory run, no service counted, no model loaded");
         Check(!File.Exists(offLog) && !Directory.Exists(tmp), "no file or folder touched");
         Check(BotNetNative.Folder == null, "native resolver not installed");
-        Check(BotNetService.Eligible(1, "IRONCLAD") && !BotNetService.Eligible(2, "IRONCLAD") && !BotNetService.Eligible(1, "SILENT") && !BotNetService.Eligible(1, null),
-            "eligible only for a solo Ironclad run");
+        Check(m.Characters.Keys.All(k => BotNetService.Eligible(1, k) && !BotNetService.Eligible(2, k)) && !BotNetService.Eligible(1, "NO_SUCH_CHARACTER") && !BotNetService.Eligible(1, null),
+            "eligible only for a solo run of a character the manifest has");
 
         // ---- a stand-in mod folder: the native library flat beside the (here absent) mod .dll, as the build leaves it ----
         string modFolder = Path.Combine(tmp, "mod");
@@ -76,42 +82,52 @@ public static class BotNetLiveTest
         BotNetNative.Install(modFolder);
         Console.WriteLine($"native library setup: {BotNetNative.Mode} for {BotNetNative.Folder}");
 
-        // ---- the botnet folder, as a player would have it: the five files next to the mod ----
+        // ---- the botnet folder, as a player would have it: botnet\<character>\{model, tok_params.*} and botnet\vocab\{vocab, catalog} ----
         string dir = Bucket(tmp);
-        File.Copy(Path.Combine(spikeDir, "ironclad_v2.1.onnx"), Path.Combine(dir, "ironclad_v2.1.onnx"));
-        File.Copy(Path.Combine(spikeDir, "tok_params.bin"), Path.Combine(dir, "tok_params.bin"));
-        File.Copy(Path.Combine(spikeDir, "tok_params.json"), Path.Combine(dir, "tok_params.json"));
-        File.Copy(Path.Combine(vocabDir, "vocab.json"), Path.Combine(dir, "vocab.json"));
-        File.Copy(Path.Combine(vocabDir, "catalog.json"), Path.Combine(dir, "catalog.json"));
+        Directory.CreateDirectory(Path.Combine(dir, ce.FolderName));
+        Directory.CreateDirectory(Path.Combine(dir, "vocab"));
+        foreach (var e in new[] { ce.Model, ce.TokParams, ce.TokJson }) File.Copy(Path.Combine(spikeDir, e.Name), BotNetManifest.PathOf(dir, ce, e));
+        foreach (var e in m.Shared.Values) File.Copy(Path.Combine(vocabDir, e.Name), Path.Combine(dir, "vocab", e.Name));
 
         Console.WriteLine("manifest checks");
         var sw = Stopwatch.StartNew();
-        m.RequireDirectory(dir);
-        Check(true, $"all five files match the manifest ({sw.ElapsedMilliseconds} ms to hash 83 MB + 1.7 MB)");
+        m.RequireShared(dir);
+        m.RequireCharacter(dir, ce);
+        Check(true, $"all five files match the manifest ({sw.ElapsedMilliseconds} ms to hash the model + 1.7 MB)");
         string bad = Path.Combine(tmp, "bad");
-        Directory.CreateDirectory(bad);
-        foreach (string f in Directory.GetFiles(dir)) if (!f.EndsWith(".onnx")) File.Copy(f, Path.Combine(bad, Path.GetFileName(f)));
-        File.WriteAllBytes(Path.Combine(bad, "ironclad_v2.1.onnx"), new byte[10]);
-        Check(Refuses(() => m.RequireFile("model", Path.Combine(bad, "ironclad_v2.1.onnx")), "ironclad_v2.1.onnx"), "a model of the wrong size is refused");
-        Check(Refuses(() => new OnnxPolicy(Path.Combine(bad, "ironclad_v2.1.onnx")), "bytes"), "OnnxPolicy refuses it before opening");
+        Directory.CreateDirectory(Path.Combine(bad, ce.FolderName));
+        Directory.CreateDirectory(Path.Combine(bad, "vocab"));
+        foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+            if (!f.EndsWith(".onnx")) File.Copy(f, Path.Combine(bad, Path.GetRelativePath(dir, f)));
+        string badModel = BotNetManifest.PathOf(bad, ce, ce.Model);
+        File.WriteAllBytes(badModel, new byte[10]);
+        Check(Refuses(() => BotNetManifest.RequireFile(ce.Model, badModel), ce.Model.Name), "a model of the wrong size is refused");
+        Check(Refuses(() => new OnnxPolicy(badModel, ce), "bytes"), "OnnxPolicy refuses it before opening");
         // same size, one byte different: caught by the hash
-        byte[] json = File.ReadAllBytes(Path.Combine(dir, "tok_params.json"));
+        string badJson = BotNetManifest.PathOf(bad, ce, ce.TokJson);
+        byte[] json = File.ReadAllBytes(badJson);
         json[100] ^= 1;
-        File.WriteAllBytes(Path.Combine(bad, "tok_params.json"), json);
-        Check(Refuses(() => BotTokenizer.Load(Path.Combine(dir, "tok_params.bin").Replace(dir, bad)), "tok_params.json"), "a tokenizer config with one byte changed is refused");
-        byte[] vocab = File.ReadAllBytes(Path.Combine(dir, "vocab.json"));
+        File.WriteAllBytes(badJson, json);
+        Check(Refuses(() => BotTokenizer.Load(BotNetManifest.PathOf(bad, ce, ce.TokParams), ce), "tok_params.json"), "a tokenizer config with one byte changed is refused");
+        string badVocab = Path.Combine(bad, "vocab", m.Shared["vocab"].Name);
+        byte[] vocab = File.ReadAllBytes(badVocab);
         vocab[50] ^= 1;
-        File.WriteAllBytes(Path.Combine(bad, "vocab.json"), vocab);
-        Check(Refuses(() => m.RequireFile("vocab", Path.Combine(bad, "vocab.json")), "vocab.json"), "a vocabulary with one byte changed is refused");
-        File.Delete(Path.Combine(bad, "catalog.json"));
-        Check(Refuses(() => m.RequireFile("catalog", Path.Combine(bad, "catalog.json")), "not found"), "a missing catalog is refused");
+        File.WriteAllBytes(badVocab, vocab);
+        Check(Refuses(() => BotNetManifest.RequireFile(m.Shared["vocab"], badVocab), "vocab.json"), "a vocabulary with one byte changed is refused");
+        string badCatalog = Path.Combine(bad, "vocab", m.Shared["catalog"].Name);
+        File.Delete(badCatalog);
+        Check(Refuses(() => BotNetManifest.RequireFile(m.Shared["catalog"], badCatalog), "not found"), "a missing catalog is refused");
+        // another character's files do not pass for this one: the pins are per character
+        foreach (var other in m.Characters.Values.Where(o => o.Id != ce.Id && o.Model.Sha256 != ce.Model.Sha256))
+            Check(Refuses(() => BotNetManifest.RequireFile(other.Model, BotNetManifest.PathOf(dir, ce, ce.Model)), other.Model.Name), $"{ce.Id}'s model is refused as {other.Id}'s");
         Check(Refuses(() => m.RequireGraph(m.OnnxInputs.Reverse().ToList(), m.OnnxOutputs), "network input"), "a graph with other inputs is refused");
         Check(Refuses(() => m.RequireGraph(m.OnnxInputs, ["value", "logits"]), "outputs"), "a graph with other outputs is refused");
-        Check(Refuses(() => new OrtBotEngine(bad), "ironclad_v2.1.onnx"), "the engine refuses a folder with a wrong file");
+        Check(Refuses(() => new OrtBotEngine(bad, ch), ce.Model.Name), "the engine refuses a folder with a wrong file");
+        Check(Refuses(() => new OrtBotEngine(dir, "NO_SUCH_CHARACTER"), "no entry"), "the engine refuses a character the manifest does not have");
 
         // a service whose files do not match: refused, never Ready, nothing logged
         string refLog = Path.Combine(tmp, "refused.jsonl");
-        using (BotNetService? r = BotNetService.Start(true, () => new OrtBotEngine(bad), line => File.AppendAllText(refLog, line), _ => { }, "test"))
+        using (BotNetService? r = BotNetService.Start(true, c => new OrtBotEngine(bad, c), line => File.AppendAllText(refLog, line), _ => { }, "test", loadShared: () => m.RequireShared(bad)))
         {
             for (int i = 0; i < 100 && r!.Refused == null; i++) Thread.Sleep(20);
             Check(r!.Refused != null && !r.Ready, "a service over a wrong folder ends refused and not ready: " + r.Refused);
@@ -124,11 +140,11 @@ public static class BotNetLiveTest
         var fx = TokFixtureDecision.Read(fixturePath);
         string log = Path.Combine(tmp, "botnet_log.jsonl");
         object gate = new();
-        BotNetService svc = BotNetService.Start(true, () => new OrtBotEngine(dir), line => { lock (gate) File.AppendAllText(log, line + "\n"); }, Console.WriteLine,
-            "v-test", capacity: 1000)!;
+        BotNetService svc = BotNetService.Start(true, c => new OrtBotEngine(dir, c), line => { lock (gate) File.AppendAllText(log, line + "\n"); }, Console.WriteLine,
+            "v-test", capacity: 1000, loadShared: () => m.RequireShared(dir))!;
         for (int i = 0; i < 600 && !svc.Ready && svc.Refused == null; i++) Thread.Sleep(50);
         Check(svc.Ready, $"service ready (engine loaded off-thread); refused: {svc.Refused}");
-        Check(OnnxPolicy.Created == created + 1 && BotNetService.Starts == starts + 2, "one model loaded for the one working service");
+        Check(OnnxPolicy.Created == created && svc.LoadedCharacter == null, "no model loaded before the first screen");
         var submitUs = new List<double>();
         for (int d = 0; d < fx.Count; d++)
         {
@@ -138,6 +154,9 @@ public static class BotNetLiveTest
         }
         svc.Submit(new BotChoice(5, 0, "card", "CARD_1", 0, 1, DateTime.UtcNow));
         Check(svc.Drain(TimeSpan.FromMinutes(3)), "queue drained");
+        Check(OnnxPolicy.Created == created + 1 && svc.LoadedCharacter == ch, $"one model loaded, on the first screen, for {ch}");
+        svc.Release();
+        Check(svc.Drain(TimeSpan.FromSeconds(10)) && svc.LoadedCharacter == null, "run end disposes the model");
         string[] lines = File.ReadAllLines(log);
         Check(lines.Length == fx.Count + 1 && svc.Dropped == 0 && svc.Errors == 0, $"{lines.Length} lines for {fx.Count} screens + 1 choice; dropped {svc.Dropped}, errors {svc.Errors}");
 
@@ -185,7 +204,7 @@ public static class BotNetLiveTest
         string burstLog = Path.Combine(tmp, "burst.jsonl");
         long firstProcessed = svc.Processed;
         svc.Dispose();
-        using BotNetService burst = BotNetService.Start(true, () => new OrtBotEngine(dir), line => { lock (gate) File.AppendAllText(burstLog, line + "\n"); }, _ => { }, "v-test", capacity: 8)!;
+        using BotNetService burst = BotNetService.Start(true, c => new OrtBotEngine(dir, c), line => { lock (gate) File.AppendAllText(burstLog, line + "\n"); }, _ => { }, "v-test", capacity: 8, loadShared: () => m.RequireShared(dir))!;
         for (int i = 0; i < 600 && !burst.Ready; i++) Thread.Sleep(50);
         var worst = 0.0;
         int sent = 0;
@@ -205,6 +224,35 @@ public static class BotNetLiveTest
         Check(worst < 5, $"the slowest Submit() in the burst took {worst:F3} ms");
         Check(bl.All(l => { try { JsonDocument.Parse(l).Dispose(); return true; } catch { return false; } }), "every line of the burst log is valid JSON");
 
+        // ---- one network at a time, refusals per character (stand-in engines: no model needed) ----
+        Console.WriteLine("character switching");
+        burst.Dispose();
+        var live = new List<string>();
+        int disposed = 0, maxLive = 0;
+        var logged = new List<string>();
+        using (BotNetService sw2 = BotNetService.Start(true, c =>
+        {
+            if (c == "REFUSED") throw new BotNetRefusedException("files not as pinned");
+            lock (live) { live.Add(c); maxLive = Math.Max(maxLive, live.Count); }
+            return new Stub(() => { lock (live) { live.Remove(c); disposed++; } });
+        }, line => { }, line => logged.Add(line), "v-test")!)
+        {
+            for (int i = 0; i < 200 && !sw2.Ready; i++) Thread.Sleep(10);
+            TokFixtureDecision one = fx[0];
+            sw2.Submit(Snap(one, 1, 0, "IRONCLAD")); sw2.Submit(Snap(one, 2, 0, "IRONCLAD"));
+            sw2.Drain(TimeSpan.FromSeconds(5));
+            Check(sw2.LoadedCharacter == "IRONCLAD" && maxLive == 1 && disposed == 0, "two screens of one character load one network and keep it");
+            sw2.Submit(Snap(one, 3, 0, "REGENT"));
+            sw2.Drain(TimeSpan.FromSeconds(5));
+            Check(sw2.LoadedCharacter == "REGENT" && maxLive == 1 && disposed == 1, "a screen of another character disposes the first network before loading the second");
+            sw2.Submit(Snap(one, 4, 0, "REFUSED")); sw2.Submit(Snap(one, 5, 0, "REFUSED"));
+            sw2.Drain(TimeSpan.FromSeconds(5));
+            Check(sw2.IsRefused("REFUSED") && logged.Count(l => l.Contains("REFUSED")) == 1 && sw2.Errors == 0, "a refused character is logged once and raises no error");
+            sw2.Release();
+            sw2.Drain(TimeSpan.FromSeconds(5));
+            Check(sw2.LoadedCharacter == null && live.Count == 0, "run end leaves no network loaded");
+        }
+
         // ---- where the native library came from ----
         string? native = Process.GetCurrentProcess().Modules.Cast<ProcessModule>().FirstOrDefault(x => x.ModuleName.Equals("onnxruntime.dll", StringComparison.OrdinalIgnoreCase))?.FileName;
         Console.WriteLine($"  onnxruntime.dll loaded from {native}; resolver folder {BotNetNative.Folder}");
@@ -212,6 +260,12 @@ public static class BotNetLiveTest
 
         Console.WriteLine(_fail == 0 ? "PASS" : $"FAIL ({_fail})");
         return _fail == 0 ? 0 : 1;
+    }
+
+    private sealed class Stub(Action onDispose) : IBotEngine
+    {
+        public BotInference Infer(byte[] frame) => new([0f], 0f, 0, 0);
+        public void Dispose() => onDispose();
     }
 
     private static bool Refuses(Action a, string mentions)
