@@ -4,7 +4,7 @@ Adding a character later = rerun this script once its export exists:
 
     python tools/botnet_manifest.py --characters ironclad regent necrobinder
 
-Per character it pins model, tok_params.bin, tok_params.json and the plain-C# engine's graph.json and weights.bin
+Per character it pins tok_params.bin, tok_params.json and the plain-C# engine's graph.json and weights.bin
 (name, size, sha256; the latter two live in onnx_spike/managed/<character>/), the checkpoint version
 (from tok_params.json) and the reset flags (from spirenet's models/manifest.json). The shared vocabulary and
 catalog are pinned once, and must carry the vocab hash every checkpoint was trained with. The ONNX input
@@ -38,7 +38,7 @@ def character_dir(spike: Path, ch: str) -> Path:
 
 def build_character(spike: Path, ch: str, flags: dict[str, int]) -> dict:
     d = character_dir(spike, ch)
-    files = {"model": d / f"{ch}_v2.1.onnx", "tok_params": d / "tok_params.bin", "tok_json": d / "tok_params.json",
+    files = {"tok_params": d / "tok_params.bin", "tok_json": d / "tok_params.json",
              "graph": spike / MANAGED / ch / "graph.json", "weights": spike / MANAGED / ch / "weights.bin"}
     for role, p in files.items():
         if not p.is_file():
@@ -75,7 +75,7 @@ def main() -> None:
 
     for ch in want:
         chars[ch] = build_character(a.spike, ch, flags)
-        print(f"{ch}: flags {chars[ch]['reset_flags']}, checkpoint {chars[ch]['checkpoint_version']}, model {chars[ch]['model']['bytes']} bytes")
+        print(f"{ch}: flags {chars[ch]['reset_flags']}, checkpoint {chars[ch]['checkpoint_version']}, graph {chars[ch]['graph']['bytes']} bytes")
 
     contract = {k: old[k] for k in ("onnx_inputs", "onnx_outputs") if k in old}
     if len(contract) != 2:

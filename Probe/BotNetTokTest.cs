@@ -71,7 +71,7 @@ public sealed class TokFixtureDecision
 }
 
 /// <summary>botnet-tok: frame bytes -> BotTokenizer -> the 11 tensors, compared with what the Python tokenizer produced
-/// (dtype, shape and every value). botnet-e2e: the same tensors through OnnxPolicy, argmax and logits against Python
+/// (dtype, shape and every value). botnet-e2e: the same tensors through the graph engine, argmax and logits against Python
 /// ONNX Runtime fp32 on the expected tensors; the run's own pick (bf16 GPU) is reported separately.</summary>
 public static class BotNetTokTest
 {
@@ -166,13 +166,22 @@ public static class BotNetTokTest
         return pass ? 0 : 1;
     }
 
+    /// <param name="modelPath">the character's managed folder (graph.json + weights.bin)</param>
     public static int EndToEnd(string character, string fixturePath, string paramsPath, string modelPath, string? vocabPath = null)
     {
         BotNetManifest.CharacterEntry entry = BotNetManifest.Current.Require(character);
         Console.WriteLine($"character {entry.Id}, checkpoint {entry.CheckpointVersion}");
         var fx = TokFixtureDecision.Read(fixturePath);
         BotTokenizer tok = BotTokenizer.Load(paramsPath, entry, vocabPath ?? DefaultVocab);
-        using var policy = new OnnxPolicy(modelPath, entry, 4);
+        var graph = SlayMyStats.SlayMyStatsCode.BotNet.Graph.GraphModel.Load(Path.Combine(modelPath, "graph.json"), Path.Combine(modelPath, "weights.bin"));
+        SlayMyStats.SlayMyStatsCode.BotNet.Graph.Ops.MaxDegree = 1;
+        var exec = new SlayMyStats.SlayMyStatsCode.BotNet.Graph.GraphExecutor(graph);
+        (float[] Logits, float Value) RunNet(BotInputs i)
+        {
+            var o = exec.Run(i.Tensors().Select(GraphBotEngine.ToTensor).ToArray());
+            long cols = o[0].Shape[^1];
+            return (o[0].F.Slice(0, (int)cols).ToArray(), o[1].F[0]);
+        }
         var tokMs = new List<double>();
         var infMs = new List<double>();
         int argOrt = 0, argRun = 0, ortVsRunPick = 0, infPattern = 0, errors = 0;
@@ -186,10 +195,9 @@ public static class BotNetTokTest
                 sw.Restart();
                 BotInputs inp = tok.Encode(x.Frame);
                 tokMs.Add(sw.Elapsed.TotalMilliseconds);
-                var onnx = inp.Tensors().Select(t => new OnnxInput(t.Name, t.Data, t.Shape)).ToList();
-                if (d == 0) for (int w = 0; w < 5; w++) policy.Run(onnx);
+                if (d == 0) for (int w = 0; w < 5; w++) RunNet(inp);
                 sw.Restart();
-                var (logits, value) = policy.Run(onnx);
+                var (logits, value) = RunNet(inp);
                 infMs.Add(sw.Elapsed.TotalMilliseconds);
 
                 int n = x.OrtLogits.Length;
@@ -224,7 +232,7 @@ public static class BotNetTokTest
         Console.WriteLine($"decisions {fx.Count}; errors {errors}");
         Console.WriteLine($"vs Python ORT fp32 on the expected tensors: argmax disagreements {argOrt}, -inf pattern diffs {infPattern}, max |logit diff| {maxDiff:G4}, max |value diff| {maxValDiff:G4}");
         Console.WriteLine($"vs the run's pick (bf16 GPU): C# argmax differs on {argRun}; Python ORT fp32 argmax differs on {ortVsRunPick}");
-        Console.WriteLine($"time per decision (B=1, 4 threads): tokenize median {Med(tokMs):F2} ms (p95 {P95(tokMs):F2}), inference median {Med(infMs):F1} ms (p95 {P95(infMs):F1})");
+        Console.WriteLine($"time per decision (B=1, graph engine, 1 thread): tokenize median {Med(tokMs):F2} ms (p95 {P95(tokMs):F2}), inference median {Med(infMs):F1} ms (p95 {P95(infMs):F1})");
         bool pass = errors == 0 && argOrt == 0 && infPattern == 0 && maxDiff <= 1e-4 && tokMs.Count == fx.Count;
         Console.WriteLine(pass ? "PASS" : "FAIL");
         return pass ? 0 : 1;

@@ -80,10 +80,6 @@ $content = Join-Path $workshop "content"
 if (Test-Path $content) { Remove-Item $content -Recurse -Force }
 New-Item -ItemType Directory $content | Out-Null
 Copy-Item $dll, "$repo\SlayMyStats.json", "$repo\THIRD_PARTY_NOTICES.md" $content
-# The botnet log's runtime (SlayMyStats.json extra_dlls and the native library beside them), copied by the build next to the .dll.
-foreach ($name in "System.Numerics.Tensors.dll", "Microsoft.ML.OnnxRuntime.dll", "onnxruntime.dll", "onnxruntime_providers_shared.dll") {
-    Copy-Item (Join-Path (Split-Path $dll) $name) $content
-}
 [ordered]@{ enabled = ($Uploads -eq "On"); statsUrl = $statsUrl; endpoints = [ordered]@{ prod = "$($url.Trim().TrimEnd('/'))/mod" } } |
     ConvertTo-Json | Set-Content (Join-Path $content "SlayMyStats.config.json")
 

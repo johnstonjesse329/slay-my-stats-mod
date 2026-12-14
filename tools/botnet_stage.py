@@ -4,7 +4,7 @@
     python tools/botnet_stage.py --dest ... --characters regent                      # only some
 
 Layout written (names come from SlayMyStatsCode/BotNet/botnet_manifest.json):
-    <dest>\\<character>\\<model>.onnx, tok_params.bin, tok_params.json, graph.json, weights.bin     (character in lower case)
+    <dest>\\<character>\\tok_params.bin, tok_params.json, graph.json, weights.bin     (character in lower case)
     <dest>\\vocab\\vocab.json, catalog.json
 
 Every file is checked against the manifest's size and sha256 before and after the copy; a file that does not match stops the run, so what
@@ -50,7 +50,7 @@ def main() -> None:
     for name, e in m["shared"].items():
         put(a.vocab / e["name"], a.dest / "vocab" / e["name"], e)
     for ch in want:
-        for role in ("model", "tok_params", "tok_json", "graph", "weights"):
+        for role in ("tok_params", "tok_json", "graph", "weights"):
             e = chars[ch].get(role)
             if e is None:
                 raise SystemExit(f"{ch}: the manifest pins no {role}; rerun tools/botnet_manifest.py")

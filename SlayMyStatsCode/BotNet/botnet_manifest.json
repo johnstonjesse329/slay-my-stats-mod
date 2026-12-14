@@ -68,11 +68,6 @@
   "IRONCLAD": {
    "checkpoint_version": 41954,
    "reset_flags": 15131,
-   "model": {
-    "name": "ironclad_v2.1.onnx",
-    "bytes": 83500591,
-    "sha256": "9202d5bb05fc9109dd74fdf6655d326d31e0aaeba406616ce485582dc8aadf5f"
-   },
    "tok_params": {
     "name": "tok_params.bin",
     "bytes": 11008,
@@ -97,11 +92,6 @@
   "SILENT": {
    "checkpoint_version": 133333,
    "reset_flags": 795,
-   "model": {
-    "name": "silent_v2.1.onnx",
-    "bytes": 78340184,
-    "sha256": "c605c524302e5ef190a21dea8c68c25c0d31a1fb8bc1f0e17daa9b22dabd9b28"
-   },
    "tok_params": {
     "name": "tok_params.bin",
     "bytes": 11008,
@@ -126,11 +116,6 @@
   "DEFECT": {
    "checkpoint_version": 31332,
    "reset_flags": 6939,
-   "model": {
-    "name": "defect_v2.1.onnx",
-    "bytes": 81104042,
-    "sha256": "f5db0e30e13d66cea819c70c12380efdad6205d9962d2dfdcefcd6a802080854"
-   },
    "tok_params": {
     "name": "tok_params.bin",
     "bytes": 11008,
@@ -155,11 +140,6 @@
   "REGENT": {
    "checkpoint_version": 8515,
    "reset_flags": 15131,
-   "model": {
-    "name": "regent_v2.1.onnx",
-    "bytes": 83478525,
-    "sha256": "7d39c9440f93bb75c6e255948df42e1e02f27ad2eb80a1c48c15c040693391b4"
-   },
    "tok_params": {
     "name": "tok_params.bin",
     "bytes": 11008,
@@ -184,11 +164,6 @@
   "NECROBINDER": {
    "checkpoint_version": 43692,
    "reset_flags": 15131,
-   "model": {
-    "name": "necrobinder_v2.1.onnx",
-    "bytes": 83532517,
-    "sha256": "3914cc9361280fda85b427eb74a3d85aa7ff6325ce2d9fc8fdff99ab76ab7708"
-   },
    "tok_params": {
     "name": "tok_params.bin",
     "bytes": 11008,
@@ -213,11 +188,6 @@
   "FOOL": {
    "checkpoint_version": 186154,
    "reset_flags": 15131,
-   "model": {
-    "name": "fool_v2.1.onnx",
-    "bytes": 84113275,
-    "sha256": "d2026585e992f67d5f22d2f4b8c77d8d9eb15c87b9663b9b98f828ec17830b5d"
-   },
    "tok_params": {
     "name": "tok_params.bin",
     "bytes": 11008,

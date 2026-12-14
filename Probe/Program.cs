@@ -121,7 +121,6 @@ public static class Program
         }
 
         if (args is ["storage"]) return StorageTest.SelfTest();
-        if (args is ["botnet-ort", var bChar, var bFixture, var bModel]) return BotNetOrtTest.SelfTest(bChar, bFixture, bModel);
         if (args is ["botnet-graph", var gChar]) return BotNetGraphTest.SelfTest(gChar, null);
         if (args is ["botnet-graph", var gChar2, var gSpike]) return BotNetGraphTest.SelfTest(gChar2, gSpike);
         if (args is ["botnet-engine", var eg1, var eg2, var eg3]) return BotNetGraphTest.EngineCheck(eg1, eg2, eg3);

@@ -8,44 +8,6 @@ public interface IBotEngine : IDisposable
     BotInference Infer(byte[] frame);
 }
 
-/// <summary>The real engine for one character: the tokenizer port and the ONNX network, loaded from the botnet folder after the manifest vouched for the files.</summary>
-public sealed class OrtBotEngine : IBotEngine
-{
-    private readonly BotTokenizer _tokenizer;
-    private readonly OnnxPolicy _policy;
-
-    public OrtBotEngine(string botnetDir, string character, int threads = 2)
-    {
-        BotNetManifest m = BotNetManifest.Current;
-        BotNetManifest.CharacterEntry c = m.Require(character);
-        m.RequireCharacter(botnetDir, c);
-        _tokenizer = BotTokenizer.Load(BotNetManifest.PathOf(botnetDir, c, c.TokParams), c, m.SharedPath(botnetDir, "vocab"));
-        _policy = new OnnxPolicy(BotNetManifest.PathOf(botnetDir, c, c.Model), c, threads);
-    }
-
-    public BotInference Infer(byte[] frame)
-    {
-        long t0 = Stopwatch.GetTimestamp();
-        BotInputs inp = _tokenizer.Encode(frame);
-        var onnx = inp.Tensors().Select(t => new OnnxInput(t.Name, t.Data, t.Shape)).ToList();
-        long t1 = Stopwatch.GetTimestamp();
-        (float[] logits, float value) = _policy.Run(onnx);
-        long t2 = Stopwatch.GetTimestamp();
-        return new BotInference(logits, value, Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds, Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds);
-    }
-
-    public void Dispose() => _policy.Dispose();
-}
-
-/// <summary>Which network runner builds a character's engine.</summary>
-public enum BotEngineKind
-{
-    /// <summary>ONNX Runtime (native library).</summary>
-    Ort,
-    /// <summary>The plain-C# graph engine (BotNet/Graph): graph.json + weights.bin, no native code.</summary>
-    Graph
-}
-
 /// <summary>The tokenizer port and the plain-C# graph engine for one character: loaded from the botnet folder after the manifest vouched for the files.</summary>
 public sealed class GraphBotEngine : IBotEngine
 {
@@ -58,20 +20,20 @@ public sealed class GraphBotEngine : IBotEngine
         BotNetManifest.CharacterEntry c = m.Require(character);
         m.RequireManagedCharacter(botnetDir, c);
         _tokenizer = BotTokenizer.Load(BotNetManifest.PathOf(botnetDir, c, c.TokParams), c, m.SharedPath(botnetDir, "vocab"));
-        var model = Graph.GraphModel.Load(BotNetManifest.PathOf(botnetDir, c, c.Graph!), BotNetManifest.PathOf(botnetDir, c, c.Weights!));
-        m.RequireGraph(model.Inputs.Select(i => (i.Name, OrtName(i.Type))).ToList(), model.Outputs.Select(o => o.Name).ToList());
+        var model = Graph.GraphModel.Load(BotNetManifest.PathOf(botnetDir, c, c.Graph), BotNetManifest.PathOf(botnetDir, c, c.Weights));
+        m.RequireGraph(model.Inputs.Select(i => (i.Name, TypeName(i.Type))).ToList(), model.Outputs.Select(o => o.Name).ToList());
         Graph.Ops.MaxDegree = Math.Max(1, threads);
         _executor = new Graph.GraphExecutor(model);
     }
 
-    /// <summary>The element type names the manifest pins (the ONNX Runtime spelling).</summary>
-    private static string OrtName(Graph.DType t) => t switch
+    /// <summary>The element type names the manifest pins (the spelling the manifest was written with).</summary>
+    private static string TypeName(Graph.DType t) => t switch
     {
         Graph.DType.Float => "Float", Graph.DType.Int64 => "Int64", Graph.DType.Int32 => "Int32",
         Graph.DType.Int16 => "Int16", Graph.DType.UInt8 => "UInt8", _ => "Bool"
     };
 
-    private static Graph.Tensor ToTensor((string Name, Array Data, long[] Shape) t)
+    public static Graph.Tensor ToTensor((string Name, Array Data, long[] Shape) t)
     {
         Graph.DType dt = t.Data switch
         {
@@ -93,13 +55,13 @@ public sealed class GraphBotEngine : IBotEngine
         Graph.Tensor[] outs = _executor.Run(ins);
         float[] logits = outs[0].F.ToArray();
         long cols = outs[0].Shape[^1];
-        if (logits.Length != cols) logits = logits.AsSpan(0, (int)cols).ToArray();   // row 0, as the ONNX Runtime engine returns it
+        if (logits.Length != cols) logits = logits.AsSpan(0, (int)cols).ToArray();   // row 0
         float value = outs[1].F[0];
         long t2 = Stopwatch.GetTimestamp();
         return new BotInference(logits, value, Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds, Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds);
     }
 
-    public void Dispose() { }
+    public void Dispose() => Graph.BufferPool.Clear();
 }
 
 /// <summary>
@@ -180,16 +142,8 @@ public sealed class BotNetService : IDisposable
         return s;
     }
 
-    /// <summary>The engine kind named by the SMST_BOTNET_ENGINE environment variable ("graph" or "ort"); ONNX Runtime while it is unset.</summary>
-    public static BotEngineKind KindFromEnvironment() =>
-        string.Equals(Environment.GetEnvironmentVariable("SMST_BOTNET_ENGINE"), "graph", StringComparison.OrdinalIgnoreCase) ? BotEngineKind.Graph : BotEngineKind.Ort;
-
-    /// <summary>The engine factory for <paramref name="kind"/>, to hand to <see cref="Start"/>.</summary>
-    public static Func<string, IBotEngine> EngineFactory(BotEngineKind kind, string botnetDir, int threads = 2) => kind switch
-    {
-        BotEngineKind.Graph => character => new GraphBotEngine(botnetDir, character, threads),
-        _ => character => new OrtBotEngine(botnetDir, character, threads)
-    };
+    /// <summary>The engine factory, to hand to <see cref="Start"/>.</summary>
+    public static Func<string, IBotEngine> EngineFactory(string botnetDir, int threads = 2) => character => new GraphBotEngine(botnetDir, character, threads);
 
     /// <summary>Which runs are logged: a solo run of a character the manifest has a network for (the flag and the verified files are the other two conditions).</summary>
     public static bool Eligible(int seats, string? characterId) =>

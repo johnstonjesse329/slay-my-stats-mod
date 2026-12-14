@@ -7,7 +7,6 @@
   "min_game_version": "0.107.0",
   "has_pck": false,
   "has_dll": true,
-  "extra_dlls": ["System.Numerics.Tensors.dll", "Microsoft.ML.OnnxRuntime.dll"],
   "dependencies": [],
   "affects_gameplay": false
 }

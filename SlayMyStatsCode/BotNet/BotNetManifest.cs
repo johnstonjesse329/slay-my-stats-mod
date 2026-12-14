@@ -9,10 +9,10 @@ public sealed class BotNetRefusedException(string message) : Exception(message);
 
 /// <summary>
 /// The pinned botnet data (botnet_manifest.json, version 2, built into the .dll, written by tools/botnet_manifest.py): per character the
-/// sha256 and byte size of its model, tokenizer parameters and tokenizer config, its checkpoint version and encoder reset flags; the shared
-/// vocabulary and catalog; and the model input names and element types every model must have. Every loader (model, tokenizer, vocabulary)
+/// sha256 and byte size of its graph.json, weights.bin, tokenizer parameters and tokenizer config, its checkpoint version and encoder reset flags; the shared
+/// vocabulary and catalog; and the network input names and element types every graph must have. Every loader (model, tokenizer, vocabulary)
 /// calls <see cref="RequireFile"/> on the file it is about to read and refuses on any difference. A character with no entry is inactive.
-/// Layout beside the mod's .dll: botnet\&lt;character, lower case&gt;\{model, tok_params.bin, tok_params.json} and botnet\vocab\{vocab.json, catalog.json}.
+/// Layout beside the mod's .dll: botnet\&lt;character, lower case&gt;\{graph.json, weights.bin, tok_params.bin, tok_params.json} and botnet\vocab\{vocab.json, catalog.json}.
 /// No game types, so the probe can link it.
 /// </summary>
 public sealed class BotNetManifest
@@ -21,9 +21,8 @@ public sealed class BotNetManifest
 
     public sealed record Entry(string Role, string Name, long Bytes, string Sha256);
 
-    /// <summary>One character's network: its three files, the checkpoint it came from and the encoder's reset flags.</summary>
-    public sealed record CharacterEntry(string Id, int CheckpointVersion, int ResetFlags, Entry Model, Entry TokParams, Entry TokJson,
-        Entry? Graph = null, Entry? Weights = null)
+    /// <summary>One character's network: its four files, the checkpoint it came from and the encoder's reset flags.</summary>
+    public sealed record CharacterEntry(string Id, int CheckpointVersion, int ResetFlags, Entry TokParams, Entry TokJson, Entry Graph, Entry Weights)
     {
         /// <summary>The folder under botnet\ holding this character's files.</summary>
         public string FolderName => Id.ToLowerInvariant();
@@ -32,8 +31,8 @@ public sealed class BotNetManifest
     /// <summary>The shared files: "vocab" and "catalog".</summary>
     public IReadOnlyDictionary<string, Entry> Shared { get; }
     public IReadOnlyDictionary<string, CharacterEntry> Characters { get; }
-    public IReadOnlyList<(string Name, string Type)> OnnxInputs { get; }
-    public IReadOnlyList<string> OnnxOutputs { get; }
+    public IReadOnlyList<(string Name, string Type)> NetInputs { get; }
+    public IReadOnlyList<string> NetOutputs { get; }
 
     /// <summary>sha256 of the manifest text itself (lower-case hex); logged with every line.</summary>
     public string Hash { get; }
@@ -42,8 +41,8 @@ public sealed class BotNetManifest
     {
         Shared = shared;
         Characters = characters;
-        OnnxInputs = inputs;
-        OnnxOutputs = outputs;
+        NetInputs = inputs;
+        NetOutputs = outputs;
         Hash = hash;
     }
 
@@ -77,9 +76,8 @@ public sealed class BotNetManifest
             JsonElement c = p.Value;
             string id = p.Name.ToUpperInvariant();
             chars[id] = new CharacterEntry(id, c.GetProperty("checkpoint_version").GetInt32(), c.GetProperty("reset_flags").GetInt32(),
-                ReadEntry("model", c.GetProperty("model")), ReadEntry("tok_params", c.GetProperty("tok_params")), ReadEntry("tok_json", c.GetProperty("tok_json")),
-                c.TryGetProperty("graph", out JsonElement g) ? ReadEntry("graph", g) : null,
-                c.TryGetProperty("weights", out JsonElement w) ? ReadEntry("weights", w) : null);
+                ReadEntry("tok_params", c.GetProperty("tok_params")), ReadEntry("tok_json", c.GetProperty("tok_json")),
+                ReadEntry("graph", c.GetProperty("graph")), ReadEntry("weights", c.GetProperty("weights")));
         }
         var inputs = root.GetProperty("onnx_inputs").EnumerateArray()
             .Select(e => (e[0].GetString()!, e[1].GetString()!)).ToList();
@@ -126,17 +124,10 @@ public sealed class BotNetManifest
         foreach (Entry e in Shared.Values) RequireFile(e, Path.Combine(botnetDir, "vocab", e.Name));
     }
 
-    /// <summary>The character's three files in <paramref name="botnetDir"/>\&lt;character&gt;, every one verified.</summary>
-    public void RequireCharacter(string botnetDir, CharacterEntry c)
-    {
-        foreach (Entry e in new[] { c.Model, c.TokParams, c.TokJson }) RequireFile(e, Path.Combine(botnetDir, c.FolderName, e.Name));
-    }
-
     /// <summary>The files of the plain-C# engine in <paramref name="botnetDir"/>\&lt;character&gt;: tokenizer parameters, tokenizer config, graph.json and weights.bin, every one verified.
-    /// Refuses when the manifest pins no graph / weights for the character.</summary>
+    /// </summary>
     public void RequireManagedCharacter(string botnetDir, CharacterEntry c)
     {
-        if (c.Graph == null || c.Weights == null) throw new BotNetRefusedException($"the botnet manifest pins no graph.json / weights.bin for {c.Id}");
         foreach (Entry e in new[] { c.TokParams, c.TokJson, c.Graph, c.Weights }) RequireFile(e, Path.Combine(botnetDir, c.FolderName, e.Name));
     }
 
@@ -146,12 +137,12 @@ public sealed class BotNetManifest
     /// <summary>The loaded network's inputs and outputs must be exactly the pinned names and element types, in order.</summary>
     public void RequireGraph(IReadOnlyList<(string Name, string Type)> inputs, IReadOnlyList<string> outputs)
     {
-        if (inputs.Count != OnnxInputs.Count)
-            throw new BotNetRefusedException($"the network has {inputs.Count} inputs, the manifest pins {OnnxInputs.Count}");
+        if (inputs.Count != NetInputs.Count)
+            throw new BotNetRefusedException($"the network has {inputs.Count} inputs, the manifest pins {NetInputs.Count}");
         for (int i = 0; i < inputs.Count; i++)
-            if (inputs[i] != OnnxInputs[i])
-                throw new BotNetRefusedException($"network input {i} is {inputs[i].Name}:{inputs[i].Type}, the manifest pins {OnnxInputs[i].Name}:{OnnxInputs[i].Type}");
-        if (!outputs.SequenceEqual(OnnxOutputs))
-            throw new BotNetRefusedException($"network outputs are {string.Join(",", outputs)}, the manifest pins {string.Join(",", OnnxOutputs)}");
+            if (inputs[i] != NetInputs[i])
+                throw new BotNetRefusedException($"network input {i} is {inputs[i].Name}:{inputs[i].Type}, the manifest pins {NetInputs[i].Name}:{NetInputs[i].Type}");
+        if (!outputs.SequenceEqual(NetOutputs))
+            throw new BotNetRefusedException($"network outputs are {string.Join(",", outputs)}, the manifest pins {string.Join(",", NetOutputs)}");
     }
 }
