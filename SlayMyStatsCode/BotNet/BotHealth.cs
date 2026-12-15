@@ -42,7 +42,7 @@ public static class BotHealth
     private static bool _fallbackTold, _writeFailTold;
 
     /// <summary>Which refusals are a legitimate "never covered" rather than a bot that should be up.</summary>
-    public static bool IsLegitSkip(string reason) => reason is "skipped_coop" or "skipped_modifiers" or "skipped_gamemode";
+    public static bool IsLegitSkip(string reason) => reason is "skipped_coop" or "skipped_modifiers" or "skipped_gamemode" or "skipped_coop_untrained";
 
     /// <summary>A run starts (or is loaded): every once-per-run line may be said again.</summary>
     public static void BeginRun()

@@ -3,8 +3,9 @@ using System.Text.Json;
 
 namespace SlayMyStats.SlayMyStatsCode.BotNet;
 
-/// <summary>One legal action of a screen, decoded: verb, what it points at (card, alternative, event option, potion slot) and its id.</summary>
-public sealed record BotAction(string Verb, string Kind, string? Id, int Upgrade, int Ordinal);
+/// <summary>One legal action of a screen, decoded: verb, what it points at (card, alternative, event option, potion slot) and its id.
+/// <paramref name="CoopOnly"/> = taking it needs a multiplayer-only thing (Mend, a multiplayer-only card or relic), see <see cref="CoopOnlyRule"/>.</summary>
+public sealed record BotAction(string Verb, string Kind, string? Id, int Upgrade, int Ordinal, bool CoopOnly = false);
 
 /// <summary>
 /// What the game thread captured of one screen: the encoded frame, the legal actions in the bot driver's order (the order of the logits), and
@@ -41,26 +42,45 @@ public static class BotNetLog
     }
 
     /// <summary>The first and second best logit of the legal actions: index of the best and the gap to the runner-up (null with one action).</summary>
-    public static (int Pick, double? Gap) Pick(float[] logits, int nActions)
+    public static (int Pick, double? Gap) Pick(float[] logits, int nActions) => Pick(logits, nActions, null);
+
+    /// <summary>As <see cref="Pick(float[], int)"/>, but rows with <paramref name="masked"/>[row] true are never the best nor the runner-up (-1 when no row is left).</summary>
+    public static (int Pick, double? Gap) Pick(float[] logits, int nActions, bool[]? masked)
     {
         int n = Math.Min(nActions, logits.Length);
-        if (n == 0) return (-1, null);
-        int best = 0;
-        for (int i = 1; i < n; i++)
-            if (logits[i] > logits[best] || !float.IsFinite(logits[best])) best = i;
+        bool Skip(int i) => masked != null && i < masked.Length && masked[i];
+        int best = -1;
+        for (int i = 0; i < n; i++)
+        {
+            if (Skip(i)) continue;
+            if (best < 0 || logits[i] > logits[best] || !float.IsFinite(logits[best])) best = i;
+        }
+        if (best < 0) return (-1, null);
         double? gap = null;
         for (int i = 0; i < n; i++)
         {
-            if (i == best || !float.IsFinite(logits[i])) continue;
+            if (i == best || Skip(i) || !float.IsFinite(logits[i])) continue;
             double d = (double)logits[best] - logits[i];
             if (gap == null || d < gap) gap = d;
         }
         return (best, gap);
     }
 
-    public static string Screen(BotSnapshot s, BotInference inf, double queueWaitMs, long dropped, string modVersion, string manifestHash)
+    /// <summary>The rows the bot may not pick: co-op-only actions of a multi-seat run while the model is not co-op trained. Null when none.</summary>
+    public static bool[]? CoopMask(BotSnapshot s, bool coopTrained)
     {
-        (int pick, double? gap) = Pick(inf.Logits, s.Actions.Count);
+        if (s.Seats <= 1 || coopTrained) return null;
+        bool[]? mask = null;
+        for (int i = 0; i < s.Actions.Count; i++)
+            if (s.Actions[i].CoopOnly) (mask ??= new bool[s.Actions.Count])[i] = true;
+        return mask;
+    }
+
+    /// <param name="coopTrained">Whether the loaded model learned co-op; when false, co-op-only rows of a multi-seat screen are masked out of the pick (the logits stay raw).</param>
+    public static string Screen(BotSnapshot s, BotInference inf, double queueWaitMs, long dropped, string modVersion, string manifestHash, bool coopTrained = true)
+    {
+        bool[]? mask = CoopMask(s, coopTrained);
+        (int pick, double? gap) = Pick(inf.Logits, s.Actions.Count, mask);
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
         {
@@ -93,6 +113,12 @@ public static class BotNetLog
                 w.WriteEndArray();
             }
             else w.WriteNull("history");
+            if (mask != null)
+            {
+                w.WriteStartArray("masked");
+                for (int i = 0; i < mask.Length; i++) if (mask[i]) w.WriteNumberValue(i);
+                w.WriteEndArray();
+            }
             w.WriteNumber("pick", pick);
             w.WritePropertyName("pick_action");
             if (pick >= 0) WriteAction(w, s.Actions[pick]);
