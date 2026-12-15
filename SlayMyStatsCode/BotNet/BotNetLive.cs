@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.RestSite;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
@@ -548,6 +549,32 @@ internal static class BotNetLive
         return c;
     }
 
+    /// <summary>Whether the action behind <paramref name="s"/> needs a multiplayer-only thing: the game's own facts go to <see cref="CoopOnlyRule"/>.
+    /// A card already in one of the player's piles (remove / upgrade / transform, hand picks) is not acquired, so it never counts.</summary>
+    private static bool CoopOnly(GameRef s)
+    {
+        static bool Mp(CardModel? c) => c != null && c.MultiplayerConstraint == CardMultiplayerConstraint.MultiplayerOnly;
+        bool mend = false, mp = false, owned = false;
+        string? relic = null;
+        switch (s.Kind)
+        {
+            case RefKind.RestOption: mend = s.RestOption is MendRestSiteOption; break;
+            case RefKind.Card: mp = Mp(s.Card); owned = s.Card.Pile != null; break;
+            case RefKind.Bundle: mp = ((IReadOnlyList<CardModel>)s.Object!).Any(Mp); break;
+            case RefKind.TreasureRelic: relic = s.Relic.Id.Entry; break;
+            case RefKind.EventOption: relic = s.EventOption.Relic?.Id.Entry; break;
+            case RefKind.Reward: relic = (s.Reward as RelicReward)?.Relic?.Id.Entry; break;
+            case RefKind.ShopEntry:
+                switch (s.ShopEntry)
+                {
+                    case MerchantCardEntry ce: mp = Mp(ce.CreationResult?.Card); break;
+                    case MerchantRelicEntry re: relic = re.Model?.Id.Entry; break;
+                }
+                break;
+        }
+        return CoopOnlyRule.IsCoopOnly(mend, mp, owned, relic);
+    }
+
     private static List<BotAction> Decode(BotScreen screen)
     {
         var list = new List<BotAction>(screen.Actions.Count);
@@ -557,7 +584,7 @@ internal static class BotNetLive
             for (int i = 0; i < screen.Actions.Count; i++)
             {
                 (string kind, string id, int slot) = screen.DecodeSelectAndShop(i);
-                list.Add(new BotAction(screen.Kind == DecisionKind.Shop ? "shop" : "card_select", kind, id, 0, slot));
+                list.Add(new BotAction(screen.Kind == DecisionKind.Shop ? "shop" : "card_select", kind, id, 0, slot, CoopOnly(screen.Actions[i].Source)));
             }
 
             return list;
@@ -568,7 +595,7 @@ internal static class BotNetLive
             for (int i = 0; i < screen.Actions.Count; i++)
             {
                 (string kind, string id, int slot) = RoomActionIds.Decode(screen, i);
-                list.Add(new BotAction(screen.Actions[i].Verb.ToString(), kind, id, 0, slot));
+                list.Add(new BotAction(screen.Actions[i].Verb.ToString(), kind, id, 0, slot, CoopOnly(screen.Actions[i].Source)));
             }
             return list;
         }
@@ -577,10 +604,10 @@ internal static class BotNetLive
             GameRef s = a.Source;
             list.Add(a.Verb switch
             {
-                Verb.PickOfferCard => new BotAction("pick_card", "card", s.Card.Id.Entry, s.Card.CurrentUpgradeLevel, s.Index),
+                Verb.PickOfferCard => new BotAction("pick_card", "card", s.Card.Id.Entry, s.Card.CurrentUpgradeLevel, s.Index, CoopOnly(s)),
                 Verb.ChooseOption when s.Kind == RefKind.CardRewardAlt => new BotAction("choose_option", "alt", s.CardRewardAlt.OptionId, 0, s.Index),
                 Verb.ChooseOption when s.Kind == RefKind.EventOption => new BotAction("choose_option", "event_option",
-                    s.EventOption.Relic?.Id.Entry ?? s.EventOption.TextKey, 0, s.Index),
+                    s.EventOption.Relic?.Id.Entry ?? s.EventOption.TextKey, 0, s.Index, CoopOnly(s)),
                 Verb.Proceed => new BotAction("proceed", "proceed", null, 0, s.Index),
                 Verb.DiscardPotion or Verb.UsePotion => new BotAction(a.Verb == Verb.UsePotion ? "use_potion" : "discard_potion", "potion",
                     s.PotionOwner.PotionSlots[s.Index]?.Id.Entry, 0, s.Index),
