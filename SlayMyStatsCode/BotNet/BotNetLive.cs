@@ -47,9 +47,32 @@ internal static class BotNetLive
 
     private static string ModVersion => BotHealth.ModVersion;
 
+    private static bool _audited;
+
+    /// <summary>Once per launch, on the game thread with the encoder loaded: every name of this game the vocabulary lacks, one "BOT VOCAB MISSING category/name" line each
+    /// in godot.log, and one line in botnet_log. Instrumentation only (upstream refuses to start on it; the mod does not).</summary>
+    private static void AuditVocab()
+    {
+        if (_audited || _encoder == null) return;
+        _audited = true;
+        try
+        {
+            List<(string Category, string Name)> missing = VocabAudit.Missing(_encoder.Vocab, out bool text);
+            BotHealth.Warn($"SlayMyStats BOT VOCAB MISSING count={missing.Count} (names this game uses that the bot's vocabulary lacks; each encodes as UNK and makes its screen fall back)"
+                           + (text ? "" : "; text categories not checked") + $"; not enumerated: {string.Join(",", VocabAudit.NotEnumerated)}");
+            foreach ((string c, string n) in missing) BotHealth.Warn($"SlayMyStats BOT VOCAB MISSING {c}/{n}");
+            if (_logOn && _logPath != null) ModFiles.AppendAllText(_logPath, BotNetLog.VocabMissing(missing.Select(m => m.Category + "/" + m.Name).ToList(), ModVersion) + "\n");
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Bot vocabulary audit failed: {e}");
+        }
+    }
+
     /// <summary>Encodes the frame, and names (as "CATEGORY/NAME,...") every id the vocabulary lacked while doing so; null when none.</summary>
     private static byte[] EncodeTracked(BotScreen bs, long id, out string? unknownIds)
     {
+        AuditVocab();
         List<string> seen = [];
         _encoder!.Vocab.Capture = seen;
         try

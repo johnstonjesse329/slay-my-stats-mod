@@ -151,6 +151,25 @@ public static class BotNetLog
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
+    /// <summary>Once per launch: every "category/name" of the running game the vocabulary lacks.</summary>
+    public static string VocabMissing(IReadOnlyList<string> names, string modVersion)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartObject();
+            w.WriteString("type", "vocab_missing");
+            w.WriteString("time", DateTime.UtcNow.ToString("O"));
+            w.WriteNumber("count", names.Count);
+            w.WriteStartArray("names");
+            foreach (string n in names) w.WriteStringValue(n);
+            w.WriteEndArray();
+            w.WriteString("mod_version", modVersion);
+            w.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
     public static string Error(long screenId, string what, string modVersion, string manifestHash)
     {
         using var ms = new MemoryStream();

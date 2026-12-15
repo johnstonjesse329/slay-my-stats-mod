@@ -21,12 +21,9 @@ public static class BotNetVocabTest
             Console.WriteLine("wrong hash refused: " + e.Message);
         }
 
-        List<string> missing = VocabLoader.MissingNames(l.Vocab);
-        Console.WriteLine($"names of the running game missing from the vocabulary: {missing.Count}");
-        foreach (IGrouping<string, string> g in missing.GroupBy(m => m.Split(':')[0]).OrderBy(g => g.Key))
-        {
-            Console.WriteLine($"  {g.Key}: {g.Count()}  {string.Join(", ", g.Take(12).Select(x => x[(x.IndexOf(':') + 1)..]))}");
-        }
+        List<(string Category, string Name)> missing = VocabAudit.Missing(l.Vocab, out bool text);
+        Console.WriteLine($"BOT VOCAB MISSING count={missing.Count} (models and enums{(text ? " and text categories" : "; text categories need the running game, not checked")}; not enumerated: {string.Join(",", VocabAudit.NotEnumerated)})");
+        foreach ((string c, string n) in missing) Console.WriteLine($"BOT VOCAB MISSING {c}/{n}");
 
         return 0;
     }
