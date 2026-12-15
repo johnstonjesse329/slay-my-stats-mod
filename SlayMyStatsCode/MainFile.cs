@@ -98,6 +98,7 @@ public partial class MainFile : Node
                 BotHealth.Info = message => Logger.Info(message);
                 BotHealth.Warn = message => Logger.Warn(message);
                 BotHealth.Error = message => Logger.Error(message);
+                BotHealth.CharacterOf = () => MegaCrit.Sts2.Core.Runs.RunManager.Instance.DebugOnlyGetState() is { } r && MegaCrit.Sts2.Core.Context.LocalContext.GetMe(r) is { } me ? me.Character.Id.Entry : null;
                 BotHealth.RunContext = () => MegaCrit.Sts2.Core.Runs.RunManager.Instance.DebugOnlyGetState() is { } run ? (run.Rng.StringSeed, run.TotalFloor) : null;
                 Logger.Info($"SlayMyStats BOT CONFIG {botSwitch.Key}={(botSwitch.Enabled ? "on" : "off")} ({botSwitch.Kind}) v={BotHealth.ModVersion}");
                 if (botSwitch.Problem != null) Logger.Error($"SlayMyStats BOT CONFIG PROBLEM {botSwitch.Key}: {botSwitch.Problem}");

@@ -43,6 +43,27 @@ internal static class BotNetLive
     private static EventOpen? _event;
 
     private static bool _logOn;
+    private static string? _logPath;
+
+    private static string ModVersion => BotHealth.ModVersion;
+
+    /// <summary>Encodes the frame, and names (as "CATEGORY/NAME,...") every id the vocabulary lacked while doing so; null when none.</summary>
+    private static byte[] EncodeTracked(BotScreen bs, long id, out string? unknownIds)
+    {
+        List<string> seen = [];
+        _encoder!.Vocab.Capture = seen;
+        try
+        {
+            long before = _encoder.Vocab.UnknownLookups;
+            byte[] frame = Encode(bs, id);
+            unknownIds = _encoder.Vocab.UnknownLookups != before ? (seen.Count > 0 ? string.Join(",", seen) : "(already seen this run)") : null;
+            return frame;
+        }
+        finally
+        {
+            _encoder.Vocab.Capture = null;
+        }
+    }
 
     /// <summary>Starts the service when "bot_picks" or "botnet_log" is on; with both off, loads and creates nothing. "bot_picks" makes covered screens
     /// wait for the bot's answer; "botnet_log" only decides whether botnet_log.jsonl is written.</summary>
@@ -54,6 +75,7 @@ internal static class BotNetLive
         // The data folder is the mod's shipped folder (read through the game's mod storage when ModFiles has a store).
         string dir = MainFile.ModDir().TrimEnd('/', '\\') + "/botnet";
         string logPath = ModFiles.UserRoot + "/botnet_log.jsonl";
+        _logPath = logPath;
         BotNetService? s = BotNetService.Start(true, BotNetService.EngineFactory(dir),
             line =>
             {
@@ -166,7 +188,7 @@ internal static class BotNetLive
 
     /// <summary>Opens the wait for a covered screen (after its snapshot was encoded) or, when the bot will not answer, records why ours shows. Schedules the
     /// 1.5 s timeout. Returns whether the snapshot should go to the worker.</summary>
-    private static bool Cover(bool pick, object screen, string kind, long id, int revision, string? skipReason, bool unknownId, Func<bool> alive)
+    private static bool Cover(bool pick, object screen, string kind, long id, int revision, string? skipReason, string? unknownIds, Func<bool> alive)
     {
         if (!pick) return true;
         if (skipReason != null)
@@ -174,9 +196,12 @@ internal static class BotNetLive
             BotPicks.Skip(screen, kind, skipReason, revision);
             return false;
         }
-        if (unknownId)
+        if (unknownIds != null)
         {
-            BotPicks.Skip(screen, kind, "skipped_unknown_id", revision);
+            // Name the ids the vocabulary lacks, the screen and the character: in godot.log (the fallback line), suggest_log and botnet_log.
+            string detail = $"unknown ids {unknownIds}; character {BotHealth.CharacterOf() ?? "?"}";
+            BotPicks.Skip(screen, kind, "skipped_unknown_id", revision, detail);
+            if (_logOn && _logPath != null) ModFiles.AppendAllText(_logPath, BotNetLog.Skip(id, kind, "skipped_unknown_id", detail, ModVersion) + "\n");
             return _logOn;
         }
         BotPicks.Open(screen, kind, id, revision, alive);
@@ -211,7 +236,7 @@ internal static class BotNetLive
         (RunState Run, Player Me, int Seat)? who = null;
         if (!Ready(out BotNetService service))
         {
-            if (pick) BotPicks.Skip(screen, "card_reward", "failed", revision);
+            if (pick) BotPicks.Skip(screen, "card_reward", "failed", revision, "the bot service is not ready");
             return;
         }
         who = Eligible(out why);
@@ -226,14 +251,12 @@ internal static class BotNetLive
         if (reward == null)
         {
             Skip("card reward not in the active reward set");
-            if (pick) BotPicks.Skip(screen, "card_reward", "failed", revision);
+            if (pick) BotPicks.Skip(screen, "card_reward", "failed", revision, "card reward not in the active reward set");
             return;
         }
         BotScreen bs = BotScreen.ForCardReward(w.Run, w.Seat, reward, options, extra, Counters(w.Run));
         long id = ++_nextId;
-        long unknownBefore = _encoder!.Vocab.UnknownLookups;
-        byte[] frame = Encode(bs, id);
-        bool unknown = _encoder.Vocab.UnknownLookups != unknownBefore;
+        byte[] frame = EncodeTracked(bs, id, out string? unknown);
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         bool send = Cover(pick, screen, "card_reward", id, revision, null, unknown, () => Godot.GodotObject.IsInstanceValid(screen));
         if (send)
@@ -276,7 +299,7 @@ internal static class BotNetLive
         int revision = _event != null && ReferenceEquals(_event.Event, ev) ? _event.Revision + 1 : 0;
         if (!Ready(out BotNetService service))
         {
-            if (pick) BotPicks.Skip(ev, kind, "failed", revision);
+            if (pick) BotPicks.Skip(ev, kind, "failed", revision, "the bot service is not ready");
             return;
         }
         if (Eligible(out string? why) is not { } who)
@@ -295,9 +318,7 @@ internal static class BotNetLive
             return; // co-op: this seat has already voted on the shared page, so there is no decision to ask
         }
         long id = ++_nextId;
-        long unknownBefore = _encoder!.Vocab.UnknownLookups;
-        byte[] frame = Encode(bs, id);
-        bool unknown = _encoder.Vocab.UnknownLookups != unknownBefore;
+        byte[] frame = EncodeTracked(bs, id, out string? unknown);
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         bool send = Cover(pick, ev, kind, id, revision, null, unknown, () => !ev.IsFinished);
         if (send)
@@ -327,7 +348,7 @@ internal static class BotNetLive
         if (!inventory.CharacterCardEntries.Concat(inventory.ColorlessCardEntries).Any() && inventory.CardRemovalEntry == null) return;
         if (!Ready(out BotNetService service))
         {
-            BotPicks.Skip(screen, "shop", "failed");
+            BotPicks.Skip(screen, "shop", "failed", 0, "the bot service is not ready");
             return;
         }
         if (Eligible(out string? why) is not { } who)
@@ -340,9 +361,7 @@ internal static class BotNetLive
             long t0 = Stopwatch.GetTimestamp();
             BotScreen bs = BotScreen.ForShop(who.Run, who.Seat, inventory, Counters(who.Run));
             long id = ++_nextId;
-            long unknownBefore = _encoder!.Vocab.UnknownLookups;
-            byte[] frame = Encode(bs, id);
-            bool unknown = _encoder.Vocab.UnknownLookups != unknownBefore;
+            byte[] frame = EncodeTracked(bs, id, out string? unknown);
             double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
             bool send = Cover(pick, screen, "shop", id, 0, null, unknown, () => Godot.GodotObject.IsInstanceValid(screen));
             if (send)
@@ -352,7 +371,7 @@ internal static class BotNetLive
         catch (Exception e)
         {
             MainFile.Logger.Error($"Bot picks: couldn't ask about the shop: {e}");
-            BotPicks.Skip(screen, "shop", "failed");
+            BotPicks.Skip(screen, "shop", "failed", 0, $"{e.GetType().Name}: {e.Message}");
         }
     }
 
@@ -372,7 +391,7 @@ internal static class BotNetLive
         if (!pick) return;
         if (!Ready(out BotNetService service))
         {
-            BotPicks.Skip(screen, "card_select", "failed");
+            BotPicks.Skip(screen, "card_select", "failed", 0, "the bot service is not ready");
             return;
         }
         if (Eligible(out string? why) is not { } who)
@@ -387,9 +406,7 @@ internal static class BotNetLive
             if (bs.Context is CardSelectContext ctx)
                 SelectInfos.AddOrUpdate(screen, new SelectInfo(ctx.Options, ctx.Members));
             long id = ++_nextId;
-            long unknownBefore = _encoder!.Vocab.UnknownLookups;
-            byte[] frame = Encode(bs, id);
-            bool unknown = _encoder.Vocab.UnknownLookups != unknownBefore;
+            byte[] frame = EncodeTracked(bs, id, out string? unknown);
             double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
             bool send = Cover(pick, screen, "card_select", id, 0, null, unknown, () => screen is Godot.GodotObject g && Godot.GodotObject.IsInstanceValid(g));
             if (send)
@@ -399,7 +416,7 @@ internal static class BotNetLive
         catch (Exception e)
         {
             MainFile.Logger.Error($"Bot picks: couldn't ask about the card selection: {e}");
-            BotPicks.Skip(screen, "card_select", "failed");
+            BotPicks.Skip(screen, "card_select", "failed", 0, $"{e.GetType().Name}: {e.Message}");
         }
     }
 
@@ -425,7 +442,7 @@ internal static class BotNetLive
         int revision = _rooms.TryGetValue(kind, out RoomOpen? last) && ReferenceEquals(last.Screen, screen) ? last.Revision + 1 : 0;
         if (!Ready(out BotNetService service))
         {
-            if (pick) BotPicks.Skip(screen, kind, "failed", revision);
+            if (pick) BotPicks.Skip(screen, kind, "failed", revision, "the bot service is not ready");
             return pick ? BotPicks.For(screen) : null;
         }
         if (Eligible(out string? why) is not { } w)
@@ -441,13 +458,11 @@ internal static class BotNetLive
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) // unsupported screen, or a co-op seat that already voted (no decision to ask)
         {
-            if (pick) BotPicks.Skip(screen, kind, "skipped_unsupported", revision);
+            if (pick) BotPicks.Skip(screen, kind, "skipped_unsupported", revision, $"{e.GetType().Name}: {e.Message}");
             return pick ? BotPicks.For(screen) : null;
         }
         long id = ++_nextId;
-        long unknownBefore = _encoder!.Vocab.UnknownLookups;
-        byte[] frame = Encode(bs, id);
-        bool unknown = _encoder.Vocab.UnknownLookups != unknownBefore;
+        byte[] frame = EncodeTracked(bs, id, out string? unknown);
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         bool send = Cover(pick, screen, kind, id, revision, null, unknown, alive);
         if (send)

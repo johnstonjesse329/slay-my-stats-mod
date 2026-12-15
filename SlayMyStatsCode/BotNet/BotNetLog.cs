@@ -132,6 +132,25 @@ public static class BotNetLog
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
+    /// <summary>A covered screen the bot was not asked about: why, and what caused it (the unknown ids, with the character).</summary>
+    public static string Skip(long screenId, string kind, string reason, string detail, string modVersion)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartObject();
+            w.WriteString("type", "skip");
+            w.WriteString("time", DateTime.UtcNow.ToString("O"));
+            w.WriteNumber("screen_id", screenId);
+            w.WriteString("kind", kind);
+            w.WriteString("reason", reason);
+            w.WriteString("detail", detail);
+            w.WriteString("mod_version", modVersion);
+            w.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
     public static string Error(long screenId, string what, string modVersion, string manifestHash)
     {
         using var ms = new MemoryStream();

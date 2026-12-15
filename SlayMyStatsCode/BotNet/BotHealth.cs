@@ -12,7 +12,7 @@ namespace SlayMyStats.SlayMyStatsCode.BotNet;
 ///   INFO  "SlayMyStats BOT OFF by &lt;file&gt; &lt;key&gt;"        the player's config turned it off
 ///   INFO  "SlayMyStats BOT SKIP &lt;reason&gt;"                   a run the bot never covers (co-op beyond 4 seats, modifiers, a non-standard mode, a character with no network)
 ///   INFO  "SlayMyStats BOT READY &lt;CHARACTER&gt; v=&lt;version&gt; manifest=&lt;12 hex&gt; seats=&lt;n&gt;"   the engine that answers picks is loaded
-///   WARN  "SlayMyStats BOT FALLBACK &lt;screen&gt;: &lt;reason&gt;"  the first covered screen of a run that fell back to our rules, for any reason but an opt-out
+///   WARN  "SlayMyStats BOT FALLBACK &lt;screen&gt;: &lt;reason&gt; (&lt;what caused it&gt;) character=&lt;CHARACTER&gt;"  the first covered screen of a run that fell back to our rules, for any reason but an opt-out
 /// Every covered screen's outcome is also one line of suggest_log.jsonl (always written; tiny; never uploaded).
 /// </summary>
 public static class BotHealth
@@ -30,6 +30,9 @@ public static class BotHealth
     public static Func<(string Seed, int Floor)?> RunContext { get; set; } = () => null;
 
     public static string ModVersion { get; set; } = "";
+
+    /// <summary>The local character of the run (named in every fallback line); null outside a run.</summary>
+    public static Func<string?> CharacterOf { get; set; } = () => null;
 
     /// <summary>How "bot_picks" was set (read once at launch).</summary>
     public static BotSwitch Switch { get; set; } = new(true, BotSwitchKind.Default, null, "bot_picks", null);
@@ -90,7 +93,7 @@ public static class BotHealth
     private static string OneLine(string s) => s.Replace("\r", " ").Replace("\n", " ");
 
     /// <summary>One covered screen's outcome, as a suggest_log.jsonl line. <paramref name="source"/>: "bot" | "rules" | "none".</summary>
-    public static string SuggestLine(DateTime utc, string runSeed, int floor, string screen, string source, string? reason, string? pick, string modVersion, bool shown = true)
+    public static string SuggestLine(DateTime utc, string runSeed, int floor, string screen, string source, string? reason, string? pick, string modVersion, bool shown = true, string? detail = null)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
@@ -105,6 +108,7 @@ public static class BotHealth
             w.WriteString("reason", reason);
             w.WriteString("pick", pick);
             w.WriteString("mod_version", modVersion);
+            if (detail != null) w.WriteString("detail", detail); // what caused the reason (the unknown ids, the error), written only when known
             if (!shown) w.WriteBoolean("shown", false); // the pick was made but no box or highlight was shown (written only then)
             w.WriteEndObject();
         }
@@ -112,7 +116,7 @@ public static class BotHealth
     }
 
     /// <summary>Records where the screen's suggestion came from. Never throws: a failed write is logged once and the game carries on.</summary>
-    public static void Suggest(string screen, string source, string? reason, string? pick, bool shown = true)
+    public static void Suggest(string screen, string source, string? reason, string? pick, bool shown = true, string? detail = null)
     {
         try
         {
@@ -125,10 +129,10 @@ public static class BotHealth
                     say = !_fallbackTold;
                     _fallbackTold = true;
                 }
-                if (say) Warn($"SlayMyStats BOT FALLBACK {screen}: {OneLine(reason)}");
+                if (say) Warn($"SlayMyStats BOT FALLBACK {screen}: {OneLine(reason)}{(detail != null ? " (" + OneLine(detail) + ")" : "")}{(CharacterOf() is { } ch ? " character=" + ch : "")}");
             }
             (string Seed, int Floor)? ctx = RunContext();
-            AppendSuggest(SuggestLine(DateTime.UtcNow, ctx?.Seed ?? "", ctx?.Floor ?? 0, screen, source, reason, pick, ModVersion, shown));
+            AppendSuggest(SuggestLine(DateTime.UtcNow, ctx?.Seed ?? "", ctx?.Floor ?? 0, screen, source, reason, pick, ModVersion, shown, detail));
         }
         catch (Exception e)
         {

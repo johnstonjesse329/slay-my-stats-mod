@@ -214,6 +214,18 @@ public static class BotHealthTest
             mrows.Count == 2 && mrows[0].GetProperty("source").GetString() == "none" && mrows[0].GetProperty("reason").GetString() == "multiplayer"
             && mrows[1].GetProperty("reason").GetString() == "late+multiplayer" && warn.SequenceEqual(["SlayMyStats BOT FALLBACK ancient: multiplayer"]));
 
+        // ---- a fallback names what caused it: the ids, the screen and the character, in the warning and in the suggest line
+        Wire(none);
+        BotHealth.CharacterOf = () => "FOOL";
+        BotPickSlot ui = BotPicks.Skip(new object(), "shop", "skipped_unknown_id", 0, "unknown ids CARD/NEW_CARD,RELIC/NEW_RELIC; character FOOL");
+        BotPicks.Settle(ui, true, "CARD.X");
+        BotHealth.CharacterOf = () => null;
+        Check("a skipped_unknown_id fallback carries its ids and character in the BOT FALLBACK line and a detail in suggest_log",
+            warn.Count == 1 && warn[0].Contains("shop: skipped_unknown_id") && warn[0].Contains("CARD/NEW_CARD,RELIC/NEW_RELIC") && warn[0].Contains("character=FOOL")
+            && suggest.Count == 1 && JsonDocument.Parse(suggest[0]).RootElement.GetProperty("detail").GetString()!.Contains("CARD/NEW_CARD"));
+        Check("the botnet_log skip line names the reason, ids and screen",
+            BotNetLog.Skip(5, "shop", "skipped_unknown_id", "unknown ids CARD/NEW_CARD; character FOOL", "v").Contains("\"detail\":\"unknown ids CARD/NEW_CARD") && BotNetLog.Skip(5, "shop", "r", "d", "v").Contains("\"kind\":\"shop\""));
+
         // ---- a write that fails never throws and is said once
         Wire(none);
         BotHealth.AppendSuggest = _ => throw new IOException("disk full");

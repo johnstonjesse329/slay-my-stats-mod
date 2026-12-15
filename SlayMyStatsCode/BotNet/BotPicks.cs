@@ -52,6 +52,9 @@ public sealed class BotPickSlot
     /// <summary>When the bot is not the shown call: "late", "failed", "alt" or "skipped_&lt;reason&gt;"; null when it is.</summary>
     public string? Reason { get; internal set; }
 
+    /// <summary>What caused <see cref="Reason"/>, when known (the unknown ids, the error); logged beside it, never counted.</summary>
+    public string? Detail { get; internal set; }
+
     public string Net { get; internal set; } = "";
 
     /// <summary>Open-to-answer milliseconds on the game thread's clock (the bot's "ms" in the help log).</summary>
@@ -131,12 +134,12 @@ public static class BotPicks
     }
 
     /// <summary>A covered screen the bot will not answer (co-op, modifiers, no network, an id its vocabulary lacks...): ours shows, with the reason counted.</summary>
-    public static BotPickSlot Skip(object screen, string kind, string reason, int revision = 0)
+    public static BotPickSlot Skip(object screen, string kind, string reason, int revision = 0, string? detail = null)
     {
         lock (Gate)
         {
             Supersede(screen);
-            var slot = new BotPickSlot(screen, kind, 0, revision, Clock(), null) { State = BotPickState.Ours, Reason = reason, Settled = false };
+            var slot = new BotPickSlot(screen, kind, 0, revision, Clock(), null) { State = BotPickState.Ours, Reason = reason, Detail = detail, Settled = false };
             Current[screen] = slot;
             _covered++;
             return slot;
@@ -299,8 +302,8 @@ public static class BotPicks
                 break;
             case BotPickState.Ours:
                 // "rules" only when a pick of ours is shown (card select counts a missing bot answer with oursHasCall but has no call of its own).
-                if (oursHasCall && oursPick != null) BotHealth.Suggest(slot.Kind, "rules", slot.Reason ?? "failed", oursPick, shown);
-                else BotHealth.Suggest(slot.Kind, "none", (slot.Reason ?? "failed") + (oursWhy != null && oursWhy != slot.Reason ? "+" + oursWhy : ""), null);
+                if (oursHasCall && oursPick != null) BotHealth.Suggest(slot.Kind, "rules", slot.Reason ?? "failed", oursPick, shown, slot.Detail);
+                else BotHealth.Suggest(slot.Kind, "none", (slot.Reason ?? "failed") + (oursWhy != null && oursWhy != slot.Reason ? "+" + oursWhy : ""), null, detail: slot.Detail);
                 break;
         }
     }

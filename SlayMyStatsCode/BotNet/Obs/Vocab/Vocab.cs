@@ -126,9 +126,13 @@ public sealed class VocabSet
         return v;
     }
 
+    /// <summary>When set, every unknown lookup adds "category/name" here (distinct): the ids behind a skipped_unknown_id.</summary>
+    public List<string>? Capture;
+
     private void ReportUnknown(string cat, string name)
     {
         UnknownLookups++;
+        if (Capture != null && !Capture.Contains(cat + "/" + name)) Capture.Add(cat + "/" + name);
         if (UnknownLog.Count < 64)
         {
             UnknownLog.Add(cat + "/" + name);
