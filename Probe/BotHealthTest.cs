@@ -226,6 +226,20 @@ public static class BotHealthTest
         Check("the botnet_log skip line names the reason, ids and screen",
             BotNetLog.Skip(5, "shop", "skipped_unknown_id", "unknown ids CARD/NEW_CARD; character FOOL", "v").Contains("\"detail\":\"unknown ids CARD/NEW_CARD") && BotNetLog.Skip(5, "shop", "r", "d", "v").Contains("\"kind\":\"shop\""));
 
+        // ---- the same unknown id is unknown on every screen, not only the first
+        {
+            SlayMyStats.BotNet.Obs.VocabSet vs = new();
+            vs.GetOrAdd("card").Add("CARD.KNOWN");
+            MegaCrit.Sts2.Core.Models.ModelId odd = new("card", "CARD.NEVER_SEEN");
+            long n0 = vs.UnknownLookups;
+            List<string> first = [], second = [];
+            vs.Capture = first; vs.ModelIdOf("card", odd);
+            vs.Capture = second; vs.ModelIdOf("card", odd);
+            vs.Capture = null;
+            Check("an id the vocabulary lacks is flagged on two screens in a row (the cached miss is still reported), with its name both times",
+                vs.UnknownLookups == n0 + 2 && first.SequenceEqual(["card/CARD.NEVER_SEEN"]) && second.SequenceEqual(first));
+        }
+
         // ---- a write that fails never throws and is said once
         Wire(none);
         BotHealth.AppendSuggest = _ => throw new IOException("disk full");

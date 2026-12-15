@@ -56,7 +56,7 @@ internal static class BotNetLive
         {
             long before = _encoder.Vocab.UnknownLookups;
             byte[] frame = Encode(bs, id);
-            unknownIds = _encoder.Vocab.UnknownLookups != before ? (seen.Count > 0 ? string.Join(",", seen) : "(already seen this run)") : null;
+            unknownIds = _encoder.Vocab.UnknownLookups != before ? string.Join(",", seen) : null;
             return frame;
         }
         finally

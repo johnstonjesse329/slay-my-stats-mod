@@ -115,6 +115,11 @@ public sealed class VocabSet
         Category c = _cats[cat];
         if (c.ByModelId.TryGetValue(id, out int v))
         {
+            // A cached miss is still a miss: flagged on every lookup, so a screen holding it always counts as unknown.
+            if (v == UnkId)
+            {
+                ReportUnknown(cat, id.Entry);
+            }
             return v;
         }
         if (!c.Index.TryGetValue(id.Entry, out v))
@@ -133,7 +138,7 @@ public sealed class VocabSet
     {
         UnknownLookups++;
         if (Capture != null && !Capture.Contains(cat + "/" + name)) Capture.Add(cat + "/" + name);
-        if (UnknownLog.Count < 64)
+        if (UnknownLog.Count < 64 && !UnknownLog.Contains(cat + "/" + name))
         {
             UnknownLog.Add(cat + "/" + name);
         }
