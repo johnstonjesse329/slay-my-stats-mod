@@ -60,6 +60,7 @@ public static class StrengthMarkPatch
             Name = "SlayMyStatsStrength",
             CustomMinimumSize = new Vector2(MinWidth, 80),
             MouseFilter = Control.MouseFilterEnum.Stop,
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
             Visible = false,
         };
         Strength? strength = null;
@@ -100,6 +101,7 @@ public static class StrengthMarkPatch
                 string description = strength == null ? "No fight data yet."
                     : Words(strength) + RecordWords(LiveRun.RecordsSoFar(strength.FightCount)) +
                       TeamWords(LiveRun.TeamHelpSoFar()) + ChoiceWords(LiveRun.ChoicesSoFar());
+                description += "\nClick to give feedback.";
                 // Its own first line when the stats snapshot can't be trusted (SnapshotHealth); nothing when it can.
                 if (SnapshotHealth.Warning(SnapshotHealth.Latest) is { } warning) description = $"{warning}\n{description}";
                 NHoverTipSet? tips =

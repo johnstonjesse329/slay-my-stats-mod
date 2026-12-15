@@ -8,7 +8,8 @@ so you don't have to sign in and pick your history folder.
 - **Card and relic stats** show pick and win rates in tooltips, including the Card Compendium and Relic Collection.
 - **Synergy hints** show what a card or relic gives your deck or wants from it, with counts for matching cards where available.
 - **Event stats** show pick and win rates for event choices where data is available.
-- **Card suggestions** use the question mark in the top bar on offered cards. Click it to mark the cards that suit your deck.
+- **Pick suggestions** use the question mark in the top bar on cards, relics, events, rest sites and shops. Click it to mark the suggested pick.
+- **Map suggestions** use the question mark in the top bar on the map. Click it to mark the suggested next room.
 - **Run strength** compares damage taken and turns with past wins. Hover over the top-bar indicator for a fight and act
   breakdown, total damage, your biggest hit, and single-turn records for cards played, bonus energy, Block gained, and cards drawn.
 
@@ -148,7 +149,7 @@ The site's code is in [slay-my-stats](https://github.com/johnstonjesse329/slay-m
 
 ## Credits
 
-Card and relic suggestions build on [spirenet](https://github.com/YuuLuo/spirenet) by YuuLuo (MIT). See THIRD_PARTY_NOTICES.md.
+Suggestions build on [spirenet](https://github.com/YuuLuo/spirenet) by YuuLuo (MIT). See THIRD_PARTY_NOTICES.md.
 
 ## License
 

@@ -1,6 +1,6 @@
 ## spirenet
 
-Parts of the in-game card and relic suggestions use spirenet by YuuLuo (https://github.com/YuuLuo/spirenet): its trained networks, and C# and Python code adapted from it so the mod reads the game the same way the bot does.
+The in-game suggestions use spirenet by YuuLuo (https://github.com/YuuLuo/spirenet): its trained networks, and C# and Python code adapted from it so the mod reads the game the same way the bot does.
 
 spirenet is under the MIT License:
 
