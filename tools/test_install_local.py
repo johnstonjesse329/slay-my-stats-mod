@@ -172,6 +172,63 @@ class Transaction(unittest.TestCase):
             self.go()
         self.assertFalse(self.backups.exists())
 
+    def test_failed_snapshot_leaves_no_partial_and_a_rerun_works(self):
+        self.installed()
+        real = il.shutil.copytree
+
+        def boom(*a, **k):
+            raise OSError("locked")
+        with mock.patch.object(il.shutil, "copytree", boom):
+            with self.assertRaises(il.Fail) as cm:
+                self.go()
+        self.assertIn("nothing changed", cm.exception.args[1])
+        self.assertEqual([p.name for p in self.backups.iterdir()], [])
+        self.go()  # the rerun is not blocked
+        self.assertEqual(il.entries(self.mods), il.entries(self.staged))
+
+    def test_locked_file_restores_what_it_can_and_reports_incomplete(self):
+        self.installed()
+        real_replace = il.os.replace
+
+        def replace(src, dst, *a):
+            if Path(dst).name == "SlayMyStats.json":
+                raise PermissionError("locked")
+            return real_replace(src, dst, *a)
+        with mock.patch.object(il.os, "replace", replace):
+            with self.assertRaises(il.Fail) as cm:
+                self.go()
+        self.assertIn("restore incomplete", cm.exception.args[0])
+        self.assertIn("snapshot", cm.exception.args[1])
+        # everything else was put back, and no temp files are left
+        self.assertEqual((self.mods / "SlayMyStats.dll").read_text(), "old dll")
+        self.assertEqual((self.mods / "botnet/stale/old.bin").read_text(), "stale")
+        self.assertEqual([p.name for p in self.mods.iterdir() if p.name.startswith(".")], [])
+
+    def test_ctrl_c_during_copy_restores_then_reraises(self):
+        self.installed()
+        before = il.entries(self.mods)
+        real = il.copy_managed
+
+        def interrupt(staged, mods):
+            real(staged, mods)
+            raise KeyboardInterrupt
+        with mock.patch.object(il, "copy_managed", interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.go()
+        self.assertEqual(il.entries(self.mods), before)
+
+    def test_copy_failure_removes_its_temp_files(self):
+        self.installed()
+        real = il.shutil.copytree
+
+        def boom(src, dst, *a, **k):
+            real(src, dst, *a, **k)
+            raise OSError("late")
+        with mock.patch.object(il.shutil, "copytree", boom):
+            with self.assertRaises(il.Fail):
+                self.go()
+        self.assertEqual([p.name for p in self.mods.iterdir() if p.name.startswith(".")], [])
+
     def test_lock_refuses_a_second_holder(self):
         with il.Lock(self.tmp / "g1"):
             with self.assertRaises(il.Fail):
@@ -179,6 +236,23 @@ class Transaction(unittest.TestCase):
                     pass
         with il.Lock(self.tmp / "g1"):  # released
             pass
+
+
+class DirtyTree(unittest.TestCase):
+    def status(self, text):
+        return mock.patch.object(il, "git", lambda *a: (0, text))
+
+    def test_shipped_paths_listed_untracked_included(self):
+        out = " M SlayMyStatsCode/Ruler.cs\n?? SlayMyStatsCode/New.cs\n M README.md\n?? tools/x.py\nR  a.cs -> b.cs\n"
+        with self.status(out):
+            self.assertEqual(il.uncommitted_shipped(), ["SlayMyStatsCode/Ruler.cs", "SlayMyStatsCode/New.cs", "b.cs"])
+
+    def test_clean_or_unshipped_only_passes_and_dirty_stops_before_step_2(self):
+        with self.status(" M README.md\n?? tools/x.py\n"):
+            self.assertEqual(il.uncommitted_shipped(), [])
+        with mock.patch.object(il, "game_running", lambda: False), self.status("?? SlayMyStatsCode/New.cs\n"), \
+                mock.patch.object(il, "head_is_pushed", side_effect=AssertionError("reached step 2")):
+            self.assertEqual(il.main(["--game-dir", "x", "--backup-root", "y"]), 1)
 
 
 class Install(unittest.TestCase):

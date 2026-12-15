@@ -115,6 +115,19 @@ def remote_tag_commit(remote: str, tag: str) -> str:
     return found.get(f"refs/tags/{tag}^{{}}") or found.get(f"refs/tags/{tag}") or ""
 
 
+def uncommitted_shipped() -> list:
+    """Changed or untracked paths (git status --porcelain) that count as part of the mod per version.shipped()."""
+    code, out = git("status", "--porcelain", "--untracked-files=all")
+    if code:
+        raise Fail("git status failed", "nothing changed")
+    paths = []
+    for line in out.splitlines():
+        path = line[3:].split(" -> ")[-1].strip().strip('"')
+        if path and versiontool.shipped(path):
+            paths.append(path)
+    return paths
+
+
 def push_version(remote: str, branch: str) -> str:
     code, _ = run_cmd([sys.executable, str(ROOT / "tools" / "version.py"), "push", branch, "--remote", remote])
     if code:
@@ -201,60 +214,99 @@ def snapshot(mods: Path, backup_root: Path, stamp: str) -> Path:
             return dest
         dest = backup_root / f"{safe}-{stamp}"
     work = backup_root / f".{dest.name}.partial"
-    if work.exists():
-        raise Fail(f"{work} is left over from an earlier backup; not overwriting it", "nothing changed")
-    (work / "files").mkdir(parents=True)
-    absent = []
-    for name in MANAGED:
-        src = mods / name
-        if src.is_dir():
-            shutil.copytree(src, work / "files" / name)
-        elif src.is_file():
-            shutil.copy2(src, work / "files" / name)
-        else:
-            absent.append(name)
-    (work / "snapshot.json").write_text(json.dumps({"version": ver, "absent": absent, "entries": now,
-                                                    "taken_at": stamp}, indent=2), "utf-8")
-    if entries(work / "files") != now:
-        raise Fail(f"backup copy in {work} doesn't match what is installed", "nothing changed in the game folder")
-    os.rename(work, dest)
+    try:
+        if work.exists():
+            shutil.rmtree(work)  # our own leftover from an interrupted backup
+        (work / "files").mkdir(parents=True)
+        absent = []
+        for name in MANAGED:
+            src = mods / name
+            if src.is_dir():
+                shutil.copytree(src, work / "files" / name)
+            elif src.is_file():
+                shutil.copy2(src, work / "files" / name)
+            else:
+                absent.append(name)
+        (work / "snapshot.json").write_text(json.dumps({"version": ver, "absent": absent, "entries": now,
+                                                        "taken_at": stamp}, indent=2), "utf-8")
+        if entries(work / "files") != now:
+            raise Fail(f"backup copy in {work} doesn't match what is installed",
+                       "nothing changed in the game folder")
+        os.rename(work, dest)
+    except BaseException as e:
+        shutil.rmtree(work, ignore_errors=True)
+        if isinstance(e, Fail) or not isinstance(e, Exception):
+            raise
+        raise Fail(f"backup failed: {type(e).__name__}: {e}", "nothing changed in the game folder") from e
     print(f"      backed up {ver} to {dest}" + (f" (absent: {', '.join(absent)})" if absent else ""))
     return dest
 
 
 def restore(backup: Path, mods: Path) -> None:
+    """Put every managed path back as the snapshot has it; each item is swapped in from a temp copy, and every item
+    is tried even when one fails."""
     snap = json.loads((backup / "snapshot.json").read_text("utf-8"))
+    problems = []
     for name in MANAGED:
-        remove_path(mods / name)
-        src = backup / "files" / name
-        if name in snap["absent"]:
-            continue
-        mods.mkdir(parents=True, exist_ok=True)
-        if src.is_dir():
-            shutil.copytree(src, mods / name)
-        else:
-            shutil.copy2(src, mods / name)
+        tmp, old = mods / f".{name}.restore", mods / f".{name}.restore-old"
+        try:
+            if name in snap["absent"]:
+                remove_path(mods / name)
+                continue
+            src = backup / "files" / name
+            mods.mkdir(parents=True, exist_ok=True)
+            remove_path(tmp)
+            remove_path(old)
+            if src.is_dir():
+                shutil.copytree(src, tmp)
+                if (mods / name).exists():
+                    os.rename(mods / name, old)
+                os.rename(tmp, mods / name)
+                remove_path(old)
+            else:
+                shutil.copy2(src, tmp)
+                os.replace(tmp, mods / name)
+        except OSError as e:
+            problems.append(f"{name}: {type(e).__name__}: {e}")
+            for p in (tmp,):
+                try:
+                    remove_path(p)
+                except OSError:
+                    pass
+            if old.exists() and not (mods / name).exists():
+                try:
+                    os.rename(old, mods / name)
+                except OSError:
+                    pass
     left = diff(snap["entries"], entries(mods))
-    if left:
-        raise Fail("restore didn't reproduce the snapshot: " + "; ".join(left[:5]),
-                   f"game folder is inconsistent; the snapshot is in {backup}")
+    if problems or left:
+        raise Fail("restore incomplete: " + "; ".join(problems + left[:5]),
+                   f"game folder inconsistent; snapshot in {backup}")
 
 
 def copy_managed(staged: Path, mods: Path) -> None:
     mods.mkdir(parents=True, exist_ok=True)
-    for name in FILES:
-        tmp = mods / f".{name}.new"
-        shutil.copy2(staged / name, tmp)
-        os.replace(tmp, mods / name)
-    for name in DIRS:
-        new, old = mods / f".{name}.new", mods / f".{name}.old"
-        for p in (new, old):
-            remove_path(p)
-        shutil.copytree(staged / name, new)
-        if (mods / name).exists():
-            os.rename(mods / name, old)
-        os.rename(new, mods / name)
-        remove_path(old)
+    temps = [mods / f".{n}.new" for n in MANAGED] + [mods / f".{n}.old" for n in DIRS]
+    try:
+        for name in FILES:
+            tmp = mods / f".{name}.new"
+            shutil.copy2(staged / name, tmp)
+            os.replace(tmp, mods / name)
+        for name in DIRS:
+            new, old = mods / f".{name}.new", mods / f".{name}.old"
+            for p in (new, old):
+                remove_path(p)
+            shutil.copytree(staged / name, new)
+            if (mods / name).exists():
+                os.rename(mods / name, old)
+            os.rename(new, mods / name)
+            remove_path(old)
+    finally:
+        for p in temps:
+            try:
+                remove_path(p)
+            except OSError:
+                pass
 
 
 def transact(staged: Path, mods: Path, backup_root: Path, recheck=None, log=print) -> str:
@@ -278,11 +330,16 @@ def transact(staged: Path, mods: Path, backup_root: Path, recheck=None, log=prin
             problem = "installed files differ from staged: " + "; ".join(diff(want, got)[:6])
         else:
             log(f"      sha256 digest {digest(got)[:16]}... matches ({len(got)} entries)")
-    except Exception as e:  # noqa: BLE001 - any failure while copying must end in a restore
+    except BaseException as e:  # noqa: BLE001 - any failure, Ctrl+C included, must end in a restore
         problem = f"copy failed: {type(e).__name__}: {e}"
+        interrupted = e if not isinstance(e, Exception) else None
+    else:
+        interrupted = None
     if problem:
         log(f"      {problem}; restoring the snapshot")
         restore(backup, mods)
+        if interrupted:
+            raise interrupted
         raise Fail(problem, f"game folder restored to the previous install (snapshot {backup}) and re-verified")
     return md5_file(mods / "SlayMyStats.dll")
 
@@ -355,6 +412,10 @@ def install(args) -> int:
     if game_running():
         raise Fail(f"{GAME_EXE} is running", "nothing changed; close the game and run again")
     print(f"[2/{TOTAL}] push to {args.remote}/{args.branch}")
+    dirty = uncommitted_shipped()
+    if dirty:
+        raise Fail("uncommitted changes to shipped files would be built under the pushed version's name: "
+                   + ", ".join(dirty[:8]), "nothing changed; commit or remove them and run again")
     skip, why = head_is_pushed(args.remote, args.branch)
     if skip:
         print(f"      skipped: {why}")
