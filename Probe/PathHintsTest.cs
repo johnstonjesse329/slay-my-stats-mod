@@ -498,6 +498,15 @@ public static class PathHintsTest
             }
         Check("real map: Words and the red, green and shop routes are what they were, at 3 healths and 3 gold amounts", same);
 
+        // Winged Boots: the game lets the player travel to the whole next row, not only the current node's children; hints start from that set.
+        {
+            HintGraph one = new([N("s", HintKind.Other, "a"), N("a", HintKind.Elite), N("b", HintKind.Elite), N("c", HintKind.Fight)], ["s"]);
+            HintResult kids = PathHints.Compute(3, 0, 100, 100, Plain, None, Multi, one, "s");
+            HintResult free = PathHints.Compute(3, 0, 100, 100, Plain, None, Multi, one, "s", travelable: ["a", "b", "c"]);
+            Check("Winged Boots: one connected path plus free travel gives several options, so no sole-option screen, and every flown-to node is judged",
+                Ids(kids) == "a" && Ids(free) == "a,b" && PickMarks.SoleOption(1) && !PickMarks.SoleOption(3));
+        }
+
         Console.WriteLine(ok ? "Path hints self-test passed." : "Path hints self-test FAILED.");
         return ok ? 0 : 1;
     }

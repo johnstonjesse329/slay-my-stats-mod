@@ -134,13 +134,16 @@ public static class PathHints
     /// <param name="multi">The cards that hit every enemy (<see cref="SolveLists.Cards"/>).</param>
     /// <param name="current">The point the player stands on; null when the act hasn't started.</param>
     /// <param name="shopVisited">True when the run has already visited a shop (any act); on the moderate route the first shop is free before any visit.</param>
+    /// <param name="travelable">The nodes the game lets the player travel to now (the whole next row under Winged Boots); null for the current node's children.</param>
     /// <param name="mysteryFight">The chance the next mystery room is a fight, as the run holds it now; null reads the file's <see cref="MysteryFight"/>.</param>
     public static HintResult Compute(int act, int ascension, int hp, int maxHp, IEnumerable<string> deck,
         IEnumerable<string> relics, IReadOnlySet<string> multi, HintGraph graph, string? current,
-        double? mysteryFight = null, int gold = 0, bool shopVisited = false)
+        double? mysteryFight = null, int gold = 0, bool shopVisited = false, IReadOnlyList<string>? travelable = null)
     {
         Dictionary<string, HintNode> nodes = graph.Nodes.GroupBy(n => n.Id).ToDictionary(g => g.Key, g => g.First());
-        List<string> entries = current != null && nodes.TryGetValue(current, out HintNode? here)
+        // The nodes the game lets the player travel to now (the whole next row under Winged Boots); without it, the current node's children.
+        List<string> entries = travelable != null ? travelable.ToList()
+            : current != null && nodes.TryGetValue(current, out HintNode? here)
             ? here.Children.ToList()
             : graph.Starts.ToList();
         entries = entries.Where(nodes.ContainsKey).ToList();

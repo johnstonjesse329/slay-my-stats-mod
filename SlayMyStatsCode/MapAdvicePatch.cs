@@ -73,9 +73,7 @@ public static class MapAdvicePatch
         try
         {
             if (RunManager.Instance.DebugOnlyGetState() is not { } state || Judge(screen) is not { } result) return null;
-            ActMap map = Traverse.Create(screen).Field("_map").GetValue<ActMap>();
-            IEnumerable<MapPoint> next = state.CurrentMapPoint is { } here ? here.Children : map.startMapPoints;
-            List<string> ids = next.Select(p => $"{p.coord.col},{p.coord.row}").ToList();
+            List<string> ids = Travelable(screen, state).Select(p => $"{p.col},{p.row}").ToList();
             return result.ModerateRoute.FirstOrDefault(ids.Contains)?.Replace(',', '_');
         }
         catch (Exception e)
@@ -88,11 +86,17 @@ public static class MapAdvicePatch
     private static void Offer(NMapScreen screen) => Offer(screen, (MapCoord?)null);
 
     /// <summary>The nodes the player can move to now (the start nodes before the first step, else the current node's children).</summary>
-    private static List<MapCoord> NextCoords(NMapScreen screen)
+    private static List<MapCoord> NextCoords(NMapScreen screen) =>
+        RunManager.Instance.DebugOnlyGetState() is not { } state ? [] : Travelable(screen, state);
+
+    /// <summary>The nodes the game lets the player travel to: the start nodes before the first step, else MapTravel.GetTravelablePointsFrom
+    /// (the current node's children, or the whole next row while a relic allows free travel, e.g. Winged Boots with charges). The one rule
+    /// for the bot's candidates, the sole-option check, the route start and the logs.</summary>
+    internal static List<MapCoord> Travelable(NMapScreen screen, RunState state)
     {
-        if (RunManager.Instance.DebugOnlyGetState() is not { } state) return [];
         ActMap map = Traverse.Create(screen).Field("_map").GetValue<ActMap>();
-        return (state.CurrentMapPoint is { } here ? here.Children : map.startMapPoints).Select(p => p.coord).ToList();
+        IEnumerable<MapPoint> next = state.CurrentMapPoint is { } here ? MapTravel.GetTravelablePointsFrom(state, here) : map.startMapPoints;
+        return next.Select(p => p.coord).ToList();
     }
 
     private static void Offer(NMapScreen screen, MapCoord? bot)
@@ -255,9 +259,7 @@ public static class MapAdvicePatch
         try
         {
             if (RunManager.Instance.DebugOnlyGetState() is not { } state) return;
-            ActMap map = Traverse.Create(screen).Field("_map").GetValue<ActMap>();
-            IEnumerable<MapPoint> next = state.CurrentMapPoint is { } here ? here.Children : map.startMapPoints;
-            List<string> ids = next.Select(p => $"{p.coord.col},{p.coord.row}").ToList();
+            List<string> ids = Travelable(screen, state).Select(p => $"{p.col},{p.row}").ToList();
             static (int Row, int Col) At(string id) { MapCoord c = Coord(id); return (c.row, c.col); }
             (int, int)? First(IReadOnlyList<string> route) => route.FirstOrDefault(ids.Contains) is { } id ? At(id) : null;
             List<(int Row, int Col, string Tint)> warned = result.Elites.Where(e => e.Tint != HintTint.None)
@@ -345,6 +347,7 @@ public static class MapAdvicePatch
             solves.Cards(SolveLists.Multi), graph, state.CurrentMapPoint is { } here ? Id(here) : null,
             state.Odds.UnknownMapPoint.MonsterOdds,
             PathHints.PlanningGold(me.Gold, me.Potions.Select(p => p.Id.ToString())),
-            state.MapPointHistory.SelectMany(act => act).Any(point => point.MapPointType == MapPointType.Shop));
+            state.MapPointHistory.SelectMany(act => act).Any(point => point.MapPointType == MapPointType.Shop),
+            Travelable(screen, state).Select(c => $"{c.col},{c.row}").ToList());
     }
 }
