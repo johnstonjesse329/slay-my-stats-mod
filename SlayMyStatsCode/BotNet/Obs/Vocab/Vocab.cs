@@ -92,9 +92,33 @@ public sealed class VocabSet
         {
             return id;
         }
+        if (Aliases.TryGetValue((cat, name), out string? alias) && c.Index.TryGetValue(alias, out int aliasId))
+        {
+            if (_aliasTold.Add(cat + "/" + name))
+            {
+                Notice?.Invoke($"SlayMyStats BOT VOCAB ALIAS {cat}/{name} -> {alias}");
+            }
+            return aliasId;
+        }
         ReportUnknown(cat, name);
         return UnkId;
     }
+
+    /// <summary>
+    /// Names the game renamed after the vocabulary was exported, mapped to the old name of the same value (encoded as the old name's id, not counted as unknown).
+    /// TunePower: the amount the card Tune applies as the TunePower power, and the cards it upgrades; the vocabulary's "Cards" is that same number on the same card
+    /// (v0.114 Tune: PowerCmd.Apply(TunePower, DynamicVars.Cards)); v0.115 names the variable after the power.
+    /// Not aliased: CalculatedBlockGains (Harmonic Shield) is a count of how many times the card's fixed Block is gained, not the block amount CalculatedBlock holds.
+    /// </summary>
+    public static readonly Dictionary<(string Category, string Name), string> Aliases = new()
+    {
+        [("var_name", "TunePower")] = "Cards",
+    };
+
+    private readonly HashSet<string> _aliasTold = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>Receives one-per-launch notices (the alias lines); the mod points it at the game's log.</summary>
+    public Action<string>? Notice;
 
     /// <summary>Vocab id of a model (by <c>Id.Entry</c>); null model = PAD.</summary>
     public int Model(string cat, AbstractModel? model)

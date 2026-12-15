@@ -110,6 +110,7 @@ internal static class BotNetLive
                 BotNetManifest m = BotNetManifest.Current;
                 m.RequireShared(dir);
                 VocabLoader.Loaded v = VocabLoader.Load(m.SharedPath(dir, "vocab"), m.SharedPath(dir, "catalog"));
+                v.Vocab.Notice = message => BotHealth.Warn(message);
                 _encoder = VocabLoader.NewEncoder(v); // last: the hooks read it only once the service says Ready
             });
         // The answer is handed to the game thread the way the mod already does for its own deferred work.

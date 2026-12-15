@@ -263,6 +263,23 @@ public static class BotHealthTest
             Check("the suggest line carries unk, and none when there is none", unkLine.Contains("\"unk\":\"enum:StaticHoverTip/Melody\"") && !BotHealth.SuggestLine(DateTime.UtcNow, "S", 1, "shop", "bot", null, "CARD.X", "v").Contains("unk"));
         }
 
+        // ---- a renamed variable resolves to the old name's id, said once, and is not unknown
+        {
+            Wire(none);
+            SlayMyStats.BotNet.Obs.VocabSet av = new();
+            SlayMyStats.BotNet.Obs.VocabSet.Category vn = av.GetOrAdd("var_name");
+            vn.Add("Cards");
+            vn.Add("CalculatedBlock");
+            av.Notice = BotHealth.Warn;
+            long u0 = av.UnknownLookups;
+            int a1 = av.Id("var_name", "TunePower"), a2 = av.Id("var_name", "TunePower");
+            int gains = av.Id("var_name", "CalculatedBlockGains");
+            Check("TunePower resolves to Cards' id, is not counted unknown, and says BOT VOCAB ALIAS once",
+                a1 == vn.Index["Cards"] && a2 == a1 && av.UnknownLookups == u0 + 1 && warn.SequenceEqual(["SlayMyStats BOT VOCAB ALIAS var_name/TunePower -> Cards"]));
+            Check("CalculatedBlockGains (a gain count, not the block amount) is not aliased to CalculatedBlock: it stays unknown",
+                gains == SlayMyStats.BotNet.Obs.VocabSet.UnkId && gains != vn.Index["CalculatedBlock"]);
+        }
+
         // ---- a write that fails never throws and is said once
         Wire(none);
         BotHealth.AppendSuggest = _ => throw new IOException("disk full");

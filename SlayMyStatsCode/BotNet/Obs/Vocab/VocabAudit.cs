@@ -87,7 +87,7 @@ public static class VocabAudit
                 continue;
             }
             VocabSet.Category c = v[kv.Key];
-            missing.AddRange(kv.Value.Where(n => !c.Index.ContainsKey(n)).Select(n => (kv.Key, n)));
+            missing.AddRange(kv.Value.Where(n => !c.Index.ContainsKey(n) && !VocabSet.Aliases.ContainsKey((kv.Key, n))).Select(n => (kv.Key, n)));
         }
         return missing;
     }
