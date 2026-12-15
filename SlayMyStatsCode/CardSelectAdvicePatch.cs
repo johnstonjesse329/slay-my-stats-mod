@@ -50,14 +50,15 @@ public static class CardSelectAdvicePatch
             }
             bool bot = slot.State == BotPickState.Bot && pick > -2;
             // We have no call of our own on these screens: a screen the bot did not answer is counted with the reason (late, failed, skipped_...), never as "none".
-            BotPicks.Settle(slot, !bot && slot.State != BotPickState.Closed);
+            bool noChoice = PickMarks.SoleOption(info?.Options.Count ?? ids.Count); // no real choice: no suggestion line, no help entry
+            BotPicks.Settle(slot, !bot && slot.State != BotPickState.Closed, record: !noChoice);
             ShownCall? call = bot ? new ShownCall("bot", pick, new BotShown(slot.Pick!.Kind, slot.Pick.Id, slot.Pick.Slot, slot.Net, slot.Ms)) : null;
             prompt.Ids = ids;
             prompt.Floor = state.TotalFloor;
             RunCheckpoint.EnsureLoaded();
-            if (HelpLog.CardSelect(state.TotalFloor, prompt.Prompt.Kind.ToString(), prompt.Prompt.SourceModel is { } m ? m.Id.Entry : null, ids, call, asked: false))
+            if (!noChoice && HelpLog.CardSelect(state.TotalFloor, prompt.Prompt.Kind.ToString(), prompt.Prompt.SourceModel is { } m ? m.Id.Entry : null, ids, call, asked: false))
                 RunCheckpoint.Save();
-            if (!bot || slot.State == BotPickState.Closed || PickMarks.SoleOption(info?.Options.Count ?? ids.Count)) return;
+            if (!bot || slot.State == BotPickState.Closed || noChoice) return;
             Offer(screen, slot, prompt, info, pick, ids);
         }
         catch (Exception e)

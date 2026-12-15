@@ -324,6 +324,7 @@ public static class HelpLog
     /// Returns whether the log changed.</summary>
     public static bool Event(int floor, string eventId, IReadOnlyList<string> options, ShownCall? shownCall, bool asked)
     {
+        if (PickMarks.SoleOption(options.Count)) return false; // no real choice: never an entry (the one shared rule, see PickMarks.SoleOption)
         eventId = Clean(eventId);
         List<string> shown = options.Take(MaxOptions).Select(Clean).ToList();
         string key = string.Join("|", shown);
@@ -368,6 +369,7 @@ public static class HelpLog
     /// Returns whether the log changed.</summary>
     public static bool CardSelect(int floor, string select, string? source, IReadOnlyList<string> options, ShownCall? shownCall, bool asked)
     {
+        if (PickMarks.SoleOption(options.Count)) return false; // no real choice: never an entry (the one shared rule, see PickMarks.SoleOption)
         select = Clean(select);
         List<string> shown = options.Take(MaxOptions).Select(Clean).ToList();
         string key = string.Join("|", shown);
@@ -433,6 +435,7 @@ public static class HelpLog
     /// Returns whether the log changed.</summary>
     public static bool Room(string kind, int floor, IReadOnlyList<string> options, ShownCall? shownCall, int? oursPick, bool asked)
     {
+        if (PickMarks.SoleOption(options.Count)) return false; // no real choice: never an entry (the one shared rule, see PickMarks.SoleOption)
         List<string> shown = options.Take(MaxOptions).Select(Clean).ToList();
         string key = string.Join("|", shown);
         JsonObject? same = Entries.LastOrDefault(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor && Key(e) == key && e["taken"] == null);

@@ -178,6 +178,12 @@ public static class BotHealthTest
         object s4 = new();
         BotPickSlot dd = BotPicks.Skip(s4, "event", "skipped_modifiers");
         BotPicks.Settle(dd, false);
+        // a screen with no real choice is counted but writes no suggest line
+        int lines = suggest.Count;
+        BotPickSlot nc = BotPicks.Open(new object(), "rest", 7, 0);
+        BotPicks.Deliver(new BotAnswer(7, 0, new BotPickAction("confirm", "PROCEED", 0), null, "abcdef012345"));
+        BotPicks.Settle(nc, false, record: false);
+        Check("no-choice screen: Settle(record:false) writes no suggest line and is still reconciled", suggest.Count == lines && nc.Settled);
         List<JsonElement> rows = suggest.Select(l => JsonDocument.Parse(l).RootElement.Clone()).ToList();
         string F(int i, string k) => rows[i].GetProperty(k).ValueKind == JsonValueKind.Null ? "-" : rows[i].GetProperty(k).ToString();
         Check("six outcomes, six lines", rows.Count == 6);

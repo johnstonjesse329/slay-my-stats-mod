@@ -74,10 +74,11 @@ public static class EventAdvicePatch
             if (p.Kind == "event_option" && p.Slot >= 0 && p.Slot < ids.Count && ids[p.Slot] == p.Id) bot = p.Slot;
             else BotPicks.Demote(slot, "failed");
         }
-        BotPicks.Settle(slot, false);
+        bool noChoice = PickMarks.SoleOption(options.Count); // no real choice: no suggestion line, no help entry
+        BotPicks.Settle(slot, false, record: !noChoice);
         ShownCall? shown = bot >= 0 ? new ShownCall("bot", bot, new BotShown(slot.Pick!.Kind, slot.Pick.Id, slot.Pick.Slot, slot.Net, slot.Ms)) : null;
         RunCheckpoint.EnsureLoaded();
-        if (HelpLog.Event(state.TotalFloor, ev.Id.Entry, ids, shown, asked: false)) RunCheckpoint.Save();
+        if (!noChoice && HelpLog.Event(state.TotalFloor, ev.Id.Entry, ids, shown, asked: false)) RunCheckpoint.Save();
         _open = new Open(ev, state.TotalFloor, ev.Id.Entry, ids, options);
         if (!offer || bot < 0 || PickMarks.SoleOption(options.Count)) return;
 

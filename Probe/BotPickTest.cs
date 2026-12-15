@@ -416,6 +416,17 @@ public static class BotPickTest
         HelpLog.Room("event", 12, ["EVENT.OPT_A", "EVENT.OPT_B"], new ShownCall("bot", 1, new BotShown("event_option", "EVENT.OPT_B", 1, net, 99)), null, asked: false);
         Check("event: bot call and its option", (string)((JsonObject)HelpLog.Snapshot()![6]!)["call"]!["src"]! == "bot" && (string)((JsonObject)HelpLog.Snapshot()![6]!)["bot"]!["id"]! == "EVENT.OPT_B");
 
+        // no real choice (one option or none, e.g. only Proceed after a rest) is never a help entry, whichever screen
+        {
+            int before = HelpLog.Snapshot()!.Count;
+            bool wrote = HelpLog.Room("rest", 90, [], new ShownCall("bot", -1, new BotShown("confirm", "PROCEED", 0, net, 70)), null, asked: false)
+                | HelpLog.Room("rest", 91, ["REST"], new ShownCall("bot", 0, new BotShown("rest_option", "REST", 0, net, 70)), null, asked: false)
+                | HelpLog.Room("map_pick", 92, ["3_4"], new ShownCall("bot", 0, new BotShown("map_node", "3_4", 0, net, 70)), null, asked: false)
+                | HelpLog.Room("reward", 93, ["CARD"], new ShownCall("bot", 0, new BotShown("reward", "CARD", 0, net, 70)), null, asked: false)
+                | HelpLog.Event(94, "SOME_EVENT", ["EVENT.ONLY"], null, asked: false)
+                | HelpLog.CardSelect(95, "DeckGeneric", null, ["CARD.A"], null, asked: false);
+            Check("no-choice screens (rest with only Proceed, one map node, one reward, one event option, one card) write no help entry", !wrote && HelpLog.Snapshot()!.Count == before);
+        }
         // a room id with odd characters is cleaned on the way in
         HelpLog.Room("rest", 13, ["REST", "WEIRD OPT:1,2"], new ShownCall("bot", 1, new BotShown("rest_option", "WEIRD OPT:1,2", 1, net, 70)), null, asked: false);
         HelpLog.RoomTaken("rest", 13, "WEIRD OPT:1,2");
@@ -592,7 +603,7 @@ public static class BotPickTest
         HelpLog.ShopBought(11, "CARD_REMOVAL");
         HelpLog.ShopBought(12, "POTION.FIRE_POTION");
         HelpLog.CardSelect(14, "DeckUpgrade", "RELIC.WAR_PAINT", ["CARD.STRIKE_IRONCLAD", "CARD.BASH"], new ShownCall("bot", 1, new BotShown("card_select", "CARD.BASH", 1, "abcdef012345", 140)), asked: true);
-        HelpLog.CardSelect(15, "DeckGeneric", "odd source:with spaces,and,commas", ["CARD.A"], new ShownCall("bot", -1, new BotShown("skip", "CANCEL", 0, "abcdef012345", 140)), asked: false);
+        HelpLog.CardSelect(15, "DeckGeneric", "odd source:with spaces,and,commas", ["CARD.A", "CARD.B"], new ShownCall("bot", -1, new BotShown("skip", "CANCEL", 0, "abcdef012345", 140)), asked: false);
         HelpLog.CardSelectTaken(14, ["CARD.STRIKE_IRONCLAD", "CARD.BASH"], ["CARD.BASH"]);
         // bot_health: every outcome the bot's counts can name, including reasons with odd characters
         BotPickSlot h1 = BotPicks.Open(new object(), "card_reward", 90, 0);

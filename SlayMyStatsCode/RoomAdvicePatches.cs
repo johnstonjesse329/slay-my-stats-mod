@@ -103,9 +103,13 @@ internal static class RoomAdvice
         RoomOpt? shownOpt = bot > -2 ? target : oursIndex >= 0 ? options[oursIndex] : null;
         // A screen that only offers a trade-off (see PickMarks.RewardWorthSuggesting) gets no box and no highlight; the pick is still logged.
         bool worth = worthShowing == null || !offer || worthShowing(shownOpt);
-        BotPicks.Settle(slot, oursIndex >= 0, oursIndex >= 0 ? oursId : null, shown: worth);
-        ShownCall? call = bot > -2 ? new ShownCall("bot", bot, new BotShown(slot.Pick!.Kind, slot.Pick.Id, slot.Pick.Slot, slot.Net, slot.Ms))
-            : oursIndex >= 0 ? new ShownCall("ours", oursIndex) : null;
+        // One rule for every screen: no real choice (one option or none, e.g. only Proceed after a rest) writes no suggestion line and no help entry;
+        // a call that was not shown (no box) is logged as shown:false in suggest_log and carries no "call" in the help entry.
+        bool noChoice = PickMarks.SoleOption(options.Count);
+        BotPicks.Settle(slot, oursIndex >= 0, oursIndex >= 0 ? oursId : null, shown: worth, record: !noChoice);
+        if (noChoice) return;
+        ShownCall? call = bot > -2 && worth ? new ShownCall("bot", bot, new BotShown(slot.Pick!.Kind, slot.Pick.Id, slot.Pick.Slot, slot.Net, slot.Ms))
+            : oursIndex >= 0 && worth ? new ShownCall("ours", oursIndex) : null;
         RunCheckpoint.EnsureLoaded();
         if (HelpLog.Room(helpKind, state.TotalFloor, ids, call, oursIndex >= 0 ? oursIndex : null, asked: false)) RunCheckpoint.Save();
         if (!offer || call == null || !worth || PickMarks.SoleOption(options.Count)) return;
@@ -195,7 +199,9 @@ public static class BotMapPatch
     [HarmonyPostfix]
     public static void Postfix(NMapScreen __instance, bool enabled)
     {
-        if (!enabled || !__instance.IsTravelEnabled) return;
+        // Travel is switched on when a shop, rest site or treasure room is entered, with the map hidden and the deck, gold and HP still to change:
+        // an answer then is stale (and was never shown), so the ask waits for the map to open (OpenPatch) or to be visible.
+        if (!enabled || !__instance.IsTravelEnabled || !__instance.IsVisibleInTree()) return;
         Begin(__instance, opened: false);
     }
 

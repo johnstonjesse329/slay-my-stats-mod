@@ -268,16 +268,17 @@ public static class BotPicks
     }
 
     /// <summary>The covered screen's one outcome: the bot's pick shown, or ours with its reason, or none (neither had a call). Counted once per slot.</summary>
-    public static void Settle(BotPickSlot slot, bool oursHasCall, string? oursPick = null, string? oursWhy = null, bool shown = true)
+    /// <param name="record">False for a screen with no real choice (see <see cref="PickMarks.SoleOption"/>): it is counted, but no suggest_log line is written.</param>
+    public static void Settle(BotPickSlot slot, bool oursHasCall, string? oursPick = null, string? oursWhy = null, bool shown = true, bool record = true)
     {
-        lock (Gate) Count(slot, oursHasCall, oursPick, oursWhy, shown);
+        lock (Gate) Count(slot, oursHasCall, oursPick, oursWhy, shown, record);
     }
 
-    private static void Count(BotPickSlot slot, bool oursHasCall, string? oursPick = null, string? oursWhy = null, bool shown = true)
+    private static void Count(BotPickSlot slot, bool oursHasCall, string? oursPick = null, string? oursWhy = null, bool shown = true, bool record = true)
     {
         if (slot.Settled) return;
         slot.Settled = true;
-        Record(slot, oursHasCall, oursPick, oursWhy, shown);
+        if (record) Record(slot, oursHasCall, oursPick, oursWhy, shown);
         if (slot.State == BotPickState.Bot) _botShown++;
         else if (slot.State == BotPickState.Dropped) Ours["stale"] = Ours.GetValueOrDefault("stale") + 1;
         else if (slot.State == BotPickState.Closed) Ours["stale"] = Ours.GetValueOrDefault("stale") + 1;
