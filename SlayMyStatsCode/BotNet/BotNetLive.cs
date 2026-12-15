@@ -70,7 +70,7 @@ internal static class BotNetLive
     }
 
     /// <summary>Encodes the frame, and names (as "CATEGORY/NAME,...") every id the vocabulary lacked while doing so; null when none.</summary>
-    private static byte[] EncodeTracked(BotScreen bs, long id, out string? unknownIds)
+    private static byte[] EncodeTracked(BotScreen bs, long id, out string? unknownIds, out string? unk)
     {
         AuditVocab();
         List<string> seen = [];
@@ -79,7 +79,9 @@ internal static class BotNetLive
         {
             long before = _encoder.Vocab.UnknownLookups;
             byte[] frame = Encode(bs, id);
-            unknownIds = _encoder.Vocab.UnknownLookups != before ? string.Join(",", seen) : null;
+            // A model (card, relic, ...) the vocabulary lacks makes the bot unreliable: the screen falls back. A label category (enum:*, var_name, prompt_key ...)
+            // encodes as UNK and the bot runs; it is said once per launch per name and noted on the suggest line as "unk".
+            BotPicks.ClassifyUnknown(seen, out unknownIds, out unk);
             return frame;
         }
         finally
@@ -211,7 +213,7 @@ internal static class BotNetLive
 
     /// <summary>Opens the wait for a covered screen (after its snapshot was encoded) or, when the bot will not answer, records why ours shows. Schedules the
     /// 1.5 s timeout. Returns whether the snapshot should go to the worker.</summary>
-    private static bool Cover(bool pick, object screen, string kind, long id, int revision, string? skipReason, string? unknownIds, Func<bool> alive)
+    private static bool Cover(bool pick, object screen, string kind, long id, int revision, string? skipReason, string? unknownIds, string? unk, Func<bool> alive)
     {
         if (!pick) return true;
         if (skipReason != null)
@@ -219,15 +221,11 @@ internal static class BotNetLive
             BotPicks.Skip(screen, kind, skipReason, revision);
             return false;
         }
-        if (unknownIds != null)
+        if (BotPicks.OpenOrSkipUnknown(screen, kind, id, revision, unknownIds, unk, alive) is { } detail)
         {
-            // Name the ids the vocabulary lacks, the screen and the character: in godot.log (the fallback line), suggest_log and botnet_log.
-            string detail = $"unknown ids {unknownIds}; character {BotHealth.CharacterOf() ?? "?"}";
-            BotPicks.Skip(screen, kind, "skipped_unknown_id", revision, detail);
             if (_logOn && _logPath != null) ModFiles.AppendAllText(_logPath, BotNetLog.Skip(id, kind, "skipped_unknown_id", detail, ModVersion) + "\n");
             return _logOn;
         }
-        BotPicks.Open(screen, kind, id, revision, alive);
         if (Godot.Engine.GetMainLoop() is Godot.SceneTree tree) tree.CreateTimer(BotPicks.MaxWaitMs / 1000.0 + 0.05).Timeout += BotPicks.Tick;
         return true;
     }
@@ -279,9 +277,9 @@ internal static class BotNetLive
         }
         BotScreen bs = BotScreen.ForCardReward(w.Run, w.Seat, reward, options, extra, Counters(w.Run));
         long id = ++_nextId;
-        byte[] frame = EncodeTracked(bs, id, out string? unknown);
+        byte[] frame = EncodeTracked(bs, id, out string? unknown, out string? unk);
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-        bool send = Cover(pick, screen, "card_reward", id, revision, null, unknown, () => Godot.GodotObject.IsInstanceValid(screen));
+        bool send = Cover(pick, screen, "card_reward", id, revision, null, unknown, unk, () => Godot.GodotObject.IsInstanceValid(screen));
         if (send)
             service.Submit(new BotSnapshot(id, "card_reward", revision, w.Run.Rng.StringSeed, w.Run.TotalFloor, w.Run.CurrentActIndex + 1,
                 w.Run.AscensionLevel, w.Run.Players.Count, w.Me.Character.Id.Entry, null, frame, Decode(bs), ms, DateTime.UtcNow));
@@ -341,9 +339,9 @@ internal static class BotNetLive
             return; // co-op: this seat has already voted on the shared page, so there is no decision to ask
         }
         long id = ++_nextId;
-        byte[] frame = EncodeTracked(bs, id, out string? unknown);
+        byte[] frame = EncodeTracked(bs, id, out string? unknown, out string? unk);
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-        bool send = Cover(pick, ev, kind, id, revision, null, unknown, () => !ev.IsFinished);
+        bool send = Cover(pick, ev, kind, id, revision, null, unknown, unk, () => !ev.IsFinished);
         if (send)
             service.Submit(new BotSnapshot(id, "event", revision, who.Run.Rng.StringSeed, who.Run.TotalFloor, who.Run.CurrentActIndex + 1,
                 who.Run.AscensionLevel, who.Run.Players.Count, who.Me.Character.Id.Entry, ev.Id.Entry, frame, Decode(bs), ms, DateTime.UtcNow));
@@ -384,9 +382,9 @@ internal static class BotNetLive
             long t0 = Stopwatch.GetTimestamp();
             BotScreen bs = BotScreen.ForShop(who.Run, who.Seat, inventory, Counters(who.Run));
             long id = ++_nextId;
-            byte[] frame = EncodeTracked(bs, id, out string? unknown);
+            byte[] frame = EncodeTracked(bs, id, out string? unknown, out string? unk);
             double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-            bool send = Cover(pick, screen, "shop", id, 0, null, unknown, () => Godot.GodotObject.IsInstanceValid(screen));
+            bool send = Cover(pick, screen, "shop", id, 0, null, unknown, unk, () => Godot.GodotObject.IsInstanceValid(screen));
             if (send)
                 service.Submit(new BotSnapshot(id, "shop", 0, who.Run.Rng.StringSeed, who.Run.TotalFloor, who.Run.CurrentActIndex + 1,
                     who.Run.AscensionLevel, who.Run.Players.Count, who.Me.Character.Id.Entry, null, frame, Decode(bs), ms, DateTime.UtcNow));
@@ -429,9 +427,9 @@ internal static class BotNetLive
             if (bs.Context is CardSelectContext ctx)
                 SelectInfos.AddOrUpdate(screen, new SelectInfo(ctx.Options, ctx.Members));
             long id = ++_nextId;
-            byte[] frame = EncodeTracked(bs, id, out string? unknown);
+            byte[] frame = EncodeTracked(bs, id, out string? unknown, out string? unk);
             double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-            bool send = Cover(pick, screen, "card_select", id, 0, null, unknown, () => screen is Godot.GodotObject g && Godot.GodotObject.IsInstanceValid(g));
+            bool send = Cover(pick, screen, "card_select", id, 0, null, unknown, unk, () => screen is Godot.GodotObject g && Godot.GodotObject.IsInstanceValid(g));
             if (send)
                 service.Submit(new BotSnapshot(id, "card_select", 0, who.Run.Rng.StringSeed, who.Run.TotalFloor, who.Run.CurrentActIndex + 1,
                     who.Run.AscensionLevel, who.Run.Players.Count, who.Me.Character.Id.Entry, null, frame, Decode(bs), ms, DateTime.UtcNow));
@@ -485,9 +483,9 @@ internal static class BotNetLive
             return pick ? BotPicks.For(screen) : null;
         }
         long id = ++_nextId;
-        byte[] frame = EncodeTracked(bs, id, out string? unknown);
+        byte[] frame = EncodeTracked(bs, id, out string? unknown, out string? unk);
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-        bool send = Cover(pick, screen, kind, id, revision, null, unknown, alive);
+        bool send = Cover(pick, screen, kind, id, revision, null, unknown, unk, alive);
         if (send)
             service.Submit(new BotSnapshot(id, kind, revision, w.Run.Rng.StringSeed, w.Run.TotalFloor, w.Run.CurrentActIndex + 1,
                 w.Run.AscensionLevel, w.Run.Players.Count, w.Me.Character.Id.Entry, null, frame, Decode(bs), ms, DateTime.UtcNow));

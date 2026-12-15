@@ -55,6 +55,9 @@ public sealed class BotPickSlot
     /// <summary>What caused <see cref="Reason"/>, when known (the unknown ids, the error); logged beside it, never counted.</summary>
     public string? Detail { get; internal set; }
 
+    /// <summary>Label names (enum values, text keys) the vocabulary lacked on this screen; the bot ran anyway. Noted on the suggest line as "unk".</summary>
+    public string? Unk { get; internal set; }
+
     public string Net { get; internal set; } = "";
 
     /// <summary>Open-to-answer milliseconds on the game thread's clock (the bot's "ms" in the help log).</summary>
@@ -131,6 +134,34 @@ public static class BotPicks
             _covered++;
             return slot;
         }
+    }
+
+    private static readonly HashSet<string> UnkTold = [];
+
+    /// <summary>Splits the unknown names of a frame ("category/name"): a model's (card, relic ...) go to <paramref name="unknownIds"/> (the screen falls back); a label's
+    /// (enum:*, var_name ...) to <paramref name="unk"/> (the bot runs; said once per launch per name).</summary>
+    public static void ClassifyUnknown(IReadOnlyList<string> seen, out string? unknownIds, out string? unk)
+    {
+        List<string> models = seen.Where(x => SlayMyStats.BotNet.Obs.VocabAudit.IsModelCategory(x[..x.IndexOf('/')])).ToList();
+        List<string> labels = seen.Except(models).ToList();
+        unknownIds = models.Count > 0 ? string.Join(",", models) : null;
+        unk = labels.Count > 0 ? string.Join(",", labels) : null;
+        lock (Gate)
+            foreach (string name in labels)
+                if (UnkTold.Add(name)) BotHealth.Warn($"SlayMyStats BOT VOCAB UNK {name}");
+    }
+
+    /// <summary>Opens the wait for the bot, or (an unknown model) skips with skipped_unknown_id. Returns null when the bot was asked, else the skip's detail naming the ids and character.</summary>
+    public static string? OpenOrSkipUnknown(object screen, string kind, long id, int revision, string? unknownIds, string? unk, Func<bool>? alive)
+    {
+        if (unknownIds != null)
+        {
+            string detail = $"unknown ids {unknownIds}; character {BotHealth.CharacterOf() ?? "?"}";
+            Skip(screen, kind, "skipped_unknown_id", revision, detail);
+            return detail;
+        }
+        Open(screen, kind, id, revision, alive).Unk = unk;
+        return null;
     }
 
     /// <summary>A covered screen the bot will not answer (co-op, modifiers, no network, an id its vocabulary lacks...): ours shows, with the reason counted.</summary>
@@ -295,15 +326,15 @@ public static class BotPicks
         switch (slot.State)
         {
             case BotPickState.Bot:
-                BotHealth.Suggest(slot.Kind, "bot", null, slot.Pick?.Id, shown);
+                BotHealth.Suggest(slot.Kind, "bot", null, slot.Pick?.Id, shown, null, slot.Unk);
                 break;
             case BotPickState.Closed:
                 BotHealth.Suggest(slot.Kind, "none", "stale", null);
                 break;
             case BotPickState.Ours:
                 // "rules" only when a pick of ours is shown (card select counts a missing bot answer with oursHasCall but has no call of its own).
-                if (oursHasCall && oursPick != null) BotHealth.Suggest(slot.Kind, "rules", slot.Reason ?? "failed", oursPick, shown, slot.Detail);
-                else BotHealth.Suggest(slot.Kind, "none", (slot.Reason ?? "failed") + (oursWhy != null && oursWhy != slot.Reason ? "+" + oursWhy : ""), null, detail: slot.Detail);
+                if (oursHasCall && oursPick != null) BotHealth.Suggest(slot.Kind, "rules", slot.Reason ?? "failed", oursPick, shown, slot.Detail, slot.Unk);
+                else BotHealth.Suggest(slot.Kind, "none", (slot.Reason ?? "failed") + (oursWhy != null && oursWhy != slot.Reason ? "+" + oursWhy : ""), null, detail: slot.Detail, unk: slot.Unk);
                 break;
         }
     }

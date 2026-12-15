@@ -240,6 +240,29 @@ public static class BotHealthTest
                 vs.UnknownLookups == n0 + 2 && first.SequenceEqual(["card/CARD.NEVER_SEEN"]) && second.SequenceEqual(first));
         }
 
+        // ---- a label the vocabulary lacks (StaticHoverTip/Melody) runs the bot; a model it lacks (a CARD) falls back
+        {
+            Wire(none);
+            BotPicks.ClassifyUnknown(["enum:StaticHoverTip/Melody"], out string? mIds, out string? mUnk);
+            object sMel = new();
+            BotPicks.OpenOrSkipUnknown(sMel, "card_select", 51, 0, mIds, mUnk, () => true);
+            BotPickSlot? melody = BotPicks.For(sMel);
+            Check("a frame whose only unknown is StaticHoverTip/Melody is asked of the bot (pending, no fallback), with unk noted and said once",
+                mIds == null && mUnk == "enum:StaticHoverTip/Melody" && melody is { State: BotPickState.Pending, Reason: null, Unk: "enum:StaticHoverTip/Melody" } && warn.Count == 1 && warn[0].EndsWith("BOT VOCAB UNK enum:StaticHoverTip/Melody"));
+            BotPicks.ClassifyUnknown(["enum:StaticHoverTip/Melody"], out _, out _);
+            Check("the same label is said only once per launch", warn.Count == 1);
+            BotPicks.ClassifyUnknown(["enum:StaticHoverTip/Melody", "card/CARD.NEW_ONE"], out string? cIds, out string? cUnk);
+            object sCard = new();
+            BotPicks.OpenOrSkipUnknown(sCard, "card_select", 52, 0, cIds, cUnk, () => true);
+            Check("a frame with an unknown CARD still falls back with skipped_unknown_id, naming only the card",
+                cIds == "card/CARD.NEW_ONE" && BotPicks.For(sCard) is { State: BotPickState.Ours, Reason: "skipped_unknown_id" } cs && cs.Detail!.Contains("card/CARD.NEW_ONE") && !cs.Detail.Contains("Melody"));
+            Check("model categories: card, relic, potion, power, monster, event and enchantment; labels: enum:*, var_name, prompt_key, event_page, confirm_key, slot_name",
+                new[] { "card", "relic", "potion", "power", "monster", "event", "enchantment" }.All(SlayMyStats.BotNet.Obs.VocabAudit.IsModelCategory)
+                && !new[] { "enum:StaticHoverTip", "var_name", "prompt_key", "event_page", "event_option_key", "confirm_key", "slot_name", "rest_option" }.Any(SlayMyStats.BotNet.Obs.VocabAudit.IsModelCategory));
+            string unkLine = BotHealth.SuggestLine(DateTime.UtcNow, "S", 1, "shop", "bot", null, "CARD.X", "v", unk: "enum:StaticHoverTip/Melody");
+            Check("the suggest line carries unk, and none when there is none", unkLine.Contains("\"unk\":\"enum:StaticHoverTip/Melody\"") && !BotHealth.SuggestLine(DateTime.UtcNow, "S", 1, "shop", "bot", null, "CARD.X", "v").Contains("unk"));
+        }
+
         // ---- a write that fails never throws and is said once
         Wire(none);
         BotHealth.AppendSuggest = _ => throw new IOException("disk full");

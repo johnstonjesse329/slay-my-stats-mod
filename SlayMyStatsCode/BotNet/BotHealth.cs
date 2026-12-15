@@ -93,7 +93,7 @@ public static class BotHealth
     private static string OneLine(string s) => s.Replace("\r", " ").Replace("\n", " ");
 
     /// <summary>One covered screen's outcome, as a suggest_log.jsonl line. <paramref name="source"/>: "bot" | "rules" | "none".</summary>
-    public static string SuggestLine(DateTime utc, string runSeed, int floor, string screen, string source, string? reason, string? pick, string modVersion, bool shown = true, string? detail = null)
+    public static string SuggestLine(DateTime utc, string runSeed, int floor, string screen, string source, string? reason, string? pick, string modVersion, bool shown = true, string? detail = null, string? unk = null)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
@@ -109,6 +109,7 @@ public static class BotHealth
             w.WriteString("pick", pick);
             w.WriteString("mod_version", modVersion);
             if (detail != null) w.WriteString("detail", detail); // what caused the reason (the unknown ids, the error), written only when known
+            if (unk != null) w.WriteString("unk", unk); // label names the vocabulary lacked (encoded as UNK, the bot still ran)
             if (!shown) w.WriteBoolean("shown", false); // the pick was made but no box or highlight was shown (written only then)
             w.WriteEndObject();
         }
@@ -116,7 +117,7 @@ public static class BotHealth
     }
 
     /// <summary>Records where the screen's suggestion came from. Never throws: a failed write is logged once and the game carries on.</summary>
-    public static void Suggest(string screen, string source, string? reason, string? pick, bool shown = true, string? detail = null)
+    public static void Suggest(string screen, string source, string? reason, string? pick, bool shown = true, string? detail = null, string? unk = null)
     {
         try
         {
@@ -132,7 +133,7 @@ public static class BotHealth
                 if (say) Warn($"SlayMyStats BOT FALLBACK {screen}: {OneLine(reason)}{(detail != null ? " (" + OneLine(detail) + ")" : "")}{(CharacterOf() is { } ch ? " character=" + ch : "")}");
             }
             (string Seed, int Floor)? ctx = RunContext();
-            AppendSuggest(SuggestLine(DateTime.UtcNow, ctx?.Seed ?? "", ctx?.Floor ?? 0, screen, source, reason, pick, ModVersion, shown, detail));
+            AppendSuggest(SuggestLine(DateTime.UtcNow, ctx?.Seed ?? "", ctx?.Floor ?? 0, screen, source, reason, pick, ModVersion, shown, detail, unk));
         }
         catch (Exception e)
         {

@@ -30,6 +30,11 @@ public static class VocabAudit
         ("relic_pool", "RELIC_POOL"), ("potion_pool", "POTION_POOL"),
     };
 
+    /// <summary>True for a vocabulary category of game models (card, relic, potion, power, monster, encounter, event, enchantment, affliction, orb, act, character,
+    /// modifier and the pools). Every other category (enum:*, var_name, prompt_key, event_page, event_option_key, rest_option, card_reward_alt, confirm_key, slot_name,
+    /// shop_section) only labels something the game already shows, so an unknown name in it is tolerated.</summary>
+    public static bool IsModelCategory(string vocabCategory) => ModelCategories.Any(m => m.Vocab == vocabCategory);
+
     private static readonly Regex EventOptionKey = new Regex(@"^(\w+)\.pages\.(\w+)\.options\.(\w+)\.title$", RegexOptions.CultureInvariant);
     private static readonly Regex EventPageKey = new Regex(@"^(\w+)\.pages\.(\w+)\.description$", RegexOptions.CultureInvariant);
     private static readonly string[] ExtraEventPageKeys =
