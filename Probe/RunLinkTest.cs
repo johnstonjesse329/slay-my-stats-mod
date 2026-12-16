@@ -106,12 +106,14 @@ public static class RunLinkTest
             s.Apply(Note(UploadNoteKind.Sending, ts));
             s.Apply(Note(UploadNoteKind.Stored, ts));
             Check("stored: Publishing, disabled", s.Snapshot() is { Stage: RunLinkStage.Publishing, Enabled: false, Url: null, Label: "Publishing run\u2026" });
+            Check("lookup right when stored", Lookup(s, "bob", [other]));
+            Wait(9);
             Check("no lookup before the first interval", !s.BeginLookup());
-            Wait(10);
+            Wait(1);
             Check("lookup after 10 s", Lookup(s, "bob", [other]));
             Check("not listed: still Publishing", s.Snapshot().Stage == RunLinkStage.Publishing);
             Check("no second lookup straight away", !s.BeginLookup());
-            Wait(10);
+            Wait(20);
             Check("listed: lookup", Lookup(s, "bob", [other, ts]));
             RunLinkSnapshot ready = s.Snapshot();
             Check("listed: Ready, enabled, url", ready is { Stage: RunLinkStage.Ready, Enabled: true, Label: "View run online" }
@@ -130,7 +132,6 @@ public static class RunLinkTest
             s.Apply(Note(UploadNoteKind.Sending, ts));
             Check("sending again: Uploading", s.Snapshot().Stage == RunLinkStage.Uploading);
             s.Apply(Note(UploadNoteKind.Stored, ts));
-            Wait(10);
             Lookup(s, "bob", [ts]);
             Check("then listed: Ready", s.Snapshot().Stage == RunLinkStage.Ready);
         }
@@ -139,7 +140,6 @@ public static class RunLinkTest
         {
             RunLinkState s = Make();
             s.Apply(Note(UploadNoteKind.Stored, ts));
-            Wait(10);
             Lookup(s, "bob", []);
             Wait(10);
             Lookup(s, "bob", [ts]);
@@ -193,18 +193,36 @@ public static class RunLinkTest
         {
             RunLinkState s = Make();
             s.Apply(Note(UploadNoteKind.Stored, ts));
-            for (int i = 0; i < 17; i++)
+            int count = 0;
+            for (int i = 0; i < 179; i++)
             {
-                Wait(10);
-                Lookup(s, "bob", null);
+                if (Lookup(s, "bob", null)) count++;
+                Wait(1);
             }
-            Check("failed lookups are unknown, not unavailable", s.Snapshot().Stage == RunLinkStage.Publishing);
-            Wait(10);
+            Check($"failed lookups are unknown, not unavailable", s.Snapshot().Stage == RunLinkStage.Publishing);
+            Check($"no answer over the whole deadline: at most 8 lookups (made {count})", count is >= 1 and <= 8);
+            Wait(1);
             s.Tick();
             Check("deadline, unknown: Couldn't verify run", s.Snapshot() is { Stage: RunLinkStage.Unverified, Enabled: false, Label: "Couldn't verify run" });
             Check("deadline: no more lookups, settled", !s.BeginLookup() && s.Settled());
             Wait(10);
             Check("a late listing still wins", s.Snapshot().Stage == RunLinkStage.Unverified);
+        }
+
+        // Receipt: its lookup still happens right after the stored-time one, and none overlap.
+        {
+            RunLinkState s = Make();
+            s.Apply(Note(UploadNoteKind.Stored, ts));
+            Check("stored: first lookup", s.BeginLookup());
+            Check("no overlap: second begin refused while one is out", !s.BeginLookup());
+            s.Apply(Result(1, 0, 0, 0, ts));
+            Check("no overlap: receipt does not start a second while one is out", !s.BeginLookup());
+            s.LookupDone("bob", []);
+            Wait(1);
+            Check("receipt lookup still happens right after an answer", s.BeginLookup());
+            s.LookupDone("bob", []);
+            Wait(2);
+            Check("scheduled lookup skipped soon after an answer", !s.BeginLookup());
         }
 
         // The first-ever upload: no slug yet, nothing shows; it appears with the slug.
