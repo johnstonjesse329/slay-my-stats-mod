@@ -95,9 +95,9 @@ public static class RunLinkTest
         void Wait(double seconds) => clock += TimeSpan.FromSeconds(seconds);
 
         Check("labels are exact",
-            RunLinkState.LabelUploading == "Uploading run\u2026" && RunLinkState.LabelPublishing == "Publishing run\u2026"
-            && RunLinkState.LabelQueued == "Run queued" && RunLinkState.LabelReady == "View run online"
-            && RunLinkState.LabelUnavailable == "Run unavailable" && RunLinkState.LabelUnverified == "Couldn't verify run");
+            RunLinkState.LabelUploading == "Uploading\u2026" && RunLinkState.LabelPublishing == "Publishing\u2026"
+            && RunLinkState.LabelQueued == "Run queued" && RunLinkState.LabelReady == "View run"
+            && RunLinkState.LabelUnavailable == "Run unavailable" && RunLinkState.LabelUnverified == "Not verified");
 
         // Uploading -> Publishing -> Ready, and only the site's list enables it.
         {
@@ -105,7 +105,7 @@ public static class RunLinkTest
             Check("start: Uploading, shown, disabled", s.Snapshot() is { Stage: RunLinkStage.Uploading, Show: true, Enabled: false, Url: null });
             s.Apply(Note(UploadNoteKind.Sending, ts));
             s.Apply(Note(UploadNoteKind.Stored, ts));
-            Check("stored: Publishing, disabled", s.Snapshot() is { Stage: RunLinkStage.Publishing, Enabled: false, Url: null, Label: "Publishing run\u2026" });
+            Check("stored: Publishing, disabled", s.Snapshot() is { Stage: RunLinkStage.Publishing, Enabled: false, Url: null, Label: "Publishing\u2026" });
             Check("lookup right when stored", Lookup(s, "bob", [other]));
             Wait(9);
             Check("no lookup before the first interval", !s.BeginLookup());
@@ -116,10 +116,10 @@ public static class RunLinkTest
             Wait(20);
             Check("listed: lookup", Lookup(s, "bob", [other, ts]));
             RunLinkSnapshot ready = s.Snapshot();
-            Check("listed: Ready, enabled, url", ready is { Stage: RunLinkStage.Ready, Enabled: true, Label: "View run online" }
+            Check("listed: Ready, enabled, url", ready is { Stage: RunLinkStage.Ready, Enabled: true, Label: "View run" }
                 && ready.Url == "https://slay-my-stats.com/u/bob#detail/1766000000");
             Check("settled once listed", s.Settled());
-            Check("logged each label once", log.SequenceEqual(["Run link: Uploading run\u2026", "Run link: Publishing run\u2026", "Run link: View run online"]));
+            Check("logged each label once", log.SequenceEqual(["Run link: Uploading\u2026", "Run link: Publishing\u2026", "Run link: View run"]));
         }
 
         // Retry -> Run queued -> Uploading -> Ready.
@@ -189,7 +189,7 @@ public static class RunLinkTest
             Check("single-run held but listed: Ready", s.Snapshot().Stage == RunLinkStage.Ready);
         }
 
-        // Deadline with the list never answered: Couldn't verify run, and no more lookups.
+        // Deadline with the list never answered: Not verified, and no more lookups.
         {
             RunLinkState s = Make();
             s.Apply(Note(UploadNoteKind.Stored, ts));
@@ -203,7 +203,7 @@ public static class RunLinkTest
             Check($"no answer over the whole deadline: at most 8 lookups (made {count})", count is >= 1 and <= 8);
             Wait(1);
             s.Tick();
-            Check("deadline, unknown: Couldn't verify run", s.Snapshot() is { Stage: RunLinkStage.Unverified, Enabled: false, Label: "Couldn't verify run" });
+            Check("deadline, unknown: Not verified", s.Snapshot() is { Stage: RunLinkStage.Unverified, Enabled: false, Label: "Not verified" });
             Check("deadline: no more lookups, settled", !s.BeginLookup() && s.Settled());
             Wait(10);
             Check("a late listing still wins", s.Snapshot().Stage == RunLinkStage.Unverified);

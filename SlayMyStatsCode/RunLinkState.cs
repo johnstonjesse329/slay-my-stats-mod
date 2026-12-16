@@ -58,13 +58,12 @@ public sealed record RunLinkSnapshot(string? Profile, string? Slug, long Start, 
 /// </summary>
 public sealed class RunLinkState
 {
-    public const string LabelUploading = "Uploading run…";
-    public const string LabelPublishing = "Publishing run…";
+    public const string LabelUploading = "Uploading…";
+    public const string LabelPublishing = "Publishing…";
     public const string LabelQueued = "Run queued";
-    public const string LabelReady = "View run online";
+    public const string LabelReady = "View run";
     public const string LabelUnavailable = "Run unavailable";
-    // Draft wording: not yet approved.
-    public const string LabelUnverified = "Couldn't verify run";
+    public const string LabelUnverified = "Not verified";
 
     /// <summary>The longest label, which the button's width is made for.</summary>
     public static readonly string[] AllLabels =

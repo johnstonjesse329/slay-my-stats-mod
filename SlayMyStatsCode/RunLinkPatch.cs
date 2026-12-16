@@ -8,7 +8,7 @@ using MegaCrit.Sts2.Core.Runs;
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// The run-end screen's "View run online" button: a click opens the player's own page for the run that just ended
+/// The run-end screen's "View run" button: a click opens the player's own page for the run that just ended
 /// (<see cref="RunLink"/>) through <c>ModHelper.OpenLink</c>, the only way the Workshop rules allow a mod to open a
 /// browser. It is greyed with a status word until the site's own runs list holds the run, and only then can be
 /// clicked: the site's address for a run it doesn't have yet shows the wrong run. <see cref="RunLinkState"/> decides
