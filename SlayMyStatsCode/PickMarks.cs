@@ -407,6 +407,9 @@ public static class PickMarks
     public static bool IsMapJump((int Col, int Row)? current, IEnumerable<(int Col, int Row)> children, (int Col, int Row) pick, bool freeTravelAllowed) =>
         freeTravelAllowed && current != null && !children.Contains(pick);
 
+    /// <summary>Winged Boots charges left after the flight now being shown: 3 minus the times used minus this one, never below 0.</summary>
+    public static int WingedLeftAfter(int timesUsed) => Math.Max(0, 3 - timesUsed - 1);
+
     /// <summary>A pick off the current node's children while free travel is not allowed (charges used up) can't be walked to: it is not offered, like a stale pick.</summary>
     public static bool MapPickOffered((int Col, int Row)? current, IEnumerable<(int Col, int Row)> children, (int Col, int Row) pick, bool freeTravelAllowed) =>
         freeTravelAllowed || current == null || children.Contains(pick);

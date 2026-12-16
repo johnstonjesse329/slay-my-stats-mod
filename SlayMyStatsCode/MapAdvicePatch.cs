@@ -22,7 +22,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// yellow). A step two or three routes share gets one lane of dots per route, side by side. The game
 /// tweens the outlines when the mouse moves over them, so the tints are set again every frame while the hints are on.
 /// A second click, a new map or closing the screen puts the act's colours back.
-/// When the bot has a pick on the map (<see cref="Offer(NMapScreen, string?)"/>), only that pick is shown instead: the tip is the room type of its node (with the Winged Boots relic's name and -1 when the pick is a flight to a node
+/// When the bot has a pick on the map (<see cref="Offer(NMapScreen, string?)"/>), only that pick is shown instead: the tip is the room type of its node (with the Winged Boots relic's name and the charges remaining after it when the pick is a flight to a node
 /// the current one doesn't lead to), the node's outline is tinted green and the step to it, where the map has one, is marked green; none of the hints above is drawn or said. With no bot pick the hints are as described.
 /// </summary>
 [HarmonyPatch(typeof(NMapScreen), nameof(NMapScreen.SetMap))]
@@ -278,13 +278,17 @@ public static class MapAdvicePatch
 
     private static bool _wingedTitleWarned;
 
-    /// <summary>" · Winged Boots −1" with the relic's own localized title; "" (and one warning) when the game's model can't be found.</summary>
+    /// <summary>" · Winged Boots (N remaining)", N the charges left after this flight, with the relic's own localized title; "" (and one warning) when the game's model can't be found.</summary>
+    private static int UsedCharges() =>
+        RunManager.Instance.DebugOnlyGetState() is { } state && LocalContext.GetMe(state) is { } me && me.Relics.OfType<WingedBoots>().FirstOrDefault() is { } boots
+            ? boots.TimesUsed : 0;
+
     private static string JumpTail()
     {
         try
         {
             if (ModelDb.GetByIdOrNull<RelicModel>(ModelId.Deserialize("RELIC.WINGED_BOOTS")) is { } relic)
-                return $" · {relic.Title.GetFormattedText()} \u22121";
+                return $" · {relic.Title.GetFormattedText()} ({PickMarks.WingedLeftAfter(UsedCharges())} remaining)";
         }
         catch (Exception e)
         {
