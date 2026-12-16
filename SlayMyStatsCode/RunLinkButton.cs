@@ -5,7 +5,7 @@ using MegaCrit.Sts2.Core.ControllerInput;
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// The run-end screen's "View run online" button, drawn from the game's own button scene
+/// The run-end screen's "View run" button, drawn from the game's own button scene
 /// (<c>game_over_button.tscn</c>, the one Continue, Leaderboard and Main Menu are instances of) so it matches them:
 /// the same skip-button art, the same bold label with its outline, and the same hover (the colour shader's
 /// saturation and value pushed up while hovered or focused). It is a plain <see cref="Control"/>, not one of the game's
@@ -21,7 +21,7 @@ internal sealed class RunLinkButton
 {
     private const string ScenePath = "res://scenes/screens/game_over_screen/game_over_button.tscn";
     private const string NodeName = "SlayMyStatsRunLink";
-    // Wide enough for the longest label ("Couldn't verify run") at the game's button font size, so a change of label
+    // Wide enough for the longest label ("Run unavailable") at the game's button font size, so a change of label
     // never moves or resizes the button. The game's own buttons are 260 wide.
     private const float Width = 340, Gap = 20;
     // The game's hover look (NGameOverContinueButton): saturation and value up, scale up a touch.
