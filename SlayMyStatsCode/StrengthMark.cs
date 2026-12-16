@@ -96,6 +96,12 @@ public static class StrengthMarkPatch
         {
             try
             {
+                // No tip over the open panel; a fresh hover after it closes shows it again.
+                if (RunPanelScreen.IsShowing)
+                {
+                    NHoverTipSet.Remove(mark);
+                    return;
+                }
                 // Its own first line when the stats snapshot can't be trusted (SnapshotHealth); nothing when it can.
                 string description = RunPanelText.Hover(strength, SnapshotHealth.Warning(SnapshotHealth.Latest),
                     strength == null ? null : LiveRun.ActNow().Read, VerdictTipBars, RatingLine, Name);
@@ -116,6 +122,7 @@ public static class StrengthMarkPatch
             mark.AcceptEvent();
             NHoverTipSet.Remove(mark);
             RunPanelScreen.Toggle();
+            NHoverTipSet.Remove(mark);
         };
 
         Action<CombatRoom> won = _ => Refresh();

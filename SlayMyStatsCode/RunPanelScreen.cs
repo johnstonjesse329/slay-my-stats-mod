@@ -45,6 +45,9 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
 
     public Control? DefaultFocusedControl => (Control?)SelectedButton() ?? _give;
 
+    /// <summary>True while the panel is the open capstone screen.</summary>
+    internal static bool IsShowing => NCapstoneContainer.Instance?.CurrentCapstoneScreen is RunPanelScreen;
+
     /// <summary>Open the panel, or close it when it is already the open screen.</summary>
     internal static void Toggle()
     {
