@@ -104,17 +104,53 @@ public static class RunPanelText
     /// <see cref="MaxNameChars"/> visible characters is cut with an ellipsis (tags kept whole).</summary>
     public static string Fit(string name)
     {
-        System.Text.StringBuilder sb = new();
-        int visible = 0;
+        // An [img]path[/img] is one rendered glyph: its path is not text. Other tags render nothing.
+        int Skip(int i)
+        {
+            if (name[i] != '[') return i;
+            int end = name.IndexOf(']', i);
+            if (end <= i) return i;
+            if (string.Compare(name, i, "[img", 0, 4, StringComparison.Ordinal) == 0 &&
+                name.IndexOf("[/img]", end, StringComparison.Ordinal) is var close && close >= 0)
+                return close + "[/img]".Length - 1;
+            return end;
+        }
+        bool IsTag(int i) => name[i] == '[' && Skip(i) != i;
+        int total = 0;
         for (int i = 0; i < name.Length; i++)
         {
-            if (name[i] == '[' && name.IndexOf(']', i) is var end && end > i)
+            if (!IsTag(i)) total++;
+            else
             {
-                sb.Append(name, i, end - i + 1);
+                int end = Skip(i);
+                if (string.Compare(name, i, "[img", 0, 4, StringComparison.Ordinal) == 0) total++;
+                i = end;
+            }
+        }
+        // Cut only when over the cap: keep the first MaxNameChars-1 rendered chars, then the ellipsis. Tags stay whole.
+        bool cut = total > MaxNameChars;
+        System.Text.StringBuilder sb = new();
+        int visible = 0;
+        bool ellipsed = false;
+        for (int i = 0; i < name.Length; i++)
+        {
+            if (IsTag(i))
+            {
+                int end = Skip(i);
+                bool glyph = string.Compare(name, i, "[img", 0, 4, StringComparison.Ordinal) == 0;
+                if (!glyph || !cut || visible < MaxNameChars - 1)
+                {
+                    sb.Append(name, i, end - i + 1);
+                    if (glyph) visible++;
+                }
                 i = end;
                 continue;
             }
-            if (visible == MaxNameChars) { sb.Append('\u2026'); break; }
+            if (cut && visible >= MaxNameChars - 1)
+            {
+                if (!ellipsed) { sb.Append('\u2026'); ellipsed = true; }
+                continue;
+            }
             sb.Append(name[i] == ' ' ? '\u00a0' : name[i]);
             visible++;
         }
