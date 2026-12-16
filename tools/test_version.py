@@ -108,6 +108,32 @@ class Pushing(unittest.TestCase):
         self.assertEqual(self.run_push("main2", "--release").returncode, 0)
         self.assertEqual(version.version_at("HEAD"), "v0.0.7")
 
+    def test_same_version_name_never_reused_for_another_commit(self):
+        self.commit("a.cs", "1")
+        self.assertEqual(self.run_push("g").returncode, 0)
+        first = git("rev-parse", "HEAD")
+        self.assertEqual(version.version_at("HEAD"), "v0.0.7-test.1")
+        # rerun with HEAD == tagged commit: no second bump
+        self.assertEqual(self.run_push("g").returncode, 0)
+        self.assertEqual(git("rev-parse", "HEAD"), first)
+        # a different commit with the same mod (docs/tools only) and the same manifest version: bumps
+        git("checkout", "--quiet", "-b", "merge", "v0.0.7-test.1")
+        self.commit("tools/x.py", "1")
+        done = self.run_push("g")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(version.version_at("HEAD"), "v0.0.7-test.2")
+        self.assertEqual(version.remote_tags("origin")["v0.0.7-test.1"], first)
+        self.assertEqual(version.remote_tags("origin")["v0.0.7-test.2"], git("rev-parse", "HEAD"))
+        self.assertEqual(git("rev-parse", "v0.0.7-test.2^{commit}"), git("rev-parse", "HEAD"))
+        # a local-only tag at another commit is taken too
+        git("checkout", "--quiet", "-b", "loc", "v0.0.6")
+        self.commit("c.cs", "3")
+        git("tag", "v0.0.7-test.3")
+        Path(version.MANIFEST).write_text('{\n  "version": "v0.0.7-test.3"\n}\n', newline="\n")
+        git("commit", "--quiet", "-am", "m")
+        self.assertEqual(self.run_push("g2").returncode, 0)
+        self.assertEqual(version.version_at("HEAD"), "v0.0.7-test.4")
+
     def test_dirty_tree_refused(self):
         Path(version.MANIFEST).write_text("{}")
         self.assertIn("Commit your changes first", self.run_push("test").stderr)

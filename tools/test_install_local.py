@@ -75,6 +75,29 @@ class PushDecision(unittest.TestCase):
                     mock.patch.object(il.versiontool, "unchanged_since", lambda a, b: False):
                 with self.assertRaises(il.Fail):
                     il.push_version("origin", "gamma")
+            # same mod is no excuse: the tag must name this very commit
+            with mock.patch.object(il, "git", fake_git({self.tag: OLD})), \
+                    mock.patch.object(il.versiontool, "unchanged_since", lambda a, b: True):
+                with self.assertRaises(il.Fail):
+                    il.push_version("origin", "gamma")
+
+    def test_guard_refuses_a_tag_at_another_commit_and_passes_at_head(self):
+        with mock.patch.object(il, "git", fake_git({self.tag: HEAD})):
+            il.require_tag_at_head("origin", "v0.0.9-test.1")
+        for tags in ({self.tag: OLD}, {}):
+            with mock.patch.object(il, "git", fake_git(tags)):
+                with self.assertRaises(il.Fail) as ctx:
+                    il.require_tag_at_head("origin", "v0.0.9-test.1")
+                self.assertIn("share a version name", str(ctx.exception))
+
+    def test_guard_refuses_a_local_tag_at_another_commit(self):
+        def git(*args):
+            if args[:2] == ("rev-parse", "refs/tags/v0.0.9-test.1^{commit}"):
+                return 0, OLD + "\n"
+            return fake_git({self.tag: HEAD})(*args)
+        with mock.patch.object(il, "git", git):
+            with self.assertRaises(il.Fail):
+                il.require_tag_at_head("origin", "v0.0.9-test.1")
 
 
 class Transaction(unittest.TestCase):
@@ -417,7 +440,7 @@ class ReleaseGate(unittest.TestCase):
         stack = __import__("contextlib").ExitStack()
         self.addCleanup(stack.close)
         for name, rv in (("game_running", False), ("uncommitted_shipped", []), ("head_is_pushed", (True, "pushed")),
-                         ("check_step", None)):
+                         ("require_tag_at_head", None), ("check_step", None)):
             stack.enter_context(mock.patch.object(il, name, lambda *a, _rv=rv, **k: _rv))
         stack.enter_context(mock.patch.object(il, "STAGED", staged))
         stack.enter_context(mock.patch.object(il, "LAST", self.repo / ".install" / "last.json"))

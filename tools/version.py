@@ -6,8 +6,8 @@ tools/version.py — Give every pushed mod change its own version.
 
 `push` writes the next free version into SlayMyStats.json, commits it, tags the commit
 with the version and pushes branch and tag together. N is one counter for all branches:
-the remote's tags say which numbers are taken. A commit whose mod is the same as the
-build its version names is pushed as it is.
+the remote's and local tags say which numbers are taken. A version names exactly one commit:
+only the commit its tag points at is pushed as it is; any other commit takes the next free number.
 
 githooks/pre-push runs `hook`, which refuses a branch push whose mod differs from the commit
 tagged with its version. Changes to docs, tools, hooks and the probe don't need a version.
@@ -104,11 +104,17 @@ def push(remote: str, branch: str, release: bool) -> None:
     kind = RELEASE if release else TEST
     refspecs = [f"HEAD:refs/heads/{branch}"]
     new_tag = None
-    # A commit already carrying its version, or one that left the mod alone, goes as it is.
+    # A version names exactly one commit: only a commit that IS the tagged one goes as it is (a second
+    # branch, a rerun). Any other commit, even with the same mod, takes the next free number.
     # A release always gets a release number.
-    kept = current in tags and unchanged_since(tags[current], head) and (not release or kind.match(current))
+    local_tags = git("tag", "--list").splitlines()
+    tagged = tags.get(current) or (git("rev-parse", f"refs/tags/{current}^{{commit}}") if current in local_tags else "")
+    if current in tags and current in local_tags and tags[current] != git("rev-parse", f"refs/tags/{current}^{{commit}}"):
+        tagged = ""  # local and remote disagree about this name: it is taken, never reuse it
+    kept = tagged == head and (not release or kind.match(current))
+    if tagged == head and current not in tags:
+        refspecs.append(f"refs/tags/{current}")  # tagged here already, never pushed: push the tag as it is
     if not kept:
-        local_tags = git("tag", "--list").splitlines()
         new_tag = next_version(set(tags) | set(local_tags), release)
         with open(MANIFEST, encoding="utf-8", newline="") as f:
             text = f.read()

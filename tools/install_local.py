@@ -118,6 +118,22 @@ def head_is_pushed(remote: str, branch: str) -> tuple:
     return True, f"HEAD {head[:10]} is {tag} on the remote and {remote}/{branch} contains it"
 
 
+def require_tag_at_head(remote: str, tag: str) -> None:
+    """Loud guard: the tag of the version about to be built must name HEAD, remote and local alike."""
+    code, head = git("rev-parse", "HEAD")
+    head = head.strip()
+    if code or not head:
+        raise Fail("git rev-parse HEAD failed", "nothing installed")
+    remote_at = remote_tag_commit(remote, tag)
+    if remote_at != head:
+        raise Fail(f"version {tag} is tagged on {remote} at {remote_at[:10] or 'nothing'}, not at the commit to build "
+                   f"({head[:10]}); two builds must never share a version name", "nothing installed")
+    lcode, local_at = git("rev-parse", f"refs/tags/{tag}^{{commit}}")
+    if lcode == 0 and local_at.strip() != head:
+        raise Fail(f"local tag {tag} is at {local_at.strip()[:10]}, not at the commit to build ({head[:10]}); "
+                   "two builds must never share a version name", "nothing installed")
+
+
 def remote_tag_commit(remote: str, tag: str) -> str:
     """The commit the remote's tag names (an annotated tag is peeled), or ''."""
     code, out = git("ls-remote", "--tags", remote, f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}")
@@ -160,9 +176,8 @@ def push_version(remote: str, branch: str) -> str:
     tag = json.loads(text.lstrip("\ufeff"))["version"]
     tagged = remote_tag_commit(remote, tag)
     head = head.strip()
-    # version.py pushes a commit as it is when its mod equals the tagged build, so the tag may sit on an earlier
-    # commit with the same mod.
-    if tagged != head and not (tagged and versiontool.unchanged_since(tagged, head)):
+    # A version names exactly one commit: the tag of the built version must be the built commit itself.
+    if tagged != head:
         raise Fail(f"remote tag {tag} is {tagged or 'missing'} after the push, not this build ({head[:10]})",
                    "nothing installed")
     return tag
@@ -650,6 +665,7 @@ def run_install(args, game_dir: Path, mods: Path, backup_root: Path, candidate=N
         print(f"      pushing ({why})")
         tag = push_version(args.remote, args.branch)
     print(f"      version {tag}")
+    require_tag_at_head(args.remote, tag)
     check_step(3, "dotnet build -c Release --no-incremental", ["dotnet", "build", "-c", "Release", "--no-incremental"])
     check_step(4, "stage the Workshop content (uploads off)", stage_cmd(), env={**os.environ, "AWS_PROFILE": "sms-claude"})
     check_step(5, "Workshop rules check on the staged package",
