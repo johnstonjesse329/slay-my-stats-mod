@@ -19,7 +19,7 @@ import subprocess
 import sys
 
 MANIFEST = "SlayMyStats.json"
-UNSHIPPED = ("tools/", "githooks/", "Probe/", ".git", "LICENSE")
+UNSHIPPED = ("tools/", "githooks/", "Probe/", "workshop/", ".git", "LICENSE")
 ZERO = "0" * 40
 RELEASE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 TEST = re.compile(r"^v(\d+\.\d+\.\d+)-test\.(\d+)$")
