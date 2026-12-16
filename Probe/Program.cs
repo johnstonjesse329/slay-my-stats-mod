@@ -157,6 +157,7 @@ public static class Program
         if (args is ["ruler", var fixture]) return Stats.Parity(fixture);
         if (args is ["strength", var sPack, var sRun]) return Stats.Show(sPack, sRun);
 
+        if (args is ["runpanel"]) return RunPanelTest.SelfTest();
         if (args is ["stats"]) return await Stats.SelfTest();
         if (args is ["snapshot"]) return await SnapshotTest.SelfTest();
         if (args is ["pathhints"]) return PathHintsTest.SelfTest();

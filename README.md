@@ -10,12 +10,14 @@ so you don't have to sign in and pick your history folder.
 - **Event stats** show pick and win rates for event choices where data is available.
 - **Pick suggestions** use the question mark in the top bar on cards, relics, events, rest sites and shops. Click it to mark the suggested pick.
 - **Map suggestions** use the question mark in the top bar on the map. Click it to mark the suggested next room.
-- **Run strength** compares damage taken and turns with past wins. Hover over the top-bar indicator for a fight and act
-  breakdown, total damage, your biggest hit, and single-turn records for cards played, bonus energy, Block gained, and cards drawn.
+- **Run strength** compares damage taken and turns with past wins. Hover over the top-bar indicator for a short summary of
+  the act (the whole run once it is won). Click it for the full panel, with a tab for each act with fights and one for the
+  run: each fight against the average win, your biggest hit, single-turn records for cards played, bonus energy, Block
+  gained, and cards drawn, and a Give feedback button.
 
 Open **Settings → Slay My Stats** to toggle each display or pause uploads. The main menu shows the loaded version.
 
-Use **Send feedback** in that tab, or click the Run Strength icon to report a fight. The form shows the loaded
+Use **Send feedback** in that tab, or **Give feedback** in the Run Strength panel to report a fight. The form shows the loaded
 mod version and any fight details it will include. Steam identifies your account when you press Send, and the form
 returns a feedback number. You can send feedback even with automatic run uploads paused.
 

@@ -1,0 +1,118 @@
+using SlayMyStats.SlayMyStatsCode;
+
+namespace SlayMyStats.Probe;
+
+/// <summary>
+/// "runpanel": the run strength mark's hover summary, the panel's tab list and opening tab, and the per-act fight lines, on made-up
+/// runs with known fights. No Godot: the bars images come in as stand-ins.
+/// </summary>
+public static class RunPanelTest
+{
+    private const string Counted = "ENCOUNTER.PANEL_FIGHT", Unknown = "ENCOUNTER.NO_DATA";
+
+    private static readonly RulerData Demand = new()
+    {
+        Encounters = new() { [Counted] = new() { Tiers = [new Line { Turns = 4, Taken = 10 }], Pool = [40] } },
+        Cuts = new() { Acts = [], Run = new() { Guard = [0.8, 1.2], Pace = [0.8, 1.2] } },
+    };
+
+    private static RunPoint Fight(string encounter, int taken = 2, int turns = 4) => new()
+    {
+        Type = "monster",
+        Stats = [new PointStats { DamageTaken = taken }],
+        Rooms = [new RunRoom { ModelId = encounter, MonsterIds = ["M"], Turns = turns }],
+    };
+
+    /// <summary>A run with these fights in each act (the counted encounter unless a name is given).</summary>
+    private static RunRecord Run(bool lost = false, bool won = false, params string[][] acts) => new()
+    {
+        InProgress = !lost && !won,
+        Win = won,
+        Players = [new RunPlayer()],
+        Acts = acts.Select(a => a.Select(e => Fight(e)).ToList()).ToList(),
+    };
+
+    private static string[] Fights(int n, string encounter = Counted) => Enumerable.Repeat(encounter, n).ToArray();
+
+    public static int SelfTest()
+    {
+        bool ok = true;
+        void Check(string what, bool pass)
+        {
+            Console.WriteLine(pass ? $"ok   {what}" : $"FAIL {what}");
+            ok &= pass;
+        }
+        string? Bars(string verdict) => $"<{verdict}>";
+        string Rating(string label, string verdict, int count, bool op) => $"{label} <{(op ? "op" : verdict)}x{count}>";
+        string Hover(Strength? s, string? warning = null) => RunPanelText.Hover(s, warning,
+            s == null ? null : new ActRead(s.Current.Fights, s.Current.Speed, s.Current.Held, 1, 1), Bars, Rating);
+        string Opened(Strength? s, int act)
+        {
+            List<PanelTab> tabs = RunPanelText.Tabs(s);
+            return $"{string.Join("|", tabs.Select(t => t.Label))} -> {tabs[RunPanelText.Opening(tabs, s, act)].Label}";
+        }
+
+        // Per-act lines are the very fights the act readings count: the same number, the same totals.
+        RunRecord three = Run(acts: [Fights(3), [Counted, Unknown, Counted, Counted], Fights(1)]);
+        Strength? s3 = Strength.Of(three, Demand, 2, 0);
+        List<ActReading> counted = Ruler.ActReadings(Ruler.RunFights(three), Demand, f => f.Taken, min: 1);
+        Check("per act: one entry per act with a reading", s3 != null && s3.PerAct.Select(a => a.Act).SequenceEqual(counted.Select(a => a.Act)));
+        Check("per act: each act's lines are the fights its reading counts",
+            s3 != null && counted.All(a => s3.PerAct.First(p => p.Act == a.Act).Lines.Count == a.Fights));
+        Check("per act: each act's lines add up to its reading",
+            s3 != null && counted.All(a => s3.PerAct.First(p => p.Act == a.Act).Lines.Sum(l => l.Taken) == a.Taken &&
+                s3.PerAct.First(p => p.Act == a.Act).Lines.Sum(l => l.Turns) == a.Turns));
+        Check("per act: a fight with no winners' data is left out, as the reading leaves it",
+            s3 != null && s3.PerAct.First(p => p.Act == 1).Lines.Count == 3);
+        Check("per act: the current act's lines are still Fights", s3 != null && s3.Fights.Count == 1 && s3.Fights[0] == s3.PerAct[2].Lines[0]);
+
+        // No fight at all.
+        Strength? none = Strength.Of(Run(acts: [[]]), Demand, 0, 0);
+        Check("zero fights: no reading", none == null);
+        Check("zero fights: only the Run tab, opening on it", Opened(none, 0) == "Run -> Run");
+        Check("zero fights: hover says so and invites a click", Hover(none) == "No fight data yet.\nClick for details");
+
+        // A new act before its first fight.
+        Strength? fresh = Strength.Of(Run(acts: [Fights(3), []]), Demand, 1, 0);
+        Check("fresh act: tabs are the earlier act and Run, opening on Run", Opened(fresh, 1) == "Act 1|Run -> Run");
+        Check("fresh act: still the last act's reading", fresh is { Current.Act: 0 });
+
+        // Fights in the act the player is in.
+        Strength? mid = Strength.Of(Run(acts: [Fights(3), Fights(2)]), Demand, 1, 0);
+        Check("current act has fights: opens on its tab", Opened(mid, 1) == "Act 1|Act 2|Run -> Act 2");
+        Check("earlier act still current: opens on that act's tab", Opened(mid, 0) == "Act 1|Act 2|Run -> Act 1");
+
+        // The run lost in the first fight of an act: that act still has a tab, the loss shown once, in its own act.
+        Strength? lossOnly = Strength.Of(Run(lost: true, acts: [Fights(3), Fights(1)]), Demand, 1, 0);
+        Check("loss-only act: it has a tab and opens on it", Opened(lossOnly, 1) == "Act 1|Act 2|Run -> Act 2");
+        Check("loss-only act: no counted lines, the lost fight once",
+            lossOnly != null && lossOnly.PerAct[1] is { Lines.Count: 0, Lost: { Encounter: Counted, WinTurns: 4 } } &&
+            lossOnly.PerAct.Count(a => a.Lost != null) == 1 && lossOnly.PerAct[0].Lost == null);
+        Strength? lostLate = Strength.Of(Run(lost: true, acts: [Fights(4)]), Demand, 0, 0);
+        Check("lost late in an act: three counted, the fourth listed last",
+            lostLate is { PerAct.Count: 1 } && lostLate.PerAct[0].Lines.Count == 3 && lostLate.PerAct[0].Lost != null);
+
+        // A won run.
+        Strength? won = Strength.Of(Run(won: true, acts: [Fights(3), Fights(3), Fights(3)]), Demand, 2, 0, won: true);
+        Check("won run: opens on Run whatever the act", Opened(won, 2) == "Act 1|Act 2|Act 3|Run -> Run" && won?.Run != null);
+        Check("won run: a per-act reading for each act", won != null && won.All.Count == 3);
+
+        // The hover: the summary and nothing of what moved to the panel.
+        string midHover = Hover(mid);
+        Check("hover: act bars, the shared reading block, last line",
+            midHover.StartsWith("Act 2 <ahead") && midHover.Contains("[table=3]") && midHover.EndsWith("\nClick for details"));
+        Check("hover: nothing of the panel's sections or the old click line",
+            new[] { Counted, "Fight", "Act total", "Act 1", "Run damage", "Turn bests", "Team help", "Run choices",
+                "Each pair", "(lost)", "Click to give feedback", "Earlier" }.All(w => !midHover.Contains(w)));
+        string wonHover = Hover(won);
+        Check("hover, won run: Run bars and the run total, no act rows",
+            wonHover.StartsWith("Run <") && wonHover.Contains("Run total") && !wonHover.Contains("Act") &&
+            wonHover.EndsWith("\nClick for details"));
+        Check("hover: the snapshot warning comes first", Hover(mid, "Old numbers.").StartsWith("Old numbers.\nAct 2"));
+        Check("hover: no more than the heading, the block and the click line",
+            midHover.Split('\n').Length <= 4 && midHover.IndexOf("Click for details") == midHover.LastIndexOf("Click for details"));
+
+        Console.WriteLine(ok ? "runpanel: all ok" : "runpanel: FAILED");
+        return ok ? 0 : 1;
+    }
+}

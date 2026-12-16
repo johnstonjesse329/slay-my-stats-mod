@@ -9,8 +9,6 @@ using MegaCrit.Sts2.Core.Runs;
 
 namespace SlayMyStats.SlayMyStatsCode;
 
-internal sealed record RunChoices(int Elites, int Rested, int Smithed, int Removed, int SkippedRewardFloors);
-
 /// <summary>
 /// The run being played, for the in-game stats: the snapshot it holds on to, and the game's run state in the shape
 /// <see cref="Ruler"/> reads. With debug on, the reading so far is also logged after each won fight.
