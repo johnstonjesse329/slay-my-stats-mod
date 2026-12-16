@@ -38,6 +38,7 @@
         <Compile Include="..\SlayMyStatsCode\ShopRules.cs" Link="ShopRules.cs"/>
         <Compile Include="..\SlayMyStatsCode\ShopBudget.cs" Link="ShopBudget.cs"/>
         <Compile Include="..\SlayMyStatsCode\ShopBotPick.cs" Link="ShopBotPick.cs"/>
+        <Compile Include="..\SlayMyStatsCode\GridBotPick.cs" Link="GridBotPick.cs"/>
         <Compile Include="..\SlayMyStatsCode\CardJudge.cs" Link="CardJudge.cs"/>
         <Compile Include="..\SlayMyStatsCode\JobConditions.cs" Link="JobConditions.cs"/>
         <Compile Include="..\SlayMyStatsCode\JobGate.cs" Link="JobGate.cs"/>

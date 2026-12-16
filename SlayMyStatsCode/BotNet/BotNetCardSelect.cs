@@ -45,6 +45,8 @@ public sealed class CardSelectScope
 /// screen that shows the cards does not get, so the bot's screen can be built from it (<see cref="BotNetLive.OnCardSelect"/>). The same capture as the bot's own driver:
 /// a prefix on each From* overload stores the prompt in an AsyncLocal (the screen's creation, which runs inside that call's state machine, reads it back), a wrapper's
 /// prompt is joined by its inner overload, and the source model is read from the call stack by <see cref="CardSelectSource"/>. Reads only; nothing is changed.
+/// The "add cards" grid (FromSimpleGridForRewards, the host's SimpleGridRewards prompt: Brain Leech's Share Knowledge, relic and event card choices) is captured the same way, as screen
+/// kind "grid" (<see cref="OnGridScreen"/>), and its answer is shown by <see cref="CardGridAdvicePatch"/>. Same source attribution as the bot's own driver (the choice context's model, no stack search).
 /// Hand and combat-pile prompts, and any prompt while a fight is on, are not captured (the bot has none there). Never throws into the game.
 /// </summary>
 [HarmonyPatch]
@@ -58,7 +60,7 @@ public static class BotNetCardSelect
     /// <summary>How many of the From* overloads were patched; checked once at launch and logged loudly when it is not <see cref="Expected"/>.</summary>
     public static int Patched { get; private set; }
 
-    public const int Expected = 6;
+    public const int Expected = 7;
 
     private static MethodBase Find(string name, params Type[] args) =>
         AccessTools.Method(typeof(CardSelectCmd), name, args) ?? throw new MissingMethodException(typeof(CardSelectCmd).FullName, name);
@@ -76,6 +78,7 @@ public static class BotNetCardSelect
             () => Find(nameof(CardSelectCmd.FromDeckForTransformation), player, prefs, typeof(Func<CardModel, CardTransformation>)),
             () => Find(nameof(CardSelectCmd.FromDeckForEnchantment), cards, typeof(EnchantmentModel), typeof(int), prefs),
             () => Find(nameof(CardSelectCmd.FromChooseACardScreen), typeof(PlayerChoiceContext), cards, player, typeof(bool)),
+            () => Find(nameof(CardSelectCmd.FromSimpleGridForRewards), typeof(PlayerChoiceContext), typeof(List<CardCreationResult>), player, prefs),
         })
         {
             try
@@ -98,8 +101,9 @@ public static class BotNetCardSelect
         __state = null;
         try
         {
-            if (!BotPicks.Enabled || !BotKinds.IsOn("card_select") || CombatManager.Instance.IsInProgress) return;
             string name = __originalMethod.Name;
+            // The "add cards" grid is its own screen kind ("grid"): it is switched on and counted apart from the deck's card selections.
+            if (!BotPicks.Enabled || !BotKinds.IsOn(name == nameof(CardSelectCmd.FromSimpleGridForRewards) ? "grid" : "card_select") || CombatManager.Instance.IsInProgress) return;
             CardSelectScope scope = Enter(name, __args);
             __state = scope;
         }
@@ -155,6 +159,19 @@ public static class BotNetCardSelect
                 p.CanSkip = (bool)a[3];
                 p.RawOptions = (IReadOnlyList<CardModel>)a[1];
                 p.SourceModel = CardSelectSource.InferDeckSource(p.Player, ((PlayerChoiceContext?)a[0])?.LastInvolvedModel);
+                break;
+            case nameof(CardSelectCmd.FromSimpleGridForRewards):
+                // As the bot's own driver captures it (SelectionCapture.PreSimpleGridForRewards): the kind, the prefs, the cards as handed over, and the source the choice context names (no stack search).
+                p.Kind = CardSelectKind.SimpleGridRewards;
+                p.Player = (Player)a[2];
+                p.Prefs = (CardSelectorPrefs)a[3];
+                p.RawOptions = ((List<CardCreationResult>)a[1]).Select(r => r.Card).ToList();
+                p.SourceModel = ((PlayerChoiceContext?)a[0])?.LastInvolvedModel ?? (a[0] switch
+                {
+                    HookPlayerChoiceContext hook => hook.Source,
+                    BranchingPlayerChoiceContext branching => branching.Source,
+                    _ => null,
+                });
                 break;
             case nameof(CardSelectCmd.FromDeckForUpgrade):
                 p.Kind = CardSelectKind.DeckUpgrade;
@@ -249,6 +266,33 @@ public static class BotNetCardSelect
         {
             MainFile.Logger.Error($"Bot picks: couldn't open the card selection screen: {e}");
         }
+    }
+
+    /// <summary>The "add cards" grid was built inside a captured FromSimpleGridForRewards call: the bot is asked about it; the grid's own patch (<see cref="CardGridAdvicePatch"/>) shows the answer when the screen is ready.</summary>
+    internal static void OnGridScreen(Control screen)
+    {
+        try
+        {
+            if (!BotPicks.Enabled || !BotKinds.IsOn("grid")) return;
+            CapturedSelect? prompt = Current;
+            if (prompt == null || prompt.Prompt.Kind != CardSelectKind.SimpleGridRewards || prompt.Screen != null) return;
+            prompt.Screen = screen;
+            BotNetLive.OnGrid(screen, prompt.Prompt);
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Bot picks: couldn't open the card grid: {e}");
+        }
+    }
+}
+
+[HarmonyPatch(typeof(NSimpleCardSelectScreen), nameof(NSimpleCardSelectScreen.Create), [typeof(IReadOnlyList<CardCreationResult>), typeof(CardSelectorPrefs)])]
+public static class BotNetGridScreenPatch
+{
+    [HarmonyPostfix]
+    public static void Postfix(NSimpleCardSelectScreen? __result)
+    {
+        if (__result != null) BotNetCardSelect.OnGridScreen(__result);
     }
 }
 
