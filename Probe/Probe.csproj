@@ -32,6 +32,7 @@
         <Compile Include="..\SlayMyStatsCode\Rates.cs" Link="Rates.cs"/>
         <Compile Include="..\SlayMyStatsCode\EventRates.cs" Link="EventRates.cs"/>
         <Compile Include="..\SlayMyStatsCode\Strength.cs" Link="Strength.cs"/>
+        <Compile Include="..\SlayMyStatsCode\RunPanelText.cs" Link="RunPanelText.cs"/>
         <Compile Include="..\SlayMyStatsCode\Synergy.cs" Link="Synergy.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickReasons.cs" Link="PickReasons.cs"/>
         <Compile Include="..\SlayMyStatsCode\PathHints.cs" Link="PathHints.cs"/>
