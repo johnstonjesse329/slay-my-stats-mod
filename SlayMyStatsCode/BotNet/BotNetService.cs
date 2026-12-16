@@ -9,6 +9,10 @@ public interface IBotEngine : IDisposable
 
     /// <summary>The row (in the last inferred frame's action list) the player took, so the engine's loop-ban memory follows the run. Engines without one ignore it.</summary>
     void RecordTaken(int row) { }
+
+    /// <summary>Whether the model was trained on co-op (its Mend and co-op inputs carry learned weights). False = unknown or untrained: co-op-only actions are masked
+    /// out of the pick in multiplayer runs (<see cref="BotNetLog.CoopMask"/>).</summary>
+    bool CoopTrained => false;
 }
 
 /// <summary>The tokenizer port and the plain-C# graph engine for one character: loaded from the botnet folder after the manifest vouched for the files.</summary>
@@ -17,6 +21,12 @@ public sealed class GraphBotEngine : IBotEngine
     private readonly BotTokenizer _tokenizer;
     private readonly Graph.GraphExecutor _executor;
     private readonly BotCycleState _cycle = new(); // one run's local seat: this service only captures the local player's screens
+
+    /// <inheritdoc cref="IBotEngine.CoopTrained"/>
+    public bool CoopTrained { get; }
+
+    /// <summary>One line for the log: whether co-op-only picks are masked for this model, and why.</summary>
+    public string CoopStatus { get; }
 
     public GraphBotEngine(string botnetDir, string character, int threads = 2)
     {
@@ -28,6 +38,32 @@ public sealed class GraphBotEngine : IBotEngine
         m.RequireGraph(model.Inputs.Select(i => (i.Name, TypeName(i.Type))).ToList(), model.Outputs.Select(o => o.Name).ToList());
         Graph.Ops.MaxDegree = Math.Max(1, threads);
         _executor = new Graph.GraphExecutor(model);
+        (CoopTrained, CoopStatus) = CoopTraining(model, _tokenizer);
+    }
+
+    /// <summary>True only when the mend gate and the co-op screen weights are non-zero and the tokenizer feeds both co-op inputs; anything missing is untrained.</summary>
+    public static (bool Trained, string Why) CoopTraining(Graph.GraphModel model, BotTokenizer tok)
+    {
+        Graph.Tensor? Find(string name)
+        {
+            for (int i = 0; i < model.SlotNames.Length; i++)
+                if (model.Initial[i] != null && (model.SlotNames[i] == name || model.SlotNames[i] == "net." + name)) return model.Initial[i];
+            return null;
+        }
+        static bool AnyNonZero(Graph.Tensor t)
+        {
+            if (t.Type != Graph.DType.Float) return false;
+            foreach (float f in t.F) if (f != 0f) return true;
+            return false;
+        }
+        var why = new List<string>();
+        Graph.Tensor? gate = Find("mend_target_gate"), screen = Find("coop_screen.weight");
+        if (gate == null) why.Add("mend_target_gate missing");
+        else if (!AnyNonZero(gate)) why.Add("mend_target_gate=0");
+        if (screen == null) why.Add("coop_screen missing");
+        else if (!AnyNonZero(screen)) why.Add("coop_screen all zero");
+        if (!tok.CoopInputsOn) why.Add("tokenizer co-op inputs off");
+        return why.Count == 0 ? (true, "co-op trained") : (false, "model not co-op trained: " + string.Join(", ", why));
     }
 
     /// <summary>The element type names the manifest pins (the spelling the manifest was written with).</summary>
@@ -296,7 +332,7 @@ public sealed class BotNetService : IDisposable
         BotInference inf = _engine!.Infer(s.Frame);
         Answer(s, inf, null);
         _lastShown = s;
-        _append(BotNetLog.Screen(s, inf, wait, Dropped, _modVersion, ManifestHash));
+        _append(BotNetLog.Screen(s, inf, wait, Dropped, _modVersion, ManifestHash, _engine!.CoopTrained));
         Interlocked.Increment(ref _processed);
     }
 
@@ -308,9 +344,10 @@ public sealed class BotNetService : IDisposable
         BotPickAction? pick = null;
         if (inf != null)
         {
-            (int best, _) = BotNetLog.Pick(inf.Logits, s.Actions.Count);
+            bool[]? mask = BotNetLog.CoopMask(s, _engine?.CoopTrained ?? false);
+            (int best, _) = BotNetLog.Pick(inf.Logits, s.Actions.Count, mask);
             if (best >= 0) pick = BotPicks.Identify(s.Actions[best]);
-            if (pick == null) reason = "failed";
+            if (pick == null) reason = best < 0 && mask != null ? "skipped_coop_untrained" : "failed";
         }
         try
         {
@@ -358,6 +395,9 @@ public sealed class BotNetService : IDisposable
         {
             _engine = _engineFactory(character);
             Volatile.Write(ref _engineCharacter, character);
+            _log(_engine is GraphBotEngine g
+                ? $"Botnet {character}: co-op-only picks {(g.CoopTrained ? "not masked (co-op trained)" : $"masked ({g.CoopStatus})")}"
+                : $"Botnet {character}: co-op-only picks {(_engine.CoopTrained ? "not masked (co-op trained)" : "masked (model not known to be co-op trained)")}");
             // From the instance that answers the run's picks, so a READY line means this service can answer.
             BotHealth.Ready(character, _modVersion, ManifestHash, seats);
             return true;

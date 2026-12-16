@@ -20,6 +20,7 @@
         <Compile Include="..\SlayMyStatsCode\ModConfig.cs" Link="ModConfig.cs"/>
         <Compile Include="..\SlayMyStatsCode\UploadResult.cs" Link="UploadResult.cs"/>
         <Compile Include="..\SlayMyStatsCode\RunLink.cs" Link="RunLink.cs"/>
+        <Compile Include="..\SlayMyStatsCode\RunLinkState.cs" Link="RunLinkState.cs"/>
         <Compile Include="..\SlayMyStatsCode\CheckpointFile.cs" Link="CheckpointFile.cs"/>
         <Compile Include="..\SlayMyStatsCode\EventLog.cs" Link="EventLog.cs"/>
         <Compile Include="..\SlayMyStatsCode\RunHealth.cs" Link="RunHealth.cs"/>
@@ -32,12 +33,14 @@
         <Compile Include="..\SlayMyStatsCode\Rates.cs" Link="Rates.cs"/>
         <Compile Include="..\SlayMyStatsCode\EventRates.cs" Link="EventRates.cs"/>
         <Compile Include="..\SlayMyStatsCode\Strength.cs" Link="Strength.cs"/>
+        <Compile Include="..\SlayMyStatsCode\RunPanelText.cs" Link="RunPanelText.cs"/>
         <Compile Include="..\SlayMyStatsCode\Synergy.cs" Link="Synergy.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickReasons.cs" Link="PickReasons.cs"/>
         <Compile Include="..\SlayMyStatsCode\PathHints.cs" Link="PathHints.cs"/>
         <Compile Include="..\SlayMyStatsCode\ShopRules.cs" Link="ShopRules.cs"/>
         <Compile Include="..\SlayMyStatsCode\ShopBudget.cs" Link="ShopBudget.cs"/>
         <Compile Include="..\SlayMyStatsCode\ShopBotPick.cs" Link="ShopBotPick.cs"/>
+        <Compile Include="..\SlayMyStatsCode\GridBotPick.cs" Link="GridBotPick.cs"/>
         <Compile Include="..\SlayMyStatsCode\CardJudge.cs" Link="CardJudge.cs"/>
         <Compile Include="..\SlayMyStatsCode\JobConditions.cs" Link="JobConditions.cs"/>
         <Compile Include="..\SlayMyStatsCode\JobGate.cs" Link="JobGate.cs"/>
@@ -66,6 +69,7 @@
         <Compile Include="..\SlayMyStatsCode\BotNet\Graph\**\*.cs" LinkBase="BotNet\Graph"/>
         <Compile Include="..\SlayMyStatsCode\BotNet\BotNetManifest.cs" Link="BotNet\BotNetManifest.cs"/>
         <Compile Include="..\SlayMyStatsCode\BotNet\BotNetLog.cs" Link="BotNet\BotNetLog.cs"/>
+        <Compile Include="..\SlayMyStatsCode\BotNet\CoopOnlyRule.cs" Link="BotNet\CoopOnlyRule.cs"/>
         <Compile Include="..\SlayMyStatsCode\BotNet\BotNetService.cs" Link="BotNet\BotNetService.cs"/>
         <Compile Include="..\SlayMyStatsCode\BotNet\BotPicks.cs" Link="BotNet\BotPicks.cs"/>
         <Compile Include="..\SlayMyStatsCode\BotNet\BotKinds.cs" Link="BotNet\BotKinds.cs"/>
@@ -96,6 +100,7 @@
         <None Include="steam_appid.txt" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="shop_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="fixtures\mimic_parity.jsonl.gz" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="fixtures\winged_boots\*.botscreen.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="condjobs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="synergy_pairs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="source_gate_fixture.json" CopyToOutputDirectory="PreserveNewest"/>

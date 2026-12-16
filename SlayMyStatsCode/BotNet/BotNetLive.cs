@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.RestSite;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
@@ -400,7 +401,8 @@ internal static class BotNetLive
     // ---- card selection ----
 
     /// <summary>What a card-selection screen shows, as the bot's screen laid it out: its candidate classes (a class stands for identical deck cards) and their instances.</summary>
-    internal sealed record SelectInfo(IReadOnlyList<CardModel> Options, IReadOnlyList<IReadOnlyList<CardModel>>? Members);
+    /// <param name="SkipLegal">The prompt takes zero cards, so Skip was one of the bot's actions (a grid only).</param>
+    internal sealed record SelectInfo(IReadOnlyList<CardModel> Options, IReadOnlyList<IReadOnlyList<CardModel>>? Members, bool SkipLegal = false);
 
     private static readonly ConditionalWeakTable<object, SelectInfo> SelectInfos = new();
 
@@ -439,6 +441,52 @@ internal static class BotNetLive
         {
             MainFile.Logger.Error($"Bot picks: couldn't ask about the card selection: {e}");
             BotPicks.Skip(screen, "card_select", "failed", 0, $"{e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// An "add cards" grid opened (<see cref="BotNetCardSelect.OnGridScreen"/>; an event or relic offering generated cards, the host's SimpleGridRewards prompt): the bot is asked
+    /// like for any card selection, as screen kind "grid". Only a choose-1 is asked and shown; a bigger pick records why the bot was never asked (<see cref="GridBotPick.NotAsked"/>).
+    /// The frame is the one the bot's own driver builds for the prompt (BotScreen.ForCardSelect, same candidate order, Skip only when zero cards are legal).
+    /// </summary>
+    public static void OnGrid(object screen, CardSelectPrompt prompt)
+    {
+        bool pick = BotPicks.Enabled && BotKinds.IsOn("grid");
+        if (!pick) return;
+        if (!Ready(out BotNetService service))
+        {
+            BotPicks.Skip(screen, "grid", "failed", 0, "the bot service is not ready");
+            return;
+        }
+        if (Eligible(out string? why) is not { } who)
+        {
+            if (why != null) BotPicks.Skip(screen, "grid", why);
+            return;
+        }
+        try
+        {
+            SelectionRules rules = SelectionRules.Compute(prompt, prompt.RawOptions.Count);
+            if (GridBotPick.NotAsked(rules.EffMax) is { } notAsked)
+            {
+                BotPicks.Skip(screen, "grid", notAsked, 0, $"takes {rules.EffMax} cards");
+                return;
+            }
+            long t0 = Stopwatch.GetTimestamp();
+            BotScreen bs = BotScreen.ForCardSelect(who.Run, who.Seat, prompt, [], Counters(who.Run), _encoder!);
+            if (bs.Context is CardSelectContext ctx)
+                SelectInfos.AddOrUpdate(screen, new SelectInfo(ctx.Options, ctx.Members, rules.ZeroAllowed));
+            long id = ++_nextId;
+            byte[] frame = EncodeTracked(bs, id, out string? unknown, out string? unk);
+            double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+            bool send = Cover(pick, screen, "grid", id, 0, null, unknown, unk, () => screen is Godot.GodotObject g && Godot.GodotObject.IsInstanceValid(g));
+            if (send)
+                service.Submit(new BotSnapshot(id, "card_select", 0, who.Run.Rng.StringSeed, who.Run.TotalFloor, who.Run.CurrentActIndex + 1,
+                    who.Run.AscensionLevel, who.Run.Players.Count, who.Me.Character.Id.Entry, null, frame, Decode(bs), ms, DateTime.UtcNow));
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Bot picks: couldn't ask about the card grid: {e}");
+            BotPicks.Skip(screen, "grid", "failed", 0, $"{e.GetType().Name}: {e.Message}");
         }
     }
 
@@ -548,6 +596,32 @@ internal static class BotNetLive
         return c;
     }
 
+    /// <summary>Whether the action behind <paramref name="s"/> needs a multiplayer-only thing: the game's own facts go to <see cref="CoopOnlyRule"/>.
+    /// A card already in one of the player's piles (remove / upgrade / transform, hand picks) is not acquired, so it never counts.</summary>
+    private static bool CoopOnly(GameRef s)
+    {
+        static bool Mp(CardModel? c) => c != null && c.MultiplayerConstraint == CardMultiplayerConstraint.MultiplayerOnly;
+        bool mend = false, mp = false, owned = false;
+        string? relic = null;
+        switch (s.Kind)
+        {
+            case RefKind.RestOption: mend = s.RestOption is MendRestSiteOption; break;
+            case RefKind.Card: mp = Mp(s.Card); owned = s.Card.Pile != null; break;
+            case RefKind.Bundle: mp = ((IReadOnlyList<CardModel>)s.Object!).Any(Mp); break;
+            case RefKind.TreasureRelic: relic = s.Relic.Id.Entry; break;
+            case RefKind.EventOption: relic = s.EventOption.Relic?.Id.Entry; break;
+            case RefKind.Reward: relic = (s.Reward as RelicReward)?.Relic?.Id.Entry; break;
+            case RefKind.ShopEntry:
+                switch (s.ShopEntry)
+                {
+                    case MerchantCardEntry ce: mp = Mp(ce.CreationResult?.Card); break;
+                    case MerchantRelicEntry re: relic = re.Model?.Id.Entry; break;
+                }
+                break;
+        }
+        return CoopOnlyRule.IsCoopOnly(mend, mp, owned, relic);
+    }
+
     private static List<BotAction> Decode(BotScreen screen)
     {
         var list = new List<BotAction>(screen.Actions.Count);
@@ -557,7 +631,7 @@ internal static class BotNetLive
             for (int i = 0; i < screen.Actions.Count; i++)
             {
                 (string kind, string id, int slot) = screen.DecodeSelectAndShop(i);
-                list.Add(new BotAction(screen.Kind == DecisionKind.Shop ? "shop" : "card_select", kind, id, 0, slot));
+                list.Add(new BotAction(screen.Kind == DecisionKind.Shop ? "shop" : "card_select", kind, id, 0, slot, CoopOnly(screen.Actions[i].Source)));
             }
 
             return list;
@@ -568,7 +642,7 @@ internal static class BotNetLive
             for (int i = 0; i < screen.Actions.Count; i++)
             {
                 (string kind, string id, int slot) = RoomActionIds.Decode(screen, i);
-                list.Add(new BotAction(screen.Actions[i].Verb.ToString(), kind, id, 0, slot));
+                list.Add(new BotAction(screen.Actions[i].Verb.ToString(), kind, id, 0, slot, CoopOnly(screen.Actions[i].Source)));
             }
             return list;
         }
@@ -577,10 +651,10 @@ internal static class BotNetLive
             GameRef s = a.Source;
             list.Add(a.Verb switch
             {
-                Verb.PickOfferCard => new BotAction("pick_card", "card", s.Card.Id.Entry, s.Card.CurrentUpgradeLevel, s.Index),
+                Verb.PickOfferCard => new BotAction("pick_card", "card", s.Card.Id.Entry, s.Card.CurrentUpgradeLevel, s.Index, CoopOnly(s)),
                 Verb.ChooseOption when s.Kind == RefKind.CardRewardAlt => new BotAction("choose_option", "alt", s.CardRewardAlt.OptionId, 0, s.Index),
                 Verb.ChooseOption when s.Kind == RefKind.EventOption => new BotAction("choose_option", "event_option",
-                    s.EventOption.Relic?.Id.Entry ?? s.EventOption.TextKey, 0, s.Index),
+                    s.EventOption.Relic?.Id.Entry ?? s.EventOption.TextKey, 0, s.Index, CoopOnly(s)),
                 Verb.Proceed => new BotAction("proceed", "proceed", null, 0, s.Index),
                 Verb.DiscardPotion or Verb.UsePotion => new BotAction(a.Verb == Verb.UsePotion ? "use_potion" : "discard_potion", "potion",
                     s.PotionOwner.PotionSlots[s.Index]?.Id.Entry, 0, s.Index),

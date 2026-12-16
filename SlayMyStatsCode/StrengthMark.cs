@@ -1,4 +1,3 @@
-using System.Globalization;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
@@ -14,7 +13,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
 /// The run strength mark in the top bar, after the floor and boss icons: the site's rating bars for the
-/// current act, labelled "Act N", with a tip giving each act's bars and the numbers behind them. Neutral until stats are available.
+/// current act, labelled "Act N", with a short hover summary (<see cref="RunPanelText.Hover"/>); clicking it opens the
+/// full panel (<see cref="RunPanelScreen"/>). Neutral until stats are available.
 /// Once the run is won it shows the run's four bars labelled "Run"; OP lights the fourth, glowing.
 /// </summary>
 [HarmonyPatch(typeof(NTopBar), nameof(NTopBar.Initialize))]
@@ -34,11 +34,10 @@ public static class StrengthMarkPatch
     // Room for the wider of the caption and the run's four bars.
     private const float MinWidth = 80;
     private static readonly Color Faint = new(1, 1, 1, 0.14f);
-    private const float TipTextWidth = 660;
+    // The widest the tip's text may grow; the tip is sized to its table within this.
+    private const float TipTextWidth = 1000, TipWidthSlack = 12;
     private const float TipScreenMargin = 16;
     private const int TableColumnGap = 26;
-    private const string ComparisonLegend = "[color=#c1c8cc][font_size=16]Each pair: you / avg win[/font_size][/color]";
-    private const string SectionGap = "\n[font_size=8]\u00a0[/font_size]\n";
 
     [HarmonyPostfix]
     public static void Postfix(NTopBar __instance)
@@ -98,12 +97,15 @@ public static class StrengthMarkPatch
         {
             try
             {
-                string description = strength == null ? "No fight data yet."
-                    : Words(strength) + RecordWords(LiveRun.RecordsSoFar(strength.FightCount)) +
-                      TeamWords(LiveRun.TeamHelpSoFar()) + ChoiceWords(LiveRun.ChoicesSoFar());
-                description += "\nClick to give feedback.";
+                // No tip over the open panel; a fresh hover after it closes shows it again.
+                if (RunPanelScreen.IsShowing)
+                {
+                    NHoverTipSet.Remove(mark);
+                    return;
+                }
                 // Its own first line when the stats snapshot can't be trusted (SnapshotHealth); nothing when it can.
-                if (SnapshotHealth.Warning(SnapshotHealth.Latest) is { } warning) description = $"{warning}\n{description}";
+                string description = RunPanelText.Hover(strength, SnapshotHealth.Warning(SnapshotHealth.Latest),
+                    strength == null ? null : LiveRun.ActNow().Read, VerdictTipBars, RatingLine, Name);
                 NHoverTipSet? tips =
                     NHoverTipSet.CreateAndShow(mark, ModTip.Create("Slay My Stats", description));
                 if (tips == null) return;
@@ -120,7 +122,8 @@ public static class StrengthMarkPatch
             if (input is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) return;
             mark.AcceptEvent();
             NHoverTipSet.Remove(mark);
-            ModFeedback.Open(mark, fromRun: true, lastEncounter: strength?.Fights.LastOrDefault()?.Encounter);
+            RunPanelScreen.Toggle();
+            NHoverTipSet.Remove(mark);
         };
 
         Action<CombatRoom> won = _ => Refresh();
@@ -144,7 +147,7 @@ public static class StrengthMarkPatch
     /// <summary>
     /// The site's rating bars with a small caption under them in the top bar's own text style: the current act's
     /// three rising bars over "Act N", or once the run is won its four bars (OP lights the fourth) over "Run". Earlier acts are
-    /// only in the tip. Lit bars take the rating's colour, the rest are faint white.
+    /// only in the panel. Lit bars take the rating's colour, the rest are faint white.
     /// </summary>
     private static void Bars(Control mark, Strength strength)
     {
@@ -219,11 +222,17 @@ public static class StrengthMarkPatch
         Control tip = tips.GetNode("textHoverTipContainer").GetChild<Control>(0);
         RichTextLabel text = tip.GetNode<RichTextLabel>("%Description");
         ModTip.Spread(text, TableColumnGap);
+        // Size to the content: lay it out unwrapped, read its width, then wrap at that width (plus the label's own margins
+        // and a little slack) so nothing wraps and the right margin is normal. preferredWidth is only the cap.
+        text.AutowrapMode = TextServer.AutowrapMode.Off;
+        float content = text.GetContentWidth();
+        float margins = text.GetThemeStylebox("normal").GetMinimumSize().X;
         text.AutowrapMode = TextServer.AutowrapMode.Word;
         Rect2 viewport = mark.GetViewportRect();
         float boxPadding = Math.Max(0, tip.GetCombinedMinimumSize().X - text.GetCombinedMinimumSize().X);
         float available = viewport.Size.X - 2 * TipScreenMargin;
-        float textWidth = Math.Clamp(available - boxPadding, 0, preferredWidth);
+        float wanted = content > 0 ? Math.Min(content + margins + TipWidthSlack, preferredWidth) : preferredWidth;
+        float textWidth = Math.Clamp(available - boxPadding, 0, wanted);
         text.CustomMinimumSize = new Vector2(textWidth, 0);
         tip.ResetSize();
         float tipWidth = Math.Max(tip.Size.X, textWidth + boxPadding);
@@ -233,109 +242,7 @@ public static class StrengthMarkPatch
             mark.GlobalPosition.Y + mark.Size.Y + 20));
     }
 
-    private static string Words(Strength strength)
-    {
-        if (strength.Run is { } run) return RunWords(strength, run);
-        ActReading act = strength.Current;
-        List<string> cells = Header("Fight");
-        foreach (FightLine f in strength.Fights)
-        {
-            cells.AddRange(ComparisonRow(Name(f.Encounter), f.Taken, f.WinTaken, f.Turns, f.WinTurns));
-        }
-        // The fight the run was lost in, after the ones counted; not in the act total.
-        if (strength.Lost is { } l)
-            cells.AddRange(double.IsNaN(l.WinTaken)
-                ? Row($"{Name(l.Encounter)} {LostTag}", Whole(l.Taken), Whole(l.Turns))
-                : ComparisonRow($"{Name(l.Encounter)} {LostTag}", l.Taken, l.WinTaken, l.Turns, l.WinTurns));
-        cells.AddRange(TotalRow("Act total", act));
-
-        IEnumerable<string> acts = strength.Earlier.Append(act).Select(a => ActLine(a.Act, a.Verdict));
-        // This act and the last fights as bars, the same block as the card tip's "?" (ActReadingTip.Block).
-        // LiveRun.ActNow reads the act the player is in, so a new act with no fight yet shows dashes, not the last act's bars.
-        string block = ActReadingTip.Block(LiveRun.ActNow().Read, VerdictTipBars);
-        return $"{string.Join("\n", acts)}\n{ComparisonLegend}\n{block}\n[table=3]{string.Concat(cells)}[/table]";
-    }
-
-    /// <summary>The tip of a won run: the run and each act, then their damage and turns.</summary>
-    private static string RunWords(Strength strength, RunReading run)
-    {
-        List<ActReading> acts = [.. strength.Earlier, strength.Current];
-        List<string> lines = [RatingLine("Run", run.Verdict, 4, run.Op)];
-        List<string> cells = Header("Act");
-        foreach (ActReading act in acts)
-        {
-            lines.Add(ActLine(act.Act, act.Verdict));
-            // Each finished act's row carries its bars too.
-            cells.AddRange(Sums(ActLine(act.Act, act.Verdict), act));
-        }
-        cells.AddRange(TotalRow("Run total", run.Totals));
-        return $"{string.Join("\n", lines)}\n{ComparisonLegend}\n[table=3]{string.Concat(cells)}[/table]";
-    }
-
-    private static string RecordWords(CombatRecords? records)
-    {
-        if (records == null) return "";
-        string hit = records.BiggestHit > 0 ? $" · Max card dmg {Blue(Whole(records.BiggestHit))}" : "";
-        return SectionGap + "[gold]Run damage[/gold]\n" +
-            $"Total dmg {Blue(Whole(records.Damage))}{hit}" +
-            SectionGap + "[gold]Turn bests[/gold]\n" +
-            $"Dmg {Blue(Whole(records.MaxTurnDamage))} · Plays {Blue(Whole(records.MostCardsPlayed))} · " +
-            $"Draws {Blue(Whole(records.MostCardsDrawn))} · Block {Blue(Whole(records.MostBlockGained))} · " +
-            $"Energy +{Blue(Whole(records.MostBonusEnergy))}";
-    }
-
-    /// <summary>What the local player gave the others this run; nothing in solo or when all of it is zero.</summary>
-    private static string TeamWords(TeamHelp? help) => help == null || help.IsEmpty ? "" :
-        SectionGap + "[gold]Team help[/gold]\n" +
-        $"Dmg enabled {Blue(Whole(help.DamageEnabled))} · Block given {Blue(Whole(help.Block))} · " +
-        $"Energy given {Blue(Whole(help.Energy))} · Draws given {Blue(Whole(help.Draws))} · " +
-        $"Cards created {Blue(Whole(help.CardsCreated))}";
-
-    private static List<string> Sums(string name, Totals sums) =>
-        ComparisonRow(name, sums.Taken, sums.WinTaken, sums.Turns, sums.WinTurns);
-
-    private static List<string> TotalRow(string name, Totals sums) =>
-        Row(TotalText($"[gold]{name}[/gold]"), TotalText(Comparison(sums.Taken, sums.WinTaken)),
-            TotalText(Comparison(sums.Turns, sums.WinTurns)));
-
-    private static string TotalText(string value) => $"[b][font_size=24]{value}[/font_size][/b]";
-
-    private static string ChoiceWords(RunChoices? choices) => choices == null ? "" :
-        SectionGap + $"[gold]Run choices[/gold]\nElites {Blue(Whole(choices.Elites))} · " +
-        $"Rest {Blue(Whole(choices.Rested))} · Smith {Blue(Whole(choices.Smithed))} · " +
-        $"Remove {Blue(Whole(choices.Removed))} · Rewards skipped {Blue(Whole(choices.SkippedRewardFloors))}";
-
-        private const string LostTag = "[red](lost)[/red]";
-
-    private static List<string> ComparisonRow(string name, double taken, double avgTaken, double turns, double avgTurns) =>
-        Row(name, Comparison(taken, avgTaken), Comparison(turns, avgTurns));
-
-    // Compare the displayed amounts so equally displayed values stay neutral.
-    private static string Comparison(double actual, double average)
-    {
-        double value = Math.Round(actual, MidpointRounding.AwayFromZero);
-        double reference = Math.Round(average, MidpointRounding.AwayFromZero);
-        double delta = value - reference;
-        string player = Whole(value);
-        string difference = "";
-        if (delta != 0)
-        {
-            string color = delta < 0 ? "green" : "red";
-            string sign = delta < 0 ? "−" : "+";
-            player = $"[{color}]{player}[/{color}]";
-            difference = $"\u00a0[{color}]({sign}{Whole(Math.Abs(delta))})[/{color}]";
-        }
-        return $"{player}\u00a0/\u00a0{Whole(reference)}{difference}";
-    }
-
-    // Shared with the card tip's block, so the two tables line up.
-    private static List<string> Header(string name) => ActReadingTip.Header(name);
-
-    private static List<string> Row(string name, params string[] numbers) => ActReadingTip.Row(name, numbers);
-
-    private static string Blue(string value) => $"[blue]{value}[/blue]";
-
-    private static string ActLine(int act, string verdict) => RatingLine($"Act {act + 1}", verdict, 3, false);
+    internal static string ActLine(int act, string verdict) => RatingLine($"Act {act + 1}", verdict, 3, false);
 
     // Tip-sized bars: the same shape as the top-bar mark's, sized to sit beside the tip's text.
     private const int TipBarWidth = 7, TipBarGap = 2, TipActBarsHeight = 22, TipRunBarsHeight = 24;
@@ -407,7 +314,7 @@ public static class StrengthMarkPatch
     }
 
     /// <summary>"Label" then the rating's bars as an inline image; falls back to the word if the image can't be made.</summary>
-    private static string RatingLine(string label, string verdict, int count, bool op)
+    internal static string RatingLine(string label, string verdict, int count, bool op)
     {
         int lit = op ? 4 : verdict == Ruler.Ahead ? 3 : verdict == Ruler.Meeting ? 2 : verdict == Ruler.Behind ? 1 : 0;
         Color color = op ? Op : verdict == Ruler.Ahead ? Win : verdict == Ruler.Behind ? Loss : Mid;
@@ -424,10 +331,7 @@ public static class StrengthMarkPatch
         }
     }
 
-    private static string Whole(double value) =>
-        Math.Round(value, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);
-
-    private static string Name(string encounter)
+    internal static string Name(string encounter)
     {
         if (ModelDb.GetByIdOrNull<EncounterModel>(ModelId.Deserialize(encounter)) is not { } model) return encounter;
         string name = model.Title.GetFormattedText();

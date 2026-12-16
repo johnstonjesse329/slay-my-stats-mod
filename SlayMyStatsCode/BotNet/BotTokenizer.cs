@@ -63,6 +63,9 @@ public sealed class BotTokenizer
     private readonly int _actionAlign, _childAlign, _width;
     private readonly BotCycleBan? _cycleBan;   // tokenizer config mask_dominated_potion_discard; null = history all zeros
 
+    /// <summary>Both co-op inputs (the co-op seat / vote features and the Mend target) are on in this tokenizer's params.</summary>
+    public bool CoopInputsOn => _p[NP.MEND_TARGET] != 0 && _p[NP.COOP_FEATURES] != 0;
+
     private BotTokenizer(long[] p, long[] prog, long[] progn, long[] poly, long[] buckets, int actionAlign, int childAlign, BotCycleBan? cycleBan)
     {
         _cycleBan = cycleBan;

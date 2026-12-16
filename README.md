@@ -3,6 +3,8 @@
 A Slay the Spire 2 mod that uploads each run to [slay-my-stats.com](https://slay-my-stats.com) when it ends,
 so you don't have to sign in and pick your history folder.
 
+On the run-end screen, next to the main menu button, a **View run** button opens the run on the site. It stays greyed (Uploading, Publishing, Run queued) until the site's own list of your runs contains this run, so a click never lands on a missing run. It is not shown when uploads are off for the profile.
+
 ## In-game stats
 
 - **Card and relic stats** show pick and win rates in tooltips, including the Card Compendium and Relic Collection.
@@ -10,12 +12,14 @@ so you don't have to sign in and pick your history folder.
 - **Event stats** show pick and win rates for event choices where data is available.
 - **Pick suggestions** use the question mark in the top bar on cards, relics, events, rest sites and shops. Click it to mark the suggested pick.
 - **Map suggestions** use the question mark in the top bar on the map. Click it to mark the suggested next room.
-- **Run strength** compares damage taken and turns with past wins. Hover over the top-bar indicator for a fight and act
-  breakdown, total damage, your biggest hit, and single-turn records for cards played, bonus energy, Block gained, and cards drawn.
+- **Run strength** compares damage taken and turns with past wins. Hover over the top-bar indicator for a short summary of
+  the act (the whole run once it is won). Click it for the full panel, with a tab for each act with fights and one for the
+  run: each fight against the average win, your biggest hit, single-turn records for cards played, bonus energy, Block
+  gained, and cards drawn, and a Give feedback button.
 
 Open **Settings → Slay My Stats** to toggle each display or pause uploads. The main menu shows the loaded version.
 
-Use **Send feedback** in that tab, or click the Run Strength icon to report a fight. The form shows the loaded
+Use **Send feedback** in that tab, or **Give feedback** in the Run Strength panel to report a fight. The form shows the loaded
 mod version and any fight details it will include. Steam identifies your account when you press Send, and the form
 returns a feedback number. You can send feedback even with automatic run uploads paused.
 
@@ -72,7 +76,7 @@ The file holds one JSON object. Keep the commas between lines, and the quotes ar
 - `shareMultiplayerIds` (default `true`): `false` blanks your co-op partners' Steam IDs in a run before it is sent. Your own ID stays, so the site can tell which player you are. With it off, the site can't link your co-op run to the other players' copies.
 - `carry_progress` (default `true`): `false` stops the mod lifting your modded profiles to your normal ones (see [Your saves](#your-saves)).
 - `mimic_picks` (default `false`): a local test option. `true` makes the card reward suggestion copy a bot's choice, and keeps a log of each screen in the mod's storage folder (`mimic_log.ndjson`, never uploaded). Read at launch.
-- `bot_picks` (default `true`): the bot's network answers on the screens it covers (card rewards and Neow/Ancient relics in solo runs) and its pick is the suggestion; Slay My Stats' own suggestion shows where the bot has none. Needs the network files in the `botnet` folder next to the mod's `.dll`. Read at launch. (Draft wording.)
+- `bot_picks` (default `true`): the bot's network answers on the screens it covers (card rewards, Neow/Ancient relics, shops, rest sites, the map, events, card removes and upgrades, and pick-a-card screens, in solo and co-op) and its pick is the suggestion; Slay My Stats' own suggestion shows where the bot has none. Needs the network files in the `botnet` folder next to the mod's `.dll`. Read at launch.
 - `botnet_log` (default `false`): for the author's testing, `true` writes the network's pick for each screen it answers to `botnet_log.jsonl` in the mod's storage folder (it only decides whether the file is written; `bot_picks` starts the network). Nothing in it is uploaded.
 
 For example, to upload only profile 1 and keep your co-op partners' IDs private:
