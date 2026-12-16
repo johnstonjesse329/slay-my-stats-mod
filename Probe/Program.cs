@@ -17,6 +17,9 @@ namespace SlayMyStats.Probe;
 ///       Self-test of the run-end screen's button for the player's run page (RunLink, RunLinkState): address, and its states on made-up uploader notes.
 ///       Needs no game, Steam or network.
 ///
+///   SlayMyStatsProbe botgrid
+///       The "add cards" grid (Brain Leech: choose 1 of 5 generated cards) asks the bot and shows its pick bound to its prompt; every suggestion screen
+///       is counted in bot_health, "never asked" apart from "asked, no usable pick". No game; reads the mod's source for the screen kinds.
 ///   SlayMyStatsProbe health
 ///       Self-test of the debug health checks (RunHealth) on made-up event logs. Needs no game or Steam.
 ///
@@ -142,6 +145,9 @@ public static class Program
         if (args is ["botnet-coop-gap", var cgChar, var cgParams, var cgModel, var cgFx1, var cgFx2]) return BotNetCoopGapTest.SelfTest(cgChar, [cgFx1, cgFx2], cgParams, cgModel);
         if (args is ["botnet-seats"]) return SeatSignalsTest.SelfTest();
         if (args is ["botnet-virtual"]) return BotNetVirtualTest.SelfTest();
+        if (args is ["botnet-coopmask"]) return BotNetCoopMaskTest.SelfTest();
+        if (args is ["botnet-coopmask", var cmDir]) return BotNetCoopMaskTest.SelfTest(cmDir);
+        if (args is ["botnet-coopmask", var cmDir2, var cmLog]) return BotNetCoopMaskTest.SelfTest(cmDir2, cmLog);
         if (args is ["botnet-live", var lChar, var lFixture, var lSpike, var lVocab]) return BotNetLiveTest.SelfTest(lChar, lFixture, lSpike, lVocab);
         if (args is ["botnet-pick", var pkChar, var pkFrames, var pkPicks, var pkModel, var pkParams]) return BotNetPickTest.Run(pkChar, pkFrames, pkPicks, pkModel, pkParams);
         if (args is ["botnet-pick", var pkChar2, var pkFrames2, var pkPicks2, var pkModel2, var pkParams2, var pkVocab]) return BotNetPickTest.Run(pkChar2, pkFrames2, pkPicks2, pkModel2, pkParams2, pkVocab);
@@ -168,6 +174,7 @@ public static class Program
         if (args is ["mimic"]) return MimicTest.SelfTest();
         if (args is ["botpick"]) return BotPickTest.SelfTest();
         if (args is ["bothealth"]) return BotHealthTest.SelfTest();
+        if (args is ["botgrid"]) return BotGridTest.SelfTest();
         if (args is ["unwind"]) return DeckUnwindTest.SelfTest();
         if (args is ["replaycover"]) return ReplayCoverTest.SelfTest();
         if (args is ["carry"]) return CarryTest.SelfTest();

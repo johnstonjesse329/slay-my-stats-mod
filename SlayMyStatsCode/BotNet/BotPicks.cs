@@ -49,6 +49,9 @@ public sealed class BotPickSlot
     public BotPickState State { get; internal set; } = BotPickState.Pending;
     public BotPickAction? Pick { get; internal set; }
 
+    /// <summary>True when a request went (or was meant to go) to the bot for this prompt; false when the bot was never asked (<see cref="Reason"/> says why).</summary>
+    public bool Asked { get; internal set; }
+
     /// <summary>When the bot is not the shown call: "late", "failed", "alt" or "skipped_&lt;reason&gt;"; null when it is.</summary>
     public string? Reason { get; internal set; }
 
@@ -109,6 +112,23 @@ public static class BotPicks
     private static long _covered, _botShown, _none, _uncoveredOurs;
     private static readonly SortedDictionary<string, long> Ours = new(StringComparer.Ordinal);
 
+    /// <summary>One screen kind's counts: every prompt that shows a suggestion has exactly one record here (covered: asked or never asked, and its outcome; or uncovered: ours shown, or nothing).</summary>
+    private sealed class KindCount
+    {
+        public long Covered, Asked, BotShown, OursShown, None, NeverAsked, UncoveredOurs, UncoveredNone;
+        public readonly SortedDictionary<string, long> Reasons = new(StringComparer.Ordinal);
+    }
+
+    private static readonly SortedDictionary<string, KindCount> Kinds = new(StringComparer.Ordinal);
+    private static readonly SortedDictionary<string, long> NeverAsked = new(StringComparer.Ordinal);
+
+    private static KindCount K(string kind)
+    {
+        string key = SafeKey(kind);
+        if (!Kinds.TryGetValue(key, out KindCount? k)) Kinds[key] = k = new KindCount();
+        return k;
+    }
+
     public static void Reset()
     {
         lock (Gate)
@@ -118,6 +138,8 @@ public static class BotPicks
             Pending.Clear();
             _covered = _botShown = _none = _uncoveredOurs = 0;
             Ours.Clear();
+            Kinds.Clear();
+            NeverAsked.Clear();
         }
     }
 
@@ -127,11 +149,13 @@ public static class BotPicks
         lock (Gate)
         {
             Supersede(screen);
-            var slot = new BotPickSlot(screen, kind, id, revision, Clock(), alive);
+            var slot = new BotPickSlot(screen, kind, id, revision, Clock(), alive) { Asked = true };
             Current[screen] = slot;
             ById[id] = slot;
             Pending.Add(slot);
             _covered++;
+            K(kind).Covered++;
+            K(kind).Asked++;
             return slot;
         }
     }
@@ -170,9 +194,10 @@ public static class BotPicks
         lock (Gate)
         {
             Supersede(screen);
-            var slot = new BotPickSlot(screen, kind, 0, revision, Clock(), null) { State = BotPickState.Ours, Reason = reason, Detail = detail, Settled = false };
+            var slot = new BotPickSlot(screen, kind, 0, revision, Clock(), null) { State = BotPickState.Ours, Reason = reason, Detail = detail, Settled = false, Asked = false };
             Current[screen] = slot;
             _covered++;
+            K(kind).Covered++;
             return slot;
         }
     }
@@ -289,6 +314,11 @@ public static class BotPicks
     /// <summary>A screen the bot does not cover showed (or could show) ours: counted when ours had a call.</summary>
     public static void Uncovered(bool oursHasCall, string kind = "?", string? oursPick = null, string? why = null)
     {
+        lock (Gate)
+        {
+            if (oursHasCall) K(kind).UncoveredOurs++;
+            else K(kind).UncoveredNone++;
+        }
         if (!oursHasCall)
         {
             // Nothing shown, and a reason (co-op without a table of ours, a screen skipped): never silent.
@@ -313,11 +343,18 @@ public static class BotPicks
         if (slot.Settled) return;
         slot.Settled = true;
         if (record) Record(slot, oursHasCall, oursPick, oursWhy, shown);
-        if (slot.State == BotPickState.Bot) _botShown++;
-        else if (slot.State == BotPickState.Dropped) Ours["stale"] = Ours.GetValueOrDefault("stale") + 1;
-        else if (slot.State == BotPickState.Closed) Ours["stale"] = Ours.GetValueOrDefault("stale") + 1;
-        else if (oursHasCall) Ours[slot.Reason ?? "failed"] = Ours.GetValueOrDefault(slot.Reason ?? "failed") + 1;
-        else _none++;
+        KindCount kc = K(slot.Kind);
+        string why = slot.State is BotPickState.Dropped or BotPickState.Closed ? "stale" : slot.Reason ?? "failed";
+        if (slot.State == BotPickState.Bot) { _botShown++; kc.BotShown++; }
+        else if (slot.State is BotPickState.Dropped or BotPickState.Closed) { Ours["stale"] = Ours.GetValueOrDefault("stale") + 1; kc.OursShown++; kc.Reasons[why] = kc.Reasons.GetValueOrDefault(why) + 1; }
+        else if (oursHasCall) { Ours[why] = Ours.GetValueOrDefault(why) + 1; kc.OursShown++; kc.Reasons[why] = kc.Reasons.GetValueOrDefault(why) + 1; }
+        else { _none++; kc.None++; kc.Reasons[why] = kc.Reasons.GetValueOrDefault(why) + 1; }
+        // The bot was never asked: its own tally by reason (an unknown id's skip, co-op, an unsupported prompt...), apart from "asked, no usable pick" (late, failed...).
+        if (!slot.Asked && slot.State != BotPickState.Dropped)
+        {
+            kc.NeverAsked++;
+            NeverAsked[why] = NeverAsked.GetValueOrDefault(why) + 1;
+        }
     }
 
     /// <summary>The covered screen's outcome as a suggest_log.jsonl line: where the shown call came from. A screen replaced before any answer shows nothing and is not recorded.</summary>
@@ -348,7 +385,9 @@ public static class BotPicks
         }
     }
 
-    /// <summary>The run's counts, as "bot_health": { covered, bot_shown, ours: { late, failed, skipped_&lt;reason&gt;, stale }, none, uncovered_ours }; null when there is nothing to say.</summary>
+    /// <summary>The run's counts, as "bot_health": { covered, bot_shown, ours: { late, failed, skipped_&lt;reason&gt;, stale }, none, uncovered_ours,
+    /// never_asked: { reason: n } (prompts the bot was never asked about), by_kind: { screen kind: { covered, asked, never_asked, bot_shown, ours_shown, none, uncovered_ours, uncovered_none, reasons } } };
+    /// null when there is nothing to say.</summary>
     public static JsonObject? HealthJson()
     {
         lock (Gate)
@@ -360,6 +399,13 @@ public static class BotPicks
             return new JsonObject
             {
                 ["covered"] = _covered, ["bot_shown"] = _botShown, ["ours"] = ours, ["none"] = _none, ["uncovered_ours"] = _uncoveredOurs,
+                ["never_asked"] = new JsonObject(NeverAsked.Select(kv => KeyValuePair.Create(SafeKey(kv.Key), (JsonNode?)kv.Value))),
+                ["by_kind"] = new JsonObject(Kinds.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)new JsonObject
+                {
+                    ["covered"] = kv.Value.Covered, ["asked"] = kv.Value.Asked, ["never_asked"] = kv.Value.NeverAsked, ["bot_shown"] = kv.Value.BotShown,
+                    ["ours_shown"] = kv.Value.OursShown, ["none"] = kv.Value.None, ["uncovered_ours"] = kv.Value.UncoveredOurs, ["uncovered_none"] = kv.Value.UncoveredNone,
+                    ["reasons"] = new JsonObject(kv.Value.Reasons.Select(r => KeyValuePair.Create(SafeKey(r.Key), (JsonNode?)r.Value))),
+                }))),
             };
         }
     }

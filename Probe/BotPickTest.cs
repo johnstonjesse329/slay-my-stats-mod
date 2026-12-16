@@ -143,9 +143,9 @@ public static class BotPickTest
             BotPicks.Identify(acts[3]) == new BotPickAction("skip", "SKIP", 0) && BotPicks.Identify(acts[4])!.Kind == "alt" && BotPicks.Identify(acts[5]) == null);
 
         // ---- kinds ----
-        Check("kinds: card_reward, ancient, shop, card_select, map, rest, reward, treasure and event and bundle on",
-            BotKinds.Enabled.SetEquals(["card_reward", "ancient", "shop", "card_select", "map", "rest", "reward", "treasure", "event", "bundle"]) &&
-            BotKinds.IsOn("shop") && BotKinds.IsOn("card_select") && BotKinds.IsOn("bundle"));
+        Check("kinds: card_reward, ancient, shop, card_select, grid, map, rest, reward, treasure and event and bundle on",
+            BotKinds.Enabled.SetEquals(["card_reward", "ancient", "shop", "card_select", "grid", "map", "rest", "reward", "treasure", "event", "bundle"]) &&
+            BotKinds.IsOn("shop") && BotKinds.IsOn("card_select") && BotKinds.IsOn("grid") && BotKinds.IsOn("bundle"));
 
         // ---- identity: shop and card-select actions (the decoded identity BotNetLive hands over) ----
         BotPickAction? buy = BotPicks.Identify(new("shop", "shop_entry", "CARD.X", 0, 3));
