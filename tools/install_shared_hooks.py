@@ -32,6 +32,10 @@ Wrappers:
     every other   the worktree's own githooks/<name> with the same arguments and stdin, its status passed
                   on; absent means exit 0.
 
+Every wrapper exports SHARED_HOOKS=1 before it calls a branch hook. A branch hook run without it (git ran
+githooks/ directly because core.hooksPath points there) prints "SHARED HOOKS NOT ACTIVE" with the fix; a
+branch pre-push also refuses.
+
 --uninstall restores the previous core.hooksPath (recorded in meta.json), or unsets it when there was none.
 Worktrees whose own config overrides core.hooksPath are reported: the shared hooks do not run there.
 """
@@ -71,6 +75,8 @@ cur_dir() {
     [ -n "$cur" ] && [ -d "$here/$cur" ] || return 1
     printf '%s\\n' "$here/$cur"
 }
+# Tells the branch hooks they were started by the shared hooks (they warn, or refuse a push, without it).
+export SHARED_HOOKS=1
 """
 
 PRE_PUSH = HEADER + r"""

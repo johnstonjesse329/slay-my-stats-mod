@@ -2,7 +2,16 @@
 # Refuse to push private values: every tracked file (see tools/check_secrets.py),
 # and mod changes without their own version (see tools/version.py). The new commits must also carry no
 # private text, steering file or rewritten (superseded) history (see tools/check_pushed_history.py).
-# Enable once per clone:  git config core.hooksPath githooks
+# Set up once per clone (and again after main changes):  python tools/install_shared_hooks.py
+# The shared-hooks wrappers export SHARED_HOOKS=1; without it git ran this file directly (core.hooksPath
+# points at githooks), so the pushed-history guard and the pull-main hook are bypassed.
+if [ -z "$SHARED_HOOKS" ]; then
+    {
+        echo "SHARED HOOKS NOT ACTIVE: core.hooksPath is $(git config core.hooksPath 2>/dev/null || echo "(unset)"); the pushed-history guard and the pull-main hook are not running here."
+        echo "Fix: python tools/install_shared_hooks.py"
+    } >&2
+    exit 1
+fi
 root=$(git rev-parse --show-toplevel)
 py=$(command -v python3 || command -v python || echo "")
 if [ -z "$py" ]; then

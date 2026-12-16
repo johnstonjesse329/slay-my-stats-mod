@@ -138,6 +138,13 @@ class Shared(unittest.TestCase):
         r = self.git("commit", "-q", "-m", "q", cwd=self.old)
         self.assertIn("OWN-PRECOMMIT-RAN", r.stderr)
 
+    def test_e2_wrapper_exports_shared_hooks_var(self):
+        self.write(self.old / "githooks" / "pre-commit", "#!/bin/sh\necho \"SHARED_HOOKS=$SHARED_HOOKS\" >&2\n")
+        self.write(self.old / "q.txt", "q\n")
+        self.git("add", "q.txt", cwd=self.old)
+        r = self.git("commit", "-q", "-m", "q", cwd=self.old)
+        self.assertIn("SHARED_HOOKS=1", r.stderr)
+
     def advance_origin(self):
         run(self.other, "git", "pull", "-q", "origin", "main")
         self.commit(self.other, "adv.txt", "next")

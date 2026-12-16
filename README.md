@@ -119,8 +119,10 @@ Switch it off in the game's mod list, unsubscribe from the Workshop, or remove t
 
 ## Development
 
-Needs the game and the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0). Once per clone,
-`git config core.hooksPath githooks` so commits refuse private values (`tools/check_secrets.py`).
+Needs the game and the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0). Once per clone (and again after main changes), run
+`python tools/install_shared_hooks.py` so commits refuse private values (`tools/check_secrets.py`). Setting
+`core.hooksPath` to `githooks` by hand switches the shared hooks off; the hooks then print `SHARED HOOKS NOT ACTIVE`
+and a push is refused.
 Every push also runs `tools/check_pushed_history.py` on its new commits: it refuses a commit whose message or added
 lines hold a quoted, dated or attributed remark, one that adds a local-only steering file, and one listed in
 `<git common dir>/superseded-commits.txt` (history that was rewritten; move the branch onto its

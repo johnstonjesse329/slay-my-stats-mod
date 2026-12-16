@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import version
@@ -31,6 +32,10 @@ class Pushing(unittest.TestCase):
     """A scratch clone and bare remote, with the real hook (minus the secrets check)."""
 
     def setUp(self):
+        # The hook runs as a delegate of the shared-hooks wrappers, which export SHARED_HOOKS=1.
+        patcher = mock.patch.dict(os.environ, {"SHARED_HOOKS": "1"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(os.chdir, os.getcwd())
         git("init", "--quiet", "--bare", str(self.dir / "remote.git"))
@@ -61,6 +66,16 @@ class Pushing(unittest.TestCase):
     def plain_push(self, branch):
         return subprocess.run(["git", "push", "origin", f"HEAD:refs/heads/{branch}"],
                               capture_output=True, text=True)
+
+    def test_raw_pre_push_refuses(self):
+        # git ran githooks/pre-push directly (core.hooksPath = githooks): the shared hooks are bypassed.
+        self.commit("a.cs", "1")
+        env = {k: v for k, v in os.environ.items() if k != "SHARED_HOOKS"}
+        got = subprocess.run(["git", "push", "origin", "HEAD:refs/heads/raw"], capture_output=True, text=True, env=env)
+        self.assertNotEqual(got.returncode, 0)
+        self.assertIn("SHARED HOOKS NOT ACTIVE: core.hooksPath is githooks", got.stderr)
+        self.assertIn("Fix: python tools/install_shared_hooks.py", got.stderr)
+        self.assertEqual(git("ls-remote", "origin", "refs/heads/raw").strip(), "")
 
     def test_flow(self):
         self.commit("a.cs", "1")
