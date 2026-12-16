@@ -49,7 +49,8 @@ FILES = ("SlayMyStats.dll", "SlayMyStats.json", "THIRD_PARTY_NOTICES.md")
 DIRS = ("botnet",)
 MANAGED = FILES + DIRS
 STAGED = ROOT / "workshop" / "content"
-LAST = ROOT / ".install" / "last.json"
+STATE_DIR = ".install"  # the tool's own output folder in the checkout, never source
+LAST = ROOT / STATE_DIR / "last.json"
 TOTAL = 8
 
 
@@ -115,6 +116,11 @@ def remote_tag_commit(remote: str, tag: str) -> str:
     return found.get(f"refs/tags/{tag}^{{}}") or found.get(f"refs/tags/{tag}") or ""
 
 
+def is_tool_output(path: str) -> bool:
+    """Files this tool writes into the checkout (STATE_DIR); they are never part of the mod."""
+    return path == STATE_DIR or path.startswith(STATE_DIR + "/")
+
+
 def uncommitted_shipped() -> list:
     """Changed or untracked paths (git status --porcelain) that count as part of the mod per version.shipped()."""
     code, out = git("status", "--porcelain", "--untracked-files=all")
@@ -123,7 +129,7 @@ def uncommitted_shipped() -> list:
     paths = []
     for line in out.splitlines():
         path = line[3:].split(" -> ")[-1].strip().strip('"')
-        if path and versiontool.shipped(path):
+        if path and not is_tool_output(path) and versiontool.shipped(path):
             paths.append(path)
     return paths
 

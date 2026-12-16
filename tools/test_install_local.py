@@ -247,6 +247,12 @@ class DirtyTree(unittest.TestCase):
         with self.status(out):
             self.assertEqual(il.uncommitted_shipped(), ["SlayMyStatsCode/Ruler.cs", "SlayMyStatsCode/New.cs", "b.cs"])
 
+    def test_own_state_folder_is_not_dirty_but_changed_source_is(self):
+        with self.status("?? .install/last.json\n"):
+            self.assertEqual(il.uncommitted_shipped(), [])
+        with self.status("?? .install/last.json\n M SlayMyStatsCode/Ruler.cs\n"):
+            self.assertEqual(il.uncommitted_shipped(), ["SlayMyStatsCode/Ruler.cs"])
+
     def test_clean_or_unshipped_only_passes_and_dirty_stops_before_step_2(self):
         with self.status(" M README.md\n?? tools/x.py\n"):
             self.assertEqual(il.uncommitted_shipped(), [])
