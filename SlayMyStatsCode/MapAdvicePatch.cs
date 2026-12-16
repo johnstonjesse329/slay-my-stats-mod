@@ -3,6 +3,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
 using MegaCrit.Sts2.Core.Runs;
@@ -19,8 +20,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// yellow). A step two or three routes share gets one lane of dots per route, side by side. The game
 /// tweens the outlines when the mouse moves over them, so the tints are set again every frame while the hints are on.
 /// A second click, a new map or closing the screen puts the act's colours back.
-/// When the bot has a pick on the map (<see cref="Offer(NMapScreen, string?)"/>), only that pick is shown instead: the tip is the room type of its node and the one
-/// step to it is marked green; none of the hints above is drawn or said. With no bot pick the hints are as described.
+/// When the bot has a pick on the map (<see cref="Offer(NMapScreen, string?)"/>), only that pick is shown instead: the tip is the room type of its node (with the Winged Boots relic's name and -1 when the pick is a flight to a node
+/// the current one doesn't lead to), the node's outline is tinted green and the step to it, where the map has one, is marked green; none of the hints above is drawn or said. With no bot pick the hints are as described.
 /// </summary>
 [HarmonyPatch(typeof(NMapScreen), nameof(NMapScreen.SetMap))]
 public static class MapAdvicePatch
@@ -161,8 +162,8 @@ public static class MapAdvicePatch
             HintResult? result = shownBot == null ? Judge(screen) : null;
             if (shownBot == null && result == null) return null;
             // With the bot's pick shown, our own hints are not: no route marks, no elite tints, no route words; the tip names only the node's room (the game's
-            // own name for its type) and its path step is the one green mark.
-            words = shownBot is { } nodeCoord ? BotNodeName(screen, nodeCoord) : InMapColors(result!.Words);
+            // own name for its type, plus the Winged Boots relic for a flight) and its marks are the green outline and, where an edge exists, the green path step.
+            words = shownBot is { } nodeCoord ? BotNodeName(screen, nodeCoord) + (IsJump(nodeCoord) ? JumpTail() : "") : InMapColors(result!.Words);
             if (result != null) NoteAsk(screen, result);
             Traverse fields = Traverse.Create(screen);
             var byCoord = fields.Field("_mapPointDictionary").GetValue<Dictionary<MapCoord, NMapPoint>>();
@@ -184,6 +185,15 @@ public static class MapAdvicePatch
                     if (!steps.TryGetValue(key, out List<Color>? colors)) steps[key] = colors = [];
                     if (!colors.Contains(color)) colors.Add(color);
                 }
+            int outlined = 0;
+            if (shownBot is { } pickCoord)
+            {
+                if (byCoord.TryGetValue(pickCoord, out NMapPoint? pickNode) && pickNode is NNormalMapPoint pickNormal)
+                {
+                    tinted.Add((pickNormal, SafeColor));
+                    outlined++;
+                }
+            }
             if (shownBot is { } botCoord && RunManager.Instance.DebugOnlyGetState() is { } here)
             {
                 MapCoord from = here.VisitedMapCoords.Count > 0 ? here.VisitedMapCoords[^1] : Traverse.Create(screen).Field("_map").GetValue<ActMap>().StartingMapPoint.coord;
@@ -217,6 +227,12 @@ public static class MapAdvicePatch
                     shared.Add((dot, lanes));
                 }
             }
+            if (shownBot is { } markedCoord && outlined == 0 && single.Count == 0 && shared.Count == 0)
+            {
+                bool known = byCoord.TryGetValue(markedCoord, out NMapPoint? kind);
+                MainFile.Logger.Error($"Map: the bot's pick {markedCoord.col}_{markedCoord.row} has no mark on the map: " +
+                    (known ? $"node type {kind!.GetType().Name} has no outline and no path dots lead to it" : "the screen has no map point for it"));
+            }
             tree = screen.GetTree();
             tree.ProcessFrame += Hold;
             Hold();
@@ -227,6 +243,30 @@ public static class MapAdvicePatch
             () => !SwitchedOff && (bot != null || CardAdvicePatch.Solves != null) && screen.IsVisibleInTree() &&
                   RunManager.Instance.DebugOnlyGetState() != null && !PickMarks.SoleOption(NextCoords(screen).Count),
             Toggle, Off);
+    }
+
+    /// <summary>True when the bot's pick is a flight: the player stands on a node and the pick is not one of its children.</summary>
+    private static bool IsJump(MapCoord pick) =>
+        RunManager.Instance.DebugOnlyGetState() is { CurrentMapPoint: { } here } &&
+        PickMarks.IsMapJump((here.coord.col, here.coord.row), here.Children.Select(c => (c.coord.col, c.coord.row)), (pick.col, pick.row));
+
+    private static bool _wingedTitleWarned;
+
+    /// <summary>" · Winged Boots −1" with the relic's own localized title; "" (and one warning) when the game's model can't be found.</summary>
+    private static string JumpTail()
+    {
+        try
+        {
+            if (ModelDb.GetByIdOrNull<RelicModel>(ModelId.Deserialize("RELIC.WINGED_BOOTS")) is { } relic)
+                return $" · {relic.Title.GetFormattedText()} \u22121";
+        }
+        catch (Exception e)
+        {
+            if (!_wingedTitleWarned) { _wingedTitleWarned = true; MainFile.Logger.Warn($"Map: couldn't read the Winged Boots title: {e.Message}"); }
+            return "";
+        }
+        if (!_wingedTitleWarned) { _wingedTitleWarned = true; MainFile.Logger.Warn("Map: the Winged Boots relic isn't in the model database; the flight tip shows the room name only."); }
+        return "";
     }
 
     /// <summary>The room type of a map node as the game's own map legend names it (localization table "map", key LEGEND_*.title); "" when the game has no name for the type.</summary>
