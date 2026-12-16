@@ -42,23 +42,55 @@ public static class RunPanelText
         return at >= 0 ? at : run;
     }
 
-    /// <summary>The hover tip's text: the snapshot warning when there is one, "Act N" (or "Run" once won) with its bars,
-    /// the act's reading block (the run total row once won), and "Click for details". Nothing else: the fights and
-    /// the rest are in the panel.</summary>
+    public const string ComparisonLegend = "[color=#c1c8cc][font_size=16]Each pair: you / avg win[/font_size][/color]";
+
+    /// <summary>The hover tip's text: the snapshot warning when there is one, then for a run in progress a rating line per
+    /// act, the legend, the act's reading block and the act's fights (the lost one tagged) with the act total; for a won
+    /// run the run's rating, the act lines, the legend and a table of acts with the run total. Then "Click for details".
+    /// The run-wide sections (damage, turn bests, team help, choices) are only in the panel.</summary>
     /// <param name="read">The act the player is in against winners (<see cref="LiveRun.ActNow"/>).</param>
     /// <param name="barsFor">A verdict to the markup of its bars image; null falls back to the word.</param>
     /// <param name="ratingLine">Label, verdict, bar count and OP to a label followed by the rating's bars.</param>
+    /// <param name="nameOf">An encounter id to the name a fight row shows.</param>
     public static string Hover(Strength? strength, string? warning, ActRead? read, Func<string, string?> barsFor,
-        Func<string, string, int, bool, string> ratingLine)
+        Func<string, string, int, bool, string> ratingLine, Func<string, string> nameOf)
     {
+        string ActLine(ActReading a) => ratingLine($"Act {a.Act + 1}", a.Verdict, 3, false);
         string text;
         if (strength == null) text = $"{NoFights}\n{ClickLine}";
         else if (strength.Run is { } run)
-            text = $"{ratingLine(RunLabel, run.Verdict, 4, run.Op)}\n[table=3]{string.Concat(Header(""))}" +
-                   $"{string.Concat(TotalRow("Run total", run.Totals))}[/table]\n{ClickLine}";
+        {
+            List<ActReading> acts = [.. strength.Earlier, strength.Current];
+            List<string> cells = Header("Act");
+            foreach (ActReading a in acts)
+            {
+                (string taken, string turns) = SumCells(a);
+                cells.AddRange(Row(ActLine(a), taken, turns));
+            }
+            cells.AddRange(TotalRow("Run total", run.Totals));
+            List<string> lines = [ratingLine(RunLabel, run.Verdict, 4, run.Op), .. acts.Select(ActLine)];
+            text = $"{string.Join("\n", lines)}\n{ComparisonLegend}\n[table=3]{string.Concat(cells)}[/table]\n{ClickLine}";
+        }
         else
-            text = $"{ratingLine($"Act {strength.Current.Act + 1}", strength.Current.Verdict, 3, false)}\n" +
-                   $"{ActReadingTip.Block(read, barsFor)}\n{ClickLine}";
+        {
+            ActReading act = strength.Current;
+            List<string> cells = Header("Fight");
+            foreach (FightLine f in strength.Fights)
+            {
+                (string name, string taken, string turns) = FightCells(nameOf(f.Encounter), f, lost: false);
+                cells.AddRange(Row(name, taken, turns));
+            }
+            // The fight the run was lost in, after the ones counted; not in the act total.
+            if (strength.Lost is { } l)
+            {
+                (string name, string taken, string turns) = FightCells(nameOf(l.Encounter), l, lost: true);
+                cells.AddRange(Row(name, taken, turns));
+            }
+            cells.AddRange(TotalRow("Act total", act));
+            IEnumerable<string> lines = strength.Earlier.Append(act).Select(ActLine);
+            text = $"{string.Join("\n", lines)}\n{ComparisonLegend}\n{ActReadingTip.Block(read, barsFor)}\n" +
+                   $"[table=3]{string.Concat(cells)}[/table]\n{ClickLine}";
+        }
         return warning == null ? text : $"{warning}\n{text}";
     }
 

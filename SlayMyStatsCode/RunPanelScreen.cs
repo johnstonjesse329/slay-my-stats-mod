@@ -321,9 +321,7 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
     {
         ActFights? fights = strength?.PerAct.FirstOrDefault(a => a.Act == act);
         ActReading? reading = strength?.All.FirstOrDefault(a => a.Act == act);
-        string name = $"{StrengthMarkPatch.ActLine(act, reading?.Verdict ?? "")}  [gold]Act total[/gold]";
-        (string taken, string turns) = reading == null ? ("–", "–") : RunPanelText.TotalCells(reading);
-        _body.AddChild(Row(RunPanelText.TotalText(name), taken, turns));
+        _body.AddChild(Text(StrengthMarkPatch.ActLine(act, reading?.Verdict ?? "")));
         _body.AddChild(Row($"[color=#c1c8cc]Fight[/color]", $"[color=#c1c8cc]{RunPanelText.ColumnTaken}[/color]",
             $"[color=#c1c8cc]{RunPanelText.ColumnTurns}[/color]"));
 
@@ -334,6 +332,9 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
         // The fight the run was lost in, after the ones counted; not in the act's total.
         if (fights?.Lost is { } l) list.AddChild(FightRow(l, lost: true));
         AddScroll(list);
+        // The total stays fixed under the scrolling list, so it is always in view.
+        (string taken, string turns) = reading == null ? ("–", "–") : RunPanelText.TotalCells(reading);
+        _body.AddChild(Row(RunPanelText.TotalText("[gold]Act total[/gold]"), taken, turns));
     }
 
     private Control FightRow(FightLine f, bool lost)
