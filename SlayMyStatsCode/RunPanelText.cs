@@ -79,14 +79,14 @@ public static class RunPanelText
             cells.AddRange(ActReadingTip.Rows(read, barsFor));
             foreach (FightLine f in strength.Fights)
             {
-                (string name, string taken, string turns) = FightCells(nameOf(f.Encounter), f, lost: false);
-                cells.AddRange(Row(name, taken, turns));
+                (string name, string taken, string turns) = FightCells(Fit(nameOf(f.Encounter)), f, lost: false);
+                cells.AddRange(Row(NoBreak(name), taken, turns));
             }
             // The fight the run was lost in, after the ones counted; not in the act total.
             if (strength.Lost is { } l)
             {
-                (string name, string taken, string turns) = FightCells(nameOf(l.Encounter), l, lost: true);
-                cells.AddRange(Row(name, taken, turns));
+                (string name, string taken, string turns) = FightCells(Fit(nameOf(l.Encounter)), l, lost: true);
+                cells.AddRange(Row(NoBreak(name), taken, turns));
             }
             cells.AddRange(TotalRow("Act total", act));
             IEnumerable<string> lines = strength.Earlier.Append(act).Select(ActLine);
@@ -94,6 +94,45 @@ public static class RunPanelText
                    $"[table=3]{string.Concat(cells)}[/table]\n{ClickLine}";
         }
         return warning == null ? text : $"{warning}\n{text}";
+    }
+
+    /// <summary>The longest fight name (visible characters) the hover table shows; longer ones end in an ellipsis. The game's
+    /// longest English name is 28.</summary>
+    public const int MaxNameChars = 40;
+
+    /// <summary>A name that never wraps in the hover table: spaces outside BBCode tags become non-breaking, and a name over
+    /// <see cref="MaxNameChars"/> visible characters is cut with an ellipsis (tags kept whole).</summary>
+    public static string Fit(string name)
+    {
+        System.Text.StringBuilder sb = new();
+        int visible = 0;
+        for (int i = 0; i < name.Length; i++)
+        {
+            if (name[i] == '[' && name.IndexOf(']', i) is var end && end > i)
+            {
+                sb.Append(name, i, end - i + 1);
+                i = end;
+                continue;
+            }
+            if (visible == MaxNameChars) { sb.Append('\u2026'); break; }
+            sb.Append(name[i] == ' ' ? '\u00a0' : name[i]);
+            visible++;
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>Spaces outside BBCode tags to non-breaking ones (for a label that already carries its tag).</summary>
+    public static string NoBreak(string label)
+    {
+        System.Text.StringBuilder sb = new();
+        bool tag = false;
+        foreach (char c in label)
+        {
+            if (c == '[') tag = true;
+            else if (c == ']') tag = false;
+            sb.Append(c == ' ' && !tag ? '\u00a0' : c);
+        }
+        return sb.ToString();
     }
 
     public const string YourStatsHeading = "Your stats", PartyStatsHeading = "Party stats";
