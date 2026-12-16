@@ -127,6 +127,21 @@ public static class RunPanelTest
         Check("hover: the snapshot warning comes first", Hover(mid, "Old numbers.").StartsWith("Old numbers.\nAct 1"));
         Check("hover: the warning also leads a won run's tip", Hover(won, "Old numbers.").StartsWith("Old numbers.\nRun <"));
 
+        // Fight names never wrap: no breakable space in a name cell, the longest game name kept whole, a longer one ellipsised.
+        string Named(Strength? s, string name) => RunPanelText.Hover(s, null,
+            s == null ? null : new ActRead(s.Current.Fights, s.Current.Speed, s.Current.Held, 1, 1), Bars, Rating, _ => name);
+        string longName = "[img=20x20]res://x.png[/img] Two Gremlins in a Trenchcoat";
+        string overLong = "A name that is far too long to ever fit on one line of the tip";
+        bool NamesUnbroken(string hover, string tag) =>
+            System.Text.RegularExpressions.Regex.Matches(hover, @"\[cell=4\](.*?)\[/cell\]").Cast<System.Text.RegularExpressions.Match>()
+                .Where(m => m.Groups[1].Value.Contains(tag)).All(m => !System.Text.RegularExpressions.Regex.Replace(m.Groups[1].Value, @"\[[^\]]*\]", "").Contains(' '));
+        string longHover = Named(mid, longName), lostLong = Named(lostHover, longName), cutHover = Named(mid, overLong);
+        Check("hover: the longest game name has no breakable space", longHover.Contains("Two Gremlins in a Trenchcoat") && NamesUnbroken(longHover, "Trenchcoat"));
+        Check("hover, lost fight: name and (lost) tag have no breakable space", NamesUnbroken(lostLong, "(lost)") && lostLong.Contains("Trenchcoat [red](lost)"));
+        Check("hover: a name over the cap ends in an ellipsis instead of wrapping",
+            cutHover.Contains("…") && !cutHover.Contains("ever fit") && NamesUnbroken(cutHover, "…"));
+        Check("hover: the act-total and header rows are untouched", longHover.Contains("[gold]Act total[/gold]"));
+
         // The Run tab's stat sections: exact labels and values, solo and co-op.
         CombatRecords rec = new(1234, 56, 7, 3, 89, 11, 400);
         RunChoices ch = new(2, 4, 5, 6, 8);
