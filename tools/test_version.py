@@ -134,6 +134,57 @@ class Pushing(unittest.TestCase):
         self.assertEqual(self.run_push("g2").returncode, 0)
         self.assertEqual(version.version_at("HEAD"), "v0.0.7-test.4")
 
+    def queue(self, tip, state="active"):
+        import json
+        cd = Path(git("rev-parse", "--absolute-git-dir"))
+        (cd / "release-queue.json").write_text(json.dumps({"version": 1, "candidate": {"id": "c1", "tip": tip, "state": state}}))
+
+    def old_gamma(self):
+        """origin/gamma holds a previous candidate that is not an ancestor of the new work."""
+        git("checkout", "--quiet", "-b", "oldc", "HEAD")
+        self.commit("old.cs", "old")
+        git("push", "--quiet", "--no-verify", "origin", "HEAD:refs/heads/gamma")
+        old = git("rev-parse", "HEAD")
+        git("checkout", "--quiet", "-b", "newc", "v0.0.6")
+        self.commit("new.cs", "new")
+        return old
+
+    def test_candidate_rewrites_gamma_and_lists_dropped(self):
+        old = self.old_gamma()
+        self.queue(git("rev-parse", "HEAD"))
+        done = self.run_push("gamma")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("dropping 1 commit(s)", done.stdout)
+        self.assertIn(old[:7], done.stdout)
+        self.assertEqual(git("ls-remote", "origin", "refs/heads/gamma").split()[0], git("rev-parse", "HEAD"))
+        # the pushed tag and the branch name the same commit
+        self.assertEqual(version.remote_tags("origin")[version.version_at("HEAD")], git("rev-parse", "HEAD"))
+
+    def test_non_candidate_non_ff_refused(self):
+        old = self.old_gamma()
+        for setup in (lambda: None, lambda: self.queue("1" * 40), lambda: self.queue(git("rev-parse", "HEAD"), "held")):
+            setup()
+            done = self.run_push("gamma")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertEqual(git("ls-remote", "origin", "refs/heads/gamma").split()[0], old)
+        # the candidate's tip is not enough for another branch name
+        self.queue(git("rev-parse", "HEAD"))
+        self.assertEqual(self.run_push("other").returncode, 0)
+
+    def test_lease_protects_against_gamma_moving(self):
+        self.old_gamma()
+        head = git("rev-parse", "HEAD")
+        self.queue(head)
+        lease = version.candidate_lease("origin", "gamma", head)
+        self.assertEqual(len(lease), 1)
+        # someone moves gamma after the fetch
+        git("push", "--quiet", "--no-verify", "origin", f"{head}:refs/heads/gamma", "--force")
+        other = subprocess.run(["git", "commit-tree", f"{head}^{{tree}}", "-p", head, "-m", "x"], capture_output=True, text=True).stdout.strip()
+        git("push", "--quiet", "--no-verify", "origin", f"{other}:refs/heads/gamma")
+        got = subprocess.run(["git", "push", "--no-verify", *lease, "origin", "HEAD:refs/heads/gamma"], capture_output=True, text=True)
+        self.assertNotEqual(got.returncode, 0)
+        self.assertEqual(git("ls-remote", "origin", "refs/heads/gamma").split()[0], other)
+
     def test_dirty_tree_refused(self):
         Path(version.MANIFEST).write_text("{}")
         self.assertIn("Commit your changes first", self.run_push("test").stderr)

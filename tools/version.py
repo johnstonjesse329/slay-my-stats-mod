@@ -95,6 +95,55 @@ def check(remote: str, lines: list) -> list:
     return problems
 
 
+def candidate_tip() -> str:
+    """The active release candidate's tip from <git common dir>/release-queue.json; "" when there is none
+    or the queue can't be read (then no rewrite is allowed)."""
+    try:
+        cd = git("rev-parse", "--path-format=absolute", "--git-common-dir")
+        with open(f"{cd}/release-queue.json", encoding="utf-8") as f:
+            data = json.load(f)
+        c = data.get("candidate") if data.get("version") == 1 else None
+        return c["tip"] if c and c.get("state") == "active" else ""
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError):
+        return ""
+
+
+def head_is_candidate(tip: str, head: str) -> bool:
+    """HEAD is the candidate's tip, or the tip plus only `Version v...` commits that change only the manifest."""
+    if not tip:
+        return False
+    if head == tip:
+        return True
+    try:
+        git("merge-base", "--is-ancestor", tip, head)
+        if git("rev-list", "--merges", f"{tip}..{head}"):
+            return False
+        subjects = git("log", "--format=%s", f"{tip}..{head}").splitlines()
+        return all(x.startswith("Version v") for x in subjects) and changed(tip, head) == [MANIFEST]
+    except subprocess.CalledProcessError:
+        return False
+
+
+def candidate_lease(remote: str, branch: str, head: str) -> list:
+    """For `gamma` pushed from the active candidate: the --force-with-lease arguments pinned to the freshly
+    fetched remote tip, after listing the commits the rewrite drops. [] when the push stays fast-forward-only."""
+    if branch != "gamma" or not head_is_candidate(candidate_tip(), head):
+        return []
+    ref = f"refs/remotes/{remote}/{branch}"
+    try:
+        git("fetch", "--quiet", remote, f"+refs/heads/{branch}:{ref}")
+        old = git("rev-parse", ref)
+    except subprocess.CalledProcessError:
+        return []  # no such branch on the remote yet: a plain push creates it
+    if subprocess.run(["git", "merge-base", "--is-ancestor", old, head]).returncode == 0:
+        return []  # a fast-forward, nothing to rewrite
+    dropped = git("log", "--oneline", f"{head}..{old}").splitlines()
+    print(f"Release candidate: rewriting {remote}/{branch} ({old[:10]}), dropping {len(dropped)} commit(s):")
+    for line in dropped:
+        print(f"  {line}")
+    return [f"--force-with-lease={branch}:{old}"]
+
+
 def push(remote: str, branch: str, release: bool) -> None:
     if git("status", "--porcelain", "--untracked-files=no"):
         sys.exit("Commit your changes first.")
@@ -128,7 +177,8 @@ def push(remote: str, branch: str, release: bool) -> None:
         git("tag", new_tag)
         refspecs.append(f"refs/tags/{new_tag}")
     # Atomic: if someone else took the number meanwhile, the branch doesn't move either.
-    if subprocess.run(["git", "push", "--atomic", remote, *refspecs]).returncode:
+    lease = candidate_lease(remote, branch, head)
+    if subprocess.run(["git", "push", "--atomic", *lease, remote, *refspecs]).returncode:
         if new_tag:
             git("tag", "--delete", new_tag)
         sys.exit("Push failed. Nothing changed on the remote; fix the cause and run this again.")
