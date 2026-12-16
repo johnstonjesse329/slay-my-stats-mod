@@ -11,9 +11,12 @@ Workflow
 1. Feature session: finish on a branch cut from origin/main, push it, get the maintainer's OK, then run `ready`.
    You never touch gamma, prod or the game's mod folder. Tell the maintainer "queued" and stop.
    `ready` pins the pushed sha (git ls-remote). It refuses a branch that is not pushed, that merged gamma or another
-   branch in, that holds commits only gamma has, or that shares commits with another queued branch.
-   The fix is printed: rebase onto origin/<BASE>, or list the other branch with --with (the two then
-   go in and out together). Pushing more to the branch makes its entry "stale": run `ready` again.
+   branch in, that holds commits another pushed branch also holds (a branch cut from someone else's unqueued work;
+   a descendant of this branch, gamma and train/* don't count), or that shares commits with another queued branch.
+   A clean branch already merged into gamma is fine. The fix is printed: rebase onto origin/<BASE>, or list the
+   other branch with --with (the two then go in and out together). Pushing more to the branch, or running `ready`
+   again with a different --with set, invalidates a candidate it is in; a branch deleted on origin is skipped by
+   `train` ("deleted on origin"). Pushing more also makes its entry "stale": run `ready` again.
 2. Release session (one, on the maintainer's request): `train` builds ONE candidate: branch train/<id> from
    origin/<BASE>, each ready entry merged in ready order. A conflict, or a failing ENTRY_CHECK, bounces
    that entry (its merge is thrown away; the reason is printed). Held and stale entries are skipped with
@@ -22,9 +25,12 @@ Workflow
    The queue lock is held only to snapshot the entries and to write the candidate, so a slow ENTRY_CHECK never
    blocks `ready`/`drop`/`hold`; one that lands mid-train makes the new candidate invalid (with that reason).
 3. ship.py gamma refuses any HEAD that is not the active candidate's tip. ship.py prod refuses unless the
-   candidate is still active, origin/<BASE> is still its base, and --confirm-prod is the tip's sha7 (the
-   maintainer's approval of that exact sha). A subset is a new candidate: hold the entry, train, ship gamma again.
-4. After a good deploy ship.py calls `mark-shipped`; prod clears the members from the queue.
+   candidate is still active, origin/<BASE> is exactly its base, origin/<GAMMA> is exactly the tip, and
+   --confirm-prod is the tip's sha7 (the maintainer's approval of that exact sha). Both stages re-run this check
+   right before the push. A subset is a new candidate: hold the entry, train, ship gamma again.
+4. After a good deploy (exit 0 and a `Deployed <sha7>.` line) ship.py calls `mark-shipped`; prod records the
+   candidate as "deployed" (not proof it is live: tools/whats_at.py is) and clears the members from the queue.
+   If the candidate was invalidated meanwhile, nothing is recorded and a loud line says to tell the maintainer.
 Humans only: SHIP_ALLOW_ADHOC=1 lets ship.py skip this check (loud warning, logged).
 
 State: <git common dir>/release-queue.json, shared by every worktree, never committed. Every change is a
@@ -68,6 +74,7 @@ LOCK_FILE = "release-queue.lock"
 TRAIN_LOCK = "release-train.lock"
 TRAIN_HOLDER = "release-train.holder"
 LOCK_WAIT_S = 60.0
+LOCK_OFFSET = 1 << 20   # the byte the OS lock covers; the file stays empty and never needs to be that long
 
 
 class Refused(Exception):
@@ -126,7 +133,7 @@ class FileLock:
     def _try(self) -> bool:
         try:
             if os.name == "nt":
-                os.lseek(self.fd, 0, 0)
+                os.lseek(self.fd, LOCK_OFFSET, 0)
                 msvcrt.locking(self.fd, msvcrt.LK_NBLCK, 1)
             else:
                 fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -136,9 +143,9 @@ class FileLock:
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        # Nothing is ever written to the lock file: a write into a byte another process has locked fails on
+        # Windows. msvcrt.locking can lock a byte past the end of an empty file.
         self.fd = os.open(str(self.path), os.O_RDWR | os.O_CREAT, 0o644)
-        if os.fstat(self.fd).st_size == 0:
-            os.write(self.fd, b"\0")
         end = time.monotonic() + self.wait
         while not self._try():
             if time.monotonic() >= end:
@@ -150,7 +157,7 @@ class FileLock:
     def __exit__(self, *exc):
         try:
             if os.name == "nt":
-                os.lseek(self.fd, 0, 0)
+                os.lseek(self.fd, LOCK_OFFSET, 0)
                 msvcrt.locking(self.fd, msvcrt.LK_UNLCK, 1)
             else:
                 fcntl.flock(self.fd, fcntl.LOCK_UN)
@@ -224,11 +231,36 @@ def fetch_branch(repo, branch: str) -> str:
 
 
 def fetch_all(repo) -> None:
-    git(repo, "fetch", "--no-tags", "origin")
+    git(repo, "fetch", "--no-tags", "--prune", "origin")
 
 
 def own_commits(repo, base: str, sha: str) -> set[str]:
     return set(glines(repo, "rev-list", f"{base}..{sha}"))
+
+
+def remote_branches(repo) -> list[str]:
+    pre = "refs/remotes/origin/"
+    return [r[len(pre):] for r in glines(repo, "for-each-ref", "--format=%(refname)", pre)
+            if r.startswith(pre) and r != pre + "HEAD"]
+
+
+def foreign_commits(repo, cfg, data, branch, sha, base, mine, with_) -> None:
+    """Refuse a commit that another origin branch also holds when that branch is neither this one, gamma, a train,
+    named in --with, nor a descendant of this branch (a descendant is built on top of us: fine for us)."""
+    skip = {branch, cfg["GAMMA"], cfg["BASE"], *with_,
+            *(o for o, e in data["entries"].items() if branch in e.get("with", []) and e["state"] != "dropped")}
+    for other in sorted(remote_branches(repo)):
+        if other in skip or other.startswith("train/"):
+            continue
+        tip = rev(repo, f"refs/remotes/origin/{other}")
+        if tip == base or is_ancestor(repo, sha, tip) or is_ancestor(repo, tip, base):
+            continue
+        hit = sorted(mine & own_commits(repo, base, tip))
+        if hit:
+            raise Refused(f"{branch} contains {len(hit)} commit(s) that origin/{other} also holds (first: {hit[0][:7]}), "
+                          f"and {other} is not part of this release: it was built on someone else's pushed work. "
+                          f"Rebase onto origin/{cfg['BASE']} (git rebase --onto origin/{cfg['BASE']} origin/{other} {branch}), "
+                          f"or ready {other} too and run ready {branch} --with {other}.")
 
 
 def check_clean(repo, cfg, data, branch, sha, with_) -> None:
@@ -246,18 +278,7 @@ def check_clean(repo, cfg, data, branch, sha, with_) -> None:
             raise Refused(f"{branch} contains merge {c[:7]} of {bad[0][:7]}, which is not on origin/{cfg['BASE']} "
                           f"(a merge of gamma, a train or another branch). Rebase onto origin/{cfg['BASE']} "
                           "without merge commits of other branches, then push and run ready again.")
-    entry = data["entries"].get(branch) or {}
-    exempt = set()   # this branch's own earlier commits (it may be on gamma through a candidate)
-    prior = [entry.get("sha")] + [m for b, m in ((data.get("candidate") or {}).get("members") or {}).items() if b == branch]
-    for p in prior:
-        if p and git(repo, "cat-file", "-e", p, check=False).returncode == 0:
-            exempt |= own_commits(repo, base, p)
-    gamma_only = set(glines(repo, "rev-list", f"{base}..origin/{cfg['GAMMA']}")) - exempt
-    hit = sorted(mine & gamma_only)
-    if hit:
-        raise Refused(f"{branch} contains {len(hit)} commit(s) that are on origin/{cfg['GAMMA']} but not origin/{cfg['BASE']} "
-                      f"(first: {hit[0][:7]}): it was built on gamma or on someone else's work. "
-                      f"Rebase onto origin/{cfg['BASE']} (git rebase --onto origin/{cfg['BASE']} <the other work> {branch}).")
+    foreign_commits(repo, cfg, data, branch, sha, base, mine, with_)
     for other, e in data["entries"].items():
         if other == branch or e["state"] == "dropped":
             continue
@@ -288,8 +309,11 @@ def cmd_ready(repo, branch, summary, with_, session=None, say=print, requeue=Fal
         elif not summary:
             raise Refused("--summary is required.")
         check_clean(repo, cfg, data, branch, sha, set(with_))
-        if is_member(data, branch) and (e or {}).get("sha") != sha:
-            invalidate(data, f"{branch} moved to {sha[:7]} after the candidate was built", say)
+        if is_member(data, branch):
+            if (e or {}).get("sha") != sha:
+                invalidate(data, f"{branch} moved to {sha[:7]} after the candidate was built", say)
+            elif sorted(set(with_)) != sorted((e or {}).get("with", [])):
+                invalidate(data, f"{branch}'s --with set changed after the candidate was built", say)
         data["entries"][branch] = {"sha": sha, "summary": summary, "with": sorted(set(with_)),
                                    "session": session or (e or {}).get("session", ""), "ready_at": now(),
                                    "state": "ready", "reason": ""}
@@ -331,7 +355,8 @@ def cmd_status(repo, say=print) -> int:
             r = git(repo, "rev-parse", "--verify", f"refs/remotes/origin/{b}^{{commit}}", check=False)
             cur = r.stdout.strip() if r.returncode == 0 else ""
             if cur != e["sha"]:
-                state += f" STALE (origin/{b} is {cur[:7] or 'gone'}; run ready again)"
+                state += (f" STALE (origin/{b} is {cur[:7]}; run ready again)" if cur
+                          else f" STALE (deleted on origin; {b} cannot ship)")
         say(f"  {b:<32} {e['sha'][:7]}  {state}  {e['summary']}"
             + (f"  [with {', '.join(e['with'])}]" if e.get("with") else "")
             + (f"  ({e['reason']})" if e.get("reason") else ""))
@@ -345,7 +370,7 @@ def cmd_status(repo, say=print) -> int:
             say(f"  member {b} {s[:7]}")
         for b, why in c.get("bounced", {}).items():
             say(f"  bounced {b}: {why}")
-    say("(prod/gamma live shas: run tools/whats_at.py live)")
+    say("(deployed = ship succeeded; confirm live with tools/whats_at.py live)")
     return 0
 
 
@@ -469,11 +494,13 @@ def _train(repo, cfg, worktree, say) -> int:
         for b in unit:
             r = git(repo, "rev-parse", "--verify", f"refs/remotes/origin/{b}^{{commit}}", check=False)
             cur = r.stdout.strip() if r.returncode == 0 else ""
-            if cur != entries[b]["sha"]:
-                stale.append(f"{b}: origin/{b} is {cur[:7] or 'gone'}, pinned {entries[b]['sha'][:7]}")
+            if not cur:
+                stale.append(f"{b}: deleted on origin")
+            elif cur != entries[b]["sha"]:
+                stale.append(f"{b}: origin/{b} is {cur[:7]}, pinned {entries[b]['sha'][:7]}")
         if stale:
             for b in unit:
-                skipped[b] = "stale (" + "; ".join(stale) + "); run ready again"
+                skipped[b] = "stale (" + "; ".join(stale) + ")" + ("; run ready again" if not all("deleted on origin" in x for x in stale) else "; push it again and run ready, or drop it")
             continue
         failure = ""
         for b in unit:
@@ -510,6 +537,8 @@ def _train(repo, cfg, worktree, say) -> int:
                 changed[b] = f"{b} was {e['state']} while the train ran"
             elif e["sha"] != sha:
                 changed[b] = f"{b} moved to {e['sha'][:7]} while the train ran"
+            elif sorted(e.get("with", [])) != sorted(entries[b].get("with", [])):
+                changed[b] = f"{b}'s --with set changed while the train ran"
         for b, why in bounced.items():
             e = live.get(b)
             if e and e["state"] == "ready" and e["sha"] == entries[b]["sha"]:
@@ -552,13 +581,14 @@ def _train(repo, cfg, worktree, say) -> int:
 
 # ---- check-ship / mark-shipped ----
 
-def check_ship(repo, stage: str, sha: str, confirm: str | None = None, fetch: bool = True) -> tuple[bool, str]:
-    """(ok, one line). On a prod pass, records the approved sha."""
+def check_ship(repo, stage: str, sha: str, confirm: str | None = None, fetch: bool = True,
+              record: bool = True) -> tuple[bool, str]:
+    """(ok, one line). On a prod pass, records the approved sha, unless record=False (dry runs only look)."""
     cfg = settings(repo)
     try:
         if fetch:
             fetch_all(repo)
-        with queue(repo) as data:
+        with (queue(repo) if record else contextlib.nullcontext(read_state(repo))) as data:
             c = data.get("candidate")
             if not c:
                 return False, "no candidate exists. Build one: release.py ready <branch>, then release.py train."
@@ -572,33 +602,49 @@ def check_ship(repo, stage: str, sha: str, confirm: str | None = None, fetch: bo
             if stage == "gamma":
                 return True, f"candidate {c['id']} tip {sha[:7]}"
             base_now = rev(repo, f"origin/{cfg['BASE']}")
-            if base_now != c["base"] and not is_ancestor(repo, base_now, c["tip"]):
+            if base_now != c["base"]:
                 return False, (f"origin/{cfg['BASE']} moved ({c['base'][:7]} -> {base_now[:7]}) since {c['id']} was built. "
                                "Run release.py train again and re-verify on gamma.")
+            gamma_now = rev(repo, f"origin/{cfg['GAMMA']}")
+            if gamma_now != sha:
+                return False, (f"origin/{cfg['GAMMA']} is {gamma_now[:7]}, not the candidate tip {sha[:7]}: gamma moved "
+                               "since the candidate was verified there. Ship the candidate to gamma again.")
             if not confirm:
                 return False, f"prod needs the maintainer's approval: --confirm {sha[:7]}."
             if confirm != sha[:7]:
                 return False, f"--confirm {confirm} is not the candidate tip {sha[:7]}."
-            c["approved"] = sha
+            if record:
+                c["approved"] = sha
             return True, f"candidate {c['id']} tip {sha[:7]} approved"
     except Refused as e:
         return False, str(e)
 
 
 def mark_shipped(repo, stage: str, sha: str, say=print) -> int:
+    """Record a deploy that ship.py saw succeed (exit 0 and a `Deployed <sha7>.` line). Prod records "deployed",
+    which is not proof the site is live (tools/whats_at.py is). If the candidate was invalidated or replaced
+    while the ship ran, nothing is recorded and the line says so."""
     with queue(repo) as data:
         c = data.get("candidate")
         if not c or c["tip"] != sha or c["state"] != "active":
-            say(f"release: mark-shipped {stage} {sha[:7]}: not the active candidate's tip; nothing recorded.")
+            if not c:
+                why = "no candidate exists"
+            elif c["tip"] != sha:
+                why = f"the candidate is now {c['id']} at {c['tip'][:7]}"
+            else:
+                why = f"{c['state']}: {c.get('invalid_reason') or 'no reason recorded'}"
+            say(f"release: {sha[:7]} was deployed to {stage} but the candidate was invalidated ({why}) "
+                "-- tell the maintainer. Nothing was recorded.")
             return 1
         if stage == "gamma":
             c["gamma_deployed_at"] = now()
             say(f"release: candidate {c['id']} deployed to gamma.")
             return 0
-        c["state"] = "shipped"
-        c["shipped_at"] = now()
+        c["state"] = "deployed"
+        c["deployed_at"] = now()
         c["entries"] = {b: data["entries"].pop(b) for b in list(c["members"]) if b in data["entries"]}
-        say(f"release: candidate {c['id']} shipped to prod; {len(c['entries'])} entr(ies) cleared from the queue.")
+        say(f"release: candidate {c['id']} deployed to prod (ship succeeded; confirm live with tools/whats_at.py); "
+            f"{len(c['entries'])} entr(ies) cleared from the queue.")
     return 0
 
 
