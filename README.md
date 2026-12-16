@@ -130,6 +130,10 @@ Every pushed mod change has its own version: push with `python tools/version.py 
 numbers a test build (`v0.0.7-test.1`, one counter for all branches), tags it and pushes both. Add
 `--release` for a release. A plain `git push` of an unversioned mod change is refused.
 
+To check what the public mod or the Workshop has, run `python tools/whats_at.py <branch> [--has PATH] [--grep PATTERN]`
+or `python tools/whats_at.py live`. Local branches are not updated by `git fetch`, so answers come from a freshly fetched
+remote ref and say `UNVERIFIED` (exit 3) when that fails.
+
 ```
 .\install.ps1                          # build, point it at the site, copy into <game>\mods\SlayMyStats\
 python tools/check_patches.py          # after a game update: fails if a patch no longer fits the game
