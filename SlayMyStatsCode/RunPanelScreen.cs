@@ -20,7 +20,7 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// </summary>
 public partial class RunPanelScreen : Control, ICapstoneScreen
 {
-    private const float MaxWidth = 1440, SideMargin = 40, TopMargin = 110, FooterBottom = 244, FooterHeight = 110;
+    private const float MaxWidth = 1440, SideMargin = 40, TopMargin = 170, FooterBottom = 244, FooterHeight = 110;
     private const float NumberWidth = 300;
     private const int BodyFont = 24, ColumnGap = 24, HalfGap = 80, StatColumnGap = 72, HeadingFont = 32, SubheadingBreak = 20;
     // The Act tab: the fight name column, and the whole column's width.
