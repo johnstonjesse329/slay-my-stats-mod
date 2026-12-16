@@ -68,6 +68,7 @@ class Branch(Base):
         code, out = run(self.clone, "main")
         self.assertEqual(code, 3)
         self.assertTrue(out.startswith("UNVERIFIED:"), out)
+        self.assertIn("fatal:", out)
 
     def test_unknown_branch(self):
         code, out = run(self.clone, "nope")

@@ -39,11 +39,17 @@ class Unverified(Exception):
     pass
 
 
+def reason(text: str) -> str:
+    """The first `fatal:` line of git's output, else its first non-empty line, trimmed."""
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    pick = next((l for l in lines if l.startswith("fatal:")), lines[0] if lines else "no output")
+    return pick[:200]
+
+
 def git(*args: str) -> str:
     r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8")
     if r.returncode != 0:
-        raise Unverified(f"git {args[0]} failed: {(r.stderr or r.stdout).strip().splitlines()[-1:] or ['no output']}"
-                         .replace("['", "").replace("']", ""))
+        raise Unverified(f"git {args[0]} failed: {reason(r.stderr or r.stdout)}")
     return r.stdout.strip()
 
 
