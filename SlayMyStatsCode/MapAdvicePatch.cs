@@ -2,8 +2,10 @@ using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
 using MegaCrit.Sts2.Core.Runs;
@@ -100,8 +102,25 @@ public static class MapAdvicePatch
         return next.Select(p => p.coord).ToList();
     }
 
+    /// <summary>Whether the game lets the player travel anywhere in the next row now (Hook.ShouldAllowFreeTravel); false outside a run.</summary>
+    private static bool FreeTravel() =>
+        RunManager.Instance.DebugOnlyGetState() is { } state && Hook.ShouldAllowFreeTravel(state);
+
+    /// <summary>Winged Boots charges left as text: 3 minus the times used, or "none" without the relic.</summary>
+    private static string WingedCharges() =>
+        RunManager.Instance.DebugOnlyGetState() is { } state && LocalContext.GetMe(state) is { } me && me.Relics.OfType<WingedBoots>().FirstOrDefault() is { } boots
+            ? Math.Max(0, 3 - boots.TimesUsed).ToString() : "none";
+
     private static void Offer(NMapScreen screen, MapCoord? bot)
     {
+        try
+        {
+            MainFile.Logger.Info($"Map advice: offered, free travel {(FreeTravel() ? "allowed" : "not allowed")}, winged boots charges left {WingedCharges()}, bot pick {(bot is { } o ? $"{o.col}_{o.row}" : "none")}");
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Map advice: couldn't log the free travel state: {e.Message}");
+        }
         string? words = null;
         List<(NNormalMapPoint Point, Color Tint)> tinted = [];
         // A step one route takes: its own dots, recoloured.
@@ -159,6 +178,13 @@ public static class MapAdvicePatch
             if (was) return null;
             // The bot's node is the shown call only while it is still one of the nodes the player can move to; a stale one (the player moved on) falls back to ours.
             MapCoord? shownBot = bot is { } b && NextCoords(screen).Contains(b) ? b : null;
+            // A pick off the current node's children with no free travel (Winged Boots used up) can't be walked to: treated like a stale pick.
+            if (shownBot is { } picked && RunManager.Instance.DebugOnlyGetState() is { CurrentMapPoint: { } standing } &&
+                !PickMarks.MapPickOffered((standing.coord.col, standing.coord.row), standing.Children.Select(c => (c.coord.col, c.coord.row)), (picked.col, picked.row), FreeTravel()))
+            {
+                MainFile.Logger.Error($"Map advice: the bot's pick {picked.col}_{picked.row} is not connected to {standing.coord.col}_{standing.coord.row} and free travel is not allowed (winged boots charges left {WingedCharges()}); not shown as a jump, falling back");
+                shownBot = null;
+            }
             HintResult? result = shownBot == null ? Judge(screen) : null;
             if (shownBot == null && result == null) return null;
             // With the bot's pick shown, our own hints are not: no route marks, no elite tints, no route words; the tip names only the node's room (the game's
@@ -248,7 +274,7 @@ public static class MapAdvicePatch
     /// <summary>True when the bot's pick is a flight: the player stands on a node and the pick is not one of its children.</summary>
     private static bool IsJump(MapCoord pick) =>
         RunManager.Instance.DebugOnlyGetState() is { CurrentMapPoint: { } here } &&
-        PickMarks.IsMapJump((here.coord.col, here.coord.row), here.Children.Select(c => (c.coord.col, c.coord.row)), (pick.col, pick.row));
+        PickMarks.IsMapJump((here.coord.col, here.coord.row), here.Children.Select(c => (c.coord.col, c.coord.row)), (pick.col, pick.row), FreeTravel());
 
     private static bool _wingedTitleWarned;
 
