@@ -24,12 +24,17 @@ internal static class ModFeedback
         Gold = new("e0c468"), Ink = new("18232a"), Paper = new("f5efdc"), Muted = new("b6c4cb");
     private static ConfirmationDialog? _dialog;
 
-    internal static void Open(Node owner, bool fromRun = false, string? lastEncounter = null)
+    /// <summary>The feedback dialog is up (so a screen under it leaves it alone).</summary>
+    internal static bool IsOpen => GodotObject.IsInstanceValid(_dialog) && !_dialog!.IsQueuedForDeletion();
+
+    /// <param name="onClosed">Called once the dialog is gone (sent, cancelled or closed), for the screen that opened it.</param>
+    internal static void Open(Node owner, bool fromRun = false, string? lastEncounter = null, Action? onClosed = null)
     {
         try
         {
-            if (GodotObject.IsInstanceValid(_dialog) && !_dialog!.IsQueuedForDeletion()) return;
+            if (IsOpen) return;
             Show(owner, fromRun, lastEncounter);
+            if (onClosed != null && _dialog != null) _dialog.TreeExited += onClosed;
         }
         catch (Exception e)
         {
@@ -187,7 +192,7 @@ internal static class ModFeedback
         return box;
     }
 
-    private static void StyleButton(Button button, bool primary)
+    internal static void StyleButton(Button button, bool primary)
     {
         Color fill = primary ? Gold : Input;
         Color text = primary ? Ink : Paper;
