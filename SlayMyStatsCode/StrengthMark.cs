@@ -98,7 +98,7 @@ public static class StrengthMarkPatch
             {
                 // Its own first line when the stats snapshot can't be trusted (SnapshotHealth); nothing when it can.
                 string description = RunPanelText.Hover(strength, SnapshotHealth.Warning(SnapshotHealth.Latest),
-                    strength == null ? null : LiveRun.ActNow().Read, VerdictTipBars, RatingLine);
+                    strength == null ? null : LiveRun.ActNow().Read, VerdictTipBars, RatingLine, Name);
                 NHoverTipSet? tips =
                     NHoverTipSet.CreateAndShow(mark, ModTip.Create("Slay My Stats", description));
                 if (tips == null) return;

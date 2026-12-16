@@ -45,7 +45,7 @@ public static class RunPanelTest
         string? Bars(string verdict) => $"<{verdict}>";
         string Rating(string label, string verdict, int count, bool op) => $"{label} <{(op ? "op" : verdict)}x{count}>";
         string Hover(Strength? s, string? warning = null) => RunPanelText.Hover(s, warning,
-            s == null ? null : new ActRead(s.Current.Fights, s.Current.Speed, s.Current.Held, 1, 1), Bars, Rating);
+            s == null ? null : new ActRead(s.Current.Fights, s.Current.Speed, s.Current.Held, 1, 1), Bars, Rating, e => $"N:{e}");
         string Opened(Strength? s, int act)
         {
             List<PanelTab> tabs = RunPanelText.Tabs(s);
@@ -97,20 +97,31 @@ public static class RunPanelTest
         Check("won run: opens on Run whatever the act", Opened(won, 2) == "Act 1|Act 2|Act 3|Run -> Run" && won?.Run != null);
         Check("won run: a per-act reading for each act", won != null && won.All.Count == 3);
 
-        // The hover: the summary and nothing of what moved to the panel.
+        // The hover: the act's lines, legend, reading block and fight table; none of the run-wide sections.
+        string[] runWide = ["Run damage", "Turn bests", "Team help", "Run choices", "Click to give feedback"];
         string midHover = Hover(mid);
-        Check("hover: act bars, the shared reading block, last line",
-            midHover.StartsWith("Act 2 <ahead") && midHover.Contains("[table=3]") && midHover.EndsWith("\nClick for details"));
-        Check("hover: nothing of the panel's sections or the old click line",
-            new[] { Counted, "Fight", "Act total", "Act 1", "Run damage", "Turn bests", "Team help", "Run choices",
-                "Each pair", "(lost)", "Click to give feedback", "Earlier" }.All(w => !midHover.Contains(w)));
+        Check("hover: act lines for the earlier act and this one, in order",
+            midHover.StartsWith("Act 1 <") && midHover.IndexOf("Act 2 <") > midHover.IndexOf("Act 1 <"));
+        Check("hover: the legend follows the act lines", midHover.IndexOf("Each pair") > midHover.IndexOf("Act 2 <"));
+        Check("hover: the reading block and the fight table", midHover.Contains("[table=3]") && midHover.Contains($"N:{Counted}") &&
+            midHover.IndexOf("Fight") > midHover.IndexOf("Each pair"));
+        Check("hover: the act total row is the last row", midHover.Contains("Act total") &&
+            midHover.IndexOf("Act total") > midHover.LastIndexOf($"N:{Counted}"));
+        Check("hover: ends with the click line, once", midHover.EndsWith("\nClick for details") &&
+            midHover.IndexOf("Click for details") == midHover.LastIndexOf("Click for details"));
+        Check("hover: none of the run-wide sections", runWide.All(w => !midHover.Contains(w)));
+        Strength? lostHover = Strength.Of(Run(lost: true, acts: [Fights(4)]), Demand, 0, 0);
+        string lostText = Hover(lostHover);
+        Check("hover, lost fight: tagged (lost) after the counted ones and before the total",
+            lostText.Contains("(lost)") && lostText.IndexOf("(lost)") < lostText.IndexOf("Act total"));
         string wonHover = Hover(won);
-        Check("hover, won run: Run bars and the run total, no act rows",
-            wonHover.StartsWith("Run <") && wonHover.Contains("Run total") && !wonHover.Contains("Act") &&
+        Check("hover, won run: Run bars, act lines, legend, act table and run total",
+            wonHover.StartsWith("Run <") && wonHover.Contains("Act 3 <") && wonHover.Contains("Each pair") &&
+            wonHover.Contains("[table=3]") && wonHover.Contains("Run total") && !wonHover.Contains("Act total") &&
             wonHover.EndsWith("\nClick for details"));
-        Check("hover: the snapshot warning comes first", Hover(mid, "Old numbers.").StartsWith("Old numbers.\nAct 2"));
-        Check("hover: no more than the heading, the block and the click line",
-            midHover.Split('\n').Length <= 4 && midHover.IndexOf("Click for details") == midHover.LastIndexOf("Click for details"));
+        Check("hover, won run: no fight rows or run-wide sections", !wonHover.Contains($"N:{Counted}") && runWide.All(w => !wonHover.Contains(w)));
+        Check("hover: the snapshot warning comes first", Hover(mid, "Old numbers.").StartsWith("Old numbers.\nAct 1"));
+        Check("hover: the warning also leads a won run's tip", Hover(won, "Old numbers.").StartsWith("Old numbers.\nRun <"));
 
         Console.WriteLine(ok ? "runpanel: all ok" : "runpanel: FAILED");
         return ok ? 0 : 1;
