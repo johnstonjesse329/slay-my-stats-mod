@@ -74,7 +74,9 @@ public static class RunPanelText
         else
         {
             ActReading act = strength.Current;
+            // One table: the header, the act's reading bars in the same columns, the fights, the total.
             List<string> cells = Header("Fight");
+            cells.AddRange(ActReadingTip.Rows(read, barsFor));
             foreach (FightLine f in strength.Fights)
             {
                 (string name, string taken, string turns) = FightCells(nameOf(f.Encounter), f, lost: false);
@@ -88,7 +90,7 @@ public static class RunPanelText
             }
             cells.AddRange(TotalRow("Act total", act));
             IEnumerable<string> lines = strength.Earlier.Append(act).Select(ActLine);
-            text = $"{string.Join("\n", lines)}\n{ComparisonLegend}\n{ActReadingTip.Block(read, barsFor)}\n" +
+            text = $"{string.Join("\n", lines)}\n{ComparisonLegend}\n" +
                    $"[table=3]{string.Concat(cells)}[/table]\n{ClickLine}";
         }
         return warning == null ? text : $"{warning}\n{text}";

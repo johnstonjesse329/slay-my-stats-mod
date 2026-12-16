@@ -22,7 +22,9 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
 {
     private const float MaxWidth = 1440, SideMargin = 40, TopMargin = 110, FooterBottom = 244, FooterHeight = 110;
     private const float NumberWidth = 300;
-    private const int BodyFont = 24, ColumnGap = 24, HalfGap = 80, StatWidth = 480;
+    private const int BodyFont = 24, ColumnGap = 24, HalfGap = 80, StatColumnGap = 72, HeadingFont = 32, SubheadingBreak = 20;
+    // The Act tab: the fight name column, and the whole column's width.
+    private const float NameWidth = 440, ActWidth = 1100;
     private static readonly Color Muted = new("c1c8cc"), Gold = new("e0c468");
 
     private Control _column = null!;
@@ -324,8 +326,13 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
     {
         ActFights? fights = strength?.PerAct.FirstOrDefault(a => a.Act == act);
         ActReading? reading = strength?.All.FirstOrDefault(a => a.Act == act);
-        _body.AddChild(Text(StrengthMarkPatch.ActLine(act, reading?.Verdict ?? "")));
-        _body.AddChild(Row($"[color=#c1c8cc]Fight[/color]", $"[color=#c1c8cc]{RunPanelText.ColumnTaken}[/color]",
+        // A column of its own width, so a row reads as one line instead of spreading across the screen.
+        VBoxContainer box = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsHorizontal = SizeFlags.ShrinkBegin, CustomMinimumSize = new Vector2(ActWidth, 0) };
+        box.AddThemeConstantOverride("separation", 10);
+        _body.AddChild(box);
+        box.AddChild(Text(StrengthMarkPatch.ActLine(act, reading?.Verdict ?? "")));
+        box.AddChild(Row($"[color=#c1c8cc]Fight[/color]", $"[color=#c1c8cc]{RunPanelText.ColumnTaken}[/color]",
             $"[color=#c1c8cc]{RunPanelText.ColumnTurns}[/color]"));
 
         VBoxContainer list = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -334,10 +341,39 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
             list.AddChild(FightRow(f, lost: false));
         // The fight the run was lost in, after the ones counted; not in the act's total.
         if (fights?.Lost is { } l) list.AddChild(FightRow(l, lost: true));
-        AddScroll(list);
-        // The total stays fixed under the scrolling list, so it is always in view.
+        ScrollContainer scroll = AddScroll(list, box);
+        // The total sits right under the list; once the list outgrows the room it scrolls and the total stays at the bottom.
         (string taken, string turns) = reading == null ? ("–", "–") : RunPanelText.TotalCells(reading);
-        _body.AddChild(Row(RunPanelText.TotalText("[gold]Act total[/gold]"), taken, turns));
+        box.AddChild(Row(RunPanelText.TotalText("[gold]Act total[/gold]"), taken, turns));
+        scroll.SizeFlagsVertical = SizeFlags.ShrinkBegin;
+        Action fit = () => FitList(scroll, list, box);
+        list.MinimumSizeChanged += fit;
+        box.Resized += fit;
+        scroll.TreeExiting += () =>
+        {
+            list.MinimumSizeChanged -= fit;
+            box.Resized -= fit;
+        };
+        Callable.From(fit).CallDeferred();
+    }
+
+    /// <summary>The list's own height, or what is left of the column under the heading rows and above the total.</summary>
+    private static void FitList(ScrollContainer scroll, Control list, Control box)
+    {
+        if (!GodotObject.IsInstanceValid(scroll) || !GodotObject.IsInstanceValid(box)) return;
+        float others = 0;
+        int count = 0;
+        foreach (Node child in box.GetChildren())
+        {
+            if (child is not Control c || c == scroll) continue;
+            others += c.GetCombinedMinimumSize().Y;
+            count++;
+        }
+        float gaps = (count) * box.GetThemeConstant("separation");
+        float room = box.Size.Y - others - gaps;
+        float height = list.GetCombinedMinimumSize().Y;
+        float wanted = room > 60 ? Math.Min(height, room) : height;
+        if (Math.Abs(scroll.CustomMinimumSize.Y - wanted) > 0.5f) scroll.CustomMinimumSize = new Vector2(0, wanted);
     }
 
     private Control FightRow(FightLine f, bool lost)
@@ -372,7 +408,7 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
         (List<RunPanelText.StatBlock> mineA, List<RunPanelText.StatBlock> mineB) =
             RunPanelText.YourStats(LiveRun.RecordsSoFar(strength.FightCount), LiveRun.ChoicesSoFar());
         List<RunPanelText.StatBlock> party = RunPanelText.PartyStats(LiveRun.TeamHelpSoFar());
-        HBoxContainer halves = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        HBoxContainer halves = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
         halves.AddThemeConstantOverride("separation", HalfGap);
         bool mine = mineA.Count + mineB.Count > 0;
         if (mine) halves.AddChild(StatHalf(RunPanelText.YourStatsHeading, mineA, mineB));
@@ -384,26 +420,31 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
     /// <summary>A gold heading over side-by-side columns of stat blocks; only as wide as its text.</summary>
     private static VBoxContainer StatHalf(string heading, params List<RunPanelText.StatBlock>[] columns)
     {
-        VBoxContainer half = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkBegin, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        VBoxContainer half = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkBegin, SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
         half.AddThemeConstantOverride("separation", 8);
-        half.AddChild(Text($"[gold]{heading}[/gold]"));
-        HBoxContainer cols = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        cols.AddThemeConstantOverride("separation", ColumnGap);
+        // The parent heading, a step above the subheadings.
+        half.AddChild(Text($"[font_size={HeadingFont}][gold]{heading}[/gold][/font_size]", wrap: false));
+        HBoxContainer cols = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+        cols.AddThemeConstantOverride("separation", StatColumnGap);
         foreach (List<RunPanelText.StatBlock> column in columns)
         {
             if (column.Count == 0) continue;
             VBoxContainer stack = new()
             {
                 MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkBegin,
-                SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(StatWidth, 0),
+                SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
             };
             stack.AddThemeConstantOverride("separation", 14);
+            bool first = true;
             foreach (RunPanelText.StatBlock block in column)
             {
-                VBoxContainer list = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                // A section break above every subheading after the first.
+                if (!first) stack.AddChild(new Control { CustomMinimumSize = new Vector2(0, SubheadingBreak), MouseFilter = MouseFilterEnum.Ignore });
+                first = false;
+                VBoxContainer list = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
                 list.AddThemeConstantOverride("separation", 8);
-                list.AddChild(Text($"[gold]{block.Subheading}[/gold]"));
-                foreach (string row in block.Rows) list.AddChild(Text(row));
+                list.AddChild(Text($"[gold]{block.Subheading}[/gold]", wrap: false));
+                foreach (string row in block.Rows) list.AddChild(Text(row, wrap: false));
                 stack.AddChild(list);
             }
             cols.AddChild(stack);
@@ -413,7 +454,7 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
     }
 
     /// <summary>The list under the fixed rows: scrolls by wheel, and by up/down while focused (so a controller can read a long list).</summary>
-    private void AddScroll(Control content)
+    private ScrollContainer AddScroll(Control content, Control? parent = null)
     {
         ScrollContainer scroll = new()
         {
@@ -437,8 +478,9 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
             scroll.AcceptEvent();
         };
         scroll.AddChild(content);
-        _body.AddChild(scroll);
+        (parent ?? _body).AddChild(scroll);
         _scroll = scroll;
+        return scroll;
     }
 
     private HBoxContainer Row(string name, string taken, string turns)
@@ -446,7 +488,9 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
         HBoxContainer row = new() { MouseFilter = MouseFilterEnum.Ignore };
         row.AddThemeConstantOverride("separation", ColumnGap);
         MegaRichTextLabel first = Text(name);
-        first.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        // Sized for the longest encounter names, with the numbers right beside it.
+        first.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        first.CustomMinimumSize = new Vector2(NameWidth, 0);
         row.AddChild(first);
         foreach (string number in new[] { taken, turns })
         {
@@ -457,7 +501,7 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
         return row;
     }
 
-    private static MegaRichTextLabel Text(string bbcode)
+    private static MegaRichTextLabel Text(string bbcode, bool wrap = true)
     {
         MegaRichTextLabel label = new()
         {
@@ -465,9 +509,9 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
             FitContent = true,
             ScrollActive = false,
             AutoSizeEnabled = false,
-            AutowrapMode = TextServer.AutowrapMode.Word,
+            AutowrapMode = wrap ? TextServer.AutowrapMode.Word : TextServer.AutowrapMode.Off,
             MouseFilter = MouseFilterEnum.Ignore,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsHorizontal = wrap ? SizeFlags.ExpandFill : SizeFlags.ShrinkBegin,
         };
         label.AddThemeFontSizeOverride("normal_font_size", BodyFont);
         label.AddThemeFontSizeOverride("bold_font_size", BodyFont);

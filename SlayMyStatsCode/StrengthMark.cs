@@ -34,7 +34,8 @@ public static class StrengthMarkPatch
     // Room for the wider of the caption and the run's four bars.
     private const float MinWidth = 80;
     private static readonly Color Faint = new(1, 1, 1, 0.14f);
-    private const float TipTextWidth = 660;
+    // The widest the tip's text may grow; the tip is sized to its table within this.
+    private const float TipTextWidth = 1000, TipWidthSlack = 12;
     private const float TipScreenMargin = 16;
     private const int TableColumnGap = 26;
 
@@ -221,11 +222,17 @@ public static class StrengthMarkPatch
         Control tip = tips.GetNode("textHoverTipContainer").GetChild<Control>(0);
         RichTextLabel text = tip.GetNode<RichTextLabel>("%Description");
         ModTip.Spread(text, TableColumnGap);
+        // Size to the content: lay it out unwrapped, read its width, then wrap at that width (plus the label's own margins
+        // and a little slack) so nothing wraps and the right margin is normal. preferredWidth is only the cap.
+        text.AutowrapMode = TextServer.AutowrapMode.Off;
+        float content = text.GetContentWidth();
+        float margins = text.GetThemeStylebox("normal").GetMinimumSize().X;
         text.AutowrapMode = TextServer.AutowrapMode.Word;
         Rect2 viewport = mark.GetViewportRect();
         float boxPadding = Math.Max(0, tip.GetCombinedMinimumSize().X - text.GetCombinedMinimumSize().X);
         float available = viewport.Size.X - 2 * TipScreenMargin;
-        float textWidth = Math.Clamp(available - boxPadding, 0, preferredWidth);
+        float wanted = content > 0 ? Math.Min(content + margins + TipWidthSlack, preferredWidth) : preferredWidth;
+        float textWidth = Math.Clamp(available - boxPadding, 0, wanted);
         text.CustomMinimumSize = new Vector2(textWidth, 0);
         tip.ResetSize();
         float tipWidth = Math.Max(tip.Size.X, textWidth + boxPadding);
