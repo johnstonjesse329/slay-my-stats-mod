@@ -22,7 +22,7 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
 {
     private const float MaxWidth = 1440, SideMargin = 40, TopMargin = 110, FooterBottom = 244, FooterHeight = 110;
     private const float NumberWidth = 300;
-    private const int BodyFont = 24, ColumnGap = 24;
+    private const int BodyFont = 24, ColumnGap = 24, HalfGap = 80, StatWidth = 480;
     private static readonly Color Muted = new("c1c8cc"), Gold = new("e0c468");
 
     private Control _column = null!;
@@ -369,16 +369,43 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
             (string runTaken, string runTurns) = RunPanelText.TotalCells(run.Totals);
             content.AddChild(Row(RunPanelText.TotalText("[gold]Run total[/gold]"), runTaken, runTurns));
         }
-        foreach (string section in new[]
-        {
-            RunPanelText.RecordWords(LiveRun.RecordsSoFar(strength.FightCount)),
-            RunPanelText.TeamWords(LiveRun.TeamHelpSoFar()),
-            RunPanelText.ChoiceWords(LiveRun.ChoicesSoFar()),
-        })
-        {
-            if (section.Length > 0) content.AddChild(Text(section));
-        }
+        (List<RunPanelText.StatBlock> mineA, List<RunPanelText.StatBlock> mineB) =
+            RunPanelText.YourStats(LiveRun.RecordsSoFar(strength.FightCount), LiveRun.ChoicesSoFar());
+        List<RunPanelText.StatBlock> party = RunPanelText.PartyStats(LiveRun.TeamHelpSoFar());
+        HBoxContainer halves = new() { MouseFilter = MouseFilterEnum.Ignore };
+        halves.AddThemeConstantOverride("separation", HalfGap);
+        bool mine = mineA.Count + mineB.Count > 0;
+        if (mine) halves.AddChild(StatHalf(RunPanelText.YourStatsHeading, mineA, mineB));
+        if (party.Count > 0) halves.AddChild(StatHalf(RunPanelText.PartyStatsHeading, party));
+        if (halves.GetChildCount() > 0) content.AddChild(halves);
         AddScroll(content);
+    }
+
+    /// <summary>A gold heading over side-by-side columns of stat blocks; only as wide as its text.</summary>
+    private static VBoxContainer StatHalf(string heading, params List<RunPanelText.StatBlock>[] columns)
+    {
+        VBoxContainer half = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkBegin };
+        half.AddThemeConstantOverride("separation", 8);
+        half.AddChild(Text($"[gold]{heading}[/gold]"));
+        HBoxContainer cols = new() { MouseFilter = MouseFilterEnum.Ignore };
+        cols.AddThemeConstantOverride("separation", ColumnGap);
+        foreach (List<RunPanelText.StatBlock> column in columns)
+        {
+            if (column.Count == 0) continue;
+            VBoxContainer stack = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkBegin };
+            stack.AddThemeConstantOverride("separation", 14);
+            foreach (RunPanelText.StatBlock block in column)
+            {
+                VBoxContainer list = new() { MouseFilter = MouseFilterEnum.Ignore };
+                list.AddThemeConstantOverride("separation", 8);
+                list.AddChild(Text($"[gold]{block.Subheading}[/gold]"));
+                foreach (string row in block.Rows) list.AddChild(Text(row));
+                stack.AddChild(list);
+            }
+            cols.AddChild(stack);
+        }
+        half.AddChild(cols);
+        return half;
     }
 
     /// <summary>The list under the fixed rows: scrolls by wheel, and by up/down while focused (so a controller can read a long list).</summary>
