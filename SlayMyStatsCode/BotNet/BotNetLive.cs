@@ -401,7 +401,8 @@ internal static class BotNetLive
     // ---- card selection ----
 
     /// <summary>What a card-selection screen shows, as the bot's screen laid it out: its candidate classes (a class stands for identical deck cards) and their instances.</summary>
-    internal sealed record SelectInfo(IReadOnlyList<CardModel> Options, IReadOnlyList<IReadOnlyList<CardModel>>? Members);
+    /// <param name="SkipLegal">The prompt takes zero cards, so Skip was one of the bot's actions (a grid only).</param>
+    internal sealed record SelectInfo(IReadOnlyList<CardModel> Options, IReadOnlyList<IReadOnlyList<CardModel>>? Members, bool SkipLegal = false);
 
     private static readonly ConditionalWeakTable<object, SelectInfo> SelectInfos = new();
 
@@ -440,6 +441,52 @@ internal static class BotNetLive
         {
             MainFile.Logger.Error($"Bot picks: couldn't ask about the card selection: {e}");
             BotPicks.Skip(screen, "card_select", "failed", 0, $"{e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// An "add cards" grid opened (<see cref="BotNetCardSelect.OnGridScreen"/>; an event or relic offering generated cards, the host's SimpleGridRewards prompt): the bot is asked
+    /// like for any card selection, as screen kind "grid". Only a choose-1 is asked and shown; a bigger pick records why the bot was never asked (<see cref="GridBotPick.NotAsked"/>).
+    /// The frame is the one the bot's own driver builds for the prompt (BotScreen.ForCardSelect, same candidate order, Skip only when zero cards are legal).
+    /// </summary>
+    public static void OnGrid(object screen, CardSelectPrompt prompt)
+    {
+        bool pick = BotPicks.Enabled && BotKinds.IsOn("grid");
+        if (!pick) return;
+        if (!Ready(out BotNetService service))
+        {
+            BotPicks.Skip(screen, "grid", "failed", 0, "the bot service is not ready");
+            return;
+        }
+        if (Eligible(out string? why) is not { } who)
+        {
+            if (why != null) BotPicks.Skip(screen, "grid", why);
+            return;
+        }
+        try
+        {
+            SelectionRules rules = SelectionRules.Compute(prompt, prompt.RawOptions.Count);
+            if (GridBotPick.NotAsked(rules.EffMax) is { } notAsked)
+            {
+                BotPicks.Skip(screen, "grid", notAsked, 0, $"takes {rules.EffMax} cards");
+                return;
+            }
+            long t0 = Stopwatch.GetTimestamp();
+            BotScreen bs = BotScreen.ForCardSelect(who.Run, who.Seat, prompt, [], Counters(who.Run), _encoder!);
+            if (bs.Context is CardSelectContext ctx)
+                SelectInfos.AddOrUpdate(screen, new SelectInfo(ctx.Options, ctx.Members, rules.ZeroAllowed));
+            long id = ++_nextId;
+            byte[] frame = EncodeTracked(bs, id, out string? unknown, out string? unk);
+            double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+            bool send = Cover(pick, screen, "grid", id, 0, null, unknown, unk, () => screen is Godot.GodotObject g && Godot.GodotObject.IsInstanceValid(g));
+            if (send)
+                service.Submit(new BotSnapshot(id, "card_select", 0, who.Run.Rng.StringSeed, who.Run.TotalFloor, who.Run.CurrentActIndex + 1,
+                    who.Run.AscensionLevel, who.Run.Players.Count, who.Me.Character.Id.Entry, null, frame, Decode(bs), ms, DateTime.UtcNow));
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Bot picks: couldn't ask about the card grid: {e}");
+            BotPicks.Skip(screen, "grid", "failed", 0, $"{e.GetType().Name}: {e.Message}");
         }
     }
 

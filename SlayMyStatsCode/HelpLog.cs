@@ -158,7 +158,7 @@ public static class HelpLog
         if (pickOne is { } one1) entry["pick1"] = one1;
         if (error != null) entry["error"] = Clean(error);
         if (skip && kind == "card") entry["skip"] = true;
-        if (kind is "card" or "shop" && shownCall != null)
+        if (kind is "card" or "shop" or "grid" && shownCall != null)
         {
             // New style: "call" is the SHOWN call (src + pick, no bars). Ours goes under "ours" when the bot's was shown, else it is the call.
             JsonObject oursNode = call != null ? OursCall(call, shown.Count, bars: false)
@@ -239,7 +239,7 @@ public static class HelpLog
         }
         JsonArray storedMarks = new((entry["options"] as JsonArray ?? []).Select(o => (JsonNode?)(o is JsonObject one ? one["mark"]?.DeepClone() : null)).ToArray());
         JsonArray clickMarks = new(shown.Select(o => o.Mark == null ? null : (JsonNode)o.Mark).ToArray());
-        JsonObject? clickCall = kind is not ("card" or "shop") ? null : shownCall != null ? new JsonObject { ["pick"] = shownCall.Pick, ["src"] = shownCall.Src }
+        JsonObject? clickCall = kind is not ("card" or "shop" or "grid") ? null : shownCall != null ? new JsonObject { ["pick"] = shownCall.Pick, ["src"] = shownCall.Src }
             : call != null ? new JsonObject { ["pick"] = call.Card, ["bars"] = call.Bars, ["path"] = call.Path } : null;
         string stored = $"{storedMarks.ToJsonString()}{CallKeys(entry["call"] as JsonObject)?.ToJsonString()}";
         string clicked = $"{clickMarks.ToJsonString()}{clickCall?.ToJsonString()}";

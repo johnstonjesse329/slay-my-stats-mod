@@ -17,6 +17,9 @@ namespace SlayMyStats.Probe;
 ///       Self-test of the run-end screen's button for the player's run page (RunLink, RunLinkState): address, and its states on made-up uploader notes.
 ///       Needs no game, Steam or network.
 ///
+///   SlayMyStatsProbe botgrid
+///       The "add cards" grid (Brain Leech: choose 1 of 5 generated cards) asks the bot and shows its pick bound to its prompt; every suggestion screen
+///       is counted in bot_health, "never asked" apart from "asked, no usable pick". No game; reads the mod's source for the screen kinds.
 ///   SlayMyStatsProbe health
 ///       Self-test of the debug health checks (RunHealth) on made-up event logs. Needs no game or Steam.
 ///
@@ -171,6 +174,7 @@ public static class Program
         if (args is ["mimic"]) return MimicTest.SelfTest();
         if (args is ["botpick"]) return BotPickTest.SelfTest();
         if (args is ["bothealth"]) return BotHealthTest.SelfTest();
+        if (args is ["botgrid"]) return BotGridTest.SelfTest();
         if (args is ["unwind"]) return DeckUnwindTest.SelfTest();
         if (args is ["replaycover"]) return ReplayCoverTest.SelfTest();
         if (args is ["carry"]) return CarryTest.SelfTest();
