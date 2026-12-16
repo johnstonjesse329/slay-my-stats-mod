@@ -38,14 +38,22 @@ public static class ActReadingTip
     /// <param name="barsFor">A verdict to the tip markup of its bars image; null falls back to the verdict word.</param>
     public static string Block(ActRead? read, Func<string, string?> barsFor)
     {
+        List<string> cells = Header("");
+        cells.AddRange(Rows(read, barsFor));
+        return $"[table=3]{string.Concat(cells)}[/table]";
+    }
+
+    /// <summary>The block's rows without its header: the "This act" row and, when there is one, the "Last N fights" row. For a
+    /// table that adds its own header (the run strength hover).</summary>
+    public static List<string> Rows(ActRead? read, Func<string, string?> barsFor)
+    {
         string Bar(string verdict) => barsFor(verdict) ?? verdict;
         // Bars from the first fight, as the top bar grades the act during a run (Strength.Of reads acts with a minimum of 1).
         bool enough = read != null && read.Fights >= 1;
-        List<string> cells = Header("");
-        cells.AddRange(Row(Label("ActReadingActLabel"), enough ? Bar(read!.Held) : Dash, enough ? Bar(read!.Speed) : Dash));
+        List<string> cells = Row(Label("ActReadingActLabel"), enough ? Bar(read!.Held) : Dash, enough ? Bar(read!.Speed) : Dash);
         if (read is { RecentSpeed: { } speed, RecentHeld: { } held })
             cells.AddRange(Row(Label("ActReadingRecentLabel", RecentFights), Bar(held), Bar(speed)));
-        return $"[table=3]{string.Concat(cells)}[/table]";
+        return cells;
     }
 
     private const string Dash = "\u2013";

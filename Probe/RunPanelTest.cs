@@ -105,6 +105,10 @@ public static class RunPanelTest
         Check("hover: the legend follows the act lines", midHover.IndexOf("Each pair") > midHover.IndexOf("Act 2 <"));
         Check("hover: the reading block and the fight table", midHover.Contains("[table=3]") && midHover.Contains($"N:{Counted}") &&
             midHover.IndexOf("Fight") > midHover.IndexOf("Each pair"));
+        int Headers(string t) => t.Split("Dmg taken").Length - 1;
+        Check("hover: one merged table, one Dmg taken header, This act row after it and before the fights",
+            Headers(midHover) == 1 && midHover.Split("[table=3]").Length == 2 &&
+            midHover.IndexOf("<", midHover.IndexOf("[table=3]")) > midHover.IndexOf("Dmg taken") && midHover.IndexOf($"N:{Counted}") > midHover.IndexOf("Dmg taken"));
         Check("hover: the act total row is the last row", midHover.Contains("Act total") &&
             midHover.IndexOf("Act total") > midHover.LastIndexOf($"N:{Counted}"));
         Check("hover: ends with the click line, once", midHover.EndsWith("\nClick for details") &&
