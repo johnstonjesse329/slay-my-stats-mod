@@ -408,8 +408,9 @@ class ReleaseGate(unittest.TestCase):
         with il.InstallLock():   # released
             pass
 
-    def run_install(self, rc_or_fail):
-        """install() with the steps stubbed: returns its exit code; rc_or_fail is what the transaction does."""
+    def run_install(self, rc_or_fail, before_copy=None):
+        """install() with the steps stubbed: returns its exit code; rc_or_fail is what the transaction does.
+        before_copy runs where transact would take its backup, then transact's recheck hook runs."""
         staged = self.tmp / "staged"
         staged.mkdir(exist_ok=True)
         (staged / "SlayMyStats.json").write_text('{"version": "v0.0.1"}')
@@ -421,7 +422,10 @@ class ReleaseGate(unittest.TestCase):
         stack.enter_context(mock.patch.object(il, "STAGED", staged))
         stack.enter_context(mock.patch.object(il, "LAST", self.repo / ".install" / "last.json"))
 
-        def transact(*a, **k):
+        def transact(staged, mods, backup_root, recheck=None, **k):
+            if before_copy:
+                before_copy()
+                recheck()
             if isinstance(rc_or_fail, BaseException):
                 raise rc_or_fail
             return "md5"
@@ -457,6 +461,58 @@ class ReleaseGate(unittest.TestCase):
         self.queue(state="invalid", invalid_reason="b was dropped")
         self.assertIn("not recorded", il.record_gamma(cand))
         self.assertNotIn("gamma_deployed_at", self.state()["candidate"])
+
+    def test_a_candidate_invalidated_before_the_copy_is_not_installed(self):
+        self.queue()
+        copied = []
+        rc = self.run_install(None, before_copy=lambda: self.queue(state="invalid", invalid_reason="a was held"))
+        # the stub's md5 return is the copy: it must not be reached
+        self.assertEqual(rc, 1)
+        self.assertFalse((self.repo / ".install" / "last.json").exists())
+        self.assertNotIn("gamma_deployed_at", self.state()["candidate"])
+
+    def test_a_replaced_candidate_is_not_installed_either(self):
+        self.queue()
+        rc = self.run_install(None, before_copy=lambda: self.queue(tip="c" * 40))
+        self.assertEqual(rc, 1)
+        self.assertFalse((self.repo / ".install" / "last.json").exists())
+
+    def test_an_unchanged_candidate_still_installs(self):
+        self.queue()
+        self.assertEqual(self.run_install(None, before_copy=lambda: None), 0)
+
+
+RACER = """
+import sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import install_local as il
+lock, counter, start = Path(sys.argv[2]), Path(sys.argv[3]), float(sys.argv[4])
+while time.time() < start:
+    pass
+for _ in range(5):
+    with il.FileLock(lock):
+        n = int(counter.read_text() or 0)
+        time.sleep(0.01)
+        counter.write_text(str(n + 1))
+"""
+
+
+class LockRace(unittest.TestCase):
+    def test_two_processes_racing_on_a_fresh_lock_path_both_get_in_turn(self):
+        import sys
+        import time
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, tmp, True)
+        counter = tmp / "counter"
+        counter.write_text("0")
+        start = time.time() + 1.5
+        procs = [subprocess.Popen([sys.executable, "-c", RACER, str(Path(il.__file__).parent), str(tmp / "fresh" / "q.lock"),
+                                   str(counter), str(start)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                 for _ in range(3)]
+        outs = [p.communicate(timeout=120)[0] for p in procs]
+        self.assertEqual([p.returncode for p in procs], [0, 0, 0], outs)
+        self.assertEqual(counter.read_text(), "15")   # no lost update: the lock held every time
 
 
 if __name__ == "__main__":

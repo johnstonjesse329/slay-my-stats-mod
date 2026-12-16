@@ -395,6 +395,7 @@ class Lock:
 QUEUE_FILE, QUEUE_LOCK = "release-queue.json", "release-queue.lock"
 INSTALL_LOCK, INSTALL_HOLDER = "install-local.lock", "install-local.holder"
 LOCK_WAIT_S = 60.0
+LOCK_OFFSET = 1 << 20   # the byte the OS lock covers; the file never needs to be that long
 ADHOC_LOG = ROOT / STATE_DIR / "adhoc.log"
 
 
@@ -419,7 +420,7 @@ class FileLock:
     def _try(self) -> bool:
         try:
             if os.name == "nt":
-                os.lseek(self.fd, 0, 0)
+                os.lseek(self.fd, LOCK_OFFSET, 0)
                 msvcrt.locking(self.fd, msvcrt.LK_NBLCK, 1)
             else:
                 fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -428,10 +429,10 @@ class FileLock:
             return False
 
     def __enter__(self):
+        # The file stays empty: nothing is ever written to it (a write into a byte another process has locked
+        # fails on Windows). The locked byte sits far past the end, which msvcrt.locking allows.
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.fd = os.open(str(self.path), os.O_RDWR | os.O_CREAT, 0o644)
-        if os.fstat(self.fd).st_size == 0:
-            os.write(self.fd, b"\0")
         end = time.monotonic() + self.wait
         while not self._try():
             if time.monotonic() >= end:
@@ -443,7 +444,7 @@ class FileLock:
     def __exit__(self, *exc):
         try:
             if os.name == "nt":
-                os.lseek(self.fd, 0, 0)
+                os.lseek(self.fd, LOCK_OFFSET, 0)
                 msvcrt.locking(self.fd, msvcrt.LK_UNLCK, 1)
             else:
                 fcntl.flock(self.fd, fcntl.LOCK_UN)
@@ -537,6 +538,20 @@ def release_gate(dry_run: bool = False):
     return c
 
 
+def recheck_candidate(candidate: dict) -> None:
+    """Immediately before the copy into the game folder: the candidate must still be active at the same tip
+    (a hold, drop or new train during the build or the Workshop staging invalidates it). Raises Fail."""
+    c = read_queue(common_dir()).get("candidate")
+    nothing = "nothing changed in the game folder (backup taken)"
+    if not c or c["id"] != candidate["id"] or c["tip"] != candidate["tip"]:
+        now = f"; the candidate is now {c['id']} at {c['tip'][:10]}" if c else "; no candidate exists"
+        raise Fail(f"candidate {candidate['id']} was replaced during the install{now}", nothing)
+    if c["state"] != "active":
+        why = f" ({c['invalid_reason']})" if c.get("invalid_reason") else ""
+        raise Fail(f"candidate {c['id']} became {c['state']}{why} during the install; it will not be copied into the game",
+                   nothing)
+
+
 def record_gamma(candidate: dict) -> str:
     """After a verified install: mark the candidate deployed to gamma, as release.py mark-shipped gamma does."""
     cd = common_dir()
@@ -612,13 +627,13 @@ def install(args) -> int:
         return 0
     with InstallLock():
         candidate = release_gate()
-        rc = run_install(args, game_dir, mods, backup_root)
+        rc = run_install(args, game_dir, mods, backup_root, candidate)
         if rc == 0 and candidate:
             print(f"release: {record_gamma(candidate)}")
         return rc
 
 
-def run_install(args, game_dir: Path, mods: Path, backup_root: Path) -> int:
+def run_install(args, game_dir: Path, mods: Path, backup_root: Path, candidate=None) -> int:
     print(f"[1/{TOTAL}] game must be closed")
     if game_running():
         raise Fail(f"{GAME_EXE} is running", "nothing changed; close the game and run again")
@@ -646,6 +661,8 @@ def run_install(args, game_dir: Path, mods: Path, backup_root: Path) -> int:
     def recheck():
         if game_running():
             raise Fail(f"{GAME_EXE} started during the install", "nothing changed in the game folder (backup taken)")
+        if candidate:
+            recheck_candidate(candidate)
 
     with Lock(game_dir):
         md5 = transact(STAGED, mods, backup_root, recheck)
