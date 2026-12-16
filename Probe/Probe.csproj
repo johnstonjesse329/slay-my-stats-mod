@@ -100,6 +100,7 @@
         <None Include="steam_appid.txt" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="shop_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="fixtures\mimic_parity.jsonl.gz" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="fixtures\winged_boots\*.botscreen.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="condjobs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="synergy_pairs_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="source_gate_fixture.json" CopyToOutputDirectory="PreserveNewest"/>
