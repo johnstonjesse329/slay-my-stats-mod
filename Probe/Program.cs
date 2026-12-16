@@ -14,7 +14,7 @@ namespace SlayMyStats.Probe;
 ///       Needs no game or Steam.
 ///
 ///   SlayMyStatsProbe runlink
-///       Self-test of the run-end screen's link to the player's run page (RunLink): text, address, when it shows.
+///       Self-test of the run-end screen's button for the player's run page (RunLink, RunLinkState): address, and its states on made-up uploader notes.
 ///       Needs no game, Steam or network.
 ///
 ///   SlayMyStatsProbe health
