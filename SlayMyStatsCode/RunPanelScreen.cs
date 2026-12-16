@@ -372,7 +372,7 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
         (List<RunPanelText.StatBlock> mineA, List<RunPanelText.StatBlock> mineB) =
             RunPanelText.YourStats(LiveRun.RecordsSoFar(strength.FightCount), LiveRun.ChoicesSoFar());
         List<RunPanelText.StatBlock> party = RunPanelText.PartyStats(LiveRun.TeamHelpSoFar());
-        HBoxContainer halves = new() { MouseFilter = MouseFilterEnum.Ignore };
+        HBoxContainer halves = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         halves.AddThemeConstantOverride("separation", HalfGap);
         bool mine = mineA.Count + mineB.Count > 0;
         if (mine) halves.AddChild(StatHalf(RunPanelText.YourStatsHeading, mineA, mineB));
@@ -384,19 +384,23 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
     /// <summary>A gold heading over side-by-side columns of stat blocks; only as wide as its text.</summary>
     private static VBoxContainer StatHalf(string heading, params List<RunPanelText.StatBlock>[] columns)
     {
-        VBoxContainer half = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkBegin };
+        VBoxContainer half = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkBegin, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         half.AddThemeConstantOverride("separation", 8);
         half.AddChild(Text($"[gold]{heading}[/gold]"));
-        HBoxContainer cols = new() { MouseFilter = MouseFilterEnum.Ignore };
+        HBoxContainer cols = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         cols.AddThemeConstantOverride("separation", ColumnGap);
         foreach (List<RunPanelText.StatBlock> column in columns)
         {
             if (column.Count == 0) continue;
-            VBoxContainer stack = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkBegin };
+            VBoxContainer stack = new()
+            {
+                MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkBegin,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(StatWidth, 0),
+            };
             stack.AddThemeConstantOverride("separation", 14);
             foreach (RunPanelText.StatBlock block in column)
             {
-                VBoxContainer list = new() { MouseFilter = MouseFilterEnum.Ignore };
+                VBoxContainer list = new() { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
                 list.AddThemeConstantOverride("separation", 8);
                 list.AddChild(Text($"[gold]{block.Subheading}[/gold]"));
                 foreach (string row in block.Rows) list.AddChild(Text(row));
