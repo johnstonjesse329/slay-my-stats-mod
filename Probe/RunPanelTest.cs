@@ -142,6 +142,31 @@ public static class RunPanelTest
             cutHover.Contains("…") && !cutHover.Contains("ever fit") && NamesUnbroken(cutHover, "…"));
         Check("hover: the act-total and header rows are untouched", longHover.Contains("[gold]Act total[/gold]"));
 
+        // Names exactly as StrengthMark.Name builds them: a long icon path inside [img], then NBSP, then the title.
+        const string iconPath = "res://images/packed/map/map_icons/map_boss_the_insatiable_icon_outline.png";
+        string Real(string title) => $"[img=20x20]{iconPath}[/img] {title}";
+        string Rendered(string s) => System.Text.RegularExpressions.Regex.Replace(
+            System.Text.RegularExpressions.Regex.Replace(s, @"\[img[^\]]*\].*?\[/img\]", ""), @"\[[^\]]*\]", "");
+        string NameCell(string hover) => System.Text.RegularExpressions.Regex.Matches(hover, @"\[cell=4\](.*?)\[/cell\]")
+            .Select(x => Rendered(x.Groups[1].Value)).FirstOrDefault(x => x.Contains('\uE000')) ?? "";
+        string[] titles = ["Two Gremlins in a Trenchcoat", "Sludge Spinner", "Ceremonial Beast", new string('W', 38)];
+        bool allFull = true;
+        foreach (string title in titles)
+        {
+            string h = Named(mid, Real(title));
+            string cell = NameCell(h).Replace('\u00a0', ' ');
+            bool full = cell == "\uE000 " + title && !cell.Contains('\u2026') && !cell.Contains("..");
+            if (!full) Console.WriteLine($"  name cell: [{cell}]");
+            allFull &= full;
+        }
+        Check("hover: real icon-prefixed names up to 40 rendered chars show in full", allFull);
+        string realCut = Named(mid, Real("A name that is far too long to ever fit on one line of the tip"));
+        string cutCell = NameCell(realCut);
+        Check("hover: a truncated real name keeps its first 39 rendered chars plus an ellipsis",
+            cutCell.Length == 40 && cutCell.EndsWith("\u2026") &&
+            cutCell.Replace('\u00a0', ' ').StartsWith("\uE000 A name that is far too long to ever f") &&
+            realCut.Contains("[/img]") && realCut.Count(c => c == '[') == realCut.Count(c => c == ']'));
+
         // The Run tab's stat sections: exact labels and values, solo and co-op.
         CombatRecords rec = new(1234, 56, 7, 3, 89, 11, 400);
         RunChoices ch = new(2, 4, 5, 6, 8);
