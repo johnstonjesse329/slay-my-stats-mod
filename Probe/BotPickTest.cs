@@ -329,6 +329,8 @@ public static class BotPickTest
         Check("map pick is a jump only when standing on a node, the pick is not its child and free travel is allowed (connected / jump / start of act)",
             !PickMarks.IsMapJump((3, 4), [(3, 5), (4, 5)], (4, 5), true) && PickMarks.IsMapJump((3, 4), [(3, 5), (4, 5)], (0, 5), true)
             && !PickMarks.IsMapJump(null, [], (2, 1), true) && PickMarks.IsMapJump((3, 4), [], (3, 5), true));
+        Check("Winged Boots charges remaining after a flight: 3 left -> 2, 1 left -> 0, never negative",
+            PickMarks.WingedLeftAfter(0) == 2 && PickMarks.WingedLeftAfter(2) == 0 && PickMarks.WingedLeftAfter(3) == 0 && PickMarks.WingedLeftAfter(7) == 0);
         Check("Winged Boots used up (no free travel): never a jump, and an unconnected pick is not offered; connected and start-of-act picks still are",
             !PickMarks.IsMapJump((3, 4), [(3, 5)], (0, 5), false) && !PickMarks.MapPickOffered((3, 4), [(3, 5)], (0, 5), false)
             && PickMarks.MapPickOffered((3, 4), [(3, 5)], (3, 5), false) && PickMarks.MapPickOffered(null, [], (2, 1), false)
