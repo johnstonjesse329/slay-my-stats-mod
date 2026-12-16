@@ -413,20 +413,23 @@ class ReleaseGate(unittest.TestCase):
         staged = self.tmp / "staged"
         staged.mkdir(exist_ok=True)
         (staged / "SlayMyStats.json").write_text('{"version": "v0.0.1"}')
-        self.addCleanup(mock.patch.stopall)
+        stack = __import__("contextlib").ExitStack()
+        self.addCleanup(stack.close)
         for name, rv in (("game_running", False), ("uncommitted_shipped", []), ("head_is_pushed", (True, "pushed")),
                          ("check_step", None)):
-            mock.patch.object(il, name, lambda *a, _rv=rv, **k: _rv).start()
-        mock.patch.object(il, "STAGED", staged).start()
-        mock.patch.object(il, "LAST", self.repo / ".install" / "last.json").start()
-        mock.patch.object(il, "git", wraps=il.git).start()
+            stack.enter_context(mock.patch.object(il, name, lambda *a, _rv=rv, **k: _rv))
+        stack.enter_context(mock.patch.object(il, "STAGED", staged))
+        stack.enter_context(mock.patch.object(il, "LAST", self.repo / ".install" / "last.json"))
 
         def transact(*a, **k):
             if isinstance(rc_or_fail, BaseException):
                 raise rc_or_fail
             return "md5"
-        mock.patch.object(il, "transact", transact).start()
-        return il.main(["--game-dir", str(self.tmp / "g"), "--backup-root", str(self.tmp / "b")])
+        stack.enter_context(mock.patch.object(il, "transact", transact))
+        try:
+            return il.main(["--game-dir", str(self.tmp / "g"), "--backup-root", str(self.tmp / "b")])
+        finally:
+            stack.close()
 
     def test_a_verified_install_records_gamma_in_the_queue(self):
         self.queue(approved=None)
@@ -447,7 +450,6 @@ class ReleaseGate(unittest.TestCase):
                 self.assertIn(rc, (1, "interrupted"))
                 self.assertNotIn("gamma_deployed_at", self.state()["candidate"])
                 self.assertFalse((self.cd / il.INSTALL_HOLDER).exists())
-                mock.patch.stopall()
 
     def test_the_candidate_changing_during_the_install_is_not_recorded(self):
         self.queue()
