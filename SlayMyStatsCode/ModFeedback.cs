@@ -34,7 +34,13 @@ internal static class ModFeedback
         {
             if (IsOpen) return;
             Show(owner, fromRun, lastEncounter);
-            if (onClosed != null && _dialog != null) _dialog.TreeExited += onClosed;
+            if (_dialog == null) return;
+            if (onClosed != null) _dialog.TreeExited += onClosed;
+            // The box lives under the tree root, so it must go when the screen that opened it does.
+            ConfirmationDialog dialog = _dialog;
+            Action free = () => { if (GodotObject.IsInstanceValid(dialog)) dialog.QueueFree(); };
+            owner.TreeExiting += free;
+            dialog.TreeExited += () => { if (GodotObject.IsInstanceValid(owner)) owner.TreeExiting -= free; };
         }
         catch (Exception e)
         {
@@ -121,6 +127,14 @@ internal static class ModFeedback
         StyleButton(dialog.GetCancelButton(), primary: false);
         dialog.Canceled += dialog.QueueFree;
         dialog.CloseRequested += dialog.QueueFree;
+        // Esc closes just this box, like Cancel. Taken at the window, before the focused TextEdit or the
+        // game's hotkey handling (which would close the panel under it) sees the key.
+        dialog.WindowInput += e =>
+        {
+            if (!IsEscape(e) || !IsOpen) return;
+            dialog.SetInputAsHandled();
+            dialog.QueueFree();
+        };
 
         bool sending = false, sent = false;
         void Update()
@@ -181,6 +195,11 @@ internal static class ModFeedback
         dialog.PopupCentered();
         comment.GrabFocus();
     }
+
+    /// <summary>An Escape or cancel press (not a release or key repeat).</summary>
+    internal static bool IsEscape(InputEvent e) =>
+        e.IsPressed() && !e.IsEcho() &&
+        (e is InputEventKey { Keycode: Key.Escape } || e.IsActionPressed("ui_cancel"));
 
     private static StyleBoxFlat Box(Color fill, Color outline, int horizontal = 14, int vertical = 8)
     {
