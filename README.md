@@ -137,16 +137,17 @@ changes (read its `--help`): it installs the current push guard and the main-pul
 `origin/main` once for every worktree, wrapping each worktree's own hooks so branch-specific checks keep
 running; `--uninstall` restores the previous `core.hooksPath`.
 
-### Release train
+### Releases
 
 Feature work ends with `python tools/release.py ready <branch> --summary "..."` (the branch is pushed and cut from
-`origin/main`); it never touches the game's mod folder or gamma. One release session runs `python tools/release.py train`,
-which builds one candidate (`train/<id>`, each ready branch merged onto `origin/main`, conflicting or failing ones
-bounced with a reason; the check is `dotnet build -c Release`), then runs `python tools/install_local.py` from the
-candidate's worktree: that is the mod's gamma (a `vX-test.N` build pushed to `origin/gamma` and installed into the game).
-`install_local.py` refuses anything that is not the active candidate's tip. The queue lives in the git common dir
-(`release-queue.json`), never in a commit. `python tools/release.py --help` has the whole workflow;
-`SHIP_ALLOW_ADHOC=1` skips the check for humans only. The Workshop upload is not gated by this tool.
+`origin/main`); it never touches the game's mod folder or gamma. One shipper, the project coordinator, runs
+`python tools/release.py merge`: in a worktree on a detached HEAD at `origin/gamma` it merges every ready branch
+(conflicting or failing ones are bounced with a reason; the check is `dotnet build -c Release`), so the release is a
+fast-forward of gamma and never rewrites it. Then it runs `python tools/install_local.py` from the release's worktree:
+that is the mod's gamma (a `vX-test.N` build pushed to `origin/gamma` and installed into the game). A second `merge`
+while one runs is refused. `install_local.py` refuses anything that is not the active release's tip. The queue lives
+in the git common dir (`release-queue.json`), never in a commit. `python tools/release.py --help` has the whole
+workflow; `SHIP_ALLOW_ADHOC=1` skips the check for humans only. The Workshop upload is not gated by this tool.
 
 Every pushed mod change has its own version: push with `python tools/version.py push <branch>`, which
 numbers a test build (`v0.0.7-test.1`, one counter for all branches), tags it and pushes both. Add

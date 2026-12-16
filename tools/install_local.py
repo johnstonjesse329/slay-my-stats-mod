@@ -21,10 +21,10 @@ for its licence notices; identical to the repo's copy) and botnet/. Nothing else
 SlayMyStats.config.json is the player's own (the staged one is only the Workshop default), advice.json is the mod's
 cache, *.bak* files are kept.
 
-Release train (tools/release.py): before step 1 nothing is pushed or touched unless HEAD is the active candidate's
+Releases (tools/release.py): before step 1 nothing is pushed or touched unless HEAD is the active release's
 tip (or that tip plus only `Version v...` commits, what step 2 adds); otherwise it refuses, naming `release.py ready`
-and `release.py train`. The queue is read from <git common dir>/release-queue.json under release-queue.lock.
-After step 8's digest matched, the candidate is marked deployed to gamma in that file (as `release.py mark-shipped
+and `release.py merge`. The queue is read from <git common dir>/release-queue.json under release-queue.lock.
+After step 8's digest matched, the release is marked deployed to gamma in that file (as `release.py mark-shipped
 gamma` does); a failed or aborted install records nothing. SHIP_ALLOW_ADHOC=1 skips the check (loud warning, logged
 to .install/adhoc.log; humans only). The whole install runs under an OS lock, <git common dir>/install-local.lock:
 a second install_local in the same repo refuses at once and prints the holder's pid, start time and HEAD.
@@ -403,7 +403,7 @@ class Lock:
             pass
 
 
-# ---- release train gate and install lock -----------------------------------------------------------------------
+# ---- release gate and install lock -----------------------------------------------------------------------
 # install_local never imports tools/release.py (it is often copied alone into a worktree): it reads and writes
 # <git common dir>/release-queue.json itself, under the same OS lock file (release-queue.lock) release.py uses.
 
@@ -493,6 +493,11 @@ class InstallLock:
         self.lock.__exit__(*exc)
 
 
+def queue_release(data: dict):
+    """The release entry of a queue file; a file written before the rename keeps it under "candidate"."""
+    return data.get("release") or data.get("candidate")
+
+
 def read_queue(cd: Path) -> dict:
     f = cd / QUEUE_FILE
     if not f.exists():
@@ -510,8 +515,8 @@ def read_queue(cd: Path) -> dict:
     return data
 
 
-def head_is_candidate(tip: str, head: str) -> bool:
-    """HEAD is the candidate's tip, or the tip plus only `Version v...` commits that change SlayMyStats.json
+def head_is_release(tip: str, head: str) -> bool:
+    """HEAD is the release's tip, or the tip plus only `Version v...` commits that change SlayMyStats.json
     (what version.py push adds; a rerun after a push starts from there)."""
     if head == tip:
         return True
@@ -525,58 +530,58 @@ def head_is_candidate(tip: str, head: str) -> bool:
 
 
 def release_gate(dry_run: bool = False):
-    """The active candidate (dict) when HEAD is its tip; None when SHIP_ALLOW_ADHOC=1 skipped the check.
+    """The active release (dict) when HEAD is its tip; None when SHIP_ALLOW_ADHOC=1 skipped the check.
     Raises Fail, before anything is pushed or touched, otherwise."""
     if os.environ.get("SHIP_ALLOW_ADHOC") == "1" and not dry_run:
-        msg = ("install_local: WARNING: SHIP_ALLOW_ADHOC=1, installing WITHOUT the release train check "
-               "(HEAD is not necessarily a candidate; for humans only).")
+        msg = ("install_local: WARNING: SHIP_ALLOW_ADHOC=1, installing WITHOUT the release check "
+               "(HEAD is not necessarily a release; for humans only).")
         print(msg)
         ADHOC_LOG.parent.mkdir(exist_ok=True)
         with open(ADHOC_LOG, "a", encoding="utf-8") as f:
             f.write(f"{utc_now()} {msg}\n")
         return None
     nothing = "nothing pushed, tagged or installed"
-    c = read_queue(common_dir()).get("candidate")
+    c = queue_release(read_queue(common_dir()))
     how = ("Feature work goes through `python tools/release.py ready <branch> --summary ...`; the release session "
-           "runs `python tools/release.py train` and installs from that worktree.")
+           "runs `python tools/release.py merge` and installs from that worktree.")
     if not c:
-        raise Fail(f"no release candidate exists. {how}", nothing)
+        raise Fail(f"no release exists. {how}", nothing)
     if c["state"] != "active":
         why = f" ({c['invalid_reason']})" if c.get("invalid_reason") else ""
-        raise Fail(f"candidate {c['id']} is {c['state']}{why}. Build a new one: `python tools/release.py train`.", nothing)
+        raise Fail(f"release {c['id']} is {c['state']}{why}. Build a new one: `python tools/release.py merge`.", nothing)
     code, head = git("rev-parse", "HEAD")
     head = head.strip()
     if code or not head:
         raise Fail("git rev-parse HEAD failed", nothing)
-    if not head_is_candidate(c["tip"], head):
-        raise Fail(f"HEAD {head[:10]} is not the active candidate's tip ({c['id']} is at {c['tip'][:10]}). {how}", nothing)
+    if not head_is_release(c["tip"], head):
+        raise Fail(f"HEAD {head[:10]} is not the active release's tip ({c['id']} is at {c['tip'][:10]}). {how}", nothing)
     return c
 
 
-def recheck_candidate(candidate: dict) -> None:
-    """Immediately before the copy into the game folder: the candidate must still be active at the same tip
-    (a hold, drop or new train during the build or the Workshop staging invalidates it). Raises Fail."""
-    c = read_queue(common_dir()).get("candidate")
+def recheck_release(release: dict) -> None:
+    """Immediately before the copy into the game folder: the release must still be active at the same tip
+    (a hold, drop or new merge during the build or the Workshop staging invalidates it). Raises Fail."""
+    c = queue_release(read_queue(common_dir()))
     nothing = "nothing changed in the game folder (backup taken)"
-    if not c or c["id"] != candidate["id"] or c["tip"] != candidate["tip"]:
-        now = f"; the candidate is now {c['id']} at {c['tip'][:10]}" if c else "; no candidate exists"
-        raise Fail(f"candidate {candidate['id']} was replaced during the install{now}", nothing)
+    if not c or c["id"] != release["id"] or c["tip"] != release["tip"]:
+        now = f"; the release is now {c['id']} at {c['tip'][:10]}" if c else "; no release exists"
+        raise Fail(f"release {release['id']} was replaced during the install{now}", nothing)
     if c["state"] != "active":
         why = f" ({c['invalid_reason']})" if c.get("invalid_reason") else ""
-        raise Fail(f"candidate {c['id']} became {c['state']}{why} during the install; it will not be copied into the game",
+        raise Fail(f"release {c['id']} became {c['state']}{why} during the install; it will not be copied into the game",
                    nothing)
 
 
-def record_gamma(candidate: dict) -> str:
-    """After a verified install: mark the candidate deployed to gamma, as release.py mark-shipped gamma does."""
+def record_gamma(release: dict) -> str:
+    """After a verified install: mark the release deployed to gamma, as release.py mark-shipped gamma does."""
     cd = common_dir()
     try:
         with FileLock(cd / QUEUE_LOCK):
             f = cd / QUEUE_FILE
             data = json.loads(f.read_text("utf-8")) if f.exists() else {}
-            c = data.get("candidate")
-            if not c or c["id"] != candidate["id"] or c["tip"] != candidate["tip"] or c["state"] != "active":
-                return "not recorded: the candidate changed while the install ran"
+            c = queue_release(data)
+            if not c or c["id"] != release["id"] or c["tip"] != release["tip"] or c["state"] != "active":
+                return "not recorded: the release changed while the install ran"
             c["gamma_deployed_at"] = utc_now()
             fd, tmp = tempfile.mkstemp(dir=cd, prefix=QUEUE_FILE + ".", suffix=".tmp")
             try:
@@ -592,7 +597,7 @@ def record_gamma(candidate: dict) -> str:
                 raise
     except (TimeoutError, OSError, ValueError) as e:
         return f"not recorded: {type(e).__name__}: {e}"
-    return f"recorded: candidate {candidate['id']} deployed to gamma"
+    return f"recorded: release {release['id']} deployed to gamma"
 
 
 # ---- driver --------------------------------------------------------------------------------------------------
@@ -633,7 +638,7 @@ def install(args) -> int:
     if args.dry_run:
         try:
             c = release_gate(dry_run=True)
-            print(f"release gate: ok, candidate {c['id']} tip {c['tip'][:10]}")
+            print(f"release gate: ok, release {c['id']} tip {c['tip'][:10]}")
         except Fail as e:
             print(f"release gate: WOULD REFUSE: {e.args[0]}")
         for i, line in enumerate(plan(args, game_dir, mods, backup_root), 1):
@@ -641,14 +646,14 @@ def install(args) -> int:
         print("dry run: nothing changed")
         return 0
     with InstallLock():
-        candidate = release_gate()
-        rc = run_install(args, game_dir, mods, backup_root, candidate)
-        if rc == 0 and candidate:
-            print(f"release: {record_gamma(candidate)}")
+        release = release_gate()
+        rc = run_install(args, game_dir, mods, backup_root, release)
+        if rc == 0 and release:
+            print(f"release: {record_gamma(release)}")
         return rc
 
 
-def run_install(args, game_dir: Path, mods: Path, backup_root: Path, candidate=None) -> int:
+def run_install(args, game_dir: Path, mods: Path, backup_root: Path, release=None) -> int:
     print(f"[1/{TOTAL}] game must be closed")
     if game_running():
         raise Fail(f"{GAME_EXE} is running", "nothing changed; close the game and run again")
@@ -677,8 +682,8 @@ def run_install(args, game_dir: Path, mods: Path, backup_root: Path, candidate=N
     def recheck():
         if game_running():
             raise Fail(f"{GAME_EXE} started during the install", "nothing changed in the game folder (backup taken)")
-        if candidate:
-            recheck_candidate(candidate)
+        if release:
+            recheck_release(release)
 
     with Lock(game_dir):
         md5 = transact(STAGED, mods, backup_root, recheck)

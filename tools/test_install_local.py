@@ -324,7 +324,7 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAM
 
 
 class ReleaseGate(unittest.TestCase):
-    """The release train gate and the install lock against a throwaway repo (real git, no game folder, no network)."""
+    """The release gate and the install lock against a throwaway repo (real git, no game folder, no network)."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -358,7 +358,7 @@ class ReleaseGate(unittest.TestCase):
     def queue(self, tip=None, state="active", **extra):
         c = {"id": "20261215-1", "base": self.tip, "tip": tip or self.tip, "members": {"x": self.tip}, "bounced": {},
              "state": state, "invalid_reason": "", "approved": None, "built_at": "t"}
-        (self.cd / il.QUEUE_FILE).write_text(json.dumps({"version": 1, "entries": {}, "candidate": {**c, **extra},
+        (self.cd / il.QUEUE_FILE).write_text(json.dumps({"version": 1, "entries": {}, "release": {**c, **extra},
                                                          "history": []}), "utf-8")
 
     def state(self):
@@ -368,7 +368,14 @@ class ReleaseGate(unittest.TestCase):
         self.queue()
         self.assertEqual(il.release_gate()["id"], "20261215-1")
 
-    def test_refuses_without_a_candidate_or_a_queue_file(self):
+    def test_an_old_queue_file_with_a_candidate_key_is_read_as_the_release(self):
+        self.queue()
+        data = self.state()
+        data["candidate"] = data.pop("release")
+        (self.cd / il.QUEUE_FILE).write_text(json.dumps(data), "utf-8")
+        self.assertEqual(il.release_gate()["id"], "20261215-1")
+
+    def test_refuses_without_a_release_or_a_queue_file(self):
         with self.assertRaisesRegex(il.Fail, "release.py ready"):
             il.release_gate()
         self.queue(state="invalid", invalid_reason="x was dropped")
@@ -381,7 +388,7 @@ class ReleaseGate(unittest.TestCase):
         with self.assertRaises(il.Fail) as cm:
             il.release_gate()
         self.assertIn("release.py ready", cm.exception.args[0])
-        self.assertIn("release.py train", cm.exception.args[0])
+        self.assertIn("release.py merge", cm.exception.args[0])
         self.assertIn("nothing pushed", cm.exception.args[1])
 
     def test_a_version_commit_on_top_of_the_tip_passes_but_other_changes_do_not(self):
@@ -461,7 +468,7 @@ class ReleaseGate(unittest.TestCase):
     def test_a_verified_install_records_gamma_in_the_queue(self):
         self.queue(approved=None)
         self.assertEqual(self.run_install(None), 0)
-        c = self.state()["candidate"]
+        c = self.state()["release"]
         self.assertRegex(c["gamma_deployed_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertEqual((c["state"], c["tip"], c["id"]), ("active", self.tip, "20261215-1"))
         self.assertEqual([p.name for p in self.cd.glob("release-queue.json.*")], [])
@@ -475,32 +482,32 @@ class ReleaseGate(unittest.TestCase):
                 except KeyboardInterrupt:
                     rc = "interrupted"
                 self.assertIn(rc, (1, "interrupted"))
-                self.assertNotIn("gamma_deployed_at", self.state()["candidate"])
+                self.assertNotIn("gamma_deployed_at", self.state()["release"])
                 self.assertFalse((self.cd / il.INSTALL_HOLDER).exists())
 
-    def test_the_candidate_changing_during_the_install_is_not_recorded(self):
+    def test_the_release_changing_during_the_install_is_not_recorded(self):
         self.queue()
         cand = il.release_gate()
         self.queue(state="invalid", invalid_reason="b was dropped")
         self.assertIn("not recorded", il.record_gamma(cand))
-        self.assertNotIn("gamma_deployed_at", self.state()["candidate"])
+        self.assertNotIn("gamma_deployed_at", self.state()["release"])
 
-    def test_a_candidate_invalidated_before_the_copy_is_not_installed(self):
+    def test_a_release_invalidated_before_the_copy_is_not_installed(self):
         self.queue()
         copied = []
         rc = self.run_install(None, before_copy=lambda: self.queue(state="invalid", invalid_reason="a was held"))
         # the stub's md5 return is the copy: it must not be reached
         self.assertEqual(rc, 1)
         self.assertFalse((self.repo / ".install" / "last.json").exists())
-        self.assertNotIn("gamma_deployed_at", self.state()["candidate"])
+        self.assertNotIn("gamma_deployed_at", self.state()["release"])
 
-    def test_a_replaced_candidate_is_not_installed_either(self):
+    def test_a_replaced_release_is_not_installed_either(self):
         self.queue()
         rc = self.run_install(None, before_copy=lambda: self.queue(tip="c" * 40))
         self.assertEqual(rc, 1)
         self.assertFalse((self.repo / ".install" / "last.json").exists())
 
-    def test_an_unchanged_candidate_still_installs(self):
+    def test_an_unchanged_release_still_installs(self):
         self.queue()
         self.assertEqual(self.run_install(None, before_copy=lambda: None), 0)
 
