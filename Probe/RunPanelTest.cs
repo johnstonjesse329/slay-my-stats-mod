@@ -123,6 +123,30 @@ public static class RunPanelTest
         Check("hover: the snapshot warning comes first", Hover(mid, "Old numbers.").StartsWith("Old numbers.\nAct 1"));
         Check("hover: the warning also leads a won run's tip", Hover(won, "Old numbers.").StartsWith("Old numbers.\nRun <"));
 
+        // The Run tab's stat sections: exact labels and values, solo and co-op.
+        CombatRecords rec = new(1234, 56, 7, 3, 89, 11, 400);
+        RunChoices ch = new(2, 4, 5, 6, 8);
+        string Plain(string t) => t.Replace("[blue]", "").Replace("[/blue]", "");
+        List<string> Flat(IEnumerable<RunPanelText.StatBlock> blocks) => blocks.SelectMany(b => new[] { b.Subheading }.Concat(b.Rows.Select(Plain))).ToList();
+        (List<RunPanelText.StatBlock> ca, List<RunPanelText.StatBlock> cb) = RunPanelText.YourStats(rec, ch);
+        Check("run stats: column A", Flat(ca).SequenceEqual(["Run damage", "Total damage dealt: 1234", "Biggest hit from one card: 56",
+            "Best in one turn", "Damage dealt: 400", "Cards played: 7", "Cards drawn: 11", "Block gained: 89", "Bonus energy gained: 3"]));
+        Check("run stats: column B", Flat(cb).SequenceEqual(["Run choices", "Elites fought: 2", "Rests: 4", "Upgrades at rest sites: 5",
+            "Cards removed: 6", "Card rewards skipped: 8"]));
+        Check("run stats: values are blue", ca[0].Rows[0].Contains("[blue]1234[/blue]"));
+        Check("run stats: headings", RunPanelText.YourStatsHeading == "Your stats" && RunPanelText.PartyStatsHeading == "Party stats");
+        (List<RunPanelText.StatBlock> na, List<RunPanelText.StatBlock> nb) = RunPanelText.YourStats(null, ch);
+        Check("run stats: no records omits run damage and turn bests", na.Count == 0 && nb.Count == 1);
+        (na, nb) = RunPanelText.YourStats(rec, null);
+        Check("run stats: no choices omits run choices", na.Count == 2 && nb.Count == 0);
+        (na, nb) = RunPanelText.YourStats(null, null);
+        Check("run stats: neither means nothing to show", na.Count + nb.Count == 0);
+        Check("party stats: absent in solo", RunPanelText.PartyStats(null).Count == 0);
+        Check("party stats: absent when all zero", RunPanelText.PartyStats(new TeamHelp(0, 0, 0, 0, 0)).Count == 0);
+        Check("party stats: co-op labels and values", Flat(RunPanelText.PartyStats(new TeamHelp(10, 20, 3, 4, 5))).SequenceEqual(
+            ["Help given to teammates", "Damage added to teammates' hits: 10", "Block given: 20", "Bonus energy given: 3",
+             "Cards drawn for teammates: 4", "Cards created for teammates: 5"]));
+
         Console.WriteLine(ok ? "runpanel: all ok" : "runpanel: FAILED");
         return ok ? 0 : 1;
     }

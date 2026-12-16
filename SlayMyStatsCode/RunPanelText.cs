@@ -94,28 +94,60 @@ public static class RunPanelText
         return warning == null ? text : $"{warning}\n{text}";
     }
 
-    public static string RecordWords(CombatRecords? records)
+    public const string YourStatsHeading = "Your stats", PartyStatsHeading = "Party stats";
+
+    /// <summary>A gold subheading and its "label: value" rows (values in blue).</summary>
+    internal sealed record StatBlock(string Subheading, List<string> Rows);
+
+    private static string Stat(string label, int value) => $"{label}: {Blue(Whole(value))}";
+
+    /// <summary>The "Your stats" blocks, in two columns: A has run damage and the turn bests, B the run choices. A block
+    /// whose data is missing is left out, so both columns can be empty.</summary>
+    internal static (List<StatBlock> A, List<StatBlock> B) YourStats(CombatRecords? records, RunChoices? choices)
     {
-        if (records == null) return "";
-        string hit = records.BiggestHit > 0 ? $" · Max card dmg {Blue(Whole(records.BiggestHit))}" : "";
-        return "[gold]Run records[/gold]\n" +
-            $"[gold]Run damage[/gold] Total dmg {Blue(Whole(records.Damage))}{hit}\n" +
-            $"[gold]Turn bests[/gold] Dmg {Blue(Whole(records.MaxTurnDamage))} · Plays {Blue(Whole(records.MostCardsPlayed))} · " +
-            $"Draws {Blue(Whole(records.MostCardsDrawn))} · Block {Blue(Whole(records.MostBlockGained))} · " +
-            $"Energy +{Blue(Whole(records.MostBonusEnergy))}";
+        List<StatBlock> a = [], b = [];
+        if (records != null)
+        {
+            a.Add(new StatBlock("Run damage",
+            [
+                Stat("Total damage dealt", records.Damage),
+                Stat("Biggest hit from one card", records.BiggestHit),
+            ]));
+            a.Add(new StatBlock("Best in one turn",
+            [
+                Stat("Damage dealt", records.MaxTurnDamage),
+                Stat("Cards played", records.MostCardsPlayed),
+                Stat("Cards drawn", records.MostCardsDrawn),
+                Stat("Block gained", records.MostBlockGained),
+                Stat("Bonus energy gained", records.MostBonusEnergy),
+            ]));
+        }
+        if (choices != null)
+        {
+            b.Add(new StatBlock("Run choices",
+            [
+                Stat("Elites fought", choices.Elites),
+                Stat("Rests", choices.Rested),
+                Stat("Upgrades at rest sites", choices.Smithed),
+                Stat("Cards removed", choices.Removed),
+                Stat("Card rewards skipped", choices.SkippedRewardFloors),
+            ]));
+        }
+        return (a, b);
     }
 
-    /// <summary>What the local player gave the others this run; nothing in solo or when all of it is zero.</summary>
-    public static string TeamWords(TeamHelp? help) => help == null || help.IsEmpty ? "" :
-        "[gold]Team help[/gold]\n" +
-        $"Dmg enabled {Blue(Whole(help.DamageEnabled))} · Block given {Blue(Whole(help.Block))} · " +
-        $"Energy given {Blue(Whole(help.Energy))} · Draws given {Blue(Whole(help.Draws))} · " +
-        $"Cards created {Blue(Whole(help.CardsCreated))}";
-
-    internal static string ChoiceWords(RunChoices? choices) => choices == null ? "" :
-        $"[gold]Run choices[/gold]\nElites {Blue(Whole(choices.Elites))} · " +
-        $"Rest {Blue(Whole(choices.Rested))} · Smith {Blue(Whole(choices.Smithed))} · " +
-        $"Remove {Blue(Whole(choices.Removed))} · Rewards skipped {Blue(Whole(choices.SkippedRewardFloors))}";
+    /// <summary>What the local player gave the others this run; no blocks in solo or when all of it is zero.</summary>
+    internal static List<StatBlock> PartyStats(TeamHelp? help) => help == null || help.IsEmpty ? [] :
+    [
+        new StatBlock("Help given to teammates",
+        [
+            Stat("Damage added to teammates' hits", help.DamageEnabled),
+            Stat("Block given", help.Block),
+            Stat("Bonus energy given", help.Energy),
+            Stat("Cards drawn for teammates", help.Draws),
+            Stat("Cards created for teammates", help.CardsCreated),
+        ]),
+    ];
 
     public static List<string> TotalRow(string name, Totals sums) =>
         Row(TotalText($"[gold]{name}[/gold]"), TotalText(Comparison(sums.Taken, sums.WinTaken)),
