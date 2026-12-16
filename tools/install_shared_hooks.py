@@ -57,7 +57,9 @@ ALWAYS = ("pre-push", "post-checkout")
 
 HEADER = """#!/bin/sh
 # Installed by tools/install_shared_hooks.py; do not edit (rerun the installer).
-here=$(cd "$(dirname "$0")" && pwd) || exit 1
+# Every path handed to a native program (python.exe) must be a Windows mixed path (E:/dir with spaces):
+# Git Bash's /e/dir form is only converted for native programs when MSYS_NO_PATHCONV is unset.
+here=$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || cygpath -m "$PWD" 2>/dev/null || pwd; }) || exit 1
 root=$(git rev-parse --show-toplevel 2>/dev/null || true)
 own=""
 [ -n "$root" ] && [ -f "$root/githooks/@NAME@" ] && own="$root/githooks/@NAME@"
