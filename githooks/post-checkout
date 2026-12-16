@@ -2,15 +2,17 @@
 # Switching to main brings down the latest main from origin, because nothing else updates local main.
 # Runs only on a branch checkout ($3 == 1) that lands on main; file checkouts and other branches are
 # left alone, as are rebase and bisect. It also fires on `git worktree add`.
-# Failure (offline, diverged, a dirty tree in the way) is printed loudly and exits 1; the checkout itself
-# has already happened and stays.
+# It runs only when HEAD is exactly refs/heads/main and the tree is clean. Failure (offline, diverged) is
+# printed loudly as a warning and the hook still exits 0: the checkout itself has already happened and stays,
+# and a nonzero status would make it look as if the checkout had failed.
 # Enable once per clone:  git config core.hooksPath githooks
 [ "$3" = "1" ] || exit 0
 [ -n "$SMST_POST_CHECKOUT_PULL" ] && exit 0
-[ "$(git symbolic-ref --short -q HEAD)" = "main" ] || exit 0
+[ "$(git symbolic-ref -q HEAD)" = "refs/heads/main" ] || exit 0
 for marker in rebase-merge rebase-apply BISECT_LOG; do
     [ -e "$(git rev-parse --git-path "$marker")" ] && exit 0
 done
+[ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] || exit 0
 export SMST_POST_CHECKOUT_PULL=1
 old=$(git rev-parse HEAD)
 if ! out=$(git pull --ff-only -q origin main 2>&1); then
@@ -23,7 +25,7 @@ if ! out=$(git pull --ff-only -q origin main 2>&1); then
         echo "  - dirty tree in the way: commit or stash the listed files, then run the same pull"
         echo "  - diverged (local main has commits origin lacks): do NOT reset or force; ask before touching main"
     } >&2
-    exit 1
+    exit 0
 fi
 new=$(git rev-parse HEAD)
 if [ "$old" = "$new" ]; then

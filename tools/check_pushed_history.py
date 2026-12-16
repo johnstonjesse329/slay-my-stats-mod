@@ -75,8 +75,21 @@ def superseded_oids() -> set[str]:
     return found
 
 
+def remote_name(remote: str) -> str:
+    """The hook's first argument is a remote name or, for a push to a bare URL, that URL: map it to a name."""
+    names = git("remote", check=False).split()
+    if remote in names:
+        return remote
+    for ln in git("remote", "-v", check=False).splitlines():
+        parts = ln.split()
+        if len(parts) >= 2 and parts[1] == remote:
+            return parts[0]
+    return "origin"
+
+
 def new_commits(local_oid: str, remote_oid: str, remote: str) -> list[tuple[str, list[str]]]:
-    args = ["rev-list", "--parents", local_oid, "--not", f"--remotes={remote}"]
+    # Not `--not --all`: that would hide the commits of an existing local branch that was never pushed.
+    args = ["rev-list", "--parents", local_oid, "--not", f"--remotes={remote_name(remote)}"]
     if remote_oid != ZERO and subprocess.run(["git", "cat-file", "-e", remote_oid],
                                              capture_output=True).returncode == 0:
         args.append(remote_oid)
