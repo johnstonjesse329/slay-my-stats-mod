@@ -47,7 +47,7 @@ public sealed record RunLinkSnapshot(string? Profile, string? Slug, long Start, 
 /// another run changes nothing. Once the run is stored, older notes about sending it (retry, stop) are stale and
 /// ignored; once the run is listed (Ready) every later note is ignored, so it never goes back.</item>
 /// <item>Verification starts when the run is stored, not when the result file arrives; the result file only
-/// makes the next lookup come at once. Lookups are ten seconds apart until a deadline. A lookup that failed says
+/// makes the next lookup come at once. Lookups back off (10, 20, 40, 80 s, then every 60 s) until a deadline. A lookup that failed says
 /// nothing: it is "unknown", never "unavailable".</item>
 /// <item>The site's counts are per batch. In a batch of several runs a rejected or held count can't be pinned on
 /// this run while its listing may only be late, so the run stays pending until the deadline. In a batch of this
@@ -70,7 +70,11 @@ public sealed class RunLinkState
     public static readonly string[] AllLabels =
         [LabelUploading, LabelPublishing, LabelQueued, LabelReady, LabelUnavailable, LabelUnverified];
 
-    public static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(10);
+    /// <summary>Gaps after each answered lookup: 10, 20, 40, 80 s, then every 60 s (the lookups share the mod's small hourly request budget).</summary>
+    private static readonly double[] BackoffSeconds = [10, 20, 40, 80];
+    private const double SteadySeconds = 60;
+    /// <summary>A scheduled lookup is skipped when one answered less than this ago.</summary>
+    private static readonly TimeSpan JustAnswered = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan Deadline = TimeSpan.FromMinutes(3);
 
     private readonly object _gate = new();
@@ -80,7 +84,9 @@ public sealed class RunLinkState
     private readonly long _start;
     private string? _slug;
     private string? _verifiedSlug;
-    private bool _stored, _queued, _stopped, _listed, _problem, _alone, _lastKnown, _inFlight;
+    private bool _stored, _queued, _stopped, _listed, _problem, _alone, _lastKnown, _inFlight, _receiptDue;
+    private int _answers;
+    private DateTime? _lastAnswer;
     private DateTime? _deadline;
     private DateTime _nextLookup = DateTime.MaxValue;
     private RunLinkSnapshot? _last;
@@ -171,7 +177,7 @@ public sealed class RunLinkState
                         _stopped = false;
                         _queued = false;
                         _deadline = now + Deadline;
-                        _nextLookup = now + PollEvery;
+                        _nextLookup = now;   // look as soon as it is stored; later looks back off
                     }
                     break;
                 case UploadNoteKind.Result:
@@ -183,6 +189,7 @@ public sealed class RunLinkState
                             _alone = note.Starts.Count == 1;
                         }
                         _nextLookup = now;
+                        _receiptDue = true;   // the receipt's own lookup is never skipped
                     }
                     break;
             }
@@ -201,6 +208,8 @@ public sealed class RunLinkState
             if (_listed || _inFlight || _deadline is not { } d) return false;
             DateTime now = _now();
             if (now >= d || now < _nextLookup) return false;
+            if (!_receiptDue && _lastAnswer is { } last && now - last < JustAnswered) return false;
+            _receiptDue = false;
             _inFlight = true;
             return true;
         }
@@ -214,7 +223,11 @@ public sealed class RunLinkState
         lock (_gate)
         {
             _inFlight = false;
-            _nextLookup = _now() + PollEvery;
+            DateTime now = _now();
+            _lastAnswer = now;
+            double gap = _answers < BackoffSeconds.Length ? BackoffSeconds[_answers] : SteadySeconds;
+            _answers++;
+            _nextLookup = _receiptDue ? now : now + TimeSpan.FromSeconds(gap);   // a receipt that came while this was out is looked up next
             if (_listed) return;
             if (runs == null)
             {
