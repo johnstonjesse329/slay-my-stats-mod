@@ -2,7 +2,10 @@ using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
 using MegaCrit.Sts2.Core.Runs;
@@ -19,8 +22,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// yellow). A step two or three routes share gets one lane of dots per route, side by side. The game
 /// tweens the outlines when the mouse moves over them, so the tints are set again every frame while the hints are on.
 /// A second click, a new map or closing the screen puts the act's colours back.
-/// When the bot has a pick on the map (<see cref="Offer(NMapScreen, string?)"/>), only that pick is shown instead: the tip is the room type of its node and the one
-/// step to it is marked green; none of the hints above is drawn or said. With no bot pick the hints are as described.
+/// When the bot has a pick on the map (<see cref="Offer(NMapScreen, string?)"/>), only that pick is shown instead: the tip is the room type of its node (with the Winged Boots relic's name and the charges remaining after it when the pick is a flight to a node
+/// the current one doesn't lead to), the node's outline is tinted green and the step to it, where the map has one, is marked green; none of the hints above is drawn or said. With no bot pick the hints are as described.
 /// </summary>
 [HarmonyPatch(typeof(NMapScreen), nameof(NMapScreen.SetMap))]
 public static class MapAdvicePatch
@@ -99,8 +102,25 @@ public static class MapAdvicePatch
         return next.Select(p => p.coord).ToList();
     }
 
+    /// <summary>Whether the game lets the player travel anywhere in the next row now (Hook.ShouldAllowFreeTravel); false outside a run.</summary>
+    private static bool FreeTravel() =>
+        RunManager.Instance.DebugOnlyGetState() is { } state && Hook.ShouldAllowFreeTravel(state);
+
+    /// <summary>Winged Boots charges left as text: 3 minus the times used, or "none" without the relic.</summary>
+    private static string WingedCharges() =>
+        RunManager.Instance.DebugOnlyGetState() is { } state && LocalContext.GetMe(state) is { } me && me.Relics.OfType<WingedBoots>().FirstOrDefault() is { } boots
+            ? Math.Max(0, 3 - boots.TimesUsed).ToString() : "none";
+
     private static void Offer(NMapScreen screen, MapCoord? bot)
     {
+        try
+        {
+            MainFile.Logger.Info($"Map advice: offered, free travel {(FreeTravel() ? "allowed" : "not allowed")}, winged boots charges left {WingedCharges()}, bot pick {(bot is { } o ? $"{o.col}_{o.row}" : "none")}");
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Map advice: couldn't log the free travel state: {e.Message}");
+        }
         string? words = null;
         List<(NNormalMapPoint Point, Color Tint)> tinted = [];
         // A step one route takes: its own dots, recoloured.
@@ -158,11 +178,18 @@ public static class MapAdvicePatch
             if (was) return null;
             // The bot's node is the shown call only while it is still one of the nodes the player can move to; a stale one (the player moved on) falls back to ours.
             MapCoord? shownBot = bot is { } b && NextCoords(screen).Contains(b) ? b : null;
+            // A pick off the current node's children with no free travel (Winged Boots used up) can't be walked to: treated like a stale pick.
+            if (shownBot is { } picked && RunManager.Instance.DebugOnlyGetState() is { CurrentMapPoint: { } standing } &&
+                !PickMarks.MapPickOffered((standing.coord.col, standing.coord.row), standing.Children.Select(c => (c.coord.col, c.coord.row)), (picked.col, picked.row), FreeTravel()))
+            {
+                MainFile.Logger.Error($"Map advice: the bot's pick {picked.col}_{picked.row} is not connected to {standing.coord.col}_{standing.coord.row} and free travel is not allowed (winged boots charges left {WingedCharges()}); not shown as a jump, falling back");
+                shownBot = null;
+            }
             HintResult? result = shownBot == null ? Judge(screen) : null;
             if (shownBot == null && result == null) return null;
             // With the bot's pick shown, our own hints are not: no route marks, no elite tints, no route words; the tip names only the node's room (the game's
-            // own name for its type) and its path step is the one green mark.
-            words = shownBot is { } nodeCoord ? BotNodeName(screen, nodeCoord) : InMapColors(result!.Words);
+            // own name for its type, plus the Winged Boots relic for a flight) and its marks are the green outline and, where an edge exists, the green path step.
+            words = shownBot is { } nodeCoord ? BotNodeName(screen, nodeCoord) + (IsJump(nodeCoord) ? JumpTail() : "") : InMapColors(result!.Words);
             if (result != null) NoteAsk(screen, result);
             Traverse fields = Traverse.Create(screen);
             var byCoord = fields.Field("_mapPointDictionary").GetValue<Dictionary<MapCoord, NMapPoint>>();
@@ -184,6 +211,15 @@ public static class MapAdvicePatch
                     if (!steps.TryGetValue(key, out List<Color>? colors)) steps[key] = colors = [];
                     if (!colors.Contains(color)) colors.Add(color);
                 }
+            int outlined = 0;
+            if (shownBot is { } pickCoord)
+            {
+                if (byCoord.TryGetValue(pickCoord, out NMapPoint? pickNode) && pickNode is NNormalMapPoint pickNormal)
+                {
+                    tinted.Add((pickNormal, SafeColor));
+                    outlined++;
+                }
+            }
             if (shownBot is { } botCoord && RunManager.Instance.DebugOnlyGetState() is { } here)
             {
                 MapCoord from = here.VisitedMapCoords.Count > 0 ? here.VisitedMapCoords[^1] : Traverse.Create(screen).Field("_map").GetValue<ActMap>().StartingMapPoint.coord;
@@ -217,6 +253,12 @@ public static class MapAdvicePatch
                     shared.Add((dot, lanes));
                 }
             }
+            if (shownBot is { } markedCoord && outlined == 0 && single.Count == 0 && shared.Count == 0)
+            {
+                bool known = byCoord.TryGetValue(markedCoord, out NMapPoint? kind);
+                MainFile.Logger.Error($"Map: the bot's pick {markedCoord.col}_{markedCoord.row} has no mark on the map: " +
+                    (known ? $"node type {kind!.GetType().Name} has no outline and no path dots lead to it" : "the screen has no map point for it"));
+            }
             tree = screen.GetTree();
             tree.ProcessFrame += Hold;
             Hold();
@@ -227,6 +269,34 @@ public static class MapAdvicePatch
             () => !SwitchedOff && (bot != null || CardAdvicePatch.Solves != null) && screen.IsVisibleInTree() &&
                   RunManager.Instance.DebugOnlyGetState() != null && !PickMarks.SoleOption(NextCoords(screen).Count),
             Toggle, Off);
+    }
+
+    /// <summary>True when the bot's pick is a flight: the player stands on a node and the pick is not one of its children.</summary>
+    private static bool IsJump(MapCoord pick) =>
+        RunManager.Instance.DebugOnlyGetState() is { CurrentMapPoint: { } here } &&
+        PickMarks.IsMapJump((here.coord.col, here.coord.row), here.Children.Select(c => (c.coord.col, c.coord.row)), (pick.col, pick.row), FreeTravel());
+
+    private static bool _wingedTitleWarned;
+
+    /// <summary>" · Winged Boots (N remaining)", N the charges left after this flight, with the relic's own localized title; "" (and one warning) when the game's model can't be found.</summary>
+    private static int UsedCharges() =>
+        RunManager.Instance.DebugOnlyGetState() is { } state && LocalContext.GetMe(state) is { } me && me.Relics.OfType<WingedBoots>().FirstOrDefault() is { } boots
+            ? boots.TimesUsed : 0;
+
+    private static string JumpTail()
+    {
+        try
+        {
+            if (ModelDb.GetByIdOrNull<RelicModel>(ModelId.Deserialize("RELIC.WINGED_BOOTS")) is { } relic)
+                return $" · {relic.Title.GetFormattedText()} ({PickMarks.WingedLeftAfter(UsedCharges())} remaining)";
+        }
+        catch (Exception e)
+        {
+            if (!_wingedTitleWarned) { _wingedTitleWarned = true; MainFile.Logger.Warn($"Map: couldn't read the Winged Boots title: {e.Message}"); }
+            return "";
+        }
+        if (!_wingedTitleWarned) { _wingedTitleWarned = true; MainFile.Logger.Warn("Map: the Winged Boots relic isn't in the model database; the flight tip shows the room name only."); }
+        return "";
     }
 
     /// <summary>The room type of a map node as the game's own map legend names it (localization table "map", key LEGEND_*.title); "" when the game has no name for the type.</summary>
