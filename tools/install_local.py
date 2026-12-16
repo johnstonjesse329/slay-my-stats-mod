@@ -21,7 +21,15 @@ for its licence notices; identical to the repo's copy) and botnet/. Nothing else
 SlayMyStats.config.json is the player's own (the staged one is only the Workshop default), advice.json is the mod's
 cache, *.bak* files are kept.
 
-Steps 6-8 hold a lock file in the temp folder (one per game folder); the game process is checked again right before
+Release train (tools/release.py): before step 1 nothing is pushed or touched unless HEAD is the active candidate's
+tip (or that tip plus only `Version v...` commits, what step 2 adds); otherwise it refuses, naming `release.py ready`
+and `release.py train`. The queue is read from <git common dir>/release-queue.json under release-queue.lock.
+After step 8's digest matched, the candidate is marked deployed to gamma in that file (as `release.py mark-shipped
+gamma` does); a failed or aborted install records nothing. SHIP_ALLOW_ADHOC=1 skips the check (loud warning, logged
+to .install/adhoc.log; humans only). The whole install runs under an OS lock, <git common dir>/install-local.lock:
+a second install_local in the same repo refuses at once and prints the holder's pid, start time and HEAD.
+
+Steps 6-8 also hold a lock file in the temp folder (one per game folder); the game process is checked again right before
 step 7. Any failure prints what failed and what state the game folder is in, and exits 1. A finished install writes
 .install/last.json (version, installed_at UTC, game_dir); --verify-loaded passes it to
 tools/check_game_log.py --version <v> --newer-than <installed_at> and passes only on that tool's exit 0
@@ -36,7 +44,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -374,6 +388,183 @@ class Lock:
             pass
 
 
+# ---- release train gate and install lock -----------------------------------------------------------------------
+# install_local never imports tools/release.py (it is often copied alone into a worktree): it reads and writes
+# <git common dir>/release-queue.json itself, under the same OS lock file (release-queue.lock) release.py uses.
+
+QUEUE_FILE, QUEUE_LOCK = "release-queue.json", "release-queue.lock"
+INSTALL_LOCK, INSTALL_HOLDER = "install-local.lock", "install-local.holder"
+LOCK_WAIT_S = 60.0
+ADHOC_LOG = ROOT / STATE_DIR / "adhoc.log"
+
+
+def utc_now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def common_dir() -> Path:
+    code, out = git("rev-parse", "--git-common-dir")
+    if code or not out.strip():
+        raise Fail("git rev-parse --git-common-dir failed", "nothing pushed, tagged or installed")
+    d = Path(out.strip())
+    return d if d.is_absolute() else (ROOT / d).resolve()
+
+
+class FileLock:
+    """An OS lock on a file (released by the OS if the process dies). Blocks up to `wait` seconds (0 = try once)."""
+
+    def __init__(self, path: Path, wait: float = LOCK_WAIT_S):
+        self.path, self.wait, self.fd = Path(path), wait, None
+
+    def _try(self) -> bool:
+        try:
+            if os.name == "nt":
+                os.lseek(self.fd, 0, 0)
+                msvcrt.locking(self.fd, msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+
+    def __enter__(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.fd = os.open(str(self.path), os.O_RDWR | os.O_CREAT, 0o644)
+        if os.fstat(self.fd).st_size == 0:
+            os.write(self.fd, b"\0")
+        end = time.monotonic() + self.wait
+        while not self._try():
+            if time.monotonic() >= end:
+                os.close(self.fd)
+                raise TimeoutError(self.path.name)
+            time.sleep(0.05)
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            if os.name == "nt":
+                os.lseek(self.fd, 0, 0)
+                msvcrt.locking(self.fd, msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(self.fd, fcntl.LOCK_UN)
+        finally:
+            os.close(self.fd)
+
+
+class InstallLock:
+    """One install_local at a time per repo (steps 2-8: the push, the tag, the build, the copy). A second run
+    refuses at once and names the holder."""
+
+    def __enter__(self):
+        cd = common_dir()
+        self.holder = cd / INSTALL_HOLDER
+        self.lock = FileLock(cd / INSTALL_LOCK, wait=0)
+        try:
+            self.lock.__enter__()
+        except TimeoutError:
+            who = self.holder.read_text("utf-8").strip() if self.holder.exists() else "unknown"
+            raise Fail(f"another install_local is running (holder: {who})",
+                       "nothing pushed, tagged or installed; wait for it to finish") from None
+        head = git("rev-parse", "HEAD")[1].strip()
+        self.holder.write_text(f"pid {os.getpid()} since {utc_now()} HEAD {head[:10]} in {ROOT}", "utf-8")
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            self.holder.unlink()
+        except OSError:
+            pass
+        self.lock.__exit__(*exc)
+
+
+def read_queue(cd: Path) -> dict:
+    f = cd / QUEUE_FILE
+    if not f.exists():
+        return {}
+    try:
+        with FileLock(cd / QUEUE_LOCK):
+            data = json.loads(f.read_text("utf-8"))
+    except TimeoutError:
+        raise Fail("the release queue is locked by another process (release-queue.lock)",
+                   "nothing pushed, tagged or installed; try again in a moment") from None
+    except ValueError as e:
+        raise Fail(f"{f} is not valid JSON ({e})", "nothing pushed, tagged or installed") from None
+    if data.get("version") != 1:
+        raise Fail(f"{f} has version {data.get('version')!r}; this tool reads version 1", "nothing pushed, tagged or installed")
+    return data
+
+
+def head_is_candidate(tip: str, head: str) -> bool:
+    """HEAD is the candidate's tip, or the tip plus only `Version v...` commits that change SlayMyStats.json
+    (what version.py push adds; a rerun after a push starts from there)."""
+    if head == tip:
+        return True
+    if git("merge-base", "--is-ancestor", tip, head)[0] != 0:
+        return False
+    if git("rev-list", "--merges", f"{tip}..{head}")[1].strip():
+        return False
+    subjects = git("log", "--format=%s", f"{tip}..{head}")[1].split("\n")
+    changed = git("diff", "--name-only", "--no-renames", tip, head)[1].split()
+    return all(x.startswith("Version v") for x in subjects if x.strip()) and changed == [versiontool.MANIFEST]
+
+
+def release_gate(dry_run: bool = False):
+    """The active candidate (dict) when HEAD is its tip; None when SHIP_ALLOW_ADHOC=1 skipped the check.
+    Raises Fail, before anything is pushed or touched, otherwise."""
+    if os.environ.get("SHIP_ALLOW_ADHOC") == "1" and not dry_run:
+        msg = ("install_local: WARNING: SHIP_ALLOW_ADHOC=1, installing WITHOUT the release train check "
+               "(HEAD is not necessarily a candidate; for humans only).")
+        print(msg)
+        ADHOC_LOG.parent.mkdir(exist_ok=True)
+        with open(ADHOC_LOG, "a", encoding="utf-8") as f:
+            f.write(f"{utc_now()} {msg}\n")
+        return None
+    nothing = "nothing pushed, tagged or installed"
+    c = read_queue(common_dir()).get("candidate")
+    how = ("Feature work goes through `python tools/release.py ready <branch> --summary ...`; the release session "
+           "runs `python tools/release.py train` and installs from that worktree.")
+    if not c:
+        raise Fail(f"no release candidate exists. {how}", nothing)
+    if c["state"] != "active":
+        why = f" ({c['invalid_reason']})" if c.get("invalid_reason") else ""
+        raise Fail(f"candidate {c['id']} is {c['state']}{why}. Build a new one: `python tools/release.py train`.", nothing)
+    code, head = git("rev-parse", "HEAD")
+    head = head.strip()
+    if code or not head:
+        raise Fail("git rev-parse HEAD failed", nothing)
+    if not head_is_candidate(c["tip"], head):
+        raise Fail(f"HEAD {head[:10]} is not the active candidate's tip ({c['id']} is at {c['tip'][:10]}). {how}", nothing)
+    return c
+
+
+def record_gamma(candidate: dict) -> str:
+    """After a verified install: mark the candidate deployed to gamma, as release.py mark-shipped gamma does."""
+    cd = common_dir()
+    try:
+        with FileLock(cd / QUEUE_LOCK):
+            f = cd / QUEUE_FILE
+            data = json.loads(f.read_text("utf-8")) if f.exists() else {}
+            c = data.get("candidate")
+            if not c or c["id"] != candidate["id"] or c["tip"] != candidate["tip"] or c["state"] != "active":
+                return "not recorded: the candidate changed while the install ran"
+            c["gamma_deployed_at"] = utc_now()
+            fd, tmp = tempfile.mkstemp(dir=cd, prefix=QUEUE_FILE + ".", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(data, fh, indent=2)
+                    fh.write("\n")
+                os.replace(tmp, f)
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+    except (TimeoutError, OSError, ValueError) as e:
+        return f"not recorded: {type(e).__name__}: {e}"
+    return f"recorded: candidate {candidate['id']} deployed to gamma"
+
+
 # ---- driver --------------------------------------------------------------------------------------------------
 
 def stage_cmd() -> list:
@@ -410,10 +601,24 @@ def install(args) -> int:
     mods = game_dir / "mods" / "SlayMyStats"
     backup_root = Path(args.backup_root)
     if args.dry_run:
+        try:
+            c = release_gate(dry_run=True)
+            print(f"release gate: ok, candidate {c['id']} tip {c['tip'][:10]}")
+        except Fail as e:
+            print(f"release gate: WOULD REFUSE: {e.args[0]}")
         for i, line in enumerate(plan(args, game_dir, mods, backup_root), 1):
             print(f"[{i}/{TOTAL}] {line}")
         print("dry run: nothing changed")
         return 0
+    with InstallLock():
+        candidate = release_gate()
+        rc = run_install(args, game_dir, mods, backup_root)
+        if rc == 0 and candidate:
+            print(f"release: {record_gamma(candidate)}")
+        return rc
+
+
+def run_install(args, game_dir: Path, mods: Path, backup_root: Path) -> int:
     print(f"[1/{TOTAL}] game must be closed")
     if game_running():
         raise Fail(f"{GAME_EXE} is running", "nothing changed; close the game and run again")

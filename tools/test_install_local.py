@@ -1,6 +1,7 @@
 """python -m unittest discover tools -p test_install_local.py"""
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,14 @@ import check_game_log
 import install_local as il
 
 HEAD, OLD = "a" * 40, "b" * 40
+
+
+class NoLock:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        pass
 
 
 def fake_git(tags=None, gamma=HEAD, ancestor=True, version="v0.0.9-test.1"):
@@ -257,6 +266,7 @@ class DirtyTree(unittest.TestCase):
         with self.status(" M README.md\n?? tools/x.py\n"):
             self.assertEqual(il.uncommitted_shipped(), [])
         with mock.patch.object(il, "game_running", lambda: False), self.status("?? SlayMyStatsCode/New.cs\n"), \
+                mock.patch.object(il, "InstallLock", NoLock), mock.patch.object(il, "release_gate", lambda dry_run=False: None), \
                 mock.patch.object(il, "head_is_pushed", side_effect=AssertionError("reached step 2")):
             self.assertEqual(il.main(["--game-dir", "x", "--backup-root", "y"]), 1)
 
@@ -265,6 +275,7 @@ class Install(unittest.TestCase):
     def test_game_running_refuses_before_anything(self):
         args = il.argparse.Namespace(game_dir="x", backup_root="y", remote="origin", branch="gamma", dry_run=False)
         with mock.patch.object(il, "game_running", lambda: True), \
+                mock.patch.object(il, "InstallLock", NoLock), mock.patch.object(il, "release_gate", lambda dry_run=False: None), \
                 mock.patch.object(il, "run_cmd", side_effect=AssertionError("ran a command")):
             self.assertEqual(il.main(["--game-dir", "x", "--backup-root", "y"]), 1)
 
@@ -284,6 +295,166 @@ class SessionStart(unittest.TestCase):
         b = check_game_log.local_naive("2026-12-14T10:00:00+00:00")
         self.assertEqual(a, b)
         self.assertEqual(check_game_log.local_naive("2026-12-14T10:00:00"), a)
+
+
+GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+
+
+class ReleaseGate(unittest.TestCase):
+    """The release train gate and the install lock against a throwaway repo (real git, no game folder, no network)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.tmp, True)
+        self.repo = self.tmp / "repo"
+        self.repo.mkdir()
+        env = mock.patch.dict(os.environ, GIT_ENV)
+        env.start()
+        self.addCleanup(env.stop)
+        self.sh("git", "init", "-q", "-b", "main")
+        self.commit("base", {"SlayMyStats.json": '{"version": "v0.0.1"}', "a.cs": "a"})
+        for name, val in (("ROOT", self.repo), ("ADHOC_LOG", self.repo / ".install" / "adhoc.log")):
+            p = mock.patch.object(il, name, val)
+            p.start()
+            self.addCleanup(p.stop)
+        self.cd = self.repo / ".git"
+        self.tip = self.sh("git", "rev-parse", "HEAD")
+
+    def sh(self, *args):
+        p = subprocess.run(args, cwd=self.repo, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout.strip()
+
+    def commit(self, msg, files):
+        for name, text in files.items():
+            (self.repo / name).write_text(text)
+        self.sh("git", "add", "-A")
+        self.sh("git", "commit", "-qm", msg)
+        return self.sh("git", "rev-parse", "HEAD")
+
+    def queue(self, tip=None, state="active", **extra):
+        c = {"id": "20261215-1", "base": self.tip, "tip": tip or self.tip, "members": {"x": self.tip}, "bounced": {},
+             "state": state, "invalid_reason": "", "approved": None, "built_at": "t"}
+        (self.cd / il.QUEUE_FILE).write_text(json.dumps({"version": 1, "entries": {}, "candidate": {**c, **extra},
+                                                         "history": []}), "utf-8")
+
+    def state(self):
+        return json.loads((self.cd / il.QUEUE_FILE).read_text("utf-8"))
+
+    def test_head_equal_to_the_active_tip_passes(self):
+        self.queue()
+        self.assertEqual(il.release_gate()["id"], "20261215-1")
+
+    def test_refuses_without_a_candidate_or_a_queue_file(self):
+        with self.assertRaisesRegex(il.Fail, "release.py ready"):
+            il.release_gate()
+        self.queue(state="invalid", invalid_reason="x was dropped")
+        with self.assertRaisesRegex(il.Fail, "invalid.*x was dropped"):
+            il.release_gate()
+
+    def test_refuses_another_head_naming_ready_and_train(self):
+        self.queue()
+        self.commit("feature", {"a.cs": "b"})
+        with self.assertRaises(il.Fail) as cm:
+            il.release_gate()
+        self.assertIn("release.py ready", cm.exception.args[0])
+        self.assertIn("release.py train", cm.exception.args[0])
+        self.assertIn("nothing pushed", cm.exception.args[1])
+
+    def test_a_version_commit_on_top_of_the_tip_passes_but_other_changes_do_not(self):
+        self.queue()
+        self.commit("Version v0.0.2-test.1", {"SlayMyStats.json": '{"version": "v0.0.2-test.1"}'})
+        self.assertTrue(il.release_gate())
+        self.commit("Version v0.0.2-test.2", {"a.cs": "sneaked in", "SlayMyStats.json": '{"version": "v0.0.2-test.2"}'})
+        with self.assertRaises(il.Fail):
+            il.release_gate()
+
+    def test_adhoc_hatch_skips_with_a_warning_and_a_log_line(self):
+        self.queue()
+        self.commit("feature", {"a.cs": "b"})
+        with mock.patch.dict(os.environ, {"SHIP_ALLOW_ADHOC": "1"}), mock.patch("builtins.print") as pr:
+            self.assertIsNone(il.release_gate())
+        self.assertIn("WARNING", pr.call_args[0][0])
+        self.assertIn("SHIP_ALLOW_ADHOC", il.ADHOC_LOG.read_text())
+
+    def test_refusal_pushes_nothing_and_touches_nothing(self):
+        self.queue()
+        self.commit("feature", {"a.cs": "b"})
+        calls = []
+        with mock.patch.object(il, "game_running", side_effect=AssertionError("reached step 1")), \
+                mock.patch.object(il, "push_version", side_effect=AssertionError("pushed")), \
+                mock.patch.object(il, "transact", side_effect=AssertionError("installed")):
+            self.assertEqual(il.main(["--game-dir", str(self.tmp / "g"), "--backup-root", str(self.tmp / "b")]), 1)
+        self.assertFalse((self.tmp / "g").exists())
+        self.assertEqual(list(self.cd.glob("install-local.holder")), [])   # the lock was released
+
+    def test_dry_run_reports_the_verdict_and_changes_nothing(self):
+        self.queue()
+        self.commit("feature", {"a.cs": "b"})
+        with mock.patch("builtins.print") as pr:
+            self.assertEqual(il.main(["--dry-run"]), 0)
+        self.assertTrue(any("WOULD REFUSE" in str(c.args[0]) for c in pr.call_args_list))
+        self.assertFalse((self.cd / il.INSTALL_HOLDER).exists())
+
+    def test_second_install_refuses_and_names_the_holder(self):
+        with il.InstallLock():
+            holder = (self.cd / il.INSTALL_HOLDER).read_text()
+            self.assertIn(f"pid {os.getpid()}", holder)
+            self.assertIn(self.sh("git", "rev-parse", "HEAD")[:10], holder)
+            with self.assertRaises(il.Fail) as cm:
+                with il.InstallLock():
+                    pass
+            self.assertIn(f"pid {os.getpid()}", cm.exception.args[0])
+        with il.InstallLock():   # released
+            pass
+
+    def run_install(self, rc_or_fail):
+        """install() with the steps stubbed: returns its exit code; rc_or_fail is what the transaction does."""
+        staged = self.tmp / "staged"
+        staged.mkdir(exist_ok=True)
+        (staged / "SlayMyStats.json").write_text('{"version": "v0.0.1"}')
+        self.addCleanup(mock.patch.stopall)
+        for name, rv in (("game_running", False), ("uncommitted_shipped", []), ("head_is_pushed", (True, "pushed")),
+                         ("check_step", None)):
+            mock.patch.object(il, name, lambda *a, _rv=rv, **k: _rv).start()
+        mock.patch.object(il, "STAGED", staged).start()
+        mock.patch.object(il, "LAST", self.repo / ".install" / "last.json").start()
+        mock.patch.object(il, "git", wraps=il.git).start()
+
+        def transact(*a, **k):
+            if isinstance(rc_or_fail, BaseException):
+                raise rc_or_fail
+            return "md5"
+        mock.patch.object(il, "transact", transact).start()
+        return il.main(["--game-dir", str(self.tmp / "g"), "--backup-root", str(self.tmp / "b")])
+
+    def test_a_verified_install_records_gamma_in_the_queue(self):
+        self.queue(approved=None)
+        self.assertEqual(self.run_install(None), 0)
+        c = self.state()["candidate"]
+        self.assertRegex(c["gamma_deployed_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual((c["state"], c["tip"], c["id"]), ("active", self.tip, "20261215-1"))
+        self.assertEqual([p.name for p in self.cd.glob("release-queue.json.*")], [])
+
+    def test_a_failed_or_interrupted_install_records_nothing(self):
+        for err in (il.Fail("verify failed", "restored"), KeyboardInterrupt()):
+            self.queue()
+            with self.subTest(type(err).__name__):
+                try:
+                    rc = self.run_install(err)
+                except KeyboardInterrupt:
+                    rc = "interrupted"
+                self.assertIn(rc, (1, "interrupted"))
+                self.assertNotIn("gamma_deployed_at", self.state()["candidate"])
+                self.assertFalse((self.cd / il.INSTALL_HOLDER).exists())
+                mock.patch.stopall()
+
+    def test_the_candidate_changing_during_the_install_is_not_recorded(self):
+        self.queue()
+        cand = il.release_gate()
+        self.queue(state="invalid", invalid_reason="b was dropped")
+        self.assertIn("not recorded", il.record_gamma(cand))
+        self.assertNotIn("gamma_deployed_at", self.state()["candidate"])
 
 
 if __name__ == "__main__":
