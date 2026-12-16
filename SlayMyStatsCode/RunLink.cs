@@ -3,22 +3,19 @@ using System.Text.Json.Nodes;
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
-/// The run-end screen's link to the player's own run page on slay-my-stats.com: what it says, where it goes and
-/// when it shows. Pure logic with no Godot or game code, so the probe tests it ("runlink"). The page address is
-/// built from the profile's slug (the site's name for the player, handed back by the site's own upload answers)
-/// and the run's start time; a Steam ID is never part of it. The click itself goes through
-/// <c>ModHelper.OpenLink</c> (see <see cref="RunLinkPatch"/>).
+/// The run-end screen button's address for the player's own run page on slay-my-stats.com, and the slug it is built
+/// from. Pure logic with no Godot or game code, so the probe tests it ("runlink"). The page address is built from
+/// the profile's slug (the site's name for the player, handed back by the site's own upload answers) and the run's
+/// start time; a Steam ID is never part of it. When the button may be clicked is <see cref="RunLinkState"/>'s job;
+/// the click itself goes through <c>ModHelper.OpenLink</c> (see <see cref="RunLinkPatch"/>).
 /// </summary>
 public static class RunLink
 {
-    /// <summary>The exact line shown on the run-end screen.</summary>
-    public const string Text = "See this run on slay-my-stats.com";
-
     public const string Site = "https://slay-my-stats.com";
 
     /// <summary>Whether this game process may upload runs: not when it was started with "--headless" (the extra
     /// player of a Couch Co-op game, which runs on a copy of the host's profile and Steam ID). With no uploaders
-    /// the run-end link follows, since it only shows for the prod uploader.</summary>
+    /// the run-end button follows, since it only shows for the prod uploader.</summary>
     public static bool UploadsAllowedFor(IEnumerable<string> commandLineArgs) =>
         !commandLineArgs.Any(a => string.Equals(a, "--headless", StringComparison.OrdinalIgnoreCase));
 
@@ -35,10 +32,6 @@ public static class RunLink
     /// <summary>The run's page, or null when the slug isn't one the site could have given.</summary>
     public static string? Url(string? slug, long start) =>
         IsSlug(slug) && start > 0 ? $"{Site}/u/{slug}#detail/{start}" : null;
-
-    /// <summary>Whether the line shows: uploads are on for this run (config on and its profile listed) and the
-    /// player's slug is known. A run still uploading is fine: its page fills in once the site has it.</summary>
-    public static bool ShouldShow(bool uploadsOn, string? slug) => uploadsOn && IsSlug(slug);
 
     /// <summary>The slug in a site answer (the upload authorisation, the runs list or an upload's result file), or null.</summary>
     public static string? SlugOf(JsonNode? answer)

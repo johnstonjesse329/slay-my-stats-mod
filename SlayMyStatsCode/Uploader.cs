@@ -130,6 +130,26 @@ public sealed class Uploader
     /// <summary>Whether this is the site at slay-my-stats.com (the endpoint named "prod"), the only one the run link points at.</summary>
     public bool IsProd { get; init; }
 
+    /// <summary>Raised on whatever thread is doing the work, once per step of sending (see <see cref="UploadNote"/>), so the
+    /// run-end button can follow its run. A listener that throws never disturbs the upload.</summary>
+    public event Action<UploadNote>? Noted;
+
+    private void Note(UploadNote note)
+    {
+        try
+        {
+            Noted?.Invoke(note);
+        }
+        catch (Exception e)
+        {
+            _log($"A watcher of the upload failed ({e.GetType().Name}).");
+        }
+    }
+
+    /// <summary>The start times of queued runs, from their file names (a run without one is named by a random id and has none).</summary>
+    private static long[] StartsOf(IEnumerable<string> paths) =>
+        paths.Select(p => long.TryParse(Path.GetFileNameWithoutExtension(p), out long start) ? start : 0).Where(s => s > 0).ToArray();
+
     /// <summary>Whether a run played on <paramref name="profile"/> goes to the site: the config allows uploads and lists the profile.</summary>
     public bool UploadsOn(string? profile) => _settings().Allows(profile);
 
@@ -137,6 +157,7 @@ public sealed class Uploader
     {
         if (!RunLink.IsSlug(slug) || slug == _slug) return;
         _slug = slug;
+        Note(new UploadNote(UploadNoteKind.Slug, [], slug));
         try
         {
             ModFiles.WriteAllText(Path.Combine(_queueDir, SlugFile), slug!);
@@ -264,6 +285,9 @@ public sealed class Uploader
                     continue;
                 }
 
+                // Taken before SendAsync trims the list: every run this pass may touch is told how it went.
+                long[] tried = StartsOf(batch);
+                Note(new UploadNote(UploadNoteKind.Sending, tried));
                 Outcome outcome;
                 try
                 {
@@ -275,17 +299,20 @@ public sealed class Uploader
                     outcome = Outcome.Retry;
                 }
 
+                if (outcome == Outcome.Retry) Note(new UploadNote(UploadNoteKind.Retry, tried));
                 if (outcome == Outcome.Sent)
                 {
                     attempt = 0;
                 }
                 else if (outcome == Outcome.Hold)
                 {
+                    Note(new UploadNote(UploadNoteKind.Held, tried));
                     return;
                 }
                 else if (outcome == Outcome.Stop)
                 {
                     _stopped = true;
+                    Note(new UploadNote(UploadNoteKind.Stopped, tried));
                     _log("Not trying again until the game is restarted. Queued runs are kept.");
                 }
                 else if (attempt >= RetryDelays.Length)
@@ -319,7 +346,7 @@ public sealed class Uploader
     /// </summary>
     private async Task<bool> BackfillAsync(string steamDir)
     {
-        (string steamId, HashSet<long> have) = await SiteRunsAsync();
+        (string steamId, HashSet<long> have, _) = await SiteRunsAsync();
 
         string sentPath = Path.Combine(_queueDir, SentFile);
         HashSet<string> skip = ModFiles.Exists(sentPath) ? ModFiles.ReadAllLines(sentPath).ToHashSet() : [];
@@ -414,22 +441,56 @@ public sealed class Uploader
     }
 
     /// <summary>Who is playing, and the start time of every run the site already has for them.</summary>
-    private async Task<(string SteamId, HashSet<long> Runs)> SiteRunsAsync()
+    private async Task<(string SteamId, HashSet<long> Runs, string? Slug)> SiteRunsAsync()
     {
         await RequestSlotAsync();
+        return await FetchSiteRunsAsync();
+    }
+
+    // Lookups for the run-end button keep this many of the hour's requests free for uploads.
+    private const int LookupReserve = 6;
+
+    /// <summary>
+    /// The site's slug for the player and the start time of every run it lists, for the run-end button's check that a
+    /// run is really there. Never waits for a request slot (a lookup that can't go now is simply skipped) and
+    /// leaves some of the hourly budget for uploads. Null means it couldn't be asked or answered: unknown, not "absent".
+    /// </summary>
+    public async Task<(string? Slug, HashSet<long> Runs)?> LookupRunsAsync()
+    {
+        try
+        {
+            lock (_requests)
+            {
+                DateTime now = DateTime.UtcNow;
+                _requests.RemoveAll(t => now - t > TimeSpan.FromHours(1));
+                if (_requests.Count >= MaxRequestsPerHour - LookupReserve) return null;
+            }
+            (_, HashSet<long> runs, string? slug) = await FetchSiteRunsAsync();
+            return (slug, runs);
+        }
+        catch (Exception e)
+        {
+            _log($"Couldn't ask the site which runs it has ({e.GetType().Name}).");
+            return null;
+        }
+    }
+
+    private async Task<(string SteamId, HashSet<long> Runs, string? Slug)> FetchSiteRunsAsync()
+    {
         Ticket ticket = await _getTicket();
         try
         {
-            _requests.Add(DateTime.UtcNow);
+            lock (_requests) _requests.Add(DateTime.UtcNow);
             string ask = new JsonObject { ["steamId"] = ticket.SteamId, ["ticket"] = ticket.Hex }.ToJsonString();
             Uri runsEndpoint = new(_endpoint.AbsoluteUri.TrimEnd('/') + "/runs");
             using HttpResponseMessage answer = await Http.PostAsync(runsEndpoint, new StringContent(ask, Encoding.UTF8, "application/json"));
             string text = await answer.Content.ReadAsStringAsync();
             if (!answer.IsSuccessStatusCode) throw new HttpRequestException($"{(int)answer.StatusCode} {Truncate(text)}");
 
-            RememberSlug(RunLink.SlugOf(JsonNode.Parse(text)));
+            string? slug = RunLink.SlugOf(JsonNode.Parse(text));
+            RememberSlug(slug);
             HashSet<long> runs = JsonNode.Parse(text)!["runs"]!.AsArray().Select(n => n!.GetValue<long>()).ToHashSet();
-            return (ticket.SteamId, runs);
+            return (ticket.SteamId, runs, slug);
         }
         finally
         {
@@ -461,10 +522,13 @@ public sealed class Uploader
     private async Task RequestSlotAsync()
     {
         DateTime now = DateTime.UtcNow;
-        _requests.RemoveAll(t => now - t > TimeSpan.FromHours(1));
-        if (_requests.Count < MaxRequestsPerHour) return;
-
-        TimeSpan wait = _requests.Min() + TimeSpan.FromHours(1) - now + TimeSpan.FromSeconds(1);
+        TimeSpan wait;
+        lock (_requests)
+        {
+            _requests.RemoveAll(t => now - t > TimeSpan.FromHours(1));
+            if (_requests.Count < MaxRequestsPerHour) return;
+            wait = _requests.Min() + TimeSpan.FromHours(1) - now + TimeSpan.FromSeconds(1);
+        }
         _log($"Already asked {MaxRequestsPerHour} times in the last hour. Waiting {wait.TotalMinutes:0} min.");
         await Task.Delay(wait);
     }
@@ -498,7 +562,7 @@ public sealed class Uploader
             batch.AddRange(runs.Select(r => r.Path));
             if (batch.Count == 0) return Outcome.Sent;
 
-            _requests.Add(DateTime.UtcNow);
+            lock (_requests) _requests.Add(DateTime.UtcNow);
             string ask = new JsonObject { ["steamId"] = ticket.SteamId, ["ticket"] = ticket.Hex }.ToJsonString();
             using HttpResponseMessage answer = await Http.PostAsync(_endpoint, new StringContent(ask, Encoding.UTF8, "application/json"));
             string text = await answer.Content.ReadAsStringAsync();
@@ -535,11 +599,13 @@ public sealed class Uploader
             }
 
             ModFiles.AppendAllLines(Path.Combine(_queueDir, SentFile), batch.Select(p => Path.GetFileNameWithoutExtension(p)));
+            long[] storedRuns = StartsOf(batch);
             foreach (string path in batch) ModFiles.Delete(path);
             string uploadId = auth["uploadId"]!.GetValue<string>();
             _log($"Uploaded {batch.Count} run(s), {body.Length} bytes, as upload {uploadId}.");
+            Note(new UploadNote(UploadNoteKind.Stored, storedRuns));
             // In the background: the next upload never waits for the site to finish with this one.
-            _ = Task.Run(() => ReportResultAsync(uploadId));
+            _ = Task.Run(() => ReportResultAsync(uploadId, storedRuns));
             return Outcome.Sent;
         }
         finally
@@ -552,8 +618,9 @@ public sealed class Uploader
     /// Waits for the site's result file for an upload (the one its own upload page polls) and logs what it says: how
     /// many runs were added, and which were rejected and why. Only reads and logs: nothing here changes whether the
     /// upload counts as sent, and a site with no address to read from, or no answer in time, only gets a log line.
+    /// The counts are also passed on as a note, for the run-end button to hurry its next lookup.
     /// </summary>
-    private async Task ReportResultAsync(string uploadId)
+    private async Task ReportResultAsync(string uploadId, IReadOnlyList<long> starts)
     {
         if (_site == null) return;
         try
@@ -572,6 +639,7 @@ public sealed class Uploader
                     string result = Decode(await answer.Content.ReadAsByteArrayAsync());
                     RememberSlug(UploadResult.SlugOf(result));
                     _log(UploadResult.Describe(result, uploadId));
+                    if (UploadResult.Note(result, starts) is { } note) Note(note);
                     return;
                 }
                 catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or InvalidDataException)

@@ -20,6 +20,7 @@
         <Compile Include="..\SlayMyStatsCode\ModConfig.cs" Link="ModConfig.cs"/>
         <Compile Include="..\SlayMyStatsCode\UploadResult.cs" Link="UploadResult.cs"/>
         <Compile Include="..\SlayMyStatsCode\RunLink.cs" Link="RunLink.cs"/>
+        <Compile Include="..\SlayMyStatsCode\RunLinkState.cs" Link="RunLinkState.cs"/>
         <Compile Include="..\SlayMyStatsCode\CheckpointFile.cs" Link="CheckpointFile.cs"/>
         <Compile Include="..\SlayMyStatsCode\EventLog.cs" Link="EventLog.cs"/>
         <Compile Include="..\SlayMyStatsCode\RunHealth.cs" Link="RunHealth.cs"/>

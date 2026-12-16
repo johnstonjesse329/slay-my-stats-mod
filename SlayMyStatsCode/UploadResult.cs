@@ -68,6 +68,26 @@ public static class UploadResult
         }
     }
 
+    /// <summary>The counts in a result file as a note for whoever watches the upload (<see cref="UploadNote"/>), or
+    /// null when the text isn't a result. A status other than "done" is a failure of the whole batch. Counts are
+    /// the batch's, never one run's.</summary>
+    public static UploadNote? Note(string? json, IReadOnlyList<long> starts)
+    {
+        try
+        {
+            if (json == null || JsonNode.Parse(json) is not JsonObject result) return null;
+            string? status = result["status"]?.GetValue<string>();
+            if (status != null && status != "done") return new UploadNote(UploadNoteKind.Result, starts, Failed: true);
+            if (result["added"] == null) return null;
+            return new UploadNote(UploadNoteKind.Result, starts, Added: Count(result, "added"),
+                Duplicates: Count(result, "duplicates"), Rejected: Count(result, "rejected"), Held: Count(result, "held"));
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
+    }
+
     public static string NoResult(string uploadId) => $"No result from the site for upload {uploadId}.";
 
     private static int Count(JsonObject result, string key) =>

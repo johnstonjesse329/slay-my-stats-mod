@@ -3,6 +3,8 @@
 A Slay the Spire 2 mod that uploads each run to [slay-my-stats.com](https://slay-my-stats.com) when it ends,
 so you don't have to sign in and pick your history folder.
 
+On the run-end screen, next to the main menu button, a **View run online** button opens the run on the site. It stays greyed (Uploading, Publishing, Run queued) until the site's own list of your runs contains this run, so a click never lands on a missing run. It is not shown when uploads are off for the profile.
+
 ## In-game stats
 
 - **Card and relic stats** show pick and win rates in tooltips, including the Card Compendium and Relic Collection.
