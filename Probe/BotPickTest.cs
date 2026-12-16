@@ -326,9 +326,13 @@ public static class BotPickTest
         Check("every bot pick's body is non-empty: cards, Skip, items",
             Enumerable.Range(-1, 4).All(i => SuggestionWords.BotBody(null, i, cards) is { Length: > 0 }) && SuggestionWords.BotBody("Card Removal Service", -1, cards) is { Length: > 0 });
         Check("one real option shows no box or highlight; two or more do", PickMarks.SoleOption(0) && PickMarks.SoleOption(1) && !PickMarks.SoleOption(2) && !PickMarks.SoleOption(5));
-        Check("map pick is a jump only when standing on a node and the pick is not its child (connected / jump / start of act)",
-            !PickMarks.IsMapJump((3, 4), [(3, 5), (4, 5)], (4, 5)) && PickMarks.IsMapJump((3, 4), [(3, 5), (4, 5)], (0, 5))
-            && !PickMarks.IsMapJump(null, [], (2, 1)) && PickMarks.IsMapJump((3, 4), [], (3, 5)));
+        Check("map pick is a jump only when standing on a node, the pick is not its child and free travel is allowed (connected / jump / start of act)",
+            !PickMarks.IsMapJump((3, 4), [(3, 5), (4, 5)], (4, 5), true) && PickMarks.IsMapJump((3, 4), [(3, 5), (4, 5)], (0, 5), true)
+            && !PickMarks.IsMapJump(null, [], (2, 1), true) && PickMarks.IsMapJump((3, 4), [], (3, 5), true));
+        Check("Winged Boots used up (no free travel): never a jump, and an unconnected pick is not offered; connected and start-of-act picks still are",
+            !PickMarks.IsMapJump((3, 4), [(3, 5)], (0, 5), false) && !PickMarks.MapPickOffered((3, 4), [(3, 5)], (0, 5), false)
+            && PickMarks.MapPickOffered((3, 4), [(3, 5)], (3, 5), false) && PickMarks.MapPickOffered(null, [], (2, 1), false)
+            && PickMarks.MapPickOffered((3, 4), [(3, 5)], (0, 5), true));
         Check("rewards screen: taking a reward is no suggestion; leaving one, or a potion that needs a discard, is",
             !PickMarks.RewardWorthSuggesting("reward", "CARD", false) && !PickMarks.RewardWorthSuggesting("reward", "GOLD", false) &&
             PickMarks.RewardWorthSuggesting("skip", "SKIP", false) && PickMarks.RewardWorthSuggesting("confirm", "PROCEED", false) &&
