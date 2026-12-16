@@ -166,6 +166,8 @@ public static class Program
         if (args is ["ancients"]) return AncientsTest.SelfTest();
         if (args is ["mimic"]) return MimicTest.SelfTest();
         if (args is ["botpick"]) return BotPickTest.SelfTest();
+        if (args is ["wingedboots"]) return WingedBootsPickTest.SelfTest(null);
+        if (args is ["wingedboots", var wbDir]) return WingedBootsPickTest.SelfTest(wbDir);
         if (args is ["bothealth"]) return BotHealthTest.SelfTest();
         if (args is ["unwind"]) return DeckUnwindTest.SelfTest();
         if (args is ["replaycover"]) return ReplayCoverTest.SelfTest();
