@@ -1,6 +1,6 @@
 """Check the game's log for the bot's state: was it READY, or was it down and nobody noticed?
 
-    python tools/check_game_log.py [--version vX.Y.Z-test.N] [--logs DIR ...]
+    python tools/check_game_log.py [--version vX.Y.Z-test.N] [--newer-than ISO_TIME] [--logs DIR ...]
 
 Reads, per folder, the newest log of a session of the expected version (default: the version in the repo's
 SlayMyStats.json) from
@@ -8,6 +8,12 @@ SlayMyStats.json) from
   %APPDATA%\\SlayTheSpire2\\couch-coop\\headless-slots\\*\\SlayTheSpire2\\logs
 (godot.log is the running session, godotYYYY-....log the earlier ones). A log is a session of version V when it says
 "Local version (V)" or "SlayMyStats BOT CONFIG ... v=V" (or a BOT READY line with v=V).
+
+--newer-than T (ISO 8601; no zone means UTC): only logs of a game session that STARTED after T count. A session's start
+is the "Timestamp: MM/DD/YYYY HH:MM:SS" line (local time) the game writes in its debug-information block, in godot.log
+and in the rotated copies alike. File times can't tell: godot.log is one file reused for months, and a rotated
+godotYYYY-MM-DDTHH.MM.SS.log is named for the moment of rotation (the NEXT session's start), not its own. A log without
+that line doesn't count.
 
 Prints per log: version, BOT READY characters, BOT DOWN lines, BOT FALLBACK lines, and any [ERROR] line that mentions
 SlayMyStats. The tags are written by SlayMyStatsCode/BotNet/BotHealth.cs. The older builds' "Botnet log is off" line
@@ -17,6 +23,7 @@ Exit 0: ok. Exit 1: a DOWN or an [ERROR] was found. Exit 2: unverified (no sessi
 has started the bot yet so there is no READY, BOT OFF or BOT SKIP to read). 1 wins over 2.
 """
 import argparse
+import datetime
 import json
 import os
 import re
@@ -32,6 +39,7 @@ DOWN = re.compile(r"SlayMyStats BOT DOWN |Botnet log is off")
 FALLBACK = re.compile(r"SlayMyStats BOT FALLBACK ")
 OFF_OR_SKIP = re.compile(r"SlayMyStats BOT (OFF|SKIP) ")
 # The game tries to read every .json in the mod's folder as a mod manifest and complains about ours; not the bot.
+SESSION_TIME = re.compile(r"^Timestamp: (\d\d)/(\d\d)/(\d{4}) (\d\d):(\d\d):(\d\d)\s*$")
 GAME_NOISE = re.compile(r"trying to deserialize mod manifest json")
 
 
@@ -61,6 +69,23 @@ def versions_of(lines: list[str]) -> set[str]:
     return found
 
 
+def session_start(lines: list[str]):
+    """The session's start as a naive local datetime, from the game's Timestamp line; None when there is none."""
+    for line in lines[:400]:
+        m = SESSION_TIME.match(line)
+        if m:
+            mo, d, y, h, mi, s = map(int, m.groups())
+            return datetime.datetime(y, mo, d, h, mi, s)
+    return None
+
+
+def local_naive(iso: str) -> datetime.datetime:
+    t = datetime.datetime.fromisoformat(iso)
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=datetime.timezone.utc)
+    return t.astimezone().replace(tzinfo=None)
+
+
 def read_lines(path: Path) -> list[str]:
     return path.read_text(encoding="utf-8", errors="replace").splitlines()
 
@@ -68,10 +93,12 @@ def read_lines(path: Path) -> list[str]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--version", help="the build to look for (default: SlayMyStats.json's version)")
+    ap.add_argument("--newer-than", help="only logs of a session that started after this ISO time (no zone = UTC)")
     ap.add_argument("--logs", nargs="*", default=[], help="log folders to read instead of the game's")
     args = ap.parse_args()
     version = args.version or expected_version()
-    print(f"check_game_log: looking for sessions of {version}")
+    cutoff = local_naive(args.newer_than) if args.newer_than else None
+    print(f"check_game_log: looking for sessions of {version}" + (f" that started after {args.newer_than}" if cutoff else ""))
 
     down = errors = 0
     matched = ready_total = quiet_ok = 0
@@ -80,11 +107,15 @@ def main() -> int:
         chosen = None
         for p in logs:
             lines = read_lines(p)
+            if cutoff:
+                started = session_start(lines)
+                if started is None or started <= cutoff:
+                    continue
             if version in versions_of(lines):
                 chosen = (p, lines)
                 break
         if chosen is None:
-            print(f"-- {d}: no session of {version} among {len(logs)} log(s)")
+            print(f"-- {d}: no session of {version}{' after the cutoff' if cutoff else ''} among {len(logs)} log(s)")
             continue
         path, lines = chosen
         matched += 1
