@@ -402,6 +402,11 @@ public static class PickMarks
     /// Every screen's offer asks this with the options as presented to this player.</summary>
     public static bool SoleOption(int realOptions) => realOptions <= 1;
 
+    /// <summary>A map pick is a jump (a Winged Boots flight) when the player stands on a node and the pick is not one of that node's children. The start of
+    /// an act (no current node) is never a jump. The same rule as the bot's winged-reachable flag.</summary>
+    public static bool IsMapJump((int Col, int Row)? current, IEnumerable<(int Col, int Row)> children, (int Col, int Row) pick) =>
+        current != null && !children.Contains(pick);
+
     /// <summary>On the combat rewards screen the player simply takes every reward, which is no choice: a pick is worth a box and a highlight only when it is a
     /// trade-off, meaning a reward is left (the skip / proceed button), or taking it means discarding something (a discard-potion action, or a potion reward
     /// with the belt full: <paramref name="potionNeedsDiscard"/>).</summary>
