@@ -96,6 +96,45 @@ class Guard(unittest.TestCase):
         self.assertIn("superseded", err)
         self.assertIn(stale[:9], err)
 
+    def test_old_history_file_refuses_new_branch_push(self):
+        self.g("checkout", "-q", "-b", "stale")
+        stale = self.commit("s.txt", "stale work\n", "stale work")
+        common = Path(self.g("rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+        (common / "old-history-shas.txt").write_text(stale + "\n", encoding="utf-8")
+        code, err = self.run_guard(local_ref="refs/heads/stale", local=stale, remote=ZERO)
+        self.assertEqual(code, 1)
+        self.assertIn("old-history-shas", err)
+        self.assertIn(stale[:9], err)
+
+    def test_old_history_file_refuses_stale_second_parent(self):
+        self.g("checkout", "-q", "-b", "stale")
+        stale = self.commit("s.txt", "stale work\n", "stale work")
+        self.g("checkout", "-q", "main")
+        self.commit("a.txt", "fine\n", "add a")
+        self.g("merge", "-q", "--no-ff", "-s", "ours", "-m", "merge stale", "stale")
+        common = Path(self.g("rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+        (common / "old-history-shas.txt").write_text(stale + "\n", encoding="utf-8")
+        code, err = self.run_guard()
+        self.assertEqual(code, 1)
+        self.assertIn(stale[:9], err)
+
+    def test_kept_steering_file_fails(self):
+        self.commit("CLAUDE.md", "notes\n", "add notes")
+        self.base = self.rev("HEAD")
+        self.g("push", "-q", "origin", "main")
+        self.commit("b.txt", "fine\n", "later")
+        # The earlier commit is already on the remote; only the tree of the new one still holds the file.
+        code, err = self.run_guard()
+        self.assertEqual(code, 1)
+        self.assertIn("CLAUDE.md", err)
+        self.assertIn("kept", err)
+
+    def test_claude_dir_fails(self):
+        self.commit(".claude/settings.json", "{}\n", "add settings")
+        code, err = self.run_guard()
+        self.assertEqual(code, 1)
+        self.assertIn(".claude/settings.json", err)
+
     def test_absent_superseded_file_skips_that_part(self):
         self.g("checkout", "-q", "-b", "stale")
         self.commit("s.txt", "stale work\n", "stale work")

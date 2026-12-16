@@ -14,7 +14,10 @@ new commit
       built on history that was rewritten. Move it onto its rewritten twin
       refs/rewritten/<branch> (or rebase onto the current origin branch) and push again.
       Every parent of a merge counts. No file means no superseded commits (fresh clones).
-    * adds or changes a local-only steering path (see tools/check_owner_quotes.py), or
+      <git common dir>/old-history-shas.txt (same format) lists the pre-rewrite commits that have a
+      rewritten twin; it is read the same way.
+    * adds, changes or keeps (anywhere in its tree) a local-only steering path (see
+      tools/check_owner_quotes.py; CLAUDE.md, AGENTS.md and .claude/** always count), or
     * has a message or an added line that tools/check_owner_quotes.py flags.
 
 Tags are checked the same way: the tag message, then the commits behind the tag.
@@ -31,6 +34,8 @@ import check_owner_quotes as oq  # noqa: E402
 
 ZERO = "0" * 40
 SUPERSEDED_FILE = "superseded-commits.txt"
+SUPERSEDED_FILES = (SUPERSEDED_FILE, "old-history-shas.txt")
+STEERING_ALWAYS = ("CLAUDE.md", "AGENTS.md", ".claude")
 SKIP_SUFFIXES = tuple(getattr(oq, "SKIP_SUFFIXES", ())) or (
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".zip", ".gz", ".woff", ".woff2", ".ttf", ".bin")
 
@@ -50,6 +55,8 @@ def line_hit(line: str) -> bool:
 
 def path_is_steering(path: str) -> bool:
     p = path.replace("\\", "/")
+    if p.rsplit("/", 1)[-1] in ("CLAUDE.md", "AGENTS.md") or p == ".claude" or p.startswith(".claude/"):
+        return True
     if hasattr(oq, "is_local_only"):
         return oq.is_local_only(p)
     # A detector without is_local_only (the mod): its forbidden files plus the usual steering files.
@@ -59,10 +66,13 @@ def path_is_steering(path: str) -> bool:
 
 def superseded_oids() -> set[str]:
     common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").strip())
-    f = common / SUPERSEDED_FILE
-    if not f.is_file():
-        return set()
-    return {ln.strip().lower() for ln in f.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()}
+    found: set[str] = set()
+    for name in SUPERSEDED_FILES:
+        f = common / name
+        if f.is_file():
+            found |= {ln.strip().lower() for ln in f.read_text(encoding="utf-8", errors="replace").splitlines()
+                      if ln.strip()}
+    return found
 
 
 def new_commits(local_oid: str, remote_oid: str, remote: str) -> list[tuple[str, list[str]]]:
@@ -98,7 +108,7 @@ def scan_commit(commit: str, parents: list[str], superseded: set[str]) -> list[s
     for oid in (commit, *parents):
         if oid.lower() in superseded:
             what = "this commit" if oid == commit else f"parent {oid[:9]}"
-            reasons.append(f"{what} is in {SUPERSEDED_FILE}: the branch is built on rewritten history; move it onto "
+            reasons.append(f"{what} is in the superseded-history list ({SUPERSEDED_FILE} / old-history-shas.txt): the branch is built on rewritten history; move it onto "
                            "its rewritten twin refs/rewritten/<branch> (or rebase onto the current origin branch) "
                            "and push again")
     names = git("diff-tree", "-m", "-r", "--name-only", "--root", "--no-commit-id", "--diff-filter=ACMRT",
@@ -106,6 +116,9 @@ def scan_commit(commit: str, parents: list[str], superseded: set[str]) -> list[s
     for name in sorted({n for n in names if n}):
         if path_is_steering(name):
             reasons.append(f"{name}: steering file is local-only and must not be committed")
+    kept = git("ls-tree", "-r", "--name-only", "-z", commit, "--", *STEERING_ALWAYS).split("\0")
+    for name in sorted({n for n in kept if n} - set(names)):
+        reasons.append(f"{name}: steering file is still in this commit's tree (kept) and must not be pushed")
     for i, ln in enumerate(git("log", "-1", "--format=%B", commit).splitlines(), 1):
         if line_hit(ln):
             reasons.append(f"commit message line {i}: {ln.strip()[:120]}")
