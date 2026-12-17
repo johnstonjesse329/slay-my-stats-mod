@@ -107,7 +107,7 @@ public static class BotPickTest
         BotPicks.Deliver(Ok(7, 0, cardPick));
         Check("choice first: the answer afterwards is ignored", d.Pick == null && d.State == BotPickState.Closed);
         HelpLog.Reset();
-        HelpLog.Card("card", 5, [O("CARD.A"), O("CARD.B")], false, _ => 0, Ours(0), 1, asked: false, shownCall: new ShownCall("ours", 0));
+        HelpLog.Card("card", 5, [O("CARD.A"), O("CARD.B")], false, _ => 0, asked: false, call: Ours(0), party: 1, shownCall: new ShownCall("ours", 0));
         JsonObject closed = (JsonObject)HelpLog.Take()![0]!;
         Check("choice first: the entry has ours as the call and nothing from the bot", closed["call"]!["src"]!.ToString() == "ours" && closed["bot"] == null && closed["ours"] == null);
 
@@ -500,7 +500,7 @@ public static class BotPickTest
         var bot = new BotShown("card", "CARD.B", 1, "abcdef012345", 131.6);
 
         // card, bot shown, not asked
-        HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B")], false, count, Ours(0), 1, asked: false, shownCall: new ShownCall("bot", 1, bot));
+        HelpLog.Card("card", 4, [O("CARD.A"), O("CARD.B")], false, count, asked: false, call: Ours(0), party: 1, shownCall: new ShownCall("bot", 1, bot));
         JsonObject e = (JsonObject)HelpLog.Snapshot()![0]!;
         Check("card/bot: call is { src, pick } of the shown pick, the bot's identity and ms are there, ours is kept under ours",
             e["call"]!["src"]!.ToString() == "bot" && (int)e["call"]!["pick"]! == 1 && (string)e["bot"]!["kind"]! == "card" && (string)e["bot"]!["id"]! == "CARD.B" &&
@@ -513,12 +513,12 @@ public static class BotPickTest
         // card, ours shown
         HelpLog.Reset();
         deck["CARD.B"] = 0;
-        HelpLog.Card("card", 5, [O("CARD.A"), O("CARD.B")], false, count, Ours(0), 1, asked: false, shownCall: new ShownCall("ours", 0));
+        HelpLog.Card("card", 5, [O("CARD.A"), O("CARD.B")], false, count, asked: false, call: Ours(0), party: 1, shownCall: new ShownCall("ours", 0));
         JsonObject o = (JsonObject)HelpLog.Snapshot()![0]!;
         Check("card/ours: call carries src ours, pick and today's fields, no bars", o["call"]!["src"]!.ToString() == "ours" && (int)o["call"]!["pick"]! == 0 &&
             o["call"]!["path"] != null && o["bot"] == null && !J(o).Contains("bars"));
         // a click on the same screen flips asked, and a click with the same call changes nothing else
-        HelpLog.Card("card", 5, [O("CARD.A"), O("CARD.B")], false, count, Ours(0), 1, asked: true, shownCall: new ShownCall("ours", 0));
+        HelpLog.Card("card", 5, [O("CARD.A"), O("CARD.B")], false, count, asked: true, call: Ours(0), party: 1, shownCall: new ShownCall("ours", 0));
         JsonObject o2 = (JsonObject)HelpLog.Snapshot()![0]!;
         Check("card: a click flips asked and adds no askedDiffers", (bool)o2["asked"]! && o2["askedDiffers"] == null);
         // skip taken (nothing gained, the player moved on)
@@ -527,7 +527,7 @@ public static class BotPickTest
 
         // bot's skip (-1)
         HelpLog.Reset();
-        HelpLog.Card("card", 6, [O("CARD.A")], false, count, null, 1, asked: false, shownCall: new ShownCall("bot", -1, new BotShown("skip", "SKIP", 0, "abcdef012345", 90)));
+        HelpLog.Card("card", 6, [O("CARD.A")], false, count, asked: false, call: null, party: 1, shownCall: new ShownCall("bot", -1, new BotShown("skip", "SKIP", 0, "abcdef012345", 90)));
         JsonObject sk = (JsonObject)HelpLog.Snapshot()![0]!;
         Check("card/bot skip: pick is -1", (int)sk["call"]!["pick"]! == -1 && (string)sk["bot"]!["kind"]! == "skip" && sk["ours"] == null);
 
@@ -557,7 +557,7 @@ public static class BotPickTest
         // shop: bot shown, ours kept under ours, purchases are "taken"
         HelpLog.Reset();
         BotShown shopBot = new("shop_entry", "CARD.B", 4, "abcdef012345", 121.4);
-        HelpLog.Card("shop", 8, [O("CARD.A"), O("CARD.B")], false, count, null, 1, asked: false, shownCall: new ShownCall("bot", 1, shopBot, 0));
+        HelpLog.Card("shop", 8, [O("CARD.A"), O("CARD.B")], false, count, asked: false, call: null, party: 1, shownCall: new ShownCall("bot", 1, shopBot, 0));
         JsonObject sh = (JsonObject)HelpLog.Snapshot()![0]!;
         Check("shop/bot: call.src bot, pick 1, the bot's identity, ours under ours, no bars, not asked, no deck-diff key",
             (string)sh["kind"]! == "shop" && (string)sh["call"]!["src"]! == "bot" && (int)sh["call"]!["pick"]! == 1 && (string)sh["bot"]!["id"]! == "CARD.B" && (int)sh["bot"]!["slot"]! == 4 &&
@@ -566,13 +566,13 @@ public static class BotPickTest
             J(((JsonObject)HelpLog.Snapshot()![0]!)["taken"]) == "[\"CARD.B\",\"RELIC.ANCHOR\",\"CARD_REMOVAL\"]");
         Check("shop: a purchase on a floor with no shop entry is ignored", !HelpLog.ShopBought(9, "CARD.A"));
         HelpLog.Reset();
-        HelpLog.Card("shop", 8, [O("CARD.A"), O("CARD.B")], false, count, null, 1, asked: false, shownCall: new ShownCall("ours", 0, null, 0));
+        HelpLog.Card("shop", 8, [O("CARD.A"), O("CARD.B")], false, count, asked: false, call: null, party: 1, shownCall: new ShownCall("ours", 0, null, 0));
         JsonObject so = (JsonObject)HelpLog.Snapshot()![0]!;
         Check("shop/ours: call.src ours with the pick, no bot node", (string)so["call"]!["src"]! == "ours" && (int)so["call"]!["pick"]! == 0 && so["bot"] == null && so["ours"] == null);
-        HelpLog.Card("shop", 8, [O("CARD.A"), O("CARD.B")], false, count, null, 1, asked: true, shownCall: new ShownCall("ours", 0, null, 0));
+        HelpLog.Card("shop", 8, [O("CARD.A"), O("CARD.B")], false, count, asked: true, call: null, party: 1, shownCall: new ShownCall("ours", 0, null, 0));
         Check("shop: a click flips asked with no askedDiffers", (bool)((JsonObject)HelpLog.Snapshot()![0]!)["asked"]! && ((JsonObject)HelpLog.Snapshot()![0]!)["askedDiffers"] == null);
         HelpLog.Reset();
-        HelpLog.Card("shop", 8, [O("CARD.A")], false, count, null, 1, asked: false, shownCall: new ShownCall("bot", -1, new BotShown("skip", "LEAVE", 0, "abcdef012345", 80)));
+        HelpLog.Card("shop", 8, [O("CARD.A")], false, count, asked: false, call: null, party: 1, shownCall: new ShownCall("bot", -1, new BotShown("skip", "LEAVE", 0, "abcdef012345", 80)));
         Check("shop/bot leave: pick is -1 and the identity is LEAVE", (int)((JsonObject)HelpLog.Snapshot()![0]!)["call"]!["pick"]! == -1 && (string)((JsonObject)HelpLog.Snapshot()![0]!)["bot"]!["id"]! == "LEAVE");
 
         // card_select: bot shown / ours (none) / taken, asked flips
@@ -596,17 +596,17 @@ public static class BotPickTest
         string[] relics2 = ["RELIC.A", "RELIC.B"];
         string[] keys2 = ["EVENT.OPT_A", "EVENT.OPT-B.0"];
         string[] odd = ["EVENT.OPT A", "EVENT:OPT,B"];
-        HelpLog.Card("card", 1, [O("CARD.A"), O("CARD.B")], false, count, Ours(0), 1, asked: false, shownCall: new ShownCall("bot", 1, bot));
-        HelpLog.Card("card", 2, [O("CARD.A")], false, count, Ours(0), 1, asked: false, shownCall: new ShownCall("bot", -1, new BotShown("skip", "SKIP", 0, "abcdef012345", 90)));
-        HelpLog.Card("card", 3, [O("CARD.A")], false, count, Ours(0), 1, asked: false, shownCall: new ShownCall("ours", 0));
+        HelpLog.Card("card", 1, [O("CARD.A"), O("CARD.B")], false, count, asked: false, call: Ours(0), party: 1, shownCall: new ShownCall("bot", 1, bot));
+        HelpLog.Card("card", 2, [O("CARD.A")], false, count, asked: false, call: Ours(0), party: 1, shownCall: new ShownCall("bot", -1, new BotShown("skip", "SKIP", 0, "abcdef012345", 90)));
+        HelpLog.Card("card", 3, [O("CARD.A")], false, count, asked: false, call: Ours(0), party: 1, shownCall: new ShownCall("ours", 0));
         HelpLog.Ancient(4, "NEOW", relics2, "RELIC.A", null, 0.8, asked: false, shownCall: new ShownCall("bot", 1, new BotShown("event_option", "RELIC.B", 1, "abcdef012345", 140)));
         HelpLog.Event(5, "SOME_EVENT", keys2, new ShownCall("bot", 1, new BotShown("event_option", "EVENT.OPT-B.0", 1, "abcdef012345", 100)), asked: false);
         HelpLog.Event(6, "SOME_EVENT", odd, new ShownCall("bot", 1, new BotShown("event_option", "EVENT:OPT,B", 1, "abcdef012345", 100)), asked: false);
-        HelpLog.Card("card", 7, [O("CARD.A")], false, count, null, 1, asked: false, shownCall: new ShownCall("bot", 0, new BotShown("map_node", "3,4", 0, "abcdef012345", 100)));
+        HelpLog.Card("card", 7, [O("CARD.A")], false, count, asked: false, call: null, party: 1, shownCall: new ShownCall("bot", 0, new BotShown("map_node", "3,4", 0, "abcdef012345", 100)));
         HelpLog.EventTaken(5, "SOME_EVENT", keys2, "EVENT.OPT_A");
-        HelpLog.Card("shop", 11, [O("CARD.A"), O("CARD.B")], false, count, null, 1, asked: false, shownCall: new ShownCall("bot", 1, new BotShown("shop_entry", "CARD.B", 4, "abcdef012345", 121), 0));
-        HelpLog.Card("shop", 12, [O("CARD.A")], false, count, null, 1, asked: false, shownCall: new ShownCall("bot", -1, new BotShown("potion", "USE.POTION.FIRE", 0, "abcdef012345", 121)));
-        HelpLog.Card("shop", 13, [O("CARD.A")], false, count, null, 1, asked: false, shownCall: new ShownCall("ours", 0, null, 0));
+        HelpLog.Card("shop", 11, [O("CARD.A"), O("CARD.B")], false, count, asked: false, call: null, party: 1, shownCall: new ShownCall("bot", 1, new BotShown("shop_entry", "CARD.B", 4, "abcdef012345", 121), 0));
+        HelpLog.Card("shop", 12, [O("CARD.A")], false, count, asked: false, call: null, party: 1, shownCall: new ShownCall("bot", -1, new BotShown("potion", "USE.POTION.FIRE", 0, "abcdef012345", 121)));
+        HelpLog.Card("shop", 13, [O("CARD.A")], false, count, asked: false, call: null, party: 1, shownCall: new ShownCall("ours", 0, null, 0));
         HelpLog.ShopBought(11, "CARD.B");
         HelpLog.ShopBought(11, "RELIC.ANCHOR");
         HelpLog.ShopBought(11, "CARD_REMOVAL");

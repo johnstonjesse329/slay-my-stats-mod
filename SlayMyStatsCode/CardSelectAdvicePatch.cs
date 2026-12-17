@@ -109,6 +109,15 @@ public static class CardSelectAdvicePatch
                 Off();
                 On();
                 words = marked.Count > 0 ? SuggestionWords.BotPick(marked[0].Title) : SuggestionWords.Skip;
+                return words;
+            },
+            () =>
+            {
+                words = null;
+                Off();
+            },
+            asked: () =>
+            {
                 try
                 {
                     RunCheckpoint.EnsureLoaded();
@@ -118,12 +127,6 @@ public static class CardSelectAdvicePatch
                 {
                     MainFile.Logger.Error($"Help log couldn't note the card selection suggestion asked for: {e}");
                 }
-                return words;
-            },
-            () =>
-            {
-                words = null;
-                Off();
             });
     }
 
