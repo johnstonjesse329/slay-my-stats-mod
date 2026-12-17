@@ -20,9 +20,9 @@ public sealed record ShownCall(string Src, int Pick, BotShown? Bot = null, int? 
 /// clicks the question mark, and nothing is drawn for it; a map entry is made only by a click. Turning the suggestions
 /// off or hovering makes none.
 ///
-/// Every card, shop and grid entry carries "asked": false when it was made at screen open and never clicked, true once
-/// the player clicked the question mark on that same screen (same kind, floor and exact options: the click flips the
-/// entry and adds no second one). A missing "asked" reads as true (older mods). The call (the options' marks, "skip" and
+/// Every entry carries "clicks": how many times the player opened the suggestion with the question mark on that screen (0 when
+/// never; a click that puts the words away is not counted), and "asked": clicks above 0 (kept for readers that predate "clicks").
+/// A click on the same screen (same kind, floor and exact options) adds to the entry and makes no second one. A missing "asked" reads as true (older mods). The call (the options' marks, "skip" and
 /// "call") is fixed when the screen opens and never rebuilt. When a click works the suggestions out again, its marks,
 /// pick, bars and path are compared with the stored ones; if they differ the stored ones stay, the click's go in
 /// "askedDiffers": { marks: [mark or null per option], pick, bars, path }, and an error is logged. When judging fails
@@ -127,7 +127,7 @@ public static class HelpLog
     /// recorded as "pick1"; null leaves it out (the probe's made-up entries).</param>
     /// <param name="values">The model's per-card values on a grid, recorded as "values" (kept for "grid" only; never "call").</param>
     public static bool Card(string kind, int floor, IReadOnlyList<HelpOption> options, bool skip,
-        Func<string, int> deckCount, Suggestion? call = null, int party = 1, bool asked = true, string? error = null,
+        Func<string, int> deckCount, bool asked, Suggestion? call = null, int party = 1, string? error = null,
         Action<string>? onDiffer = null, bool? pickOne = null, GridCall? values = null, ShownCall? shownCall = null)
     {
         List<HelpOption> shown = options.Take(MaxOptions).ToList();
@@ -154,7 +154,7 @@ public static class HelpLog
             }
             had[o.Id] = deckCount(o.Id);
         }
-        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value, ["party"] = party, ["asked"] = asked };
+        JsonObject entry = new() { ["kind"] = kind, ["floor"] = floor, ["options"] = list, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value, ["party"] = party, ["asked"] = asked, ["clicks"] = asked ? 1 : 0 };
         if (pickOne is { } one1) entry["pick1"] = one1;
         if (error != null) entry["error"] = Clean(error);
         if (skip && kind == "card") entry["skip"] = true;
@@ -227,16 +227,23 @@ public static class HelpLog
         ? new JsonObject { ["pick"] = call["pick"]?.DeepClone(), ["src"] = call["src"]?.DeepClone() }
         : new JsonObject { ["pick"] = call["pick"]?.DeepClone(), ["bars"] = call["bars"]?.DeepClone(), ["path"] = call["path"]?.DeepClone() };
 
+    /// <summary>The one place an entry becomes "asked": one more click on the question mark (an entry from an older mod that was asked counts as one
+    /// click already). "asked" is true exactly when "clicks" is above 0; it stays in the entry for readers that predate "clicks". Always returns true (the entry changed).</summary>
+    private static bool CountClick(JsonObject entry)
+    {
+        int clicks = entry["clicks"] is JsonValue c && c.TryGetValue(out int n) ? n
+            : entry["asked"] is JsonValue a && a.TryGetValue(out bool was) && was ? 1 : 0;
+        entry["clicks"] = clicks + 1;
+        entry["asked"] = true;
+        return true;
+    }
+
     /// <summary>A click on a screen already noted: flips "asked" and compares the click's marks and call with the
     /// stored ones. Returns whether the entry changed.</summary>
     private static bool Click(JsonObject entry, string kind, List<HelpOption> shown, Suggestion? call, Action<string>? onDiffer, ShownCall? shownCall = null)
     {
-        bool changed = false;
-        if (entry["asked"] is JsonValue v && v.TryGetValue(out bool was) && !was)
-        {
-            entry["asked"] = true;
-            changed = true;
-        }
+        // Every click on the question mark is counted, so a repeat changes the entry too.
+        bool changed = CountClick(entry);
         JsonArray storedMarks = new((entry["options"] as JsonArray ?? []).Select(o => (JsonNode?)(o is JsonObject one ? one["mark"]?.DeepClone() : null)).ToArray());
         JsonArray clickMarks = new(shown.Select(o => o.Mark == null ? null : (JsonNode)o.Mark).ToArray());
         JsonObject? clickCall = kind is not ("card" or "shop" or "grid") ? null : shownCall != null ? new JsonObject { ["pick"] = shownCall.Pick, ["src"] = shownCall.Src }
@@ -277,16 +284,14 @@ public static class HelpLog
             (string?)e["encounter"] == encounter && Key(e) == key);
         if (same != null)
         {
-            if (!asked || same["asked"] is JsonValue v && v.TryGetValue(out bool was) && was) return false;
-            same["asked"] = true;
-            return true;
+            return asked && CountClick(same);
         }
         if (Entries.Count >= MaxEntries) return false;
         JsonObject entry = new()
         {
             ["kind"] = "ancient", ["floor"] = floor, ["encounter"] = encounter,
             ["options"] = new JsonArray(shown.Select(o => (JsonNode)o).ToArray()),
-            ["asked"] = asked, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
+            ["asked"] = asked, ["clicks"] = asked ? 1 : 0, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
         };
         // Our table's call: the fields the entry always had, minus the bars (a bot pick of ours was never a sure call).
         JsonObject oursNode = new() { ["suggestion"] = suggestion, ["weight"] = Math.Round(weight, 3) };
@@ -332,16 +337,14 @@ public static class HelpLog
             (string?)e["encounter"] == eventId && Key(e) == key);
         if (same != null)
         {
-            if (!asked || same["asked"] is JsonValue v && v.TryGetValue(out bool was) && was) return false;
-            same["asked"] = true;
-            return true;
+            return asked && CountClick(same);
         }
         if (Entries.Count >= MaxEntries) return false;
         JsonObject entry = new()
         {
             ["kind"] = "event", ["floor"] = floor, ["encounter"] = eventId,
             ["options"] = new JsonArray(shown.Select(o => (JsonNode)o).ToArray()),
-            ["asked"] = asked, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
+            ["asked"] = asked, ["clicks"] = asked ? 1 : 0, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
         };
         if (shownCall != null)
         {
@@ -376,16 +379,14 @@ public static class HelpLog
         JsonObject? same = Entries.LastOrDefault(e => (string?)e["kind"] == "card_select" && (int?)e["floor"] == floor && Key(e) == key && e["taken"] == null);
         if (same != null)
         {
-            if (!asked || same["asked"] is JsonValue v && v.TryGetValue(out bool was) && was) return false;
-            same["asked"] = true;
-            return true;
+            return asked && CountClick(same);
         }
         if (Entries.Count >= MaxEntries) return false;
         JsonObject entry = new()
         {
             ["kind"] = "card_select", ["floor"] = floor, ["select"] = select,
             ["options"] = new JsonArray(shown.Select(o => (JsonNode)o).ToArray()),
-            ["asked"] = asked, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
+            ["asked"] = asked, ["clicks"] = asked ? 1 : 0, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
         };
         if (source != null) entry["source"] = Clean(source);
         if (shownCall != null)
@@ -441,16 +442,14 @@ public static class HelpLog
         JsonObject? same = Entries.LastOrDefault(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor && Key(e) == key && e["taken"] == null);
         if (same != null)
         {
-            if (!asked || same["asked"] is JsonValue v && v.TryGetValue(out bool was) && was) return false;
-            same["asked"] = true;
-            return true;
+            return asked && CountClick(same);
         }
         if (Entries.Count >= MaxEntries) return false;
         JsonObject entry = new()
         {
             ["kind"] = kind, ["floor"] = floor,
             ["options"] = new JsonArray(shown.Select(o => (JsonNode)o).ToArray()),
-            ["asked"] = asked, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
+            ["asked"] = asked, ["clicks"] = asked ? 1 : 0, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
         };
         if (shownCall != null)
         {
@@ -474,8 +473,8 @@ public static class HelpLog
         return true;
     }
 
-    /// <summary>Notes that help was asked for on the map. Returns false when this floor of this act has an entry
-    /// already, or the run's entries are full.</summary>
+    /// <summary>Notes that help was asked for on the map (one click). A floor of this act that has an entry already gets one more click;
+    /// returns false only when the run's entries are full.</summary>
     /// <param name="options">The nodes the player can move to, as (row, col).</param>
     /// <param name="elites">The first step of the aggressive (most elites) route, or null.</param>
     /// <param name="safe">The first step of the moderate route (stored as "safe"), or null.</param>
@@ -492,14 +491,15 @@ public static class HelpLog
         IReadOnlyList<(int Row, int Col, bool RestFree, bool RestAny, string Tint)>? eliteChecks = null)
     {
         if (Entries.Count >= MaxEntries) return false;
-        if (Entries.Any(e => (string?)e["kind"] == "map" && (int?)e["floor"] == floor && (int?)e["act"] == act))
-            return false;
+        // A map entry exists only because of a click: a second click on the same floor adds to its count.
+        if (Entries.FirstOrDefault(e => (string?)e["kind"] == "map" && (int?)e["floor"] == floor && (int?)e["act"] == act) is { } same)
+            return CountClick(same);
 
         JsonArray next = [];
         foreach (var (row, col) in options) next.Add(new JsonArray(row, col));
         JsonArray warnings = [];
         foreach (var (row, col, tint) in warned) warnings.Add(new JsonArray(row, col, tint));
-        JsonObject entry = new() { ["kind"] = "map", ["floor"] = floor, ["act"] = act, ["options"] = next, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value };
+        JsonObject entry = new() { ["kind"] = "map", ["floor"] = floor, ["act"] = act, ["options"] = next, ["asked"] = true, ["clicks"] = 1, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value };
         if (elites is { } e) entry["elites"] = new JsonArray(e.Row, e.Col);
         if (safe is { } s) entry["safe"] = new JsonArray(s.Row, s.Col);
         if (shop is { } p) entry["shop"] = new JsonArray(p.Row, p.Col);

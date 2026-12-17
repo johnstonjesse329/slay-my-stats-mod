@@ -209,14 +209,14 @@ public static class AncientAdvicePatch
                         painted.Add((button, button.Modulate));
                         button.Modulate = new Color(StsColors.green, button.Modulate.A);
                     }
-                NoteAsk(bound);
                 return words;
             },
             () =>
             {
                 words = null;
                 Away();
-            });
+            },
+            asked: () => NoteAsk(bound));
     }
 
     /// <summary>The offer still belongs to what is on screen: the same event instance, unfinished, the same option objects

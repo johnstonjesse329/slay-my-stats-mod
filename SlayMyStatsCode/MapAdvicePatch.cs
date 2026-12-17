@@ -62,7 +62,7 @@ public static class MapAdvicePatch
     }
 
     /// <summary>The map node the bot's pick named for this screen, "col_row"; the offer then shows that pick alone (our hints are not drawn or said); null for none, and our hints stand.</summary>
-    internal static void Offer(NMapScreen screen, string? botNode) => Offer(screen, botNode == null ? null : BotCoord(botNode));
+    internal static void Offer(NMapScreen screen, string? botNode, Action? asked = null) => Offer(screen, botNode == null ? null : BotCoord(botNode), asked);
 
     private static MapCoord? BotCoord(string id)
     {
@@ -86,7 +86,7 @@ public static class MapAdvicePatch
         }
     }
 
-    private static void Offer(NMapScreen screen) => Offer(screen, (MapCoord?)null);
+    private static void Offer(NMapScreen screen) => Offer(screen, (MapCoord?)null, null);
 
     /// <summary>The nodes the player can move to now (the start nodes before the first step, else the current node's children).</summary>
     private static List<MapCoord> NextCoords(NMapScreen screen) =>
@@ -111,7 +111,7 @@ public static class MapAdvicePatch
         RunManager.Instance.DebugOnlyGetState() is { } state && LocalContext.GetMe(state) is { } me && me.Relics.OfType<WingedBoots>().FirstOrDefault() is { } boots
             ? Math.Max(0, 3 - boots.TimesUsed).ToString() : "none";
 
-    private static void Offer(NMapScreen screen, MapCoord? bot)
+    private static void Offer(NMapScreen screen, MapCoord? bot, Action? asked)
     {
         try
         {
@@ -122,6 +122,8 @@ public static class MapAdvicePatch
             MainFile.Logger.Error($"Map advice: couldn't log the free travel state: {e.Message}");
         }
         string? words = null;
+        // Our own hints the last click showed: the old "map" entry is written from them when the click is counted.
+        HintResult? lastResult = null;
         List<(NNormalMapPoint Point, Color Tint)> tinted = [];
         // A step one route takes: its own dots, recoloured.
         List<(TextureRect Dot, Color Color)> single = [];
@@ -175,6 +177,7 @@ public static class MapAdvicePatch
         {
             bool was = words != null;
             Off();
+            lastResult = null;
             if (was) return null;
             // The bot's node is the shown call only while it is still one of the nodes the player can move to; a stale one (the player moved on) falls back to ours.
             MapCoord? shownBot = bot is { } b && NextCoords(screen).Contains(b) ? b : null;
@@ -190,7 +193,7 @@ public static class MapAdvicePatch
             // With the bot's pick shown, our own hints are not: no route marks, no elite tints, no route words; the tip names only the node's room (the game's
             // own name for its type, plus the Winged Boots relic for a flight) and its marks are the green outline and, where an edge exists, the green path step.
             words = shownBot is { } nodeCoord ? BotNodeName(screen, nodeCoord) + (IsJump(nodeCoord) ? JumpTail() : "") : InMapColors(result!.Words);
-            if (result != null) NoteAsk(screen, result);
+            lastResult = result;
             Traverse fields = Traverse.Create(screen);
             var byCoord = fields.Field("_mapPointDictionary").GetValue<Dictionary<MapCoord, NMapPoint>>();
             foreach (EliteHint elite in result?.Elites ?? [])
@@ -268,7 +271,13 @@ public static class MapAdvicePatch
         AdviceButton.Offer(screen, PathHints.TipTitle,
             () => !SwitchedOff && (bot != null || CardAdvicePatch.Solves != null) && screen.IsVisibleInTree() &&
                   RunManager.Instance.DebugOnlyGetState() != null && !PickMarks.SoleOption(NextCoords(screen).Count),
-            Toggle, Off);
+            Toggle, Off,
+            asked: () =>
+            {
+                // Every click that opened the map's suggestion counts, with the bot's pick shown or not.
+                asked?.Invoke();
+                if (lastResult != null) NoteAsk(screen, lastResult);
+            });
     }
 
     /// <summary>True when the bot's pick is a flight: the player stands on a node and the pick is not one of its children.</summary>

@@ -62,8 +62,7 @@ public static class BotGridTest
         Check("answer in time: the bot's pick is the shown call, card index 3 (CARD.D)", slot.State == BotPickState.Bot && shown == 3 && demote == null && BotPicks.IsLive(slot));
         BotPicks.Settle(slot, true, "CARD.A");
         HelpLog.Reset();
-        HelpLog.Card("grid", 7, Five.Select(i => new HelpOption(i, 0, null)).ToList(), false, _ => 0, null, 1, asked: false, pickOne: true,
-            shownCall: new ShownCall("bot", shown!.Value, new BotShown(slot.Pick!.Kind, slot.Pick.Id, slot.Pick.Slot, slot.Net, slot.Ms), 0));
+        HelpLog.Card("grid", 7, Five.Select(i => new HelpOption(i, 0, null)).ToList(), false, _ => 0, asked: false, call: null, party: 1, pickOne: true, shownCall: new ShownCall("bot", shown!.Value, new BotShown(slot.Pick!.Kind, slot.Pick.Id, slot.Pick.Slot, slot.Net, slot.Ms), 0));
         JsonObject entry = (JsonObject)HelpLog.Take()![0]!;
         Check("help entry: kind grid, call.src bot, call.pick 3, bot.id CARD.D, ours pick kept",
             (string?)entry["kind"] == "grid" && (string?)entry["call"]!["src"] == "bot" && (int?)entry["call"]!["pick"] == 3 &&

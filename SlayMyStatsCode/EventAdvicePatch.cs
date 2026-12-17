@@ -108,13 +108,16 @@ public static class EventAdvicePatch
                     painted.Add((button, button.Modulate));
                     button.Modulate = new Color(StsColors.green, button.Modulate.A);
                 }
-                if (HelpLog.Event(state.TotalFloor, ev.Id.Entry, ids, shown, asked: true)) RunCheckpoint.Save();
                 return words;
             },
             () =>
             {
                 words = null;
                 Away();
+            },
+            asked: () =>
+            {
+                if (HelpLog.Event(state.TotalFloor, ev.Id.Entry, ids, shown, asked: true)) RunCheckpoint.Save();
             });
     }
 

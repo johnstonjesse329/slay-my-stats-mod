@@ -170,6 +170,7 @@ public static class Program
         if (args is ["shop"]) return ShopTest.SelfTest() | ShopScreenTest.SelfTest(false);
         if (args is ["shop", "dump"]) return ShopScreenTest.SelfTest(true);
         if (args is ["help"]) return HelpTest.SelfTest();
+        if (args is ["clicks"]) return ClickEvidenceTest.SelfTest();
         if (args is ["ancients"]) return AncientsTest.SelfTest();
         if (args is ["mimic"]) return MimicTest.SelfTest();
         if (args is ["botpick"]) return BotPickTest.SelfTest();

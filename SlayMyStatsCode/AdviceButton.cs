@@ -28,13 +28,14 @@ public static class AdviceButton
     private const float ButtonSize = 72;
     private const float TipGap = 20, TipScreenMargin = 16;
 
-    private sealed class Provider(Node owner, string title, Func<bool> live, Func<string?> toggle, Action off)
+    private sealed class Provider(Node owner, string title, Func<bool> live, Func<string?> toggle, Action off, Action? asked)
     {
         public Node Owner { get; } = owner;
         public string Title { get; } = title;
         public Func<bool> Live { get; } = live;
         public Func<string?> Toggle { get; } = toggle;
         public Action Off { get; } = off;
+        public Action? Asked { get; } = asked;
     }
 
     // In the order offered: the last live one is the active one.
@@ -68,10 +69,12 @@ public static class AdviceButton
     /// <param name="toggle">Called on a click: turns the suggestions on and gives the tip's words, or turns them
     /// off and gives null.</param>
     /// <param name="off">Takes everything away (tints and so on); safe to call when already off.</param>
-    internal static void Offer(Node owner, string title, Func<bool> live, Func<string?> toggle, Action off)
+    /// <param name="asked">Called once for each click that turned the suggestions on (not for one that put them away): notes the click in the screen's help entry
+    /// (<see cref="AdviceClick"/>). A screen never marks its entry asked anywhere else.</param>
+    internal static void Offer(Node owner, string title, Func<bool> live, Func<string?> toggle, Action off, Action? asked = null)
     {
         Withdraw(owner);
-        Providers.Add(new Provider(owner, title, live, toggle, off));
+        Providers.Add(new Provider(owner, title, live, toggle, off, asked));
         if (!Watched.Add(owner)) return;
         owner.TreeExiting += () =>
         {
@@ -137,7 +140,8 @@ public static class AdviceButton
             try
             {
                 if (_active is not { } active) return;
-                _words = active.Toggle();
+                _words = AdviceClick.Activate(active.Toggle, active.Asked,
+                    e => MainFile.Logger.Error($"Advice: couldn't note the click for {active.Title}: {e}"));
                 Show(button);
             }
             catch (Exception e)

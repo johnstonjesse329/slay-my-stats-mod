@@ -52,6 +52,7 @@
         <Compile Include="..\SlayMyStatsCode\ActReadingTip.cs" Link="ActReadingTip.cs"/>
         <Compile Include="..\SlayMyStatsCode\SuggestionWords.cs" Link="SuggestionWords.cs"/>
         <Compile Include="..\SlayMyStatsCode\HelpLog.cs" Link="HelpLog.cs"/>
+        <Compile Include="..\SlayMyStatsCode\AdviceClick.cs" Link="AdviceClick.cs"/>
         <Compile Include="..\SlayMyStatsCode\AncientPick.cs" Link="AncientPick.cs"/>
         <Compile Include="..\SlayMyStatsCode\Mimic.cs" Link="Mimic.cs"/>
         <Compile Include="..\SlayMyStatsCode\AncientTracker.cs" Link="AncientTracker.cs"/>

@@ -384,8 +384,8 @@ public static class CardAdvicePatch
         List<HelpOption> options = cards
             .Select((c, i) => new HelpOption(c.Id.ToString(), c.CurrentUpgradeLevel, judged == null ? null : Shown(judged, i).Name))
             .ToList();
-        if (HelpLog.Card(kind, state.TotalFloor, options, judged?.Skip ?? false, deck, judged?.Suggestion, state.Players.Count,
-                asked, error, msg => MainFile.Logger.Error($"Help log: {msg}"), pickOne, judged?.Grid, shownCall))
+        if (HelpLog.Card(kind, state.TotalFloor, options, judged?.Skip ?? false, deck, asked, judged?.Suggestion, state.Players.Count,
+                error, msg => MainFile.Logger.Error($"Help log: {msg}"), pickOne, judged?.Grid, shownCall))
             RunCheckpoint.Save();
     }
 
@@ -554,6 +554,7 @@ public static class CardAdvicePatch
         // One real option (a card reward with one card, a shop with one thing for sale): no box and no highlight, whoever's call it would be.
         if (PickMarks.SoleOption(realOptions?.Invoke() ?? (kind == "card" ? cards().Count : int.MaxValue))) return;
         string? words = null;
+        Judged? lastJudged = null;
         AdviceButton.Offer(screen, PickReasons.TipTitle,
             () => !SwitchedOff && screen.IsVisibleInTree() && (live?.Invoke() ?? true),
             () =>
@@ -569,7 +570,7 @@ public static class CardAdvicePatch
                     : more == null ? cardWords : cardWords + "\n" + more;
                 paint?.Invoke(judged);
                 paintExtra?.Invoke(more != null);
-                if (judged != null) NoteAsk(kind, judged);
+                lastJudged = judged;
                 return words;
             },
             () =>
@@ -577,6 +578,10 @@ public static class CardAdvicePatch
                 words = null;
                 paint?.Invoke(null);
                 paintExtra?.Invoke(false);
+            },
+            asked: () =>
+            {
+                if (lastJudged != null) NoteAsk(kind, lastJudged);
             });
     }
 }

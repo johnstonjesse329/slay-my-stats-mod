@@ -93,17 +93,17 @@ public static class UploadResultTest
             Rules.Use(file);
             HelpLog.Reset();
             Suggestion call = new(-1, 2, 0.51234, [0.1, 0.20055], 0.51234, 1700000000, 0.15);
-            HelpLog.Card("card", 12, [O("CARD.A"), O("CARD.B", 1, "green"), O("CARD.C", 0, "yellow")], true, deck, call);
-            HelpLog.Card("card", 15, [O("CARD.A"), O("CARD.B")], false, deck, call with
+            HelpLog.Card("card", 12, [O("CARD.A"), O("CARD.B", 1, "green"), O("CARD.C", 0, "yellow")], true, deck, asked: true, call: call);
+            HelpLog.Card("card", 15, [O("CARD.A"), O("CARD.B")], false, deck, asked: true, call: call with
             {
                 Card = 1, Bars = 2, RulesLed = true, Rule = PickMarks.OwnerRule, Path = PickMarks.PathOwnerRule, ModelCard = -1, ModelBars = 2,
                 Trigger = "relic-pair.RELIC.ICE_CREAM", BarredWhy = [(0, "copies")],
             });
-            HelpLog.Card("shop", 12, [O("CARD.A"), O("CARD.D")], false, deck);
-            HelpLog.Card("grid", 13, [O("CARD.E")], false, deck);
-            HelpLog.Card("shop", 16, [O("CARD.F")], false, deck, null, 1, asked: false, error: "NullReferenceException");
-            HelpLog.Card("card", 17, [O("CARD.A", 0, "green"), O("CARD.B")], false, deck, call with { Card = 0, Bars = 3 }, 1, asked: false);
-            HelpLog.Card("card", 17, [O("CARD.A", 0, "green"), O("CARD.B")], false, deck, call with { Card = 1, Bars = 1 });
+            HelpLog.Card("shop", 12, [O("CARD.A"), O("CARD.D")], false, deck, asked: true);
+            HelpLog.Card("grid", 13, [O("CARD.E")], false, deck, asked: true);
+            HelpLog.Card("shop", 16, [O("CARD.F")], false, deck, asked: false, call: null, party: 1, error: "NullReferenceException");
+            HelpLog.Card("card", 17, [O("CARD.A", 0, "green"), O("CARD.B")], false, deck, asked: false, call: call with { Card = 0, Bars = 3 }, party: 1);
+            HelpLog.Card("card", 17, [O("CARD.A", 0, "green"), O("CARD.B")], false, deck, asked: true, call: call with { Card = 1, Bars = 1 });
             HelpLog.Map(14, 1, [(5, 2), (5, 4)], (5, 4), (5, 2), [(7, 3, "red"), (8, 3, "yellow")], shop: (5, 2));
             HelpLog.Moved(1, 5, 2);
             HelpLog.Resolve(deck, moved: true);
