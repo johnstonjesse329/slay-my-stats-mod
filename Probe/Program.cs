@@ -154,6 +154,7 @@ public static class Program
         if (args is ["botnet-vocab", var vPath]) return BotNetVocabTest.SelfTest(vPath, null);
         if (args is ["botnet-vocab", var vPath2, var cPath]) return BotNetVocabTest.SelfTest(vPath2, cPath);
         if (args is ["health"]) return Health();
+        if (args is ["loghealth"]) return LogHealthTest.SelfTest();
         if (args is ["teamhelp"]) return TeamHelpTest.SelfTest();
         if (args is ["teamhelp", var thFile]) return TeamHelpTest.Show(thFile);
         if (args is ["teamhelp", var thFile2, var thJunk]) return TeamHelpTest.Show(thFile2, thJunk);

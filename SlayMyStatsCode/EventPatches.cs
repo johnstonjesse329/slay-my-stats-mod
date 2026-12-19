@@ -100,11 +100,11 @@ internal static class MaxHpPatch
 internal static class GoldLostPatch
 {
     static void Prefix(Player player, GoldLossType goldLossType, out int __state) =>
-        __state = goldLossType == GoldLossType.Stolen ? player.Gold : -1;
+        __state = goldLossType == GoldLossType.Stolen ? player?.Gold ?? 0 : -1;
 
     static void Postfix(decimal amount, Player player, GoldLossType goldLossType, int __state)
     {
-        if (goldLossType == GoldLossType.Stolen) EventHooks.GoldMoved(player, "stolen", amount, __state, player.Gold);
+        if (goldLossType == GoldLossType.Stolen) EventHooks.GoldMoved(player, "stolen", amount, __state, player?.Gold);
     }
 }
 
@@ -114,7 +114,7 @@ internal static class GoldGainedPatch
 {
     static void Prefix(decimal amount, Player player, bool wasStolenBack)
     {
-        if (wasStolenBack) EventHooks.GoldMoved(player, "back", amount, player.Gold, null);
+        if (wasStolenBack) EventHooks.GoldMoved(player, "back", amount, player?.Gold ?? 0, null);
     }
 }
 

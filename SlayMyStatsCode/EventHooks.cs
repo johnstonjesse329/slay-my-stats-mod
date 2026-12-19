@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Godot;
 using HarmonyLib;
@@ -19,12 +20,15 @@ namespace SlayMyStats.SlayMyStatsCode;
 ///
 /// Each hook passes its arguments through unchanged: no sums, no judgements, no
 /// schema decisions. If an argument is a game object, the identifier needed to look
-/// it up later is what gets recorded. Nothing here may disturb the game -- a failure
-/// stops the log for the run and is swallowed.
+/// it up later is what gets recorded. Nothing here may disturb the game: a hook that throws is caught and
+/// handled by <see cref="LogHealth"/> (it costs at most the fight it happened in, never the run).
+///
+/// A card that belongs to nobody is not gameplay. The game builds such cards for hover previews and the card
+/// library, and runs the same upgrade and affliction code on them, so the card hooks skip them
+/// (<see cref="Ownerless"/>) and count the skip instead of logging.
 /// </summary>
 public static class EventHooks
 {
-    private static bool _broken;
     private static bool _live;
     private static readonly Dictionary<Creature, int> DamageSlots = [];
 
@@ -34,35 +38,52 @@ public static class EventHooks
 
     public static void Reset()
     {
-        _broken = false;
         _live = false;
         DamageSlots.Clear();
+        LogHealth.Reset();      // a hook failure, a pause and the counts start over with the run
     }
 
     /// <summary>A fight is running right now: one the log saw start, still going, and not a card rebuilt
     /// from a save or touched at an event or rest site.</summary>
     internal static bool Live => _live && CombatManager.Instance.IsInProgress;
 
-    internal static void Safe(Action body)
+    /// <summary>Runs a hook that skips just its own event if it throws. The hook's name defaults to the calling
+    /// method; a caller that is a patch's <c>Postfix</c> passes its own stable name.</summary>
+    internal static void Safe(Action body, [CallerMemberName] string hook = "") => LogHealth.Run(body, hook, structural: false);
+
+    /// <summary>Runs a hook that marks a boundary (fight, side, turn or action start or end). If it throws, recording
+    /// stops until the next fight starts, because what follows can't be placed.</summary>
+    internal static void Structural(Action body, [CallerMemberName] string hook = "") => LogHealth.Run(body, hook, structural: true);
+
+    /// <summary>The card belongs to nobody (a preview or library copy): skip the hook and count the skip.</summary>
+    private static bool Ownerless(CardModel? card, string hook)
     {
-        if (_broken) return;
-        long began = RunHealth.Enabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        if (card == null || OwnerOf(card) != null) return false;
+        LogHealth.Preview(hook);
+        return true;
+    }
+
+    /// <summary>A card's owner, or null for a canonical card (whose Owner getter throws) or a copy nobody owns.</summary>
+    private static Player? OwnerOf(CardModel? card) => card is { IsMutable: true } ? card.Owner : null;
+
+    private static Creature? CreatureOf(CardModel? card) => OwnerOf(card)?.Creature;
+
+    /// <summary>A creature as the log names it: the player, or the enemy's slot.</summary>
+    internal static string Name(Creature? c)
+    {
+        if (c == null) return "";
+        if (c.IsPlayer) return "P";
+        if (!string.IsNullOrEmpty(c.SlotName)) return c.SlotName;
         try
         {
-            body();
-            if (RunHealth.Enabled) RunHealth.Hook(System.Diagnostics.Stopwatch.GetTimestamp() - began);
+            return c.Name ?? "";        // a monster's title is localized text, which can fail to format
         }
         catch (Exception e)
         {
-            _broken = true;
-            EventLog.Fail();
-            MainFile.Logger.Error($"Event log off for this run: {e}");
+            LogHealth.Soft("Name", e);
+            return "";
         }
     }
-
-    /// <summary>A creature as the log names it: the player, or the enemy's slot.</summary>
-    internal static string Name(Creature? c) =>
-        c == null ? "" : c.IsPlayer ? "P" : (string.IsNullOrEmpty(c.SlotName) ? c.Name ?? "" : c.SlotName);
 
     internal static JsonNode? Slot(Creature? creature) =>
         creature != null && DamageSlots.TryGetValue(creature, out int slot) ? JsonValue.Create(slot) : null;
@@ -102,65 +123,96 @@ public static class EventHooks
     /// player's energy: an X card has no fixed cost, so it is written -1 with x true.</summary>
     private static void PutCost(JsonObject row, CardModel card)
     {
-        if (card.EnergyCost.CostsX)
+        // GetWithModifiers runs every cost modifier in the fight (relics, powers), which is game code that can throw
+        // for an unusual card; that costs this one number, not the event around it.
+        try
         {
-            row["cost"] = -1;
-            row["x"] = true;
+            if (card.EnergyCost.CostsX)
+            {
+                row["cost"] = -1;
+                row["x"] = true;
+            }
+            else
+            {
+                row["cost"] = Math.Max(0, card.EnergyCost.GetWithModifiers(CostModifiers.All));
+            }
         }
-        else
+        catch (Exception e)
         {
-            row["cost"] = Math.Max(0, card.EnergyCost.GetWithModifiers(CostModifiers.All));
+            row["cost"] = null;
+            LogHealth.Soft("PutCost", e);
         }
     }
 
     // ---- combat ---------------------------------------------------------
 
-    public static void FightStart(IRunState runState, ICombatState state) => Safe(() =>
+    public static void FightStart(IRunState runState, ICombatState state) =>
+        LogHealth.Run(() =>
+        {
+            string? fightKey = RunCheckpoint.FightStarted(runState, state.Encounter?.Id?.ToString() ?? "", out bool retry);
+            LogHealth.FightStarted(FloorOf(runState));      // after the checkpoint load, which starts a run's counts over
+            LogHealth.Starting(true);
+            // Everything that reads the game is done before the log or the slot table changes.
+            // Use the run roster order, which the save also uses for players and player_stats.
+            // The event needs a seat number only, so it carries no online account identifier.
+            Dictionary<Creature, int> slots = [];
+            int seats = 0;
+            foreach (Player player in runState.Players)
+            {
+                if (player.Creature != null) slots[player.Creature] = seats;
+                seats++;
+            }
+            JsonObject start = new()
+            {
+                ["enc"] = state.Encounter?.Id?.ToString() ?? "",
+                ["hp"] = Hp(state),
+                ["round"] = state.RoundNumber,
+                ["damageSlots"] = seats == slots.Count ? seats : 0,
+                ["support"] = 1,
+                ["deck"] = state.Players.Sum(p => p.PlayerCombatState?.AllCards?.Count() ?? 0)
+            };
+            // "restart" is not a patch that can fail to install, so it is added here rather than through Capabilities.
+            start["caps"] = new JsonArray(Caps.Append("restart").Distinct().Order().Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
+            if (RunHealth.Enabled && fightKey != null) start["key"] = fightKey;   // lets the self-check spot a fight recorded twice
+            int attempt = EventLog.BeginFight(retry);
+            LogHealth.Starting(false);
+            if (attempt > 1) start["attempt"] = attempt;
+            _live = true;
+            DamageSlots.Clear();
+            foreach ((Creature creature, int slot) in slots) DamageSlots[creature] = slot;
+            EventLog.Add("fight0", start);
+            Snapshot(state, "fight0");
+            // The checkpoint file only learns of a fight at its end, so a quit before that would lose the attempt (and
+            // the key that tells a replay from a new fight). Saving here and at each turn's end keeps it.
+            RunCheckpoint.Save();
+        }, nameof(FightStart), structural: true, resumes: true);
+
+    /// <summary>The run's floor, or 0: only for the health block, so it must not throw.</summary>
+    private static int FloorOf(IRunState runState)
     {
-        string? fightKey = RunCheckpoint.FightStarted(runState, state.Encounter?.Id?.ToString() ?? "", out bool retry);
-        int attempt = EventLog.BeginFight(retry);
-        _live = true;
-        // Use the run roster order, which the save also uses for players and player_stats.
-        // The event needs a seat number only, so it carries no online account identifier.
-        DamageSlots.Clear();
-        int slot = 0;
-        foreach (Player player in runState.Players)
+        try
         {
-            if (player.Creature != null) DamageSlots[player.Creature] = slot;
-            slot++;
+            return runState.TotalFloor;
         }
-        JsonObject start = new()
+        catch
         {
-            ["enc"] = state.Encounter?.Id?.ToString() ?? "",
-            ["hp"] = Hp(state),
-            ["round"] = state.RoundNumber,
-            ["damageSlots"] = slot == DamageSlots.Count ? slot : 0,
-            ["support"] = 1,
-            ["deck"] = state.Players.Sum(p => p.PlayerCombatState?.AllCards?.Count() ?? 0)
-        };
-        // "restart" is not a patch that can fail to install, so it is added here rather than through Capabilities.
-        start["caps"] = new JsonArray(Caps.Append("restart").Distinct().Order().Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
-        if (attempt > 1) start["attempt"] = attempt;
-        if (RunHealth.Enabled && fightKey != null) start["key"] = fightKey;   // lets the self-check spot a fight recorded twice
-        EventLog.Add("fight0", start);
-        Snapshot(state, "fight0");
-        // The checkpoint file only learns of a fight at its end, so a quit before that would lose the attempt (and
-        // the key that tells a replay from a new fight). Saving here and at each turn's end keeps it.
-        RunCheckpoint.Save();
-    });
+            return 0;
+        }
+    }
 
     public static void FightVictory(ICombatState state) => Safe(() =>
         EventLog.Add("win", new JsonObject { ["hp"] = Hp(state), ["round"] = state.RoundNumber }));
 
-    public static void FightEnd(ICombatState state) => Safe(() =>
+    public static void FightEnd(ICombatState state)
     {
+        LogHealth.FightEnded();     // counted even while recording is paused, so a fight that never closed shows up
         _live = false;
-        EventLog.Add("fight1", new JsonObject { ["hp"] = Hp(state), ["round"] = state.RoundNumber });
-    });
+        Structural(() => EventLog.Add("fight1", new JsonObject { ["hp"] = Hp(state), ["round"] = state.RoundNumber }));
+    }
 
     // ---- turn structure -------------------------------------------------
 
-    public static void SideTurnStart(ICombatState state, CombatSide side) => Safe(() =>
+    public static void SideTurnStart(ICombatState state, CombatSide side) => Structural(() =>
         EventLog.Add("side0", new JsonObject
         {
             ["side"] = side.ToString(),
@@ -170,7 +222,7 @@ public static class EventHooks
 
     /// <summary>The same boundary, after the game's own start-of-turn effects: logging
     /// both edges is what lets a transcript show what order things really happen in.</summary>
-    public static void SideTurnStarted(ICombatState state, CombatSide side) => Safe(() =>
+    public static void SideTurnStarted(ICombatState state, CombatSide side) => Structural(() =>
         EventLog.Add("side2", new JsonObject
         {
             ["side"] = side.ToString(),
@@ -178,60 +230,63 @@ public static class EventHooks
             ["turn"] = TurnOf(state)
         }));
 
-    public static void PlayerTurnStart(ICombatState state, Player player) => Safe(() =>
+    public static void PlayerTurnStart(ICombatState state, Player player) => Structural(() =>
     {
         EventLog.Add("turn0", new JsonObject
         {
-            ["turn"] = player.PlayerCombatState?.TurnNumber ?? 0,
-            ["targetSlot"] = Slot(player.Creature),
-            ["energy"] = player.PlayerCombatState?.Energy ?? 0,
-            ["stars"] = player.PlayerCombatState?.Stars ?? 0,
+            ["turn"] = player?.PlayerCombatState?.TurnNumber ?? 0,
+            ["targetSlot"] = Slot(player?.Creature),
+            ["energy"] = player?.PlayerCombatState?.Energy ?? 0,
+            ["stars"] = player?.PlayerCombatState?.Stars ?? 0,
             ["round"] = state.RoundNumber
         });
         // After the hand is dealt, so the snapshot holds the hand being played.
         Snapshot(state, "turn0");
     });
 
-    public static void ExtraTurn(Player player) => Safe(() =>
+    public static void ExtraTurn(Player player) => Structural(() =>
         EventLog.Add("extra", new JsonObject
         {
-            ["turn"] = player.PlayerCombatState?.TurnNumber ?? 0,
-            ["energy"] = player.PlayerCombatState?.Energy ?? 0,
-            ["targetSlot"] = Slot(player.Creature)
+            ["turn"] = player?.PlayerCombatState?.TurnNumber ?? 0,
+            ["energy"] = player?.PlayerCombatState?.Energy ?? 0,
+            ["targetSlot"] = Slot(player?.Creature)
         }));
 
     /// <summary>Before the hand exists: the earliest point at which a turn can be said
     /// to have started, and the one the hand draw follows.</summary>
-    public static void BeforeHandDraw(ICombatState state, Player player) => Safe(() =>
+    public static void BeforeHandDraw(ICombatState state, Player player) => Structural(() =>
         EventLog.Add("draw0", new JsonObject
         {
-            ["turn"] = player.PlayerCombatState?.TurnNumber ?? 0,
-            ["energy"] = player.PlayerCombatState?.Energy ?? 0,
-            ["hand"] = player.PlayerCombatState?.Hand?.Cards?.Count ?? 0,
+            ["turn"] = player?.PlayerCombatState?.TurnNumber ?? 0,
+            ["energy"] = player?.PlayerCombatState?.Energy ?? 0,
+            ["hand"] = player?.PlayerCombatState?.Hand?.Cards?.Count ?? 0,
             ["max"] = CardPile.MaxCardsInHand
         }));
 
-    public static void EnergyReset(Player player) => Safe(() =>
+    public static void EnergyReset(Player player) => Structural(() =>
     {
-        int turn = player.PlayerCombatState?.TurnNumber ?? 0;
+        int turn = player?.PlayerCombatState?.TurnNumber ?? 0;
         EventLog.SetTurn(turn);
         EventLog.Add("erese", new JsonObject
         {
             ["turn"] = turn,
-            ["energy"] = player.PlayerCombatState?.Energy ?? 0,
-            ["targetSlot"] = Slot(player.Creature),
-            ["max"] = player.PlayerCombatState?.MaxEnergy ?? 0
+            ["energy"] = player?.PlayerCombatState?.Energy ?? 0,
+            ["targetSlot"] = Slot(player?.Creature),
+            ["max"] = player?.PlayerCombatState?.MaxEnergy ?? 0
         });
     });
 
     public static void EnergySpent(CardModel? card, int amount) => Safe(() =>
+    {
+        if (Ownerless(card, nameof(EnergySpent))) return;
         EventLog.Add("eps", new JsonObject
         {
             ["n"] = amount, ["card"] = CardId(card), ["instance"] = SupportTrace.ObjectId(card),
-            ["sourceSlot"] = Slot(card?.Owner.Creature), ["energy"] = card?.Owner.PlayerCombatState?.Energy
-        }));
+            ["sourceSlot"] = Slot(CreatureOf(card)), ["energy"] = OwnerOf(card)?.PlayerCombatState?.Energy
+        });
+    });
 
-    public static void SideTurnEnd(ICombatState state, CombatSide side) => Safe(() =>
+    public static void SideTurnEnd(ICombatState state, CombatSide side) => Structural(() =>
     {
         EventLog.Add("side1", new JsonObject
         {
@@ -251,11 +306,12 @@ public static class EventHooks
 
     public static void CardDrawn(CardModel? card, bool fromHandDraw) => Safe(() =>
     {
+        if (Ownerless(card, nameof(CardDrawn))) return;
         JsonObject row = new()
         {
             ["card"] = CardId(card), ["hand"] = fromHandDraw,
-            ["targetSlot"] = Slot(card?.Owner.Creature), ["instance"] = SupportTrace.ObjectId(card),
-            ["playerTurn"] = card?.Owner.PlayerCombatState?.TurnNumber,
+            ["targetSlot"] = Slot(CreatureOf(card)), ["instance"] = SupportTrace.ObjectId(card),
+            ["playerTurn"] = OwnerOf(card)?.PlayerCombatState?.TurnNumber,
         };
         if (card != null) PutCost(row, card);
         EventLog.Add("draw1", row);
@@ -267,11 +323,11 @@ public static class EventHooks
             ["card"] = CardId(play?.Card),
             ["up"] = play?.Card?.CurrentUpgradeLevel ?? 0,
             ["auto"] = play?.IsAutoPlay ?? false,
-            ["sourceSlot"] = Slot(play?.Player.Creature),
+            ["sourceSlot"] = Slot(play?.Player?.Creature),
             ["targetSlot"] = Slot(play?.Target),
             ["targetId"] = JsonValue.Create(play?.Target?.CombatId),
             ["instance"] = SupportTrace.ObjectId(play?.Card),
-            ["playerTurn"] = play?.Player.PlayerCombatState?.TurnNumber,
+            ["playerTurn"] = play?.Player?.PlayerCombatState?.TurnNumber,
             ["energySpent"] = play?.Resources.EnergySpent,
             ["energyValue"] = play?.Resources.EnergyValue,
             ["starsSpent"] = play?.Resources.StarsSpent,
@@ -283,17 +339,20 @@ public static class EventHooks
         EventLog.Add("disc", new JsonObject { ["card"] = CardId(card) }));
 
     public static void CardExhausted(CardModel? card, bool ethereal) => Safe(() =>
+    {
+        if (Ownerless(card, nameof(CardExhausted))) return;
         EventLog.Add("exh", new JsonObject
         {
             ["card"] = CardId(card), ["eth"] = ethereal,
-            ["instance"] = SupportTrace.ObjectId(card), ["targetSlot"] = Slot(card?.Owner.Creature)
-        }));
+            ["instance"] = SupportTrace.ObjectId(card), ["targetSlot"] = Slot(CreatureOf(card))
+        });
+    });
 
     public static void CardGenerated(CardModel? card, Player? creator) => Safe(() =>
         EventLog.Add("gen", new JsonObject
         {
             ["card"] = CardId(card), ["instance"] = SupportTrace.ObjectId(card),
-            ["sourceSlot"] = Slot(creator?.Creature), ["targetSlot"] = Slot(card?.Owner.Creature)
+            ["sourceSlot"] = Slot(creator?.Creature), ["targetSlot"] = Slot(CreatureOf(card))
         }));
 
     // ---- damage, HP, block ----------------------------------------------
@@ -319,8 +378,8 @@ public static class EventHooks
             ["sourceSlot"] = Slot(dealer),
             ["targetSlot"] = Slot(result?.Receiver),
             ["originalTargetSlot"] = Slot(result?.OriginalTarget),
-            ["targetId"] = JsonValue.Create(result?.Receiver.CombatId),
-            ["originalTargetId"] = JsonValue.Create(result?.OriginalTarget.CombatId),
+            ["targetId"] = JsonValue.Create(result?.Receiver?.CombatId),
+            ["originalTargetId"] = JsonValue.Create(result?.OriginalTarget?.CombatId),
             ["intendedHpLoss"] = result?.IntendedHpLoss,
             ["damageId"] = SupportTrace.ObjectId(result),
             ["card"] = CardId(cardSource),
@@ -342,8 +401,8 @@ public static class EventHooks
             ["petOwnerSlot"] = Slot(dealer?.PetOwner?.Creature),
             ["targetSlot"] = Slot(result?.Receiver),
             ["originalTargetSlot"] = Slot(result?.OriginalTarget),
-            ["targetId"] = JsonValue.Create(result?.Receiver.CombatId),
-            ["originalTargetId"] = JsonValue.Create(result?.OriginalTarget.CombatId),
+            ["targetId"] = JsonValue.Create(result?.Receiver?.CombatId),
+            ["originalTargetId"] = JsonValue.Create(result?.OriginalTarget?.CombatId),
             ["intendedHpLoss"] = result?.IntendedHpLoss,
             ["damageId"] = SupportTrace.ObjectId(result),
             ["card"] = CardId(cardSource),
@@ -358,7 +417,7 @@ public static class EventHooks
         EventLog.Add("blk", new JsonObject
         {
             ["c"] = Name(creature), ["n"] = (int)amount, ["targetSlot"] = Slot(creature),
-            ["sourceSlot"] = Slot(cardSource?.Owner.Creature), ["card"] = CardId(cardSource),
+            ["sourceSlot"] = Slot(CreatureOf(cardSource)), ["card"] = CardId(cardSource),
             ["playerTurn"] = creature?.Player?.PlayerCombatState?.TurnNumber,
         }));
 
@@ -368,18 +427,21 @@ public static class EventHooks
     // ---- powers, orbs, stars, death -------------------------------------
 
     public static void PowerChanged(PowerModel? power, decimal amount, Creature? applier, CardModel? cardSource) => Safe(() =>
+    {
+        Creature? owner = power is { IsMutable: true } ? power.Owner : null;
         EventLog.Add("pow", new JsonObject
         {
-            ["c"] = Name(power?.Owner),
+            ["c"] = Name(owner),
             ["p"] = power?.Id.ToString() ?? "",
             ["n"] = power?.Amount ?? 0,
             ["d"] = (int)amount,
             ["by"] = Name(applier),
             ["sourceSlot"] = Slot(applier),
-            ["targetSlot"] = Slot(power?.Owner),
-            ["targetId"] = JsonValue.Create(power?.Owner.CombatId),
+            ["targetSlot"] = Slot(owner),
+            ["targetId"] = JsonValue.Create(owner?.CombatId),
             ["card"] = CardId(cardSource)
-        }));
+        });
+    });
 
     public static void OrbChanneled(OrbModel? orb) => Safe(() =>
         EventLog.Add("orb", new JsonObject { ["o"] = orb?.Id.ToString() ?? "" }));
@@ -405,7 +467,7 @@ public static class EventHooks
         {
             ["p"] = potion?.Id.ToString() ?? "",
             ["t"] = Name(target),
-            ["sourceSlot"] = Slot(potion?.Owner.Creature),
+            ["sourceSlot"] = Slot(potion is { IsMutable: true } ? potion.Owner?.Creature : null),
             ["targetSlot"] = Slot(target),
             ["targetId"] = JsonValue.Create(target?.CombatId)
         }));
@@ -440,17 +502,20 @@ public static class EventHooks
         EventLog.Add("blkc", new JsonObject { ["c"] = Name(creature) }));
 
     public static void CardChangedPiles(CardModel? card, string from) => Safe(() =>
+    {
+        if (Ownerless(card, nameof(CardChangedPiles))) return;
         EventLog.Add("pile", new JsonObject
         {
             ["card"] = CardId(card),
             ["instance"] = SupportTrace.ObjectId(card),
-            ["targetSlot"] = Slot(card?.Owner.Creature),
+            ["targetSlot"] = Slot(CreatureOf(card)),
             ["from"] = from,
             // Where it went. A card can leave the draw pile straight into play
             // (Cascade and friends), so `to` is what says whether it ever reached
             // the hand -- and it is the only way to track the hand exactly.
             ["to"] = card?.Pile?.Type.ToString() ?? ""
-        }));
+        });
+    });
 
     public static void CardEnteredCombat(CardModel? card) => Safe(() =>
         EventLog.Add("enter", new JsonObject { ["card"] = CardId(card) }));
@@ -487,32 +552,34 @@ public static class EventHooks
 
     internal static void Afflicted(CardModel card) => Safe(() =>
     {
-        if (!Live) return;
+        if (Ownerless(card, nameof(Afflicted)) || !Live) return;
         EventLog.Add("aff", new JsonObject
         {
             ["card"] = CardId(card), ["instance"] = SupportTrace.ObjectId(card),
-            ["targetSlot"] = Slot(card.Owner.Creature),
+            ["targetSlot"] = Slot(CreatureOf(card)),
             ["aff"] = card.Affliction?.Id.ToString() ?? "", ["n"] = card.Affliction?.Amount ?? 0
         });
     });
 
     internal static void AfflictionCleared(CardModel card, AfflictionModel? was) => Safe(() =>
     {
-        if (!Live || was == null) return;
+        if (Ownerless(card, nameof(AfflictionCleared)) || !Live || was == null) return;
         EventLog.Add("aff0", new JsonObject
         {
             ["card"] = CardId(card), ["instance"] = SupportTrace.ObjectId(card),
-            ["targetSlot"] = Slot(card.Owner.Creature), ["aff"] = was.Id.ToString()
+            ["targetSlot"] = Slot(CreatureOf(card)), ["aff"] = was.Id.ToString()
         });
     });
 
+    /// <summary>Also the downgrade's hook (<c>DowngradePatch</c>). The game upgrades ownerless copies all the time
+    /// without any gameplay behind it: hovering an upgraded card's tip, the card library and its text filter.</summary>
     internal static void UpgradeChanged(CardModel card, int from) => Safe(() =>
     {
-        if (!Live || card.CurrentUpgradeLevel == from) return;
+        if (Ownerless(card, nameof(UpgradeChanged)) || !Live || card.CurrentUpgradeLevel == from) return;
         EventLog.Add("upg", new JsonObject
         {
             ["card"] = CardId(card), ["instance"] = SupportTrace.ObjectId(card),
-            ["targetSlot"] = Slot(card.Owner.Creature), ["from"] = from, ["to"] = card.CurrentUpgradeLevel
+            ["targetSlot"] = Slot(CreatureOf(card)), ["from"] = from, ["to"] = card.CurrentUpgradeLevel
         });
     });
 
@@ -529,19 +596,19 @@ public static class EventHooks
     /// <summary>Gold taken by an enemy (kind "stolen") or got back (kind "back"). Stolen is the real change
     /// (<c>n</c>, from the gold held before and after); back is logged at the call, as the amount asked for
     /// (<c>amount</c>) because the gain is async and hooks may still change it.</summary>
-    internal static void GoldMoved(Player player, string kind, decimal amount, int have, int? now) => Safe(() =>
+    internal static void GoldMoved(Player? player, string kind, decimal amount, int have, int? now) => Safe(() =>
     {
         JsonObject row = new()
         {
-            ["targetSlot"] = Slot(player.Creature), ["kind"] = kind, ["amount"] = (int)amount, ["have"] = have
+            ["targetSlot"] = Slot(player?.Creature), ["kind"] = kind, ["amount"] = (int)amount, ["have"] = have
         };
         if (now is int after) row["n"] = have - after;
         EventLog.Add("gold", row);
     });
 
-    internal static void Fled(Creature creature) => Safe(() =>
+    internal static void Fled(Creature? creature) => Safe(() =>
     {
-        EventLog.Add("flee", new JsonObject { ["c"] = Name(creature), ["targetId"] = JsonValue.Create(creature.CombatId) });
+        EventLog.Add("flee", new JsonObject { ["c"] = Name(creature), ["targetId"] = JsonValue.Create(creature?.CombatId) });
     });
 
     // ---- the per-turn snapshot ------------------------------------------
@@ -646,13 +713,22 @@ public static class EventHooks
         JsonArray relics = [];
         foreach (RelicModel relic in p.Relics ?? [])
         {
-            relics.Add(new JsonObject
+            // DisplayAmount and IsUsedUp are each relic's own code; one that throws costs its counter, not the snapshot.
+            try
             {
-                ["id"] = relic.Id.ToString(),
-                ["n"] = relic.DisplayAmount,
-                ["used"] = relic.IsUsedUp,
-                ["state"] = relic.Status.ToString()
-            });
+                relics.Add(new JsonObject
+                {
+                    ["id"] = relic.Id.ToString(),
+                    ["n"] = relic.DisplayAmount,
+                    ["used"] = relic.IsUsedUp,
+                    ["state"] = relic.Status.ToString()
+                });
+            }
+            catch (Exception e)
+            {
+                LogHealth.Soft("RelicCounters", e);
+                relics.Add(new JsonObject { ["id"] = relic.Id.ToString(), ["n"] = null, ["used"] = null, ["state"] = null });
+            }
         }
         return relics;
     }
@@ -695,7 +771,14 @@ public static class EventCombatEnd
     public static void Postfix(ICombatState combatState)
     {
         EventHooks.FightEnd(combatState);
-        EventLog.Verify(runEnded: false);
+        try
+        {
+            EventLog.Verify(runEnded: false);
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Event log self-check failed: {e.Message}");     // debug only; never the game's problem
+        }
         RunCheckpoint.Save();
     }
 }
