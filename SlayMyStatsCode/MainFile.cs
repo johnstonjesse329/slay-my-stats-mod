@@ -87,6 +87,7 @@ public partial class MainFile : Node
             CardAdvicePatch.MimicOn = ModConfig.MimicPicks(userDir, modDir);
             if (CardAdvicePatch.MimicOn) Logger.Info("Mimic picks are on (local test): the card reward suggestion copies the bot.");
             RunHealth.Log = message => Logger.Info(message);
+            LogHealth.Log = message => Logger.Error(message);
             if (RunHealth.Enabled) Logger.Info("Debug is on: health checks run and their findings upload with each run.");
             // "bot_picks" (on by default) starts the network; "botnet_log" only decides whether botnet_log.jsonl is written. Both off: nothing is loaded or read.
             try

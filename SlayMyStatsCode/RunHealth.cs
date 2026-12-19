@@ -9,6 +9,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// logged once as "[health] ..." and the whole list rides along in the run's telemetry, so a run uploaded by
 /// a tester shows what went wrong without anyone opening their log.
 ///
+/// The always-on record of hook failures is separate: <see cref="LogHealth"/>.
+///
 /// No game types appear here, like <see cref="EventLog"/>, so a console project can link it.
 /// </summary>
 public static class RunHealth
