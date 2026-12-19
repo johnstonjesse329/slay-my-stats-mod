@@ -1,0 +1,57 @@
+name: Watch upstream (spirenet + game build)
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  SPIRENET_REPO: YuuLuo/spirenet
+  STEAM_APP_ID: "2868840"
+  # Steam branch players use; "public" = default branch. Change to public-beta if needed.
+  STEAM_BRANCH: public
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ensure labels
+        run: |
+          gh label create upstream-watch --color 0e8a16 --description "Automated upstream watcher" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+
+      - name: Check spirenet release
+        run: |
+          tag=$(gh api "repos/$SPIRENET_REPO/releases/latest" --jq .tag_name)
+          [ -n "$tag" ] || { echo "no spirenet release found"; exit 1; }
+          title="New spirenet release: $tag"
+          if [ -z "$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "\"$title\" in:title" --json number --jq '.[0].number')" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --label upstream-watch --title "$title" \
+              --body "spirenet published $tag (https://github.com/$SPIRENET_REPO/releases/tag/$tag). Players keep the old network until the mod is updated. Nothing breaks by itself; convert, test and queue when ready."
+          fi
+
+      - name: Check Steam game build
+        run: |
+          build=$(curl -fsS --retry 3 "https://api.steamcmd.net/v1/info/$STEAM_APP_ID" \
+            | jq -r --arg b "$STEAM_BRANCH" '.data[$STEAM_APP_ID].depots.branches[$b].buildid')
+          case "$build" in ''|null) echo "could not read build id"; exit 1;; esac
+          title="Game build changed: $STEAM_BRANCH $build"
+          if [ -z "$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "\"$title\" in:title" --json number --jq '.[0].number')" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --label upstream-watch --title "$title" \
+              --body "Slay the Spire 2 branch '$STEAM_BRANCH' is now build $build. Patches may silently match nothing: check them against sts2.dll and run an in-game smoke test."
+          fi
+
+      - name: Heartbeat (weekly, Mondays)
+        if: github.event_name == 'schedule'
+        run: |
+          [ "$(date -u +%u)" = 1 ] && [ "$(date -u +%H)" -lt 6 ] || exit 0
+          n=$(gh issue list --repo "$GITHUB_REPOSITORY" --label upstream-watch --state open --search "Watcher heartbeat in:title" --json number --jq '.[0].number')
+          if [ -z "$n" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --label upstream-watch --title "Watcher heartbeat" --body "Weekly check-in: the watcher is running. If these comments stop, it is broken."
+          else
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body "Watcher alive $(date -u +%F)"
+          fi
