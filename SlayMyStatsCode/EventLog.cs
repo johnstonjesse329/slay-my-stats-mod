@@ -63,6 +63,15 @@ public static class EventLog
 
     public static bool Truncated => _truncated;
 
+    /// <summary>The recorder itself failed (see <see cref="Fail"/>): nothing more is recorded this run.</summary>
+    internal static bool Broken => _broken;
+
+    /// <summary>Sequence number of the last event recorded; 0 before the first.</summary>
+    internal static long LastSeq => _seq;
+
+    /// <summary>Index of the fight being recorded; -1 before the first.</summary>
+    internal static int CurrentFight => _fight;
+
     internal static string? LastPlayedCard(string encounter, int slot)
     {
         if (_broken || _truncated) return null;
@@ -138,8 +147,10 @@ public static class EventLog
 
     /// <param name="inFile">The checkpoint's log file already holds these entries; when false (a checkpoint
     /// from before the log had its own file) the next save writes it whole.</param>
-    internal static void Restore(JsonObject? telemetry, bool inFile = true)
+    /// <param name="logHealth">The checkpoint's <see cref="LogHealth"/> block, if it has one.</param>
+    internal static void Restore(JsonObject? telemetry, bool inFile = true, JsonObject? logHealth = null)
     {
+        LogHealth.Restore(logHealth);
         if (telemetry?["log"] is not JsonArray log) return;
         foreach (JsonObject e in log.OfType<JsonObject>().Take(MaxEvents))
         {
@@ -161,28 +172,38 @@ public static class EventLog
         _truncated = (bool?)telemetry["truncated"] ?? false;
     }
 
+    /// <summary>Records one event. A failure here is the recorder's own, not a hook's: the log is turned off
+    /// for the rest of the run and the failure is reported in the upload's <see cref="LogHealth"/> block.</summary>
     public static void Add(string kind, JsonObject? args = null)
     {
         if (_broken || _truncated) return;
-        if (Entries.Count >= MaxEvents)
+        try
         {
-            _truncated = true;
-            RunHealth.Note("truncated", $"stopped recording at {MaxEvents} events");
-            return;
+            if (Entries.Count >= MaxEvents)
+            {
+                _truncated = true;
+                RunHealth.Note("truncated", $"stopped recording at {MaxEvents} events");
+                return;
+            }
+            if (CurrentAction.Value is int action)
+            {
+                args ??= [];
+                args["action"] = action;
+            }
+            Entries.Add(new Entry
+            {
+                Seq = _seq + 1,
+                Fight = Math.Max(_fight, 0),
+                Turn = _turn,
+                Kind = kind,
+                Args = args ?? []
+            });
+            _seq++;
         }
-        if (CurrentAction.Value is int action)
+        catch (Exception e)
         {
-            args ??= [];
-            args["action"] = action;
+            Fail(e);
         }
-        Entries.Add(new Entry
-        {
-            Seq = ++_seq,
-            Fight = Math.Max(_fight, 0),
-            Turn = _turn,
-            Kind = kind,
-            Args = args ?? []
-        });
     }
 
     /// <summary>
@@ -193,7 +214,7 @@ public static class EventLog
     /// </summary>
     public static CombatRecords? RecordsFor(int slot, int fights)
     {
-        if (_broken || _truncated) return null;
+        if (_broken || _truncated || LogHealth.AnyIncompleteExcept(AbandonedFights())) return null;
         int damage = 0, biggest = 0, mostCards = 0, mostEnergy = 0, mostBlock = 0, mostDraws = 0;
         int fightCount = 0, playerTurn = 1;
         Dictionary<(int Fight, int Turn), (int Cards, int Energy, int Block, int Draws)> turns = [];
@@ -298,8 +319,8 @@ public static class EventLog
     /// <summary>Everyone's <see cref="TeamHelp"/>, by seat. Null with an incomplete log.</summary>
     public static TeamHelp[]? TeamHelpAll(Func<string, bool>? junk = null)
     {
-        if (_broken || _truncated) return null;
         HashSet<int> abandoned = AbandonedFights();
+        if (_broken || _truncated || LogHealth.AnyIncompleteExcept(abandoned)) return null;
         // The party size is what the fight's start says; a start that doesn't say falls back to the most seats seen.
         int seen = 0;
         foreach (Entry e in Entries)
@@ -400,12 +421,13 @@ public static class EventLog
         return total.Select(t => new TeamHelp(t[0], t[1], t[2], t[3], t[4])).ToArray();
     }
 
-    /// <summary>Called when a hook itself fails: the log stops for this run rather
-    /// than repeating the failure every event, and the game never sees it.</summary>
-    public static void Fail()
+    /// <summary>Called when the recorder itself fails (appending or serializing an event, not a hook reading the
+    /// game): the log stops for this run rather than repeating the failure every event, and the game never sees it.</summary>
+    internal static void Fail(Exception e)
     {
         _broken = true;
-        RunHealth.Note("hook-failed", $"recording stopped after {Entries.Count} events");
+        LogHealth.Fatal(e);
+        RunHealth.Note("recorder-failed", $"recording stopped after {Entries.Count} events");
     }
 
     /// <summary>Debug only: looks the log over for the faults a save and resume can leave (a fight recorded twice,
@@ -448,6 +470,7 @@ public static class EventLog
     public static void Reset()
     {
         RunHealth.Reset();
+        LogHealth.Reset();
         Entries.Clear();
         _seq = 0;
         _fight = -1;
@@ -486,20 +509,29 @@ public static class EventLog
     public static JsonObject? Take()
     {
         if (Entries.Count == 0) return null;
-        JsonArray log = [];
-        foreach (Entry e in Entries)
+        try
         {
-            log.Add(new JsonObject
+            JsonArray log = [];
+            foreach (Entry e in Entries)
             {
-                ["q"] = e.Seq,
-                ["f"] = e.Fight,
-                ["t"] = e.Turn,
-                ["k"] = e.Kind,
-                ["a"] = e.Args.DeepClone()
-            });
+                log.Add(new JsonObject
+                {
+                    ["q"] = e.Seq,
+                    ["f"] = e.Fight,
+                    ["t"] = e.Turn,
+                    ["k"] = e.Kind,
+                    ["a"] = e.Args.DeepClone()
+                });
+            }
+            JsonObject run = new() { ["v"] = SchemaVersion, ["log"] = log, ["truncated"] = _truncated };
+            if (RunHealth.Take(Entries.Count) is { } health) run["health"] = health;
+            return run;
         }
-        JsonObject run = new() { ["v"] = SchemaVersion, ["log"] = log, ["truncated"] = _truncated };
-        if (RunHealth.Take(Entries.Count) is { } health) run["health"] = health;
-        return run;
+        catch (Exception e)
+        {
+            // Serializing is the recorder's job: the run still uploads, without a log, and the health block says why.
+            Fail(e);
+            return null;
+        }
     }
 }

@@ -24,6 +24,7 @@
         <Compile Include="..\SlayMyStatsCode\CheckpointFile.cs" Link="CheckpointFile.cs"/>
         <Compile Include="..\SlayMyStatsCode\EventLog.cs" Link="EventLog.cs"/>
         <Compile Include="..\SlayMyStatsCode\RunHealth.cs" Link="RunHealth.cs"/>
+        <Compile Include="..\SlayMyStatsCode\LogHealth.cs" Link="LogHealth.cs"/>
         <Compile Include="..\SlayMyStatsCode\ConfigEditor.cs" Link="ConfigEditor.cs"/>
         <Compile Include="..\SlayMyStatsCode\DisplaySettings.cs" Link="DisplaySettings.cs"/>
         <Compile Include="..\SlayMyStatsCode\PackData.cs" Link="PackData.cs"/>

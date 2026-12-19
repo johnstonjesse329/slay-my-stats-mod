@@ -128,7 +128,8 @@ public static class StorageTest
             JsonObject input = (JsonObject)example.DeepClone();
             foreach (string added in new[] { "slay_my_stats_mod", "telemetry", "installed_game_version", "steam_build" }) input.Remove(added);
             uploader.Enqueue(input.ToJsonString(), mods: example["slay_my_stats_mod"]!["mods"]!.AsArray(),
-                telemetry: example["telemetry"]!.AsObject(), steamBuild: Uploader.SessionSteamBuild);
+                telemetry: example["telemetry"]!.AsObject(), steamBuild: Uploader.SessionSteamBuild,
+                logHealth: example["slay_my_stats_mod"]!["logHealth"]!.AsObject());
             JsonObject produced = JsonNode.Parse(Encoding.UTF8.GetString(store.Files[$"queue/test/{(long)example["start_time"]!}.json"]))!.AsObject();
             Check("contract: the mod's line has exactly the example's top-level keys",
                 produced.Select(p => p.Key).Order().SequenceEqual(example.Select(p => p.Key).Order()));

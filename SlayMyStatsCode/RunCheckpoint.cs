@@ -47,7 +47,7 @@ internal static class RunCheckpoint
             CheckpointFile.Saved saved = CheckpointFile.Read(path);
             MapLog.Restore(saved.Maps);
             HelpLog.Restore(saved.Help);
-            EventLog.Restore(saved.Telemetry, saved.LogInOwnFile);
+            EventLog.Restore(saved.Telemetry, saved.LogInOwnFile, saved.LogHealth);
             _lastFight = saved.LastFight;
         }
         catch (Exception e)
@@ -98,6 +98,7 @@ internal static class RunCheckpoint
                 ["steamBuild"] = Uploader.SessionSteamBuild?.ToJson()
             };
             if (RunHealth.Take(EventLog.Count) is { } health) small["health"] = health;     // debug only
+            small["logHealth"] = LogHealth.Take();      // always: a resumed run keeps what its earlier sessions lost
             string meta = small.ToJsonString();
             if (lines.Length == 0 && !whole && meta == _lastMeta) return;
             _lastMeta = meta;

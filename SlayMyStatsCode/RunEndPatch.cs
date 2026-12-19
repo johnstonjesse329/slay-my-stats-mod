@@ -37,6 +37,7 @@ public static class RunEndPatch
             EventLog.Verify(runEnded: true);
             if (history.Win) LiveRun.KeepFinishedRecords();
             JsonObject? telemetry = EventLog.Take();
+            JsonObject logHealth = LogHealth.Take();        // after Take: a recorder failure while serializing is in it
             JsonArray? maps = MapLog.Take();
             JsonArray? help = HelpLog.Take();
             RunCheckpoint.Save(mods);
@@ -56,7 +57,7 @@ public static class RunEndPatch
                     foreach (Uploader uploader in MainFile.Uploaders.Where(u => u.Wants(profile)))
                     {
                         MainFile.Logger.Info($"Run {start}: queuing it for upload.");
-                        uploader.Enqueue(json, mods, telemetry, maps, profile, help, steamBuild, botHealth);
+                        uploader.Enqueue(json, mods, telemetry, maps, profile, help, steamBuild, botHealth, logHealth);
                         uploader.Kick();
                     }
                     if (checkpoint != null)

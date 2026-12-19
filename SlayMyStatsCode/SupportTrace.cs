@@ -26,20 +26,22 @@ internal static class SupportTrace
     internal static JsonNode? ObjectId(object? value) => value is null ? null
         : JsonValue.Create(Ids.GetValue(value, _ => new CaptureId(Interlocked.Increment(ref _nextObject))).Value);
 
-    internal static void Begin(string kind, AbstractModel source, Player player, Creature? target)
+    internal static void Begin(string kind, AbstractModel source, Player? player, Creature? target)
     {
         int? parent = CurrentAction;
-        int action = Interlocked.Increment(ref _nextAction);
-        EventLog.Add("action0", new JsonObject
+        // The row is built before the action number is taken, so a read that throws leaves no gap in the numbers.
+        JsonObject row = new()
         {
-            ["id"] = action,
             ["parent"] = JsonValue.Create(parent),
             ["kind"] = kind,
             ["model"] = source.Id.ToString(),
-            ["sourceSlot"] = EventHooks.Slot(player.Creature),
+            ["sourceSlot"] = EventHooks.Slot(player?.Creature),
             ["targetSlot"] = EventHooks.Slot(target),
             ["targetId"] = JsonValue.Create(target?.CombatId)
-        });
+        };
+        int action = Interlocked.Increment(ref _nextAction);
+        row["id"] = action;
+        EventLog.Add("action0", row);
         EventLog.CurrentAction.Value = action;
     }
 
@@ -53,8 +55,8 @@ internal static class SupportTrace
             Creature? source = model switch
             {
                 PowerModel power => power.Applier,
-                RelicModel relic => relic.Owner.Creature,
-                CardModel card => card.Owner.Creature,
+                RelicModel { IsMutable: true } relic => relic.Owner?.Creature,
+                CardModel { IsMutable: true } card => card.Owner?.Creature,
                 _ => null
             };
             rows.Add(new JsonObject { ["model"] = model.Id.ToString(), ["sourceSlot"] = EventHooks.Slot(source) });
@@ -69,7 +71,7 @@ internal static class SupportCardAction
     static void Prefix(CardModel __instance, Creature? target, out int? __state)
     {
         __state = SupportTrace.CurrentAction;
-        EventHooks.Safe(() => SupportTrace.Begin("card", __instance, __instance.Owner, target));
+        EventHooks.Structural(() => SupportTrace.Begin("card", __instance, __instance.Owner, target), "ActionCard");
     }
 
     static void Finalizer(int? __state) => SupportTrace.Restore(__state);
@@ -81,7 +83,7 @@ internal static class SupportPotionAction
     static void Prefix(PotionModel __instance, Creature? target, out int? __state)
     {
         __state = SupportTrace.CurrentAction;
-        EventHooks.Safe(() => SupportTrace.Begin("potion", __instance, __instance.Owner, target));
+        EventHooks.Structural(() => SupportTrace.Begin("potion", __instance, __instance.Owner, target), "ActionPotion");
     }
 
     static void Finalizer(int? __state) => SupportTrace.Restore(__state);
@@ -98,12 +100,12 @@ internal static class SupportEnergyGained
         if (gained <= 0) return;
         EventLog.Add("energy+", new JsonObject
         {
-            ["targetSlot"] = EventHooks.Slot(____player.Creature),
+            ["targetSlot"] = EventHooks.Slot(____player?.Creature),
             ["n"] = gained,
             ["playerTurn"] = __instance.TurnNumber,
             ["energy"] = __instance.Energy
         });
-    });
+    }, "EnergyGained");
 }
 
 [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyDamage))]
@@ -123,7 +125,7 @@ internal static class SupportDamageCalculation
             ["after"] = __result,
             ["modifiers"] = SupportTrace.Modifiers(modifiers)
         });
-    });
+    }, "DamageCalculation");
 }
 
 [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.DamageReceived))]
@@ -137,14 +139,14 @@ internal static class SupportDamageResolved
             ["petOwnerSlot"] = EventHooks.Slot(dealer?.PetOwner?.Creature),
             ["targetSlot"] = EventHooks.Slot(receiver),
             ["originalTargetSlot"] = EventHooks.Slot(result.OriginalTarget),
-            ["targetId"] = JsonValue.Create(receiver.CombatId),
-            ["originalTargetId"] = JsonValue.Create(result.OriginalTarget.CombatId),
+            ["targetId"] = JsonValue.Create(receiver?.CombatId),
+            ["originalTargetId"] = JsonValue.Create(result.OriginalTarget?.CombatId),
             ["card"] = cardSource?.Id.ToString(),
             ["blocked"] = result.BlockedDamage,
             ["intendedHpLoss"] = result.IntendedHpLoss,
             ["hpLost"] = result.UnblockedDamage,
             ["overkill"] = result.OverkillDamage
-        }));
+        }), "DamageResolved");
 }
 
 [HarmonyPatch(typeof(CardModel), nameof(CardModel.SpendResources))]
@@ -170,13 +172,13 @@ internal static class SupportEnsembleDiscount
         {
             ["power"] = __instance.Id.ToString(),
             ["sourceSlot"] = EventHooks.Slot(__instance.Owner),
-            ["targetSlot"] = EventHooks.Slot(card.Owner.Creature),
+            ["targetSlot"] = EventHooks.Slot(card.IsMutable ? card.Owner?.Creature : null),
             ["card"] = card.Id.ToString(),
             ["instance"] = SupportTrace.ObjectId(card),
             ["before"] = originalCost,
             ["after"] = modifiedCost
         });
-    });
+    }, "CostReduction");
 }
 
 [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyCardPlayCount))]
@@ -188,14 +190,14 @@ internal static class SupportExtraPlays
         if (SupportTrace.CurrentAction is null || __result == playCount) return;
         EventLog.Add("playCount", new JsonObject
         {
-            ["targetSlot"] = EventHooks.Slot(card.Owner.Creature),
+            ["targetSlot"] = EventHooks.Slot(card.IsMutable ? card.Owner?.Creature : null),
             ["targetId"] = JsonValue.Create(target?.CombatId),
             ["card"] = card.Id.ToString(),
             ["before"] = playCount,
             ["after"] = __result,
             ["modifiers"] = SupportTrace.Modifiers(modifyingModels)
         });
-    });
+    }, "ExtraPlays");
 }
 
 [HarmonyPatch(typeof(RelicModel), nameof(RelicModel.Flash), typeof(IEnumerable<Creature>))]
@@ -210,8 +212,8 @@ internal static class SupportRelicFlash
         EventLog.Add("relicFlash", new JsonObject
         {
             ["relic"] = __instance.Id.ToString(),
-            ["sourceSlot"] = EventHooks.Slot(__instance.Owner.Creature),
+            ["sourceSlot"] = EventHooks.Slot(__instance.IsMutable ? __instance.Owner?.Creature : null),
             ["targetSlots"] = slots
         });
-    });
+    }, "RelicFlash");
 }
