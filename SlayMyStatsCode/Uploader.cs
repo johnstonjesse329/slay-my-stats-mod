@@ -177,11 +177,13 @@ public sealed class Uploader
     /// run uploaded from files, saying nothing about mods.</param>
     /// <param name="help">The times the player asked the question mark for help (<see cref="HelpLog"/>).</param>
     /// <param name="botHealth">The run's bot pick counts (<c>BotPicks.HealthJson</c>), or null.</param>
+    /// <param name="logHealth">The event log's health block (<see cref="LogHealth.Take"/>), taken when the run ended, or the
+    /// one saved in a recovered run's checkpoint. Null (a run from history, or an older checkpoint) sends none, never a guess.</param>
     /// <param name="steamBuild">The build the run was played on, for a run this session watched: this session's
     /// <see cref="SessionSteamBuild"/> for a run that just ended, or the one saved in its checkpoint for a run
     /// recovered after a restart. Null (a run from history, or an old checkpoint) sends none, never a guess.</param>
     public void Enqueue(string runJson, JsonArray? mods, JsonObject? telemetry = null, JsonArray? maps = null, string? profile = null,
-        JsonArray? help = null, SteamBuildInfo? steamBuild = null, JsonObject? botHealth = null)
+        JsonArray? help = null, SteamBuildInfo? steamBuild = null, JsonObject? botHealth = null, JsonObject? logHealth = null)
     {
         JsonObject run = JsonNode.Parse(runJson)?.AsObject() ?? throw new JsonException("not a run");
         // Which profile played it, for the config's profile list when the run is sent; removed before then.
@@ -195,6 +197,8 @@ public sealed class Uploader
             if (botHealth != null) note["bot_health"] = botHealth.DeepClone();
             // Which stats snapshot the run was rated with, and whether it could be trusted (docs/snapshot-health.md).
             if (SnapshotHealth.RunJson() is { } health) note["health"] = health;
+            // How the event log fared this run, with the debug flag on or off and whether or not a log exists (docs/log-health.md).
+            if (logHealth != null) note["logHealth"] = logHealth.DeepClone();
             run["slay_my_stats_mod"] = note;
         }
         // What the deck actually did, when this session watched the run. Runs
@@ -414,7 +418,7 @@ public sealed class Uploader
                     .FirstOrDefault(file => ProfileOf(accountDir, file) == profile
                         && Path.GetFileName(Path.GetDirectoryName(file)) == "history");
                 if (history == null) continue;
-                Enqueue(File.ReadAllText(history), mods, checkpoint.Telemetry, checkpoint.Maps, profile, checkpoint.Help, SteamBuildInfo.FromJson(checkpoint.SteamBuild));
+                Enqueue(File.ReadAllText(history), mods, checkpoint.Telemetry, checkpoint.Maps, profile, checkpoint.Help, SteamBuildInfo.FromJson(checkpoint.SteamBuild), logHealth: checkpoint.LogHealth);
                 skip.Add(start.ToString());
                 _checkpointQueued?.Invoke(path, profile, start);
             }

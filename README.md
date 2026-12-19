@@ -169,7 +169,8 @@ page: every upload sends them again.
 
 `docs/upload-line-example.json` is one upload line as the mod writes it (run, `slay_my_stats_mod`, `telemetry`,
 `installed_game_version`, `steam_build`); the probe's `storage` test checks the mod's output against it, and the
-site's tests can copy it.
+site's tests can copy it. How the event log fared (hook failures, skipped previews) is `slay_my_stats_mod.logHealth`;
+see `docs/log-health.md`.
 
 The site's code is in [slay-my-stats](https://github.com/johnstonjesse329/slay-my-stats).
 
