@@ -114,7 +114,7 @@ internal static class RoomAdvice
         if (HelpLog.Room(helpKind, state.TotalFloor, ids, call, oursIndex >= 0 ? oursIndex : null, asked: false)) RunCheckpoint.Save();
         if (!offer || call == null || !worth || PickMarks.SoleOption(options.Count)) return;
         RoomOpt? shown = shownOpt;
-        // The offer's click flips the entry to asked (a screen may replace this noter before it shows).
+        // The offer's click counts on the entry (a screen may replace this noter before it shows).
         SetAsk(slot, () =>
         {
             RunCheckpoint.EnsureLoaded();
@@ -127,7 +127,7 @@ internal static class RoomAdvice
 
     internal static void SetAsk(BotPickSlot slot, Action ask) => Asks.AddOrUpdate(slot, ask);
 
-    /// <summary>The click-time noter of a slot's help entry (flips "asked").</summary>
+    /// <summary>The click-time noter of a slot's help entry (adds one click); run by the question mark's click only (<see cref="AdviceClick"/>).</summary>
     internal static void Ask(BotPickSlot slot)
     {
         if (Asks.TryGetValue(slot, out Action? ask)) ask();
@@ -161,14 +161,14 @@ internal static class RoomAdvice
                     painted.Add((node, node.Modulate));
                     node.Modulate = new Color(StsColors.green, node.Modulate.A);
                 }
-                Ask(slot);
                 return words;
             },
             () =>
             {
                 words = null;
                 Away();
-            });
+            },
+            asked: () => Ask(slot));
     }
 
     /// <summary>The player chose (or left) on a room screen: the bot's wait ends, the engine's loop-ban memory gets the row, and the help entry gets "taken".</summary>
@@ -249,10 +249,8 @@ public static class BotMapPatch
             {
                 // The bot's node (or ours when the bot's was not shown) is drawn as the green path mark; our moderate route's mark gives way to the bot's node.
                 string? node = shown.Call?.Src == "bot" ? shown.Target?.Id : null;
-                MapAdvicePatch.Offer(screen, node);
-                // The map's own offer (MapAdvicePatch) writes the old "map" entry on a click; the new entry is flipped here when the screen is first asked.
-                RoomAdvice.Ask(slot);
-                
+                // A click on the map's offer counts on the new entry (this slot's) and writes the old "map" entry (MapAdvicePatch); opening the screen counts nothing.
+                MapAdvicePatch.Offer(screen, node, () => RoomAdvice.Ask(slot));
             });
         }
         catch (Exception e)
