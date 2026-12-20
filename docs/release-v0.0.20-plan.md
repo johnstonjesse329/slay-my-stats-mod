@@ -9,8 +9,9 @@ Status: test build `v0.0.20-test.1`, not yet released. Nothing here has been pla
   suggestion button that actually showed words; a press that shows nothing, or puts the words away, counts
   nothing. `asked` is true when `clicks` is above 0. A screen that was opened and never clicked is written as an
   explicit entry with `clicks: 0`, `asked: false`, not as a missing entry.
-- **Older entries** (no count) read as 2 clicks when asked and 1 when not, so restored in-progress runs keep
-  working; the site shows those as "Not recorded".
+- **Older entries** (no count) are counted on from a starting value: an older asked entry starts at 1 and an
+  older not-asked one at 0, then the new click is added (`HelpLog.cs` `CountClick`), so restored in-progress runs
+  keep working. On the site only a `map_pick` entry with no clicks reads as unknown; other kinds go by `asked`.
 - **Advice rev 54 is identity only.** `data/advice.json` goes from rev 53 to 54 because the advice code
   fingerprint changed (AdviceIdentity). No advice values changed. `Probe adviceid` confirms rev 54 matches the
   newest history rev and the fingerprint holds.
@@ -57,7 +58,8 @@ upload itself (`.\workshop\.uploader\ModUploader.exe upload -w workshop`) is an 
 ## Rollback
 
 - Re-upload v0.0.19 to the same Workshop item: check out tag `v0.0.19`, build, `workshop/stage.ps1`, upload.
-- Local copies win ties: remove any local v0.0.20 from `<game>\mods\SlayMyStats` so the Workshop copy loads.
+- The game loads the higher version, so a local v0.0.20 beats a re-uploaded v0.0.19 Workshop copy until it is
+  removed: remove any local v0.0.20 from `<game>\mods\SlayMyStats` so the Workshop copy loads.
 - The site accepts both formats; runs already uploaded by v0.0.20 stay valid.
 - A run in progress across an update keeps "Not recorded" for entries restored from before the update.
 - There is no kill-switch beyond players turning suggestions off in Settings.
