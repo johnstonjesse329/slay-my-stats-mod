@@ -48,6 +48,8 @@ public static class ClickEvidenceTest
         ];
     }
 
+    private static readonly string[] Ids3 = ["A", "B", "C"];
+
     private static List<JsonObject> Entries(string kind) =>
         (HelpLog.Snapshot() ?? []).OfType<JsonObject>().Where(e => (string?)e["kind"] == kind).ToList();
 
@@ -100,6 +102,15 @@ public static class ClickEvidenceTest
             JsonObject raw = Entries(s.Kind)[0];
             Check($"{s.Name}: shape is clicks (number) and asked (bool)", raw["clicks"]?.GetValueKind() == System.Text.Json.JsonValueKind.Number && raw["asked"]?.GetValueKind() == System.Text.Json.JsonValueKind.True);
         }
+
+        // A map screen with several nodes, opened and never clicked, must leave an explicit entry
+        // with clicks 0 (not "no entry"), so the site can tell "asked: no" from "not recorded".
+        HelpLog.Reset();
+        HelpLog.Room("map_pick", 7, Ids3, new ShownCall("ours", 2), null, asked: false);
+        List<JsonObject> unclicked = Entries("map_pick");
+        Check("map_pick: several nodes, no click leaves one explicit entry with clicks 0 and asked false",
+            Ids3.Length > 1 && unclicked.Count == 1 && Is(unclicked[0], 0) && unclicked[0]["clicks"] is not null
+            && (bool?)unclicked[0]["asked"] == false);
 
         // A failing note never stops the words showing.
         List<Exception> errors = [];
