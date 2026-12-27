@@ -385,19 +385,118 @@ class Merge(Env):
         self.assertEqual(rc, 0, self.out())
         self.assertEqual(sh(wt, "git", "branch", "--show-current"), "")
 
-    def test_an_old_state_file_with_a_candidate_key_is_read_as_release(self):
+    def built_file(self):
         self.branch("a", {"a.txt": "a"})
         self.ready("a")
         self.merge()
         f = release.common_dir(self.work) / release.QUEUE_FILE
-        data = json.loads(f.read_text())
-        data["candidate"] = data.pop("release")
-        f.write_text(json.dumps(data))
-        s = self.state()
-        self.assertNotIn("candidate", s)
-        self.assertEqual(s["release"]["state"], "active")
-        ok, why = release.check_ship(self.work, "gamma", s["release"]["tip"])
+        return f, json.loads(f.read_text())
+
+    def test_the_file_keeps_the_candidate_key_through_a_read_and_write(self):
+        f, data = self.built_file()
+        self.assertNotIn("release", data)
+        self.assertEqual(data["candidate"]["state"], "active")
+        ok, why = release.check_ship(self.work, "gamma", data["candidate"]["tip"])
         self.assertTrue(ok, why)
+        release.cmd_set_state(self.work, "a", "held", "maintainer", say=self.sayfn)
+        after = json.loads(f.read_text())
+        self.assertNotIn("release", after)
+        self.assertEqual((after["candidate"]["id"], after["candidate"]["state"]), (data["candidate"]["id"], "invalid"))
+
+    def test_a_file_with_both_keys_resolves_to_the_later_built_one(self):
+        f, data = self.built_file()
+        c = data["candidate"]
+        stale = {**c, "id": "20200101-1", "tip": "c" * 40, "built_at": "2020-01-01T00:00:00Z"}
+        for older, newer in (("release", "candidate"), ("candidate", "release")):
+            with self.subTest(newer=newer):
+                f.write_text(json.dumps({**data, older: stale, newer: c}))
+                s = self.state()
+                self.assertEqual(s["release"], c)
+                self.assertEqual(s["history"], [stale])
+                release.cmd_set_state(self.work, "a", "ready", "", say=self.sayfn)
+                after = json.loads(f.read_text())
+                self.assertNotIn("release", after)
+                self.assertEqual(after["candidate"]["id"], c["id"])
+                self.assertEqual(after["history"], [stale])
+
+    def test_a_null_release_key_does_not_hide_the_candidate(self):
+        f, data = self.built_file()
+        f.write_text(json.dumps({**data, "release": None}))
+        self.assertEqual(self.rel()["id"], data["candidate"]["id"])
+
+    def test_merge_excludes_an_older_tool_holding_its_lock(self):
+        with release.FileLock(release.common_dir(self.work) / "release-train.lock", wait=0):
+            with self.assertRaisesRegex(release.Refused, "another release merge is running"):
+                release.cmd_merge(self.work, self.root / "wt2", say=self.sayfn)
+
+    def test_merge_without_a_gamma_branch_says_how_to_create_it(self):
+        self.branch("a", {"a.txt": "a"})
+        self.ready("a")
+        sh(self.work, "git", "push", "-q", "origin", "--delete", "gamma")
+        with self.assertRaisesRegex(release.Refused, "origin/gamma does not exist.*git push origin origin/main:refs/heads/gamma"):
+            self.merge()
+
+    def manifest(self, version, description="d"):
+        return '{\n  "description": "%s",\n  "version": "%s"\n}\n' % (description, version)
+
+    def installed_round(self):
+        """main has a manifest; branch a is merged and "installed": gamma gets a version commit."""
+        self.write("SlayMyStats.json", self.manifest("v0.0.1"))
+        self.commit("manifest")
+        sh(self.work, "git", "push", "-q", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/gamma")
+        self.branch("a", {"SlayMyStats.json": self.manifest("v0.0.2-test.1"), "a.txt": "a"})
+        self.ready("a")
+        rc, wt = self.merge()
+        self.assertEqual(rc, 0, self.out())
+        self.write("SlayMyStats.json", self.manifest("v0.0.2-test.2"), wt)
+        sh(wt, "git", "commit", "-qam", "Version v0.0.2-test.2")
+        sh(wt, "git", "push", "-q", "origin", "HEAD:refs/heads/gamma")
+
+    def test_a_version_only_conflict_keeps_gammas_version(self):
+        self.installed_round()
+        self.branch("b", {"SlayMyStats.json": self.manifest("v0.0.2-test.3"), "b.txt": "b"})
+        self.ready("b")
+        rc, wt = self.merge()
+        self.assertEqual(rc, 0, self.out())
+        self.assertEqual(set(self.rel()["members"]), {"a", "b"})
+        self.assertEqual((wt / "SlayMyStats.json").read_text(), self.manifest("v0.0.2-test.2"))
+        self.assertTrue((wt / "b.txt").exists())
+        self.assertEqual(sh(wt, "git", "status", "--porcelain"), "")
+        self.assertIn("Merge b (", sh(wt, "git", "log", "-1", "--format=%s"))
+
+    def test_any_other_manifest_or_file_conflict_still_bounces(self):
+        self.installed_round()
+        self.branch("b", {"SlayMyStats.json": self.manifest("v0.0.2-test.3", "other")})
+        self.branch("c", {"SlayMyStats.json": self.manifest("v0.0.2-test.4"), "a.txt": "c"})
+        self.ready("b")
+        self.ready("c")
+        rc, wt = self.merge()
+        bounced = self.rel()["bounced"]
+        self.assertIn("merge conflict", bounced["b"])
+        self.assertIn("merge conflict", bounced["c"])
+        self.assertEqual(sh(wt, "git", "status", "--porcelain"), "")
+
+    def test_holding_or_dropping_work_already_on_gamma_says_it_is_still_there(self):
+        self.branch("a", {"a.txt": "a"})
+        self.branch("b", {"b.txt": "b"})
+        self.ready("a")
+        self.ready("b")
+        rc, wt = self.merge()
+        release.cmd_set_state(self.work, "a", "held", "maintainer", say=self.sayfn)
+        self.assertNotIn("is still in gamma", self.out())          # not on gamma yet
+        release.cmd_set_state(self.work, "a", "ready", "", say=self.sayfn)
+        self.merge()
+        sh(wt, "git", "push", "-q", "origin", "HEAD:refs/heads/gamma")
+        for name, state in (("a", "held"), ("b", "dropped")):
+            self.say.truncate(0), self.say.seek(0)
+            release.cmd_set_state(self.work, name, state, state, say=self.sayfn)
+            self.assertIn(f"{name} ({self.state()['entries'][name]['sha'][:7]}) is still in gamma; revert it", self.out())
+        self.branch("c", {"c.txt": "c"})
+        self.ready("c")
+        self.say.truncate(0), self.say.seek(0)
+        self.merge()
+        self.assertIn("a (", self.out())
+        self.assertEqual(self.out().count("is still in gamma"), 2)
 
     def test_infra_change_is_flagged_and_next_command_printed(self):
         self.branch("a", {"infra/stack.py": "x = 1\n"})

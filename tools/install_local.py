@@ -494,8 +494,8 @@ class InstallLock:
 
 
 def queue_release(data: dict):
-    """The release entry of a queue file; a file written before the rename keeps it under "candidate"."""
-    return data.get("release") or data.get("candidate")
+    """The release entry of a queue file (chosen as release.py does); leaves it under "candidate"."""
+    return versiontool.merge_release_keys(data)["candidate"]
 
 
 def read_queue(cd: Path) -> dict:

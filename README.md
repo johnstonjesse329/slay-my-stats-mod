@@ -145,8 +145,9 @@ Feature work ends with `python tools/release.py ready <branch> --summary "..."` 
 (conflicting or failing ones are bounced with a reason; the check is `dotnet build -c Release`), so the release is a
 fast-forward of gamma and never rewrites it. Then it runs `python tools/install_local.py` from the release's worktree:
 that is the mod's gamma (a `vX-test.N` build pushed to `origin/gamma` and installed into the game). A second `merge`
-while one runs is refused. `install_local.py` refuses anything that is not the active release's tip. The queue lives
-in the git common dir (`release-queue.json`), never in a commit. `python tools/release.py --help` has the whole
+while one runs is refused. `install_local.py` refuses anything that is not the active release's tip. Holding or
+dropping an entry leaves it out of the next release only if it is not in `gamma` yet; work already there stays until
+it is reverted. The queue lives in the git common dir (`release-queue.json`), never in a commit. `python tools/release.py --help` has the whole
 workflow; `SHIP_ALLOW_ADHOC=1` skips the check for humans only. The Workshop upload is not gated by this tool.
 
 Every pushed mod change has its own version: push with `python tools/version.py push <branch>`, which

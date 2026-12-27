@@ -95,53 +95,22 @@ def check(remote: str, lines: list) -> list:
     return problems
 
 
-def release_tip() -> str:
-    """The active release's tip from <git common dir>/release-queue.json; "" when there is none
-    or the queue can't be read (then no rewrite is allowed)."""
-    try:
-        cd = git("rev-parse", "--path-format=absolute", "--git-common-dir")
-        with open(f"{cd}/release-queue.json", encoding="utf-8") as f:
-            data = json.load(f)
-        c = (data.get("release") or data.get("candidate")) if data.get("version") == 1 else None  # old key: before the rename
-        return c["tip"] if c and c.get("state") == "active" else ""
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError):
-        return ""
+def merge_release_keys(data: dict) -> dict:
+    """Leave a release queue's one release under "candidate", the only key written to disk. A file can also hold
+    "release": the later built_at wins and the other one is kept in history."""
+    found = [c for c in (data.pop("candidate", None), data.pop("release", None)) if c]
+    newest = max(found, key=lambda c: c.get("built_at") or "", default=None)
+    history = data.setdefault("history", [])
+    history.extend(c for c in found if c is not newest and c not in history)
+    data["candidate"] = newest
+    return data
 
 
-def head_is_release(tip: str, head: str) -> bool:
-    """HEAD is the release's tip, or the tip plus only `Version v...` commits that change only the manifest."""
-    if not tip:
-        return False
-    if head == tip:
-        return True
-    try:
-        git("merge-base", "--is-ancestor", tip, head)
-        if git("rev-list", "--merges", f"{tip}..{head}"):
-            return False
-        subjects = git("log", "--format=%s", f"{tip}..{head}").splitlines()
-        return all(x.startswith("Version v") for x in subjects) and changed(tip, head) == [MANIFEST]
-    except subprocess.CalledProcessError:
-        return False
-
-
-def release_lease(remote: str, branch: str, head: str) -> list:
-    """For `gamma` pushed from the active release: the --force-with-lease arguments pinned to the freshly
-    fetched remote tip, after listing the commits the rewrite drops. [] when the push stays fast-forward-only."""
-    if branch != "gamma" or not head_is_release(release_tip(), head):
-        return []
-    ref = f"refs/remotes/{remote}/{branch}"
-    try:
-        git("fetch", "--quiet", remote, f"+refs/heads/{branch}:{ref}")
-        old = git("rev-parse", ref)
-    except subprocess.CalledProcessError:
-        return []  # no such branch on the remote yet: a plain push creates it
-    if subprocess.run(["git", "merge-base", "--is-ancestor", old, head]).returncode == 0:
-        return []  # a fast-forward, nothing to rewrite
-    dropped = git("log", "--oneline", f"{head}..{old}").splitlines()
-    print(f"Release: rewriting {remote}/{branch} ({old[:10]}), dropping {len(dropped)} commit(s):")
-    for line in dropped:
-        print(f"  {line}")
-    return [f"--force-with-lease={branch}:{old}"]
+def behind_remote(remote: str, branch: str, head: str) -> bool:
+    """Whether the remote branch holds commits that head does not."""
+    line = git("ls-remote", remote, f"refs/heads/{branch}")
+    return bool(line) and subprocess.run(["git", "merge-base", "--is-ancestor", line.split()[0], head],
+                                         capture_output=True).returncode != 0
 
 
 def push(remote: str, branch: str, release: bool) -> None:
@@ -177,10 +146,13 @@ def push(remote: str, branch: str, release: bool) -> None:
         git("tag", new_tag)
         refspecs.append(f"refs/tags/{new_tag}")
     # Atomic: if someone else took the number meanwhile, the branch doesn't move either.
-    lease = release_lease(remote, branch, head)
-    if subprocess.run(["git", "push", "--atomic", *lease, remote, *refspecs]).returncode:
+    if subprocess.run(["git", "push", "--atomic", remote, *refspecs]).returncode:
         if new_tag:
             git("tag", "--delete", new_tag)
+        if branch == "gamma" and behind_remote(remote, branch, head):
+            sys.exit(f"Push failed: {remote}/gamma has commits this build does not hold, and gamma is never rewritten. "
+                     "Nothing changed on the remote. Run `python tools/release.py merge` again, then install from "
+                     "that worktree.")
         sys.exit("Push failed. Nothing changed on the remote; fix the cause and run this again.")
     print(f"Pushed {branch} as {new_tag or current}.")
 

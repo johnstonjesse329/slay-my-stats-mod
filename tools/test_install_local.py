@@ -358,7 +358,7 @@ class ReleaseGate(unittest.TestCase):
     def queue(self, tip=None, state="active", **extra):
         c = {"id": "20261215-1", "base": self.tip, "tip": tip or self.tip, "members": {"x": self.tip}, "bounced": {},
              "state": state, "invalid_reason": "", "approved": None, "built_at": "t"}
-        (self.cd / il.QUEUE_FILE).write_text(json.dumps({"version": 1, "entries": {}, "release": {**c, **extra},
+        (self.cd / il.QUEUE_FILE).write_text(json.dumps({"version": 1, "entries": {}, "candidate": {**c, **extra},
                                                          "history": []}), "utf-8")
 
     def state(self):
@@ -368,11 +368,26 @@ class ReleaseGate(unittest.TestCase):
         self.queue()
         self.assertEqual(il.release_gate()["id"], "20261215-1")
 
-    def test_an_old_queue_file_with_a_candidate_key_is_read_as_the_release(self):
+    def test_a_file_with_both_keys_uses_the_later_built_one_and_keeps_the_other(self):
+        for newer, older in (("candidate", "release"), ("release", "candidate")):
+            with self.subTest(newer=newer):
+                self.queue(built_at="2026-01-02")
+                data = self.state()
+                c = data.pop("candidate")
+                stale = {**c, "id": "20260101-1", "tip": "c" * 40, "built_at": "2026-01-01"}
+                data.update({newer: c, older: stale})
+                (self.cd / il.QUEUE_FILE).write_text(json.dumps(data), "utf-8")
+                got = il.release_gate()
+                self.assertEqual(got["id"], "20261215-1")
+                self.assertIn("recorded: release", il.record_gamma(got))
+                after = self.state()
+                self.assertNotIn("release", after)
+                self.assertIn("gamma_deployed_at", after["candidate"])
+                self.assertEqual(after["history"], [stale])
+
+    def test_a_null_release_key_does_not_hide_the_candidate(self):
         self.queue()
-        data = self.state()
-        data["candidate"] = data.pop("release")
-        (self.cd / il.QUEUE_FILE).write_text(json.dumps(data), "utf-8")
+        (self.cd / il.QUEUE_FILE).write_text(json.dumps({**self.state(), "release": None}), "utf-8")
         self.assertEqual(il.release_gate()["id"], "20261215-1")
 
     def test_refuses_without_a_release_or_a_queue_file(self):
@@ -468,7 +483,7 @@ class ReleaseGate(unittest.TestCase):
     def test_a_verified_install_records_gamma_in_the_queue(self):
         self.queue(approved=None)
         self.assertEqual(self.run_install(None), 0)
-        c = self.state()["release"]
+        c = self.state()["candidate"]
         self.assertRegex(c["gamma_deployed_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertEqual((c["state"], c["tip"], c["id"]), ("active", self.tip, "20261215-1"))
         self.assertEqual([p.name for p in self.cd.glob("release-queue.json.*")], [])
@@ -482,7 +497,7 @@ class ReleaseGate(unittest.TestCase):
                 except KeyboardInterrupt:
                     rc = "interrupted"
                 self.assertIn(rc, (1, "interrupted"))
-                self.assertNotIn("gamma_deployed_at", self.state()["release"])
+                self.assertNotIn("gamma_deployed_at", self.state()["candidate"])
                 self.assertFalse((self.cd / il.INSTALL_HOLDER).exists())
 
     def test_the_release_changing_during_the_install_is_not_recorded(self):
@@ -490,7 +505,7 @@ class ReleaseGate(unittest.TestCase):
         cand = il.release_gate()
         self.queue(state="invalid", invalid_reason="b was dropped")
         self.assertIn("not recorded", il.record_gamma(cand))
-        self.assertNotIn("gamma_deployed_at", self.state()["release"])
+        self.assertNotIn("gamma_deployed_at", self.state()["candidate"])
 
     def test_a_release_invalidated_before_the_copy_is_not_installed(self):
         self.queue()
@@ -499,7 +514,7 @@ class ReleaseGate(unittest.TestCase):
         # the stub's md5 return is the copy: it must not be reached
         self.assertEqual(rc, 1)
         self.assertFalse((self.repo / ".install" / "last.json").exists())
-        self.assertNotIn("gamma_deployed_at", self.state()["release"])
+        self.assertNotIn("gamma_deployed_at", self.state()["candidate"])
 
     def test_a_replaced_release_is_not_installed_either(self):
         self.queue()

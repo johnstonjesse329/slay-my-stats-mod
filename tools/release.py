@@ -24,21 +24,25 @@ Workflow
    thrown away; the reason is printed). Held and stale entries are skipped with a reason. A new `merge`, `drop`,
    `hold` or a changed sha of a member invalidates the active release. `merge` does not ship: it prints the
    command (from the release's worktree). A second `merge` while one runs is refused (single-shipper lock).
+   A conflict only in the version line of SlayMyStats.json keeps gamma's side (the install numbers the build).
+   `merge` refuses when origin/<GAMMA> does not exist.
    The queue lock is held only to snapshot the entries and to write the release, so a slow ENTRY_CHECK never
    blocks `ready`/`drop`/`hold`; one that lands mid-merge makes the new release invalid (with that reason).
 3. ship.py gamma refuses any HEAD that is not the active release's tip, and any release whose base is no longer
    origin/<GAMMA> (gamma moved: run `merge` again). ship.py prod refuses unless the release is still active,
    origin/<GAMMA> is exactly its tip, and --confirm-prod is the tip's sha7 (the maintainer's approval of that exact
    sha); prod then fast-forwards main to gamma. Both stages re-run this check right before the push. A subset is a
-   new release: hold the entry, merge, ship gamma again.
+   new release. Holding or dropping an entry leaves it out of the next `merge` only if it is not on
+   origin/<GAMMA> yet; work already there stays until it is reverted on <GAMMA>.
 4. After a good deploy (exit 0 and a `Deployed <sha7>.` line) ship.py calls `mark-shipped`; prod records the
    release as "deployed" (not proof it is live: tools/whats_at.py is) and clears the members from the queue.
    If the release was invalidated meanwhile, nothing is recorded and a loud line says to tell the maintainer.
 Humans only: SHIP_ALLOW_ADHOC=1 lets ship.py skip this check (loud warning, logged).
 
-State: <git common dir>/release-queue.json, shared by every worktree, never committed (an older file whose
-"candidate" key predates the rename is read as "release"). Every change is a read-modify-write under an OS file
-lock and written through a temp file. Entry states: ready, held (maintainer said hold; only `requeue` returns it),
+State: <git common dir>/release-queue.json, shared by every worktree, never committed. The release is stored
+under the "candidate" key, which worktrees with an older release.py read; if a file also holds "release", the
+later built_at wins and the other moves to history. Every change is a read-modify-write under an OS file lock
+and written through a temp file. Entry states: ready, held (maintainer said hold; only `requeue` returns it),
 bounced (a merge rejected it), dropped.
 
 ENTRY_CHECK (run after each tentative merge), per repo below. Site: byte-compile every .py file
@@ -57,6 +61,7 @@ import copy
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -68,6 +73,9 @@ if os.name == "nt":
 else:
     import fcntl
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import version as versiontool  # noqa: E402
+
 SITE = {"BASE": "main", "GAMMA": "gamma", "INFRA_PATHS": ["infra/"], "ENTRY_CHECK": "compile-changed-py",
         "NEXT": "cd {worktree}; infra\\.venv\\Scripts\\python.exe tools/ship.py gamma"}
 MOD = {"BASE": "main", "GAMMA": "gamma", "INFRA_PATHS": [],
@@ -75,8 +83,9 @@ MOD = {"BASE": "main", "GAMMA": "gamma", "INFRA_PATHS": [],
        "NEXT": "cd {worktree}; python tools/install_local.py   (test build: tags vX-test.N, pushes origin/gamma, installs into the game)"}
 QUEUE_FILE = "release-queue.json"
 LOCK_FILE = "release-queue.lock"
-SHIPPER_LOCK = "release-shipper.lock"
-SHIPPER_HOLDER = "release-shipper.holder"
+# The file names older copies of this tool lock, so theirs and this one's runs exclude each other.
+SHIPPER_LOCK = "release-train.lock"
+SHIPPER_HOLDER = "release-train.holder"
 LOCK_WAIT_S = 60.0
 LOCK_OFFSET = 1 << 20   # the byte the OS lock covers; the file stays empty and never needs to be that long
 
@@ -183,9 +192,8 @@ def read_state(repo) -> dict:
         raise Refused(f"{f} is not valid JSON ({e}); fix or remove it.")
     if data.get("version") != 1:
         raise Refused(f"{f} has version {data.get('version')!r}; this tool reads version 1.")
-    if "candidate" in data:   # written before the rename
-        data.setdefault("release", data.pop("candidate"))
-        data.pop("candidate", None)
+    versiontool.merge_release_keys(data)
+    data["release"] = data.pop("candidate")
     return data
 
 
@@ -196,6 +204,7 @@ def queue(repo):
     with FileLock(cd / LOCK_FILE):
         data = read_state(repo)
         yield data
+        data["candidate"] = data.pop("release")   # the key on disk
         fd, tmp = tempfile.mkstemp(dir=cd, prefix=QUEUE_FILE + ".", suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -349,7 +358,18 @@ def cmd_set_state(repo, branch, state, reason, say=print) -> int:
         if was_member:
             invalidate(data, f"{branch} was {state}", say)
     say(f"release: {branch} is {state}.")
+    try:
+        fetch_all(repo)
+    except Refused as err:
+        say(f"release: could not fetch ({err}); the gamma check uses the last fetched refs.")
+    warn_if_on_gamma(repo, settings(repo), branch, e["sha"], say)
     return 0
+
+
+def warn_if_on_gamma(repo, cfg, branch: str, sha: str, say=print) -> None:
+    """Holding or dropping cannot take out work that gamma already has and main does not."""
+    if is_ancestor(repo, sha, f"origin/{cfg['GAMMA']}") and not is_ancestor(repo, sha, f"origin/{cfg['BASE']}"):
+        say(f"release: {branch} ({sha[:7]}) is still in {cfg['GAMMA']}; revert it there to leave it out.")
 
 
 # ---- status ----
@@ -481,6 +501,26 @@ def entry_check(cfg, wt: Path, prev_tip: str) -> tuple[bool, str]:
     return p.returncode == 0, tail
 
 
+def only_version_conflicts(wt: Path) -> bool:
+    """SlayMyStats.json is the only conflicted file and its two sides differ only in the version."""
+    if glines(wt, "diff", "--name-only", "--diff-filter=U") != [versiontool.MANIFEST]:
+        return False
+    sides = [git(wt, "show", f":{n}:{versiontool.MANIFEST}", check=False) for n in (2, 3)]
+    if any(p.returncode for p in sides):
+        return False
+    ours, theirs = (re.sub(r'(?m)^(\s*"version"\s*:\s*")[^"]*(")', r"\1\2", p.stdout, count=1) for p in sides)
+    return ours == theirs
+
+
+def keep_our_version(wt: Path) -> bool:
+    """Finish a merge stopped only by the version line, with the side already checked out."""
+    if not only_version_conflicts(wt):
+        return False
+    git(wt, "checkout", "--ours", "--", versiontool.MANIFEST)
+    git(wt, "add", "--", versiontool.MANIFEST)
+    return git(wt, "commit", "--no-edit", check=False).returncode == 0
+
+
 def next_release_id(data: dict) -> str:
     day = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d")
     used = [c["id"] for c in data["history"] + ([data["release"]] if data.get("release") else [])]
@@ -518,13 +558,20 @@ def _merge(repo, cfg, worktree, say) -> int:
     """The queue lock is held only to snapshot the entries and, at the end, to write the release: the build in
     between (ENTRY_CHECK can take minutes) never blocks ready/drop/hold. The shipper lock covers the whole run."""
     fetch_all(repo)
-    base = rev(repo, f"origin/{cfg['GAMMA']}")
+    gamma = f"origin/{cfg['GAMMA']}"
+    if git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/{gamma}", check=False).returncode != 0:
+        raise Refused(f"{gamma} does not exist, and merge builds on it. Create it from {cfg['BASE']} "
+                      f"(git push origin origin/{cfg['BASE']}:refs/heads/{cfg['GAMMA']}), then run merge again.")
+    base = rev(repo, gamma)
     wt = Path(worktree) if worktree else repo.parent / f"{repo.name}-release"
     with queue(repo) as data:
         entries = copy.deepcopy(data["entries"])
         if not any(e["state"] == "ready" for e in entries.values()):
             raise Refused("no ready entries: nothing to build. (see: release.py status)")
         cid = next_release_id(data)
+    for b, e in entries.items():
+        if e["state"] in ("held", "dropped"):
+            warn_if_on_gamma(repo, cfg, b, e["sha"], say)
     prepare_worktree(repo, wt, base)
     tip = base
     members: dict[str, str] = {}
@@ -559,7 +606,7 @@ def _merge(repo, cfg, worktree, say) -> int:
             if is_ancestor(wt, sha, "HEAD"):
                 continue
             m = git(wt, "merge", "--no-ff", "--no-edit", "-m", f"Merge {b} ({sha[:7]}) into {cfg['GAMMA']}", sha, check=False)
-            if m.returncode != 0:
+            if m.returncode != 0 and not keep_our_version(wt):
                 failure = f"{b}: merge conflict: " + ", ".join(glines(wt, "diff", "--name-only", "--diff-filter=U")[:6])
                 break
         if not failure:

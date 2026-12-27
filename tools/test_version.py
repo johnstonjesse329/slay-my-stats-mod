@@ -1,4 +1,5 @@
 """python -m unittest discover tools -p test_version.py"""
+import json
 import os
 import shutil
 import subprocess
@@ -26,6 +27,22 @@ class Names(unittest.TestCase):
         self.assertTrue(version.shipped("manual/Install.ps1"))
         for path in ("README.md", "tools/version.py", "githooks/pre-push", "Probe/Stats.cs", ".gitignore"):
             self.assertFalse(version.shipped(path), path)
+
+
+class ReleaseKeys(unittest.TestCase):
+    def test_the_later_built_release_wins_and_the_other_goes_to_history(self):
+        old, new = {"id": "1", "built_at": "2026-01-01"}, {"id": "2", "built_at": "2026-01-02"}
+        for data in ({"candidate": new, "release": old}, {"candidate": old, "release": new}):
+            got = version.merge_release_keys(dict(data))
+            self.assertEqual((got["candidate"], got["history"]), (new, [old]))
+            self.assertNotIn("release", got)
+
+    def test_a_null_key_hides_nothing(self):
+        c = {"id": "1", "built_at": "t"}
+        for data in ({"candidate": c, "release": None}, {"candidate": None, "release": c}, {"release": c}):
+            got = version.merge_release_keys(dict(data))
+            self.assertEqual((got["candidate"], got["history"]), (c, []))
+        self.assertIsNone(version.merge_release_keys({})["candidate"])
 
 
 class Pushing(unittest.TestCase):
@@ -134,13 +151,8 @@ class Pushing(unittest.TestCase):
         self.assertEqual(self.run_push("g2").returncode, 0)
         self.assertEqual(version.version_at("HEAD"), "v0.0.7-test.4")
 
-    def queue(self, tip, state="active"):
-        import json
-        cd = Path(git("rev-parse", "--absolute-git-dir"))
-        (cd / "release-queue.json").write_text(json.dumps({"version": 1, "release": {"id": "c1", "tip": tip, "state": state}}))
-
     def old_gamma(self):
-        """origin/gamma holds a previous release that is not an ancestor of the new work."""
+        """origin/gamma holds a commit that is not an ancestor of the new work."""
         git("checkout", "--quiet", "-b", "oldc", "HEAD")
         self.commit("old.cs", "old")
         git("push", "--quiet", "--no-verify", "origin", "HEAD:refs/heads/gamma")
@@ -149,50 +161,18 @@ class Pushing(unittest.TestCase):
         self.commit("new.cs", "new")
         return old
 
-    def test_release_rewrites_gamma_and_lists_dropped(self):
+    def test_a_moved_gamma_is_never_rewritten_even_by_the_active_release(self):
         old = self.old_gamma()
-        self.queue(git("rev-parse", "HEAD"))
+        cd = Path(git("rev-parse", "--absolute-git-dir"))
+        release = {"id": "c1", "tip": git("rev-parse", "HEAD"), "state": "active"}
+        (cd / "release-queue.json").write_text(json.dumps({"version": 1, "candidate": release}))
         done = self.run_push("gamma")
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("dropping 1 commit(s)", done.stdout)
-        self.assertIn(old[:7], done.stdout)
-        self.assertEqual(git("ls-remote", "origin", "refs/heads/gamma").split()[0], git("rev-parse", "HEAD"))
-        # the pushed tag and the branch name the same commit
-        self.assertEqual(version.remote_tags("origin")[version.version_at("HEAD")], git("rev-parse", "HEAD"))
-
-    def test_an_old_candidate_key_is_read_as_the_release(self):
-        self.queue("1" * 40)
-        import json
-        f = Path(git("rev-parse", "--absolute-git-dir")) / "release-queue.json"
-        data = json.loads(f.read_text())
-        data["candidate"] = data.pop("release")
-        f.write_text(json.dumps(data))
-        self.assertEqual(version.release_tip(), "1" * 40)
-
-    def test_non_release_non_ff_refused(self):
-        old = self.old_gamma()
-        for setup in (lambda: None, lambda: self.queue("1" * 40), lambda: self.queue(git("rev-parse", "HEAD"), "held")):
-            setup()
-            done = self.run_push("gamma")
-            self.assertNotEqual(done.returncode, 0)
-            self.assertEqual(git("ls-remote", "origin", "refs/heads/gamma").split()[0], old)
-        # the release's tip is not enough for another branch name
-        self.queue(git("rev-parse", "HEAD"))
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("release.py merge", done.stderr)
+        self.assertEqual(git("ls-remote", "origin", "refs/heads/gamma").split()[0], old)
+        self.assertNotIn("v0.0.7-test.1", git("tag", "--list").splitlines())   # the unused tag is removed
+        # the same work still goes to another branch
         self.assertEqual(self.run_push("other").returncode, 0)
-
-    def test_lease_protects_against_gamma_moving(self):
-        self.old_gamma()
-        head = git("rev-parse", "HEAD")
-        self.queue(head)
-        lease = version.release_lease("origin", "gamma", head)
-        self.assertEqual(len(lease), 1)
-        # someone moves gamma after the fetch
-        git("push", "--quiet", "--no-verify", "origin", f"{head}:refs/heads/gamma", "--force")
-        other = subprocess.run(["git", "commit-tree", f"{head}^{{tree}}", "-p", head, "-m", "x"], capture_output=True, text=True).stdout.strip()
-        git("push", "--quiet", "--no-verify", "origin", f"{other}:refs/heads/gamma")
-        got = subprocess.run(["git", "push", "--no-verify", *lease, "origin", "HEAD:refs/heads/gamma"], capture_output=True, text=True)
-        self.assertNotEqual(got.returncode, 0)
-        self.assertEqual(git("ls-remote", "origin", "refs/heads/gamma").split()[0], other)
 
     def test_dirty_tree_refused(self):
         Path(version.MANIFEST).write_text("{}")
