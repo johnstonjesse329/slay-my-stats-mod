@@ -108,7 +108,10 @@ def merge_release_keys(data: dict) -> dict:
 
 def behind_remote(remote: str, branch: str, head: str) -> bool:
     """Whether the remote branch holds commits that head does not."""
-    line = git("ls-remote", remote, f"refs/heads/{branch}")
+    try:
+        line = git("ls-remote", remote, f"refs/heads/{branch}")
+    except subprocess.CalledProcessError:
+        return False  # the remote can't be asked: nothing to say about it
     return bool(line) and subprocess.run(["git", "merge-base", "--is-ancestor", line.split()[0], head],
                                          capture_output=True).returncode != 0
 

@@ -174,6 +174,9 @@ class Pushing(unittest.TestCase):
         # the same work still goes to another branch
         self.assertEqual(self.run_push("other").returncode, 0)
 
+    def test_an_unreachable_remote_is_not_reported_as_behind(self):
+        self.assertFalse(version.behind_remote(str(self.dir / "gone.git"), "gamma", "HEAD"))
+
     def test_dirty_tree_refused(self):
         Path(version.MANIFEST).write_text("{}")
         self.assertIn("Commit your changes first", self.run_push("test").stderr)

@@ -24,7 +24,8 @@ Workflow
    thrown away; the reason is printed). Held and stale entries are skipped with a reason. A new `merge`, `drop`,
    `hold` or a changed sha of a member invalidates the active release. `merge` does not ship: it prints the
    command (from the release's worktree). A second `merge` while one runs is refused (single-shipper lock).
-   A conflict only in the version line of SlayMyStats.json keeps gamma's side (the install numbers the build).
+   A SlayMyStats.json conflict that only the version causes keeps gamma's version (the install numbers the
+   build).
    `merge` refuses when origin/<GAMMA> does not exist.
    The queue lock is held only to snapshot the entries and to write the release, so a slow ENTRY_CHECK never
    blocks `ready`/`drop`/`hold`; one that lands mid-merge makes the new release invalid (with that reason).
@@ -367,9 +368,15 @@ def cmd_set_state(repo, branch, state, reason, say=print) -> int:
 
 
 def warn_if_on_gamma(repo, cfg, branch: str, sha: str, say=print) -> None:
-    """Holding or dropping cannot take out work that gamma already has and main does not."""
-    if is_ancestor(repo, sha, f"origin/{cfg['GAMMA']}") and not is_ancestor(repo, sha, f"origin/{cfg['BASE']}"):
-        say(f"release: {branch} ({sha[:7]}) is still in {cfg['GAMMA']}; revert it there to leave it out.")
+    """Holding or dropping cannot take out work that gamma already has and main does not: any commit of the
+    branch beyond main that gamma holds counts, so an earlier installed version of it does too."""
+    main, gamma = f"origin/{cfg['BASE']}", f"origin/{cfg['GAMMA']}"
+    beyond = git(repo, "rev-list", sha, f"^{main}", check=False)
+    missing = git(repo, "rev-list", sha, f"^{main}", f"^{gamma}", check=False)
+    if beyond.returncode or missing.returncode or len(beyond.stdout.split()) == len(missing.stdout.split()):
+        return
+    say(f"release: {branch} ({sha[:7]}): work from it is still in {cfg['GAMMA']}; revert it there to leave it out. "
+        "If it was already reverted, ignore this; bringing it back then needs a revert of the revert.")
 
 
 # ---- status ----
@@ -501,24 +508,46 @@ def entry_check(cfg, wt: Path, prev_tip: str) -> tuple[bool, str]:
     return p.returncode == 0, tail
 
 
-def only_version_conflicts(wt: Path) -> bool:
-    """SlayMyStats.json is the only conflicted file and its two sides differ only in the version."""
+def merge_version_conflict(wt: Path) -> str | None:
+    """Finish a merge stopped only by SlayMyStats.json: merge it three ways with our version put into the base and
+    their side, so the version never conflicts. None when that does not resolve it, "" once committed, else the
+    tail of the failed commit's output."""
     if glines(wt, "diff", "--name-only", "--diff-filter=U") != [versiontool.MANIFEST]:
-        return False
-    sides = [git(wt, "show", f":{n}:{versiontool.MANIFEST}", check=False) for n in (2, 3)]
-    if any(p.returncode for p in sides):
-        return False
-    ours, theirs = (re.sub(r'(?m)^(\s*"version"\s*:\s*")[^"]*(")', r"\1\2", p.stdout, count=1) for p in sides)
-    return ours == theirs
+        return None
+    stages = [subprocess.run(["git", "show", f":{n}:{versiontool.MANIFEST}"], cwd=wt, capture_output=True)
+              for n in (1, 2, 3)]
+    if any(p.returncode for p in stages):
+        return None
+    base, ours, theirs = (p.stdout for p in stages)
+    version = re.compile(rb'("version"\s*:\s*")([^"]*)(")')
+    found = version.search(ours)
+    if not found:
+        return None
 
+    def with_our_version(text: bytes) -> bytes:
+        return version.sub(lambda m: m[1] + found[2] + m[3], text, count=1)
 
-def keep_our_version(wt: Path) -> bool:
-    """Finish a merge stopped only by the version line, with the side already checked out."""
-    if not only_version_conflicts(wt):
-        return False
-    git(wt, "checkout", "--ours", "--", versiontool.MANIFEST)
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, text in (("ours", ours), ("base", with_our_version(base)), ("theirs", with_our_version(theirs))):
+            (Path(tmp) / name).write_bytes(text)
+        merged = subprocess.run(["git", "merge-file", "-p", "ours", "base", "theirs"], cwd=tmp, capture_output=True)
+    if merged.returncode != 0:
+        return None
+    (Path(wt) / versiontool.MANIFEST).write_bytes(merged.stdout)
     git(wt, "add", "--", versiontool.MANIFEST)
-    return git(wt, "commit", "--no-edit", check=False).returncode == 0
+    p = git(wt, "commit", "--no-edit", check=False)
+    if p.returncode == 0:
+        return ""
+    return " | ".join((p.stderr or p.stdout).strip().splitlines()[-6:]) or f"exit {p.returncode}"
+
+
+def old_installer_warning(wt: Path) -> str:
+    """The release is installed with the worktree's own tools: an older version.py there can force-push gamma."""
+    f = Path(wt) / "tools" / "version.py"
+    if not f.exists() or "--force-with-lease" not in f.read_text(encoding="utf-8", errors="replace"):
+        return ""
+    return (f"release: WARNING: {f} is the older tooling that can force-push gamma, so installing from this "
+            "worktree can rewrite gamma. Get the fast-forward-only tooling onto gamma first, then run merge again.")
 
 
 def next_release_id(data: dict) -> str:
@@ -606,9 +635,14 @@ def _merge(repo, cfg, worktree, say) -> int:
             if is_ancestor(wt, sha, "HEAD"):
                 continue
             m = git(wt, "merge", "--no-ff", "--no-edit", "-m", f"Merge {b} ({sha[:7]}) into {cfg['GAMMA']}", sha, check=False)
-            if m.returncode != 0 and not keep_our_version(wt):
-                failure = f"{b}: merge conflict: " + ", ".join(glines(wt, "diff", "--name-only", "--diff-filter=U")[:6])
-                break
+            if m.returncode != 0:
+                error = merge_version_conflict(wt)
+                if error is None:
+                    failure = f"{b}: merge conflict: " + ", ".join(glines(wt, "diff", "--name-only", "--diff-filter=U")[:6])
+                elif error:
+                    failure = f"{b}: the merge commit failed after the version conflict was resolved: {error}"
+                if failure:
+                    break
         if not failure:
             ok, tail = entry_check(cfg, wt, tip)
             if not ok:
@@ -673,6 +707,9 @@ def _merge(repo, cfg, worktree, say) -> int:
     if changed:
         say(f"release: release {cid} is INVALID: {reason}. Run release.py merge again.")
         return 1
+    warning = old_installer_warning(wt)
+    if warning:
+        say(warning)
     say("Next: " + cfg["NEXT"].format(worktree=wt))
     return 0
 
