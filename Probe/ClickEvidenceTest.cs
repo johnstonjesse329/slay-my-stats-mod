@@ -137,6 +137,36 @@ public static class ClickEvidenceTest
         HelpLog.Room("map_pick", 7, ["D", "E", "F"], ours, null, asked: false);
         Check("map_pick: a floor's later entry doesn't start from that press again", Is(Entries("map_pick")[2], 0));
 
+        // Save and continue: the floor's unpressed "map_pick" entry comes back, and a press before the bot answers has no callback.
+        HelpLog.Reset();
+        HelpLog.Room("map_pick", 7, Ids3, ours, null, asked: false);
+        JsonArray? saved = HelpLog.Snapshot();
+        HelpLog.Reset();
+        HelpLog.Restore(saved);
+        AdviceClick.Activate(() => Words, () => HelpLog.Map(7, 0, [(1, 1)], null, null, [], noCallback: true));
+        Check("map_pick: a press with no callback counts once on the restored open entry",
+            Entries("map_pick").Count == 1 && Is(Entries("map_pick")[0], 1) && Entries("map").Count == 1 && Is(Entries("map")[0], 1));
+        HelpLog.Room("map_pick", 7, Ids3, ours, null, asked: false);
+        Check("map_pick: the answer for the restored screen adds nothing to that count", Entries("map_pick").Count == 1 && Is(Entries("map_pick")[0], 1));
+
+        // A press with the callback counts there; the "map" entry written by the same press adds nothing to "map_pick".
+        HelpLog.Reset();
+        HelpLog.Room("map_pick", 7, Ids3, ours, null, asked: false);
+        AdviceClick.Activate(() => Words, () =>
+        {
+            HelpLog.Room("map_pick", 7, Ids3, ours, null, asked: true);
+            HelpLog.Map(7, 0, [(1, 1)], null, null, []);
+        });
+        Check("map_pick: a press with the callback counts once", Entries("map_pick").Count == 1 && Is(Entries("map_pick")[0], 1));
+
+        // The map stays pressable while the travel plays, after "taken" is set and before the floor number rises.
+        HelpLog.RoomTaken("map_pick", 7, "A");
+        AdviceClick.Activate(() => Words, () => HelpLog.Room("map_pick", 7, Ids3, ours, null, asked: true));
+        Check("map_pick: a press after the move adds no entry and counts on the closed one",
+            Entries("map_pick").Count == 1 && Is(Entries("map_pick")[0], 2) && (string?)Entries("map_pick")[0]["taken"] == "A");
+        AdviceClick.Activate(() => Words, () => HelpLog.Map(7, 0, [(1, 1)], null, null, [], noCallback: true));
+        Check("map_pick: a press with no callback after the move leaves the closed entry alone", Entries("map_pick").Count == 1 && Is(Entries("map_pick")[0], 2));
+
         // A failing note never stops the words showing.
         List<Exception> errors = [];
         string? still = AdviceClick.Activate(() => Words, () => throw new InvalidOperationException("x"), errors.Add);
@@ -163,10 +193,13 @@ public static class ClickEvidenceTest
         HelpLog.Reset();
         HelpLog.Restore(new JsonArray(
             new JsonObject { ["kind"] = "map_pick", ["floor"] = 7, ["options"] = new JsonArray("A", "B", "C"), ["asked"] = true },
-            new JsonObject { ["kind"] = "map", ["floor"] = 8, ["act"] = 0, ["options"] = new JsonArray() }));
+            new JsonObject { ["kind"] = "map", ["floor"] = 8, ["act"] = 0, ["options"] = new JsonArray() },
+            new JsonObject { ["kind"] = "map", ["floor"] = 9, ["act"] = 0, ["options"] = new JsonArray() }));
         HelpLog.Room("map_pick", 7, ["A", "B", "C"], null, null, asked: true);
         HelpLog.Map(8, 0, [(1, 1)], null, null, []);
         Check("older map_pick entry: its first press makes clicks 1", Is(Entries("map_pick")[0], 1));
+        HelpLog.Room("map_pick", 9, ["A", "B", "C"], null, null, asked: false);
+        Check("older map entry: its press carries over to the floor's first map_pick entry", Is(Entries("map_pick")[1], 1));
         Check("older map entry: the press that made it and one more make clicks 2", Is(Entries("map")[0], 2));
 
         ok &= SourceGate(Check);

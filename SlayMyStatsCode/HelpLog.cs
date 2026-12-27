@@ -450,12 +450,15 @@ public static class HelpLog
         {
             return asked && CountClick(same);
         }
+        // A press never adds a "map_pick" after the floor's move: the map stays up, and pressable, while the travel plays, so it counts on the entry the move closed.
+        if (asked && kind == "map_pick" && Entries.LastOrDefault(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor) is { } moved)
+            return CountClick(moved);
         if (Entries.Count >= MaxEntries) return false;
         // A press before the bot answered reached the floor's "map" entry only: the floor's first "map_pick" entry starts from that count.
         int earlier = 0;
         if (kind == "map_pick" && !Entries.Any(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor) &&
-            Entries.FirstOrDefault(e => (string?)e["kind"] == "map" && (int?)e["floor"] == floor)?["clicks"] is JsonValue map &&
-            map.TryGetValue(out int pressed)) earlier = pressed;
+            Entries.FirstOrDefault(e => (string?)e["kind"] == "map" && (int?)e["floor"] == floor) is { } map)
+            earlier = map["clicks"] is JsonValue had && had.TryGetValue(out int pressed) ? pressed : 1; // no count: it was written by a press
         int clicks = earlier + (asked ? 1 : 0);
         JsonObject entry = new()
         {
@@ -486,7 +489,7 @@ public static class HelpLog
     }
 
     /// <summary>Notes that help was asked for on the map (one click). A floor of this act that has an entry already gets one more click;
-    /// returns false only when the run's entries are full.</summary>
+    /// returns false only when the run's entries are full and nothing was counted.</summary>
     /// <param name="options">The nodes the player can move to, as (row, col).</param>
     /// <param name="elites">The first step of the aggressive (most elites) route, or null.</param>
     /// <param name="safe">The first step of the moderate route (stored as "safe"), or null.</param>
@@ -497,15 +500,19 @@ public static class HelpLog
     /// <param name="band">"fine", "risky" or "low".</param>
     /// <param name="eliteChecks">One row per reachable elite: row, col, whether a path reaches it with no rest site
     /// first, whether a path has a rest site first, and the tint ("none", "yellow", "red").</param>
+    /// <param name="noCallback">The press had no click callback (the bot had not answered for this screen), so it also counts on the floor's open "map_pick" entry,
+    /// if there is one (one restored with the run); a floor with none yet takes the count over when its entry is made.</param>
     public static bool Map(int floor, int act, IReadOnlyList<(int Row, int Col)> options, (int Row, int Col)? elites,
         (int Row, int Col)? safe, IReadOnlyList<(int Row, int Col, string Tint)> warned,
         (int Row, int Col)? shop = null, int? hp = null, int? maxHp = null, string? band = null,
-        IReadOnlyList<(int Row, int Col, bool RestFree, bool RestAny, string Tint)>? eliteChecks = null)
+        IReadOnlyList<(int Row, int Col, bool RestFree, bool RestAny, string Tint)>? eliteChecks = null, bool noCallback = false)
     {
+        bool picked = noCallback && Entries.LastOrDefault(e => (string?)e["kind"] == "map_pick" && (int?)e["floor"] == floor && e["taken"] == null) is { } open &&
+            CountClick(open);
         // A map entry exists only because of a click: a second click on the same floor adds to its count, a full log included.
         if (Entries.FirstOrDefault(e => (string?)e["kind"] == "map" && (int?)e["floor"] == floor && (int?)e["act"] == act) is { } same)
             return CountClick(same);
-        if (Entries.Count >= MaxEntries) return false;
+        if (Entries.Count >= MaxEntries) return picked;
 
         JsonArray next = [];
         foreach (var (row, col) in options) next.Add(new JsonArray(row, col));

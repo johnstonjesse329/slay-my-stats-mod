@@ -276,7 +276,7 @@ public static class MapAdvicePatch
             {
                 // Every click that opened the map's suggestion counts, with the bot's pick shown or not.
                 asked?.Invoke();
-                if (lastResult != null) NoteAsk(screen, lastResult);
+                if (lastResult != null) NoteAsk(screen, lastResult, noCallback: asked == null);
             });
     }
 
@@ -333,7 +333,7 @@ public static class MapAdvicePatch
     /// starts with the point the player stands on), the elites tinted, and for every reachable elite why it was or
     /// wasn't (health, band, whether a path gets there with no rest site first). A failure here never stops the hints
     /// from showing.</summary>
-    private static void NoteAsk(NMapScreen screen, HintResult result)
+    private static void NoteAsk(NMapScreen screen, HintResult result, bool noCallback)
     {
         try
         {
@@ -354,7 +354,7 @@ public static class MapAdvicePatch
             };
             RunCheckpoint.EnsureLoaded();
             if (HelpLog.Map(state.TotalFloor, state.CurrentActIndex, ids.Select(At).ToList(), First(result.Route),
-                    First(result.ModerateRoute), warned, First(result.ShopRoute), hp, maxHp, band, checks))
+                    First(result.ModerateRoute), warned, First(result.ShopRoute), hp, maxHp, band, checks, noCallback))
                 RunCheckpoint.Save();
         }
         catch (Exception e)
