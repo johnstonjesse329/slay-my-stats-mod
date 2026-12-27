@@ -11,7 +11,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 ///   profiles             "all", or a list such as ["profile1"]; only these profiles' runs upload
 ///   shareMultiplayerIds  true; false strips co-op partners' Steam IDs before a run is sent
 ///
-/// The file is read again each time it is asked for, so an edit applies without restarting the game. A missing
+/// <see cref="Read(string, Action{string})"/> reads the file on every call, so an edit applies without restarting
+/// the game (the uploader calls it per upload; what shows in the game is held by <see cref="SettingsCache"/>). A missing
 /// file is created with the defaults. A file that doesn't parse (or has a key of the wrong kind) means nothing
 /// uploads until it is fixed: the exact error goes to slay-my-stats-config-error.txt beside the file (deleted
 /// once it parses), to the log, and, where <see cref="Notice"/> is wired up, onto the main menu.
@@ -45,8 +46,13 @@ public sealed record UploadSettings(bool Enabled, HashSet<string>? Profiles, boo
     }
 
     /// <summary>Read the player's config now. Never throws.</summary>
-    public static UploadSettings Read(string userFolder, Action<string> log)
+    public static UploadSettings Read(string userFolder, Action<string> log) => Read(userFolder, log, out _);
+
+    /// <summary>As <see cref="Read(string, Action{string})"/>, also handing back the parsed file for its other keys;
+    /// <paramref name="parsed"/> is null when there is an error.</summary>
+    internal static UploadSettings Read(string userFolder, Action<string> log, out JsonObject? parsed)
     {
+        parsed = null;
         string path = Path.Combine(userFolder, ModConfig.UserFileName);
         string errorFile = Path.Combine(userFolder, ErrorFileName);
         _errorPath = errorFile;
@@ -75,6 +81,7 @@ public sealed record UploadSettings(bool Enabled, HashSet<string>? Profiles, boo
             Flag(root, DisplaySettings.PathHintsKey);
 
             Clear(errorFile);
+            parsed = root;
             return new UploadSettings(enabled, profiles, share, null);
         }
         catch (Exception e)

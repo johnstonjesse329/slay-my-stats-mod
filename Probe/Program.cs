@@ -13,6 +13,10 @@ namespace SlayMyStats.Probe;
 ///       Self-test of where the mod keeps its files (ModFiles), against an in-memory stand-in for the game's ModStorage.
 ///       Needs no game or Steam.
 ///
+///   SlayMyStatsProbe settings-cache
+///       Self-test of the held display settings (SettingsCache) and of what one DisplaySettings.Read costs the mod's
+///       storage. Needs no game or Steam.
+///
 ///   SlayMyStatsProbe runlink
 ///       Self-test of the run-end screen's button for the player's run page (RunLink, RunLinkState): address, and its states on made-up uploader notes.
 ///       Needs no game, Steam or network.
@@ -128,6 +132,7 @@ public static class Program
         }
 
         if (args is ["storage"]) return StorageTest.SelfTest();
+        if (args is ["settings-cache"]) return SettingsCacheTest.SelfTest();
         if (args is ["runlink"]) return RunLinkTest.SelfTest();
         if (args is ["botnet-graph", var gChar]) return BotNetGraphTest.SelfTest(gChar, null);
         if (args is ["botnet-graph", var gChar2, var gSpike]) return BotNetGraphTest.SelfTest(gChar2, gSpike);

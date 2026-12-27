@@ -1,0 +1,102 @@
+{
+  "entry_points": {
+    "AdviceButton.cs": {
+      "ProcessFrame +=": {
+        "count": 1,
+        "note": "Tick: each provider's live test; reads cached settings and game state in memory"
+      },
+      "MouseEntered +=": {
+        "count": 1,
+        "note": "Shows the held suggestion words; reads nothing"
+      },
+      "GuiInput +=": {
+        "count": 1,
+        "note": "On a click only: the provider's toggle works out the suggestion, from data in memory and the run state"
+      }
+    },
+    "BotNet/BotNetLive.cs": {
+      "Timeout +=": {
+        "count": 1,
+        "note": "One-shot per bot screen: BotPicks.Tick ends late slots in memory, then draws"
+      }
+    },
+    "CardTipPatch.cs": {
+      "hover-tip patch": {
+        "count": 1,
+        "note": "Per hover tip: cached settings, the stats pack and synergy table in memory, the run state"
+      }
+    },
+    "MapAdvicePatch.cs": {
+      "ProcessFrame +=": {
+        "count": 1,
+        "note": "Hold: recolours the marked path dots; reads nothing"
+      }
+    },
+    "RunLinkButton.cs": {
+      "MouseEntered +=": {
+        "count": 1,
+        "note": "Restyles the button; reads nothing"
+      },
+      "GuiInput +=": {
+        "count": 1,
+        "note": "On input: the uploader's held snapshot; opens the link on a click"
+      }
+    },
+    "RunPanelScreen.cs": {
+      "GuiInput +=": {
+        "count": 1,
+        "note": "Scrolls the panel; reads nothing"
+      }
+    },
+    "SettingsTabPatch.cs": {
+      "MouseEntered +=": {
+        "count": 1,
+        "note": "Shows a setting's prebuilt hint; reads nothing"
+      }
+    },
+    "ShopAdvicePatch.cs": {
+      "ProcessFrame +=": {
+        "count": 2,
+        "note": "Hold: re-tints one cost label from the slot node; reads nothing"
+      }
+    },
+    "StrengthMark.cs": {
+      "MouseEntered +=": {
+        "count": 1,
+        "note": "The held strength, snapshot health in memory and the run state"
+      },
+      ".Draw +=": {
+        "count": 1,
+        "note": "Draws the held strength; reads nothing"
+      },
+      "GuiInput +=": {
+        "count": 1,
+        "note": "On a click only: toggles the run panel"
+      }
+    }
+  },
+  "reads": {
+    "BotNet/BotNetLive.cs": {
+      "ModFiles.": {
+        "count": 4,
+        "note": "Bot log appends (screen asked or skipped, vocabulary audit) and the data folder path at start; none per frame or hover"
+      }
+    },
+    "MapAdvicePatch.cs": {
+      "RunCheckpoint.": {
+        "count": 2,
+        "note": "On working out the path hint: loads the checkpoint once and saves the help log; not in Hold"
+      }
+    },
+    "SettingsTabPatch.cs": {
+      "ModFiles.": {
+        "count": 1,
+        "note": "The config path, built when the settings tab is made"
+      },
+      "ModConfig.": {
+        "count": 1,
+        "note": "The config file name, built when the settings tab is made"
+      }
+    }
+  }
+}
