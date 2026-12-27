@@ -23,4 +23,11 @@ internal static class AdviceClick
         }
         return words;
     }
+
+    /// <summary>An <c>asked</c> callback for a screen that can outlive its floor (the map): it notes only while the run is still on
+    /// <paramref name="floor"/>, the floor the screen's entry was made on.</summary>
+    internal static Action OnFloor(int floor, Func<int> current, Action note) => () =>
+    {
+        if (current() == floor) note();
+    };
 }

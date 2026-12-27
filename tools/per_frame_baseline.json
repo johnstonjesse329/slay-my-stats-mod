@@ -11,7 +11,7 @@
       },
       "GuiInput +=": {
         "count": 1,
-        "note": "On a click only: the provider's toggle works out the suggestion and can load and save the run checkpoint (click time, not frame or hover)"
+        "note": "On a click only: the provider's toggle works out the suggestion, then its asked callback loads and saves the run checkpoint on every opening click (a fallback map click can save twice); not frame or hover"
       }
     },
     "BotNet/BotNetLive.cs": {
@@ -99,7 +99,7 @@
     "MapAdvicePatch.cs": {
       "RunCheckpoint.": {
         "count": 2,
-        "note": "On working out the path hint: loads the checkpoint once and saves the help log; not in Hold"
+        "note": "In the asked callback, at click time: every opening click loads the checkpoint if needed and saves the help log (a fallback map click can save twice); not in the toggle or Hold"
       }
     },
     "SettingsTabPatch.cs": {

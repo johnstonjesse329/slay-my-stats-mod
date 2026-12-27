@@ -112,6 +112,31 @@ public static class ClickEvidenceTest
             Ids3.Length > 1 && unclicked.Count == 1 && Is(unclicked[0], 0) && unclicked[0]["clicks"] is not null
             && (bool?)unclicked[0]["asked"] == false);
 
+        // The map and its offer outlive the floor: a press there on a later floor writes nothing under the old options.
+        HelpLog.Reset();
+        int floor = 7;
+        ShownCall ours = new("ours", 2);
+        HelpLog.Room("map_pick", floor, Ids3, ours, null, asked: false);
+        Action noter = AdviceClick.OnFloor(floor, () => floor, () => HelpLog.Room("map_pick", 7, Ids3, ours, null, asked: true));
+        floor = 8;
+        AdviceClick.Activate(() => Words, noter);
+        List<JsonObject> moved = Entries("map_pick");
+        Check("map_pick: a press after the floor changed adds no entry and no click", moved.Count == 1 && Is(moved[0], 0));
+        floor = 7;
+        AdviceClick.Activate(() => Words, noter);
+        Check("map_pick: a press on the entry's own floor counts", Entries("map_pick").Count == 1 && Is(Entries("map_pick")[0], 1));
+
+        // A press before the bot's answer is on the floor's "map" entry only: the "map_pick" entry written later starts from it.
+        HelpLog.Reset();
+        HelpLog.Map(7, 0, [(1, 1)], null, null, []);
+        HelpLog.Room("map_pick", 7, Ids3, ours, null, asked: false);
+        HelpLog.Room("map_pick", 8, Ids3, ours, null, asked: false);
+        List<JsonObject> early = Entries("map_pick");
+        Check("map_pick: a press before the answer counts on that floor's entry and no other",
+            early.Count == 2 && Is(early[0], 1) && Is(early[1], 0));
+        HelpLog.Room("map_pick", 7, ["D", "E", "F"], ours, null, asked: false);
+        Check("map_pick: a floor's later entry doesn't start from that press again", Is(Entries("map_pick")[2], 0));
+
         // A failing note never stops the words showing.
         List<Exception> errors = [];
         string? still = AdviceClick.Activate(() => Words, () => throw new InvalidOperationException("x"), errors.Add);
@@ -133,6 +158,16 @@ public static class ClickEvidenceTest
         HelpLog.Room("rest", 8, ["A", "B", "C"], null, null, asked: true);
         List<JsonObject> old = Entries("rest");
         Check("older entries: asked with no count becomes 2 on a click, unasked becomes 1", old.Count == 2 && Is(old[0], 2) && Is(old[1], 1));
+
+        // The older version marked "map_pick" asked when the screen opened, and wrote "map" only on a press, without "asked".
+        HelpLog.Reset();
+        HelpLog.Restore(new JsonArray(
+            new JsonObject { ["kind"] = "map_pick", ["floor"] = 7, ["options"] = new JsonArray("A", "B", "C"), ["asked"] = true },
+            new JsonObject { ["kind"] = "map", ["floor"] = 8, ["act"] = 0, ["options"] = new JsonArray() }));
+        HelpLog.Room("map_pick", 7, ["A", "B", "C"], null, null, asked: true);
+        HelpLog.Map(8, 0, [(1, 1)], null, null, []);
+        Check("older map_pick entry: its first press makes clicks 1", Is(Entries("map_pick")[0], 1));
+        Check("older map entry: the press that made it and one more make clicks 2", Is(Entries("map")[0], 2));
 
         ok &= SourceGate(Check);
         Console.WriteLine(ok ? "clicks: all passed" : "clicks: FAILED");
@@ -173,7 +208,7 @@ public static class ClickEvidenceTest
                 // Only inside an asked callback: the nearest preceding "asked:" lambda or noter method, never the toggle or the show callback.
                 int line = text[..m.Index].Count(c => c == '\n') + 1;
                 string before = text[Math.Max(0, m.Index - 600)..m.Index];
-                if (!Regex.IsMatch(before, @"asked: \(\) =>|void NoteAsk|NoteAsk\(|SetAsk\(slot, \(\) =>|private static void Note\(")) loose.Add($"{name}:{line} asked: true outside a click callback");
+                if (!Regex.IsMatch(before, @"asked: \(\) =>|void NoteAsk|NoteAsk\(|SetAsk\(slot, (\(\) =>|AdviceClick\.OnFloor\()|private static void Note\(")) loose.Add($"{name}:{line} asked: true outside a click callback");
             }
         }
         check($"source gate: all {offers} question mark offers name an asked callback and nothing marks asked on its own{(loose.Count == 0 ? "" : " (" + string.Join("; ", loose) + ")")}",
