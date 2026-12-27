@@ -33,6 +33,7 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
     private Button _give = null!;
     private Control? _back;
     private ScrollContainer? _scroll;
+    private Action? _fit;
     private readonly Dictionary<NSettingsTab, PanelTab> _tabButtons = new();
     private List<PanelTab> _tabs = [];
     private bool _chosen;
@@ -203,6 +204,7 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
         float width = Math.Max(320, Math.Min(MaxWidth, Size.X - 2 * SideMargin));
         _column.Position = new Vector2((Size.X - width) / 2, TopMargin);
         _column.Size = new Vector2(width, Math.Max(200, Size.Y - TopMargin - FooterBottom));
+        if (_fit != null) Callable.From(_fit).CallDeferred();
     }
 
     // ---- data ----
@@ -317,6 +319,7 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
             child.QueueFree();
         }
         _scroll = null;
+        _fit = null;
         PanelTab tab = _tabs.First(t => t.Act == _selected);
         if (tab.Act is { } act) BuildAct(strength, act);
         else BuildRun(strength);
@@ -347,6 +350,7 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
         box.AddChild(Row(RunPanelText.TotalText("[gold]Act total[/gold]"), taken, turns));
         scroll.SizeFlagsVertical = SizeFlags.ShrinkBegin;
         Action fit = () => FitList(scroll, list, box);
+        _fit = fit;
         list.MinimumSizeChanged += fit;
         box.Resized += fit;
         scroll.TreeExiting += () =>
@@ -358,23 +362,27 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
     }
 
     /// <summary>The list's own height, or what is left of the column under the heading rows and above the total.</summary>
-    private static void FitList(ScrollContainer scroll, Control list, Control box)
+    private void FitList(ScrollContainer scroll, Control list, Control box)
     {
-        if (!GodotObject.IsInstanceValid(scroll) || !GodotObject.IsInstanceValid(box)) return;
-        float others = 0;
-        int count = 0;
-        foreach (Node child in box.GetChildren())
-        {
-            if (child is not Control c || c == scroll) continue;
-            others += c.GetCombinedMinimumSize().Y;
-            count++;
-        }
-        float gaps = (count) * box.GetThemeConstant("separation");
-        float room = box.Size.Y - others - gaps;
+        if (!IsInstanceValid(scroll) || !IsInstanceValid(box)) return;
+        // Measured from the column, which Layout sizes, not from the box: the list's last height holds the box open
+        // after the window shrinks. Nothing here resizes the column or the panel, so a refit cannot set off another.
+        float room = _column.Size.Y - Taken((Control)_body.GetParent(), _body) - Taken(box, scroll);
         float height = list.GetCombinedMinimumSize().Y;
         // Never taller than the room left, but at least 60 to stay usable; a longer list scrolls.
         float wanted = Math.Min(height, Math.Max(room, 60));
         if (Math.Abs(scroll.CustomMinimumSize.Y - wanted) > 0.5f) scroll.CustomMinimumSize = new Vector2(0, wanted);
+    }
+
+    /// <summary>The height a stack's other rows and the gaps between them take from one of its rows.</summary>
+    private static float Taken(Control stack, Control row)
+    {
+        float taken = 0;
+        foreach (Node child in stack.GetChildren())
+        {
+            if (child is Control c && c != row) taken += c.GetCombinedMinimumSize().Y + stack.GetThemeConstant("separation");
+        }
+        return taken;
     }
 
     private Control FightRow(FightLine f, bool lost)
