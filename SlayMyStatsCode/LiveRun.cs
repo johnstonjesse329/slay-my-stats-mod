@@ -3,6 +3,7 @@ using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
@@ -259,10 +260,19 @@ public static class LiveRun
     {
         if (RunManager.Instance.DebugOnlyGetState() is not { } state || Item(model) is not { } item) return null;
         var player = state.Players[LocalPlayer()];
-        // The gated table is made from what CardAdvicePatch.Run reads, GetMe's deck: without that player nothing is kept.
-        bool keyed = LocalContext.GetMe(state) is { } me && ReferenceEquals(me, player);
-        Gate.Begin();
         List<SynergyItem> owned = new(player.Deck.Cards.Count + player.Relics.Count);
+        JsonObject table = Gated(state, player, data, owned, out _);
+        return SlayMyStatsCode.Synergy.Of(table, player.Character.Id.Entry, item, owned, leaveOut);
+    }
+
+    /// <summary><see cref="Earned"/>'s table, kept by <see cref="Gate"/>; one pass over the deck and relics fills <paramref name="owned"/>
+    /// and the cache's signature.</summary>
+    /// <param name="keyed">Whether the cache was used. The table is made from what CardAdvicePatch.Run reads, GetMe's deck: without
+    /// that player nothing is kept.</param>
+    private static JsonObject Gated(RunState state, Player player, JsonObject data, List<SynergyItem> owned, out bool keyed)
+    {
+        keyed = LocalContext.GetMe(state) is { } me && ReferenceEquals(me, player);
+        Gate.Begin();
         foreach (CardModel card in player.Deck.Cards)
         {
             if (Item(card) is { } held) owned.Add(held);
@@ -273,11 +283,23 @@ public static class LiveRun
             if (Item(relic) is { } held) owned.Add(held);
             if (keyed) Gate.Relics.Add(relic.Id);
         }
-        JsonObject table = keyed
+        return keyed
             ? Gate.Get(data, CardAdvicePatch.Solves, Advice.Current, player, player.Character.Id, Earned)
             : Earned(data);
-        return SlayMyStatsCode.Synergy.Of(table, player.Character.Id.Entry, item, owned, leaveOut);
     }
+
+    /// <summary>For the local test mod, which calls it by reflection; nothing in this mod does. Whether the table a hover would read
+    /// now equals one made afresh. False outside a run or when the cache isn't used. It goes the hover's way, so call it (or hover)
+    /// once before the change being checked.</summary>
+    internal static bool GateCacheMatchesFresh(JsonObject data)
+    {
+        if (RunManager.Instance.DebugOnlyGetState() is not { } state) return false;
+        JsonObject kept = Gated(state, state.Players[LocalPlayer()], data, [], out bool keyed);
+        return keyed && JsonNode.DeepEquals(kept, Earned(data));
+    }
+
+    /// <summary>Lets go of the kept table and the player it was made for: the run ended or the main menu is up.</summary>
+    internal static void ForgetGate() => Gate.Clear();
 
     /// <summary>What the gate reads off a deck card (<see cref="GateCard"/>), the same values CardAdvicePatch's facts and <see cref="Item"/> read.</summary>
     private static GateCard Signature(CardModel card) => new(card.Id, (int)card.Rarity, (int)card.Type,

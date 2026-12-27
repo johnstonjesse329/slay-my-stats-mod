@@ -60,6 +60,7 @@ python tools/check_secrets.py
 python tools/check_per_frame.py
 dotnet run -c Release --project Probe -- adviceid
 dotnet run -c Release --project Probe -- settings-cache
+dotnet run -c Release --project Probe -- hover-cache
 .\workshop\stage.ps1 -Uploads On
 ```
 

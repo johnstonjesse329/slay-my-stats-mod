@@ -25,6 +25,7 @@ public static class RunEndPatch
         {
             JsonObject? botHealth = BotNet.BotPicks.HealthJson();
             BotNetLive.OnRunEnd();
+            LiveRun.ForgetGate();
             if (MainFile.Uploaders.Count == 0) return;
 
             // Only turning the run into text happens here, on the game's thread, while the run can't change.

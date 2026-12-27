@@ -17,6 +17,7 @@ public static class ConfigNoticePatch
     public static void Postfix(NMainMenu __instance)
     {
         RunCheckpoint.Forget();
+        LiveRun.ForgetGate();
         try
         {
             if (UploadSettings.Notice is not { } notice) return;
