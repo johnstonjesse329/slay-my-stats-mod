@@ -4,18 +4,23 @@
     python tools/check_per_frame.py --list   # also print every counted line, file:line
 
 Fails on, in any .cs under SlayMyStatsCode/:
-  1. a per-frame or per-hover entry point beyond what tools/per_frame_baseline.json allows: `ProcessFrame +=`,
-     `_Process(`, `_PhysicsProcess(`, `MouseEntered +=`, `.Draw +=`, `GuiInput +=`, `Timeout +=`, and Harmony patches
-     on hover-tip types;
-  2. in a file holding such an entry point, more `ModFiles.`, `ModConfig.`, `File.`, `RunCheckpoint.` or `_settings`
-     uses than the baseline allows;
+  1. a per-frame, per-hover or input entry point beyond what tools/per_frame_baseline.json allows: `ProcessFrame +=`,
+     `_Process(`, `_PhysicsProcess(`, `_Draw(`, `_Input(`, `_GuiInput(`, `_UnhandledInput(`, `Connect(` or `ToSignal(`
+     on ProcessFrame, `MouseEntered +=`, `FocusEntered +=`, `.Draw +=`, `GuiInput +=`, `Timeout +=`, and Harmony
+     patches on hover-tip types;
+  2. in a file holding such an entry point, more `ModFiles.`, `ModConfig.`, `File.`, `Directory.`, `FileAccess.`,
+     `DirAccess.`, `JsonNode.Parse`, `RunCheckpoint.` or `_settings` uses than the baseline allows;
   3. a call to DisplaySettings.Read, UploadSettings.Read or ConfigEditor.Read outside the files that may read the
-     config (ALLOWED_READERS below).
+     config (ALLOWED_READERS below);
+  4. in LiveRun.cs, `Settings` not reading the held value, or `_settings` used anywhere but its declaration, its
+     assignment and the SettingsCache loader.
 Every baseline entry carries a one-line note of what the handler reads.
 
-Limits: this is a text scan. It does not follow calls, so a handler that calls a method in another file which reads is
-not seen; only an in-game count of storage calls shows that. Comments and strings (code inside an interpolated string
-included) are ignored. It runs from tools/install_local.py's check list only, not from tools/release.py's entry check.
+Limits: this is a text scan. It cannot see:
+  - reads behind a call: it does not follow calls, so a handler calling a method in another file that reads is not
+    seen; only an in-game count of storage calls shows that;
+  - Harmony patches on the game's own per-frame methods, given by name;
+  - code inside an interpolated string (comments and strings are ignored). It runs from tools/install_local.py's check list only, not from tools/release.py's entry check.
 
 Standard library only.
 """
@@ -36,6 +41,13 @@ ENTRY_POINTS = {
     "ProcessFrame +=": r"\bProcessFrame\s*\+=",
     "_Process(": r"\b_Process\s*\(",
     "_PhysicsProcess(": r"\b_PhysicsProcess\s*\(",
+    "_Draw(": r"\b_Draw\s*\(",
+    "_Input(": r"\b_Input\s*\(",
+    "_GuiInput(": r"\b_GuiInput\s*\(",
+    "_UnhandledInput(": r"\b_UnhandledInput\s*\(",
+    "Connect( ProcessFrame": r"\bConnect\s*\([^;]*?\b(ProcessFrame|process_frame)\b",
+    "ToSignal( ProcessFrame": r"\bToSignal\s*\([^;]*?\b(ProcessFrame|process_frame)\b",
+    "FocusEntered +=": r"\bFocusEntered\s*\+=",
     "MouseEntered +=": r"\bMouseEntered\s*\+=",
     ".Draw +=": r"\.\s*Draw\s*\+=",
     "GuiInput +=": r"\bGuiInput\s*\+=",
@@ -46,6 +58,10 @@ READS = {
     "ModFiles.": r"\bModFiles\s*\.",
     "ModConfig.": r"\bModConfig\s*\.",
     "File.": r"\bFile\s*\.",
+    "Directory.": r"\bDirectory\s*\.",
+    "FileAccess.": r"\bFileAccess\s*\.",
+    "DirAccess.": r"\bDirAccess\s*\.",
+    "JsonNode.Parse": r"\bJsonNode\s*\.\s*Parse\b",
     "RunCheckpoint.": r"\bRunCheckpoint\s*\.",
     "_settings": r"\b_settings\b",
 }
@@ -54,6 +70,37 @@ ALLOWED_READERS = {
     "MainFile.cs", "LiveRun.cs", "SettingsCache.cs", "DisplaySettings.cs", "UploadSettings.cs", "ConfigEditor.cs",
     "ModTickbox.cs",
 }
+
+
+# The only places LiveRun.cs may name the raw reader: anywhere else it could be called on a hot path.
+RAW_READER_USES = (
+    r"\bFunc\s*<\s*DisplaySettings\s*>\s*\?\s*_settings\s*;",
+    r"\b_settings\s*=\s*settings\s*;",
+    r"\bnew\s+SettingsCache\s*\(\s*\(\s*\)\s*=>\s*_settings\s*!\s*\(\s*\)\s*\)",
+)
+HELD_SETTINGS = r"\bDisplaySettings\s*\?\s*Settings\s*=>\s*_cache\s*\?\s*\.\s*Get\s*\(\s*\)\s*;"
+
+
+def live_run_failures(code) -> list:
+    path = code / "LiveRun.cs"
+    if not path.exists():
+        return ["LIVERUN: LiveRun.cs is missing, so who calls the settings reader can't be checked"]
+    text = source(path)
+    failures = []
+    if not re.search(HELD_SETTINGS, text):
+        failures.append("LIVERUN: `Settings` must be `_cache?.Get()`, so that asking reads nothing")
+    for pattern in RAW_READER_USES:
+        text = re.sub(pattern, lambda m: "\n" * m.group(0).count("\n"), text)
+    for m in re.finditer(r"\b_settings\b", text):
+        failures.append(f"LIVERUN: LiveRun.cs:{text.count(chr(10), 0, m.start()) + 1} uses `_settings` outside the "
+                        "SettingsCache loader (ask `Settings` instead)")
+    return failures
+
+
+def source(path) -> str:
+    """The file without comments and strings; a signal named by string is kept as a name."""
+    raw = path.read_text(encoding="utf-8-sig")
+    return strip(raw.replace('"process_frame"', "process_frame").replace('"ProcessFrame"', "ProcessFrame"))
 
 
 def find(patterns: dict, text: str) -> dict:
@@ -70,7 +117,7 @@ def scan(code=CODE):
     entries, reads, outside = {}, {}, []
     for path in sorted(code.rglob("*.cs")):
         name = path.relative_to(code).as_posix()
-        text = strip(path.read_text(encoding="utf-8-sig"))
+        text = source(path)
         if found := find(ENTRY_POINTS, text):
             entries[name] = found
             if read := find(READS, text):
@@ -87,6 +134,7 @@ def check(code=CODE, baseline_path=BASELINE):
     entries, reads, outside = scan(code)
     failures = [f"CONFIG READ OUTSIDE THE ALLOWED FILES: {name}:{line}  {what}  (ask LiveRun.Settings instead)"
                 for name, line, what in outside]
+    failures += live_run_failures(code)
     notes = []
     for section, found, label in (("entry_points", entries, "ENTRY POINT"), ("reads", reads, "READ")):
         allowed = baseline.get(section, {})

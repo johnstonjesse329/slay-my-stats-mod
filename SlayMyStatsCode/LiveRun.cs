@@ -20,6 +20,7 @@ public static class LiveRun
     private static PackStore? _store;
     private static Func<DisplaySettings>? _settings;
     private static SettingsCache? _cache;
+    private static bool _retryPending;
     private static StatsPack? _pack;
     private static CombatRecords? _finishedRecords;
 
@@ -33,26 +34,62 @@ public static class LiveRun
     /// before <see cref="Watch"/>. Reads nothing, so hover and per-frame code may ask.</summary>
     public static DisplaySettings? Settings => _cache?.Get();
 
-    /// <summary>The player ticked or unticked a setting in the game.</summary>
+    /// <summary>What to show changed: a setting ticked in the game, or a refresh that found another value.</summary>
     public static event Action? SettingsChanged;
 
     public static void ChangedSettings()
     {
-        RefreshSettings();
+        Reread(notify: false);
         SettingsChanged?.Invoke();
     }
 
     /// <summary>Read the config again: called where it can have changed, never from hover or per-frame code.</summary>
-    private static void RefreshSettings()
+    private static void RefreshSettings() => Reread(notify: true);
+
+    /// <summary>Once more a moment after coming back to the window: an editor may still be writing the file.</summary>
+    private static void RefreshOnFocus()
+    {
+        Reread(notify: true);
+        RetryShortly();
+    }
+
+    private static void Reread(bool notify, bool mayRetry = true)
     {
         try
         {
+            DisplaySettings? before = Settings;
             _cache?.Refresh();
+            DisplaySettings? after = Settings;
+            // Everything off is what a broken or half-written file reads as: that alone shouldn't stick.
+            if (mayRetry && before is { Any: true } && after is { Any: false }) RetryShortly();
+            if (notify && before != after) SettingsChanged?.Invoke();
         }
         catch (Exception e)
         {
-            MainFile.Logger.Error($"Stats: couldn't read the settings: {e}");
+            MainFile.Logger.Error($"Stats: couldn't refresh the settings: {e}");
         }
+    }
+
+    /// <summary>One more read in about a second. At most one is waiting, and it never asks for another.</summary>
+    private static void RetryShortly()
+    {
+        if (_retryPending) return;
+        try
+        {
+            if (Engine.GetMainLoop() is not SceneTree tree) return;
+            tree.CreateTimer(1.0, ignoreTimeScale: true).Timeout += Retry;
+            _retryPending = true;
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Stats: couldn't plan another read of the settings: {e}");
+        }
+    }
+
+    private static void Retry()
+    {
+        _retryPending = false;
+        Reread(notify: true, mayRetry: false);
     }
 
     /// <summary>What the run strength mark has to show now; null if it's switched off, there is no run or
@@ -291,7 +328,7 @@ public static class LiveRun
         // Subscribed before any screen subscribes, so their handlers see the fresh value.
         RunManager.Instance.RoomEntered += RefreshSettings;
         // A hand edit of the file means leaving the game window.
-        if (Engine.GetMainLoop() is SceneTree { Root: { } window }) window.FocusEntered += RefreshSettings;
+        if (Engine.GetMainLoop() is SceneTree { Root: { } window }) window.FocusEntered += RefreshOnFocus;
         else MainFile.Logger.Error("Stats: no game window to watch; a hand edit of the config applies at the next room.");
         RunManager.Instance.RunStarted += _ =>
         {

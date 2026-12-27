@@ -48,6 +48,13 @@ class PerFrameGuard(unittest.TestCase):
         for kind, source in {
             "_Process(": "public override void _Process(double d) { }",
             "_PhysicsProcess(": "public override void _PhysicsProcess(double d) { }",
+            "_Draw(": "public override void _Draw() { }",
+            "_Input(": "public override void _Input(InputEvent e) { }",
+            "_GuiInput(": "public override void _GuiInput(InputEvent e) { }",
+            "_UnhandledInput(": "public override void _UnhandledInput(InputEvent e) { }",
+            "Connect( ProcessFrame": "tree.Connect(SceneTree.SignalName.ProcessFrame, Callable.From(F));",
+            "FocusEntered +=": "x.FocusEntered += F;",
+            "ToSignal( ProcessFrame": "await ToSignal(tree, SceneTree.SignalName.ProcessFrame);",
             "MouseEntered +=": "x.MouseEntered += F;",
             ".Draw +=": "x.Draw += F;",
             "GuiInput +=": "x.GuiInput += F;",
@@ -57,6 +64,39 @@ class PerFrameGuard(unittest.TestCase):
             with self.subTest(kind):
                 (self.code / "Fresh.cs").write_text(source, "utf-8")
                 self.assert_fails("ENTRY POINT", "Fresh.cs", kind)
+
+    def test_signal_named_by_string(self):
+        (self.code / "Fresh.cs").write_text('class F { void H() { tree.Connect("process_frame", c); } }', "utf-8")
+        self.assert_fails("ENTRY POINT", "Fresh.cs", "Connect( ProcessFrame")
+
+    def test_each_read_token(self):
+        for token, source in {
+            "Directory.": "Directory.Exists(p);",
+            "FileAccess.": "FileAccess.Open(p, m);",
+            "DirAccess.": "DirAccess.Open(p);",
+            "JsonNode.Parse": "JsonNode.Parse(t);",
+        }.items():
+            with self.subTest(token):
+                (self.code / "Fresh.cs").write_text("x.Timeout += F; " + source, "utf-8")
+                found = self.failures()
+                self.assertTrue(any("NEW READ" in f and f"`{token}`" in f for f in found), found)
+
+    def edit_live_run(self, old, new):
+        path = self.code / "LiveRun.cs"
+        text = path.read_text("utf-8")
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new), "utf-8")
+
+    def test_settings_read_on_every_ask_again(self):
+        self.edit_live_run("Settings => _cache?.Get();", "Settings => _settings?.Invoke();")
+        found = self.failures()
+        self.assertTrue(any("`Settings` must be" in f for f in found), found)
+        self.assertTrue(any("outside the SettingsCache loader" in f for f in found), found)
+
+    def test_raw_reader_called_elsewhere_in_live_run(self):
+        self.add("LiveRun.cs", "class More { object O => _settings!(); }")
+        found = self.failures()
+        self.assertTrue(any("outside the SettingsCache loader" in f for f in found), found)
 
     def test_new_read_token_in_a_file_with_an_entry_point(self):
         self.add("MapAdvicePatch.cs", "class More { bool B => ModFiles.Exists(\"x\"); }")
