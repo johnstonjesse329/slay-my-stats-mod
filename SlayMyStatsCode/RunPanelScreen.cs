@@ -372,7 +372,8 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
         float gaps = (count) * box.GetThemeConstant("separation");
         float room = box.Size.Y - others - gaps;
         float height = list.GetCombinedMinimumSize().Y;
-        float wanted = room > 60 ? Math.Min(height, room) : height;
+        // Never taller than the room left, but at least 60 to stay usable; a longer list scrolls.
+        float wanted = Math.Min(height, Math.Max(room, 60));
         if (Math.Abs(scroll.CustomMinimumSize.Y - wanted) > 0.5f) scroll.CustomMinimumSize = new Vector2(0, wanted);
     }
 
