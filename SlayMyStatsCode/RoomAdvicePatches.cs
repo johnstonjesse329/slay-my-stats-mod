@@ -111,15 +111,17 @@ internal static class RoomAdvice
         ShownCall? call = bot > -2 && worth ? new ShownCall("bot", bot, new BotShown(slot.Pick!.Kind, slot.Pick.Id, slot.Pick.Slot, slot.Net, slot.Ms))
             : oursIndex >= 0 && worth ? new ShownCall("ours", oursIndex) : null;
         RunCheckpoint.EnsureLoaded();
-        if (HelpLog.Room(helpKind, state.TotalFloor, ids, call, oursIndex >= 0 ? oursIndex : null, asked: false)) RunCheckpoint.Save();
+        int floor = state.TotalFloor;
+        if (HelpLog.Room(helpKind, floor, ids, call, oursIndex >= 0 ? oursIndex : null, asked: false)) RunCheckpoint.Save();
         if (!offer || call == null || !worth || PickMarks.SoleOption(options.Count)) return;
         RoomOpt? shown = shownOpt;
         // The offer's click counts on the entry (a screen may replace this noter before it shows).
-        SetAsk(slot, () =>
+        // The map and its offer outlive the floor: a later floor's click must not write these options under it.
+        SetAsk(slot, AdviceClick.OnFloor(floor, () => state.TotalFloor, () =>
         {
             RunCheckpoint.EnsureLoaded();
-            if (HelpLog.Room(helpKind, state.TotalFloor, ids, call, oursIndex >= 0 ? oursIndex : null, asked: true)) RunCheckpoint.Save();
-        });
+            if (HelpLog.Room(helpKind, floor, ids, call, oursIndex >= 0 ? oursIndex : null, asked: true)) RunCheckpoint.Save();
+        }));
         show(new RoomShown(call, shown, state.TotalFloor, helpKind));
     }
 

@@ -12,6 +12,8 @@ Status: test build `v0.0.20-test.1`, not yet released. Nothing here has been pla
 - **Older entries** (no count) are counted on from a starting value: an older asked entry starts at 1 and an
   older not-asked one at 0, then the new click is added (`HelpLog.cs` `CountClick`), so restored in-progress runs
   keep working. On the site only a `map_pick` entry with no clicks reads as unknown; other kinds go by `asked`.
+- **Frame rate fix.** The display settings are held in memory and re-read on a tick box change, a new run, a
+  new room or the window regaining focus; a hand edit of `config.json` applies at the next of those.
 - **Advice rev 54 is identity only.** `data/advice.json` goes from rev 53 to 54 because the advice code
   fingerprint changed (AdviceIdentity). No advice values changed. `Probe adviceid` confirms rev 54 matches the
   newest history rev and the fingerprint holds.
@@ -20,14 +22,15 @@ Status: test build `v0.0.20-test.1`, not yet released. Nothing here has been pla
 
 `check_patches`, `check_secrets`, `hook_coverage` and `dotnet build -c Release` pass; the Probe probes `clicks`, `help`,
 `adviceid` and `loghealth` pass. The `clicks` probe includes a multi-node `map_pick` screen that must leave an
-explicit `clicks: 0` entry.
+explicit `clicks: 0` entry. On the source with the frame rate fix, `python tools/check_per_frame.py` and the Probe
+`settings-cache` check pass.
 
 ## Play test (owner, in game)
 
 1. Start a run with suggestions on. On a floor with several map nodes, open the map and do not click the
    question mark. Leave the floor. Expect the `map_pick` entry: `clicks` 0, `asked` false.
-2. On the next multi-node map, click the question mark twice (show, then again). Expect `clicks` 2, `asked` true,
-   still one entry for that floor.
+2. On the next multi-node map, click the question mark three times (show, hide, show). Expect `clicks` 2,
+   `asked` true, still one entry for that floor.
 3. Open a card reward and take a card without clicking the question mark. Expect that card entry: `clicks` 0.
 4. Finish or abandon the run and let it upload to gamma. On the run page, entries from steps 1 and 3 read
    "Not asked", entries from step 2 read "Asked", and none read "Not recorded".
@@ -42,7 +45,9 @@ From a clean checkout of the release commit (the tag, once the owner approves th
 dotnet build -c Release
 python tools/check_patches.py
 python tools/check_secrets.py
+python tools/check_per_frame.py
 dotnet run -c Release --project Probe -- adviceid
+dotnet run -c Release --project Probe -- settings-cache
 .\workshop\stage.ps1 -Uploads On
 ```
 
@@ -62,6 +67,8 @@ upload itself (`.\workshop\.uploader\ModUploader.exe upload -w workshop`) is an 
   removed: remove any local v0.0.20 from `<game>\mods\SlayMyStats` so the Workshop copy loads.
 - The site accepts both formats; runs already uploaded by v0.0.20 stay valid.
 - A run in progress across an update keeps "Not recorded" for entries restored from before the update.
+- A run continued on the older version after a rollback can upload `asked: true` beside a stale `clicks: 0`, which
+  the run page reads as "Not asked" (only runs in progress across the rollback).
 - There is no kill-switch beyond players turning suggestions off in Settings.
 
 ## Stop criteria
@@ -69,3 +76,11 @@ upload itself (`.\workshop\.uploader\ModUploader.exe upload -w workshop`) is an 
 Stop the rollout and roll back on any of: a crash or the mod failing to load; failed uploads that v0.0.19 did
 not have; wrong counts (a click counted without a press, a pressed screen showing 0, or a second entry for the
 same floor and screen).
+
+The wrong-count criteria exclude three known cases that the older version has too:
+
+- A shop gets a second entry when the question mark is pressed after buying a card (entries match on the exact
+  options).
+- A press that shows only card-removal words in a shop with no cards left is not counted.
+- With card suggestions off and path hints on, no `map_pick` entry is written (the legacy `map` entry carries the
+  click).

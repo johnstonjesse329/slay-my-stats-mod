@@ -227,12 +227,18 @@ public static class HelpLog
         ? new JsonObject { ["pick"] = call["pick"]?.DeepClone(), ["src"] = call["src"]?.DeepClone() }
         : new JsonObject { ["pick"] = call["pick"]?.DeepClone(), ["bars"] = call["bars"]?.DeepClone(), ["path"] = call["path"]?.DeepClone() };
 
-    /// <summary>The one place an entry becomes "asked": one more click on the question mark (an entry from an older mod that was asked counts as one
-    /// click already). "asked" is true exactly when "clicks" is above 0; it stays in the entry for readers that predate "clicks". Always returns true (the entry changed).</summary>
+    /// <summary>The one place an entry becomes "asked": one more click on the question mark. An entry from an older mod has no count and starts from what
+    /// its writing proves: a "map" entry was made by a press (1); a "map_pick" one was marked asked when the screen opened, with no press (0); any other
+    /// that was asked counts as one click. "asked" is true exactly when "clicks" is above 0; it stays in the entry for readers that predate "clicks".
+    /// Always returns true (the entry changed).</summary>
     private static bool CountClick(JsonObject entry)
     {
-        int clicks = entry["clicks"] is JsonValue c && c.TryGetValue(out int n) ? n
-            : entry["asked"] is JsonValue a && a.TryGetValue(out bool was) && was ? 1 : 0;
+        int clicks = entry["clicks"] is JsonValue c && c.TryGetValue(out int n) ? n : (string?)entry["kind"] switch
+        {
+            "map" => 1,
+            "map_pick" => 0,
+            _ => entry["asked"] is JsonValue a && a.TryGetValue(out bool was) && was ? 1 : 0,
+        };
         entry["clicks"] = clicks + 1;
         entry["asked"] = true;
         return true;
@@ -445,11 +451,17 @@ public static class HelpLog
             return asked && CountClick(same);
         }
         if (Entries.Count >= MaxEntries) return false;
+        // A press before the bot answered reached the floor's "map" entry only: the floor's first "map_pick" entry starts from that count.
+        int earlier = 0;
+        if (kind == "map_pick" && !Entries.Any(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor) &&
+            Entries.FirstOrDefault(e => (string?)e["kind"] == "map" && (int?)e["floor"] == floor)?["clicks"] is JsonValue map &&
+            map.TryGetValue(out int pressed)) earlier = pressed;
+        int clicks = earlier + (asked ? 1 : 0);
         JsonObject entry = new()
         {
             ["kind"] = kind, ["floor"] = floor,
             ["options"] = new JsonArray(shown.Select(o => (JsonNode)o).ToArray()),
-            ["asked"] = asked, ["clicks"] = asked ? 1 : 0, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
+            ["asked"] = clicks > 0, ["clicks"] = clicks, ["rules"] = Advice.Rules, ["build"] = AdviceIdentity.Build, ["commit"] = BuildCommit.Value,
         };
         if (shownCall != null)
         {
@@ -490,10 +502,10 @@ public static class HelpLog
         (int Row, int Col)? shop = null, int? hp = null, int? maxHp = null, string? band = null,
         IReadOnlyList<(int Row, int Col, bool RestFree, bool RestAny, string Tint)>? eliteChecks = null)
     {
-        if (Entries.Count >= MaxEntries) return false;
-        // A map entry exists only because of a click: a second click on the same floor adds to its count.
+        // A map entry exists only because of a click: a second click on the same floor adds to its count, a full log included.
         if (Entries.FirstOrDefault(e => (string?)e["kind"] == "map" && (int?)e["floor"] == floor && (int?)e["act"] == act) is { } same)
             return CountClick(same);
+        if (Entries.Count >= MaxEntries) return false;
 
         JsonArray next = [];
         foreach (var (row, col) in options) next.Add(new JsonArray(row, col));
