@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace SlayMyStats.SlayMyStatsCode;
 
 /// <summary>
@@ -12,7 +14,9 @@ namespace SlayMyStats.SlayMyStatsCode;
 ///
 /// Separate from uploading: turning uploads off, either way, leaves these alone. A config.json that doesn't
 /// parse (or has a key of the wrong kind) turns all six off, with the notice <see cref="UploadSettings"/>
-/// raises for it. Read from the file each time, so a hand edit applies without restarting.
+/// raises for it. <see cref="Read"/> reads the file; in the game <see cref="SettingsCache"/> holds the result and reads
+/// again on a new run, a new room, a setting ticked in the game and the window regaining focus, so a hand edit
+/// applies without restarting.
 /// </summary>
 public sealed record DisplaySettings(bool CardStats, bool RunStrength, bool SynergyHints, bool EventStats,
     bool CardSuggestions, bool PathHints)
@@ -29,21 +33,13 @@ public sealed record DisplaySettings(bool CardStats, bool RunStrength, bool Syne
     /// <summary>Whether anything shows, and so whether the snapshot is worth downloading.</summary>
     public bool Any => CardStats || RunStrength || SynergyHints || EventStats || CardSuggestions || PathHints;
 
-    /// <summary>Read the player's config now. Never throws.</summary>
+    /// <summary>Read the player's config now: one file read, one parse. Never throws.</summary>
     public static DisplaySettings Read(string userFolder, Action<string> log)
     {
-        if (UploadSettings.Read(userFolder, log).Error != null) return Off;
-        var root = ConfigEditor.Read(Path.Combine(userFolder, ModConfig.UserFileName));
-        if (root == null) return Off;
+        if (UploadSettings.Read(userFolder, log, out JsonObject? root).Error != null || root == null) return Off;
+        // UploadSettings.Read has checked that each of these is true, false or absent.
         bool On(string key) => root[key]?.GetValue<bool>() ?? true;
-        try
-        {
-            return new DisplaySettings(On(CardStatsKey), On(RunStrengthKey), On(SynergyHintsKey),
-                On(EventStatsKey), On(CardSuggestionsKey), On(PathHintsKey));
-        }
-        catch (Exception)
-        {
-            return Off; // the file changed between the two reads
-        }
+        return new DisplaySettings(On(CardStatsKey), On(RunStrengthKey), On(SynergyHintsKey),
+            On(EventStatsKey), On(CardSuggestionsKey), On(PathHintsKey));
     }
 }

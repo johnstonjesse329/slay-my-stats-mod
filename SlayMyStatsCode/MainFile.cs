@@ -190,7 +190,7 @@ public partial class MainFile : Node
         picks.Load();
         CardAdvicePatch.Picks = picks;
         LiveRun.Watch(store, Settings);
-        if (Settings().Any && statsUrl is { } url)
+        if (LiveRun.Settings?.Any == true && statsUrl is { } url)
         {
             _ = Task.Run(() => store.Refresh(url, new System.Net.Http.HttpClient()));
             _ = Task.Run(() => picks.Refresh(new Uri(url, PickStore.PicksFile), new System.Net.Http.HttpClient()));

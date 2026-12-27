@@ -9,7 +9,7 @@ The steps, printed as [n/8]:
   2  python tools/version.py push <branch>; then the remote tag of the manifest version must name this build
   3  dotnet build -c Release --no-incremental
   4  workshop/stage.ps1 -Uploads Off (PowerShell 7, AWS_PROFILE=sms-claude)
-  5  python tools/check_mod_rules.py --package workshop/content
+  5  python tools/check_mod_rules.py --package workshop/content, then python tools/check_per_frame.py
   6  snapshot what is installed now into <backup-root>/<installed version>[-<UTC stamp>]/ (default backup root:
      E:\\GitHub repos\\slay-my-stats\\local_data\\mod_backups); a path that is absent is recorded as absent
   7  copy the staged managed files into <game>\\mods\\SlayMyStats; botnet/ is replaced as a unit, so stale files go
@@ -612,7 +612,7 @@ def plan(args, game_dir: Path, mods: Path, backup_root: Path) -> list:
         f"{py} tools/version.py push {args.branch} --remote {args.remote}  (then check the remote tag)",
         "dotnet build -c Release --no-incremental",
         f"pwsh -NoProfile -ExecutionPolicy Bypass -File workshop/stage.ps1 -Uploads Off  (AWS_PROFILE=sms-claude)",
-        f"{py} tools/check_mod_rules.py --package workshop/content",
+        f"{py} tools/check_mod_rules.py --package workshop/content  (then {py} tools/check_per_frame.py)",
         f"snapshot {', '.join(MANAGED)} from {mods} into {backup_root}\\<installed version>  (lock: steps 6-8)",
         f"copy {STAGED} -> {mods}; botnet/ swapped as a unit; other files untouched",
         "verify one sha256 digest, installed == staged; on failure restore the snapshot",
@@ -670,6 +670,8 @@ def run_install(args, game_dir: Path, mods: Path, backup_root: Path, candidate=N
     check_step(4, "stage the Workshop content (uploads off)", stage_cmd(), env={**os.environ, "AWS_PROFILE": "sms-claude"})
     check_step(5, "Workshop rules check on the staged package",
                [sys.executable, str(ROOT / "tools" / "check_mod_rules.py"), "--package", str(STAGED)])
+    check_step(5, "per-frame and per-hover guard on the source",
+               [sys.executable, str(ROOT / "tools" / "check_per_frame.py")])
     staged_version = json.loads((STAGED / "SlayMyStats.json").read_text("utf-8-sig"))["version"]
     if staged_version != tag:
         raise Fail(f"staged version {staged_version} is not the pushed {tag}", "nothing installed")
