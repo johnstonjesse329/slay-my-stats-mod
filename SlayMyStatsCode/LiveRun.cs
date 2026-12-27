@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
@@ -23,6 +24,9 @@ public static class LiveRun
     private static bool _retryPending;
     private static StatsPack? _pack;
     private static CombatRecords? _finishedRecords;
+    /// <summary>The hover tip's gated synergy table, for this run.</summary>
+    private static readonly GateCache Gate = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<ModelId, string> IdTexts = new();
 
     /// <summary>The snapshot for this run. One downloaded mid-run waits for the next, unless there was none.</summary>
     public static StatsPack? Pack => _pack ??= _store?.Current;
@@ -255,10 +259,32 @@ public static class LiveRun
     {
         if (RunManager.Instance.DebugOnlyGetState() is not { } state || Item(model) is not { } item) return null;
         var player = state.Players[LocalPlayer()];
-        List<SynergyItem> owned = player.Deck.Cards.Cast<AbstractModel>().Concat(player.Relics)
-            .Select(Item).OfType<SynergyItem>().ToList();
-        return SlayMyStatsCode.Synergy.Of(Earned(data), player.Character.Id.Entry, item, owned, leaveOut);
+        // The gated table is made from what CardAdvicePatch.Run reads, GetMe's deck: without that player nothing is kept.
+        bool keyed = LocalContext.GetMe(state) is { } me && ReferenceEquals(me, player);
+        Gate.Begin();
+        List<SynergyItem> owned = new(player.Deck.Cards.Count + player.Relics.Count);
+        foreach (CardModel card in player.Deck.Cards)
+        {
+            if (Item(card) is { } held) owned.Add(held);
+            if (keyed) Gate.Cards.Add(Signature(card));
+        }
+        foreach (RelicModel relic in player.Relics)
+        {
+            if (Item(relic) is { } held) owned.Add(held);
+            if (keyed) Gate.Relics.Add(relic.Id);
+        }
+        JsonObject table = keyed
+            ? Gate.Get(data, CardAdvicePatch.Solves, Advice.Current, player, player.Character.Id, Earned)
+            : Earned(data);
+        return SlayMyStatsCode.Synergy.Of(table, player.Character.Id.Entry, item, owned, leaveOut);
     }
+
+    /// <summary>What the gate reads off a deck card (<see cref="GateCard"/>), the same values CardAdvicePatch's facts and <see cref="Item"/> read.</summary>
+    private static GateCard Signature(CardModel card) => new(card.Id, (int)card.Rarity, (int)card.Type,
+        card.Keywords.Contains(CardKeyword.Exhaust), card.DynamicVars.ContainsKey("Cards"), card.VisualCardPool.IsColorless, card.IsUpgraded,
+        card is MadScience mad ? (int)mad.TinkerTimeType : 0, card is MadScience rolled ? (int)rolled.TinkerTimeRider : 0);
+
+    private static string IdText(ModelId id) => IdTexts.GetOrAdd(id, static i => i.ToString());
 
     /// <summary>The card needs a resource nothing in the local player's deck and relics makes; false outside a run.</summary>
     public static bool Unfed(JsonObject data, AbstractModel model, Func<string, bool> boost,
@@ -307,10 +333,10 @@ public static class LiveRun
 
     internal static SynergyItem? Item(AbstractModel model) => model switch
     {
-        MadScience mad => new(mad.Id.ToString(), mad.Title, Upgraded: mad.IsUpgraded,
+        MadScience mad => new(IdText(mad.Id), mad.Title, Upgraded: mad.IsUpgraded,
             Roll: $"{(int)mad.TinkerTimeType}.{(int)mad.TinkerTimeRider}"),
-        CardModel card => new(card.Id.ToString(), card.Title, Upgraded: card.IsUpgraded),
-        RelicModel relic => new(relic.Id.ToString(), relic.Title.GetFormattedText(), Relic: true),
+        CardModel card => new(IdText(card.Id), card.Title, Upgraded: card.IsUpgraded),
+        RelicModel relic => new(IdText(relic.Id), relic.Title.GetFormattedText(), Relic: true),
         _ => null,
     };
 
@@ -354,6 +380,7 @@ public static class LiveRun
             _pack = store.Current;
             SnapshotHealth.PinForRun();
             _finishedRecords = null;
+            Gate.Clear();
             if (MainFile.Uploaders.Count != 0) return;
             EventHooks.Reset();
             EventLog.Reset();

@@ -46,6 +46,7 @@
         <Compile Include="..\SlayMyStatsCode\CardJudge.cs" Link="CardJudge.cs"/>
         <Compile Include="..\SlayMyStatsCode\JobConditions.cs" Link="JobConditions.cs"/>
         <Compile Include="..\SlayMyStatsCode\JobGate.cs" Link="JobGate.cs"/>
+        <Compile Include="..\SlayMyStatsCode\GateCache.cs" Link="GateCache.cs"/>
         <Compile Include="..\SlayMyStatsCode\SourceGate.cs" Link="SourceGate.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickModel.cs" Link="PickModel.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickStore.cs" Link="PickStore.cs"/>

@@ -53,6 +53,9 @@ namespace SlayMyStats.Probe;
 ///   SlayMyStatsProbe carry replay &lt;standard progress.save&gt; &lt;modded progress.save | -&gt;
 ///       What the carry-over would add from a real standard file into a real modded file (or an empty one), without writing either.
 ///
+///   SlayMyStatsProbe hover-cache
+///       Self-test of the hover tip's gated table cache (GateCache) against JobGate.Effective. Needs no game or Steam.
+///
 ///   SlayMyStatsProbe adviceid
 ///       Guard: fails when advice code or rules changed without a new advice rev and fingerprint (AdviceIdentity).
 ///
@@ -177,6 +180,7 @@ public static class Program
         if (args is ["shop", "dump"]) return ShopScreenTest.SelfTest(true);
         if (args is ["help"]) return HelpTest.SelfTest();
         if (args is ["clicks"]) return ClickEvidenceTest.SelfTest();
+        if (args is ["hover-cache"]) return HoverCacheTest.SelfTest();
         if (args is ["ancients"]) return AncientsTest.SelfTest();
         if (args is ["mimic"]) return MimicTest.SelfTest();
         if (args is ["botpick"]) return BotPickTest.SelfTest();
