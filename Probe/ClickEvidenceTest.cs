@@ -165,7 +165,8 @@ public static class ClickEvidenceTest
         Check("map_pick: a press after the move adds no entry and counts on the closed one",
             Entries("map_pick").Count == 1 && Is(Entries("map_pick")[0], 2) && (string?)Entries("map_pick")[0]["taken"] == "A");
         AdviceClick.Activate(() => Words, () => HelpLog.Map(7, 0, [(1, 1)], null, null, [], noCallback: true));
-        Check("map_pick: a press with no callback after the move leaves the closed entry alone", Entries("map_pick").Count == 1 && Is(Entries("map_pick")[0], 2));
+        Check("map_pick: a press with no callback after the move counts on the \"map\" entry and leaves the closed one alone",
+            Entries("map").Count == 1 && Is(Entries("map")[0], 2) && Entries("map_pick").Count == 1 && Is(Entries("map_pick")[0], 2));
 
         // A failing note never stops the words showing.
         List<Exception> errors = [];
@@ -246,6 +247,12 @@ public static class ClickEvidenceTest
         }
         check($"source gate: all {offers} question mark offers name an asked callback and nothing marks asked on its own{(loose.Count == 0 ? "" : " (" + string.Join("; ", loose) + ")")}",
             loose.Count == 0 && offers == wired && offers >= 6);
-        return loose.Count == 0 && offers == wired && offers >= 6;
+
+        // The map's "no callback" flag: told to NoteAsk from the offer's own callback, and passed on to the log.
+        string map = File.ReadAllText(Path.Combine(root, "SlayMyStatsCode", "MapAdvicePatch.cs")).Replace("\r\n", "\n");
+        bool told = Regex.IsMatch(map, @"\bNoteAsk\(screen, lastResult, noCallback: asked == null\);");
+        bool forwarded = Regex.IsMatch(map, @"void NoteAsk\([^)]*\bbool noCallback\)[\s\S]*?HelpLog\.Map\([^;]*, noCallback\)\)");
+        check("source gate: the map's press tells NoteAsk whether it had no callback, and NoteAsk passes that to HelpLog.Map", told && forwarded);
+        return loose.Count == 0 && offers == wired && offers >= 6 && told && forwarded;
     }
 }

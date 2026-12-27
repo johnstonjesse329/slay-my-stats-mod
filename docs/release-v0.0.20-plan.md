@@ -19,9 +19,16 @@ Status: test build `v0.0.20-test.1`, not yet released. Nothing here has been pla
   map during that floor's fight, counts on that floor's `map_pick`.
 - **Frame rate fix.** The display settings are held in memory and re-read on a tick box change, a new run, a
   new room or the window regaining focus; a hand edit of `config.json` applies at the next of those.
-- **Advice rev 55 is identity only.** `data/advice.json` goes from rev 53 to 55 because the advice code
-  fingerprint changed (AdviceIdentity). No advice values changed. `Probe adviceid` confirms rev 55 matches the
+- **Advice rev 54 is identity only.** `data/advice.json` goes from rev 53 to 54 because the advice code
+  fingerprint changed (AdviceIdentity). No advice values changed. `Probe adviceid` confirms rev 54 matches the
   newest history rev and the fingerprint holds.
+
+## Follow-up release (after v0.0.20)
+
+- **Map click counts.** A map press made before the bot's answer also counts on the floor's restored open
+  `map_pick` entry, and a press after the floor's move adds no second `map_pick`.
+- **Advice rev 55 is identity only.** `data/advice.json` goes from rev 54 to 55 because the advice code
+  fingerprint changed. No advice values changed.
 
 ## Checks already run on the test build
 
@@ -89,3 +96,10 @@ The wrong-count criteria exclude three known cases that the older version has to
 - A press that shows only card-removal words in a shop with no cards left is not counted.
 - With card suggestions off and path hints on, no `map_pick` entry is written (the legacy `map` entry carries the
   click).
+
+Known gaps in the follow-up release's map click counts:
+
+- A press made while a floor's only `map_pick` is already closed (a node was picked before the bot answered and the
+  press came during travel, or the game was quit mid-travel and continued) counts on the legacy `map` entry only.
+- When the options change on one floor and the first `map_pick` was never taken, a press before the new answer
+  counts on the older entry.
