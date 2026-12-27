@@ -68,7 +68,6 @@ public static class SettingsCacheTest
         Overlap(Check);
 
         // ---- what one read of the config costs
-        string tempRoot = Directory.CreateTempSubdirectory("smst-settings").FullName;
         try
         {
             Counting store = new();
@@ -85,58 +84,59 @@ public static class SettingsCacheTest
         finally
         {
             ModFiles.Use(null);
-            Directory.Delete(tempRoot, recursive: true);
         }
 
         Console.WriteLine(ok ? "settings-cache: all checks passed" : "settings-cache: FAILED");
         return ok ? 0 : 1;
     }
 
-    /// <summary>Refreshes overlapping each other and readers: nobody may see a value older than the last refresh
-    /// that had finished when they asked.</summary>
+    /// <summary>A second refresh and reads that arrive while a read is held open: the second waits for the first,
+    /// and each finished refresh publishes its own value.</summary>
     private static void Overlap(Action<string, bool> check)
     {
         // Each value carries the order of its read in its six flags (0 to 63).
         static DisplaySettings Numbered(int n) =>
             new((n & 1) != 0, (n & 2) != 0, (n & 4) != 0, (n & 8) != 0, (n & 16) != 0, (n & 32) != 0);
-        static int Number(DisplaySettings s) => (s.CardStats ? 1 : 0) | (s.RunStrength ? 2 : 0) | (s.SynergyHints ? 4 : 0) |
-            (s.EventStats ? 8 : 0) | (s.CardSuggestions ? 16 : 0) | (s.PathHints ? 32 : 0);
-
-        bool passed = true;
-        for (int round = 0; round < 200 && passed; round++)
+        TimeSpan limit = TimeSpan.FromSeconds(5);
+        SemaphoreSlim entered = new(0), release = new(0);
+        int source = 0;
+        SettingsCache cache = new(() =>
         {
-            int source = 0, finished = 0, stale = 0;
-            SettingsCache cache = new(() =>
+            int n = Interlocked.Increment(ref source);
+            if (n > 1)
             {
-                int n = Interlocked.Increment(ref source);
-                if (n % 3 == 0) Thread.Yield();     // a slow read, for a later one to overtake
-                return Numbered(n);
-            });
-            void Refresher()
-            {
-                for (int i = 0; i < 15; i++)
-                {
-                    int before = Volatile.Read(ref source);
-                    cache.Refresh();
-                    // At least one read newer than `before` has been stored.
-                    int now;
-                    do now = Volatile.Read(ref finished);
-                    while (before + 1 > now && Interlocked.CompareExchange(ref finished, before + 1, now) != now);
-                }
+                entered.Release();
+                release.Wait(limit);
             }
-            void Reader()
-            {
-                for (int i = 0; i < 500; i++)
-                {
-                    int atLeast = Volatile.Read(ref finished);
-                    if (atLeast > 0 && (cache.Get() is not { } got || Number(got) < atLeast)) Interlocked.Increment(ref stale);
-                }
-            }
-            Thread[] threads = [new(Refresher), new(Refresher), new(Reader), new(Reader)];
-            foreach (Thread t in threads) t.Start();
-            foreach (Thread t in threads) t.Join();
-            passed = stale == 0 && cache.Get() is { } last && Number(last) == 30 && cache.Reads == 30;
+            return Numbered(n);
+        });
+        Thread Start()
+        {
+            Thread t = new(cache.Refresh) { IsBackground = true };
+            t.Start();
+            return t;
         }
-        check("refresh: overlapping refreshes and readers never see a value older than the last finished refresh", passed);
+        bool Holds(int n) => cache.Get() == Numbered(n);
+
+        cache.Refresh();
+        bool waits = true, kept = true, published = true;
+        for (int n = 2; n <= 20 && waits && kept && published; n += 2)
+        {
+            Thread first = Start();
+            published &= entered.Wait(limit);              // the first read is now open
+            kept &= Holds(n - 1);
+            Thread second = Start();
+            // Blocked either way: on the refresh before it, or (wrongly) inside its own read.
+            waits &= SpinWait.SpinUntil(() => (second.ThreadState & ThreadState.WaitSleepJoin) != 0, limit)
+                     && entered.CurrentCount == 0 && Volatile.Read(ref source) == n;
+            kept &= Holds(n - 1);
+            release.Release();
+            published &= first.Join(limit) && entered.Wait(limit) && Holds(n);
+            release.Release();
+            published &= second.Join(limit) && Holds(n + 1);
+        }
+        check("refresh: a second refresh doesn't read while the first is reading", waits);
+        check("refresh: asks during a read get the value held before it", kept);
+        check("refresh: each refresh that finishes has published its own value, newest last", published);
     }
 }

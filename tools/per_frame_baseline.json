@@ -3,7 +3,7 @@
     "AdviceButton.cs": {
       "ProcessFrame +=": {
         "count": 1,
-        "note": "Tick: each provider's live test; reads cached settings and game state in memory"
+        "note": "Tick: runs each provider's live test; those lambdas are in other files the scan does not read, so only the in-game gate (zero storage calls per frame) proves them"
       },
       "MouseEntered +=": {
         "count": 1,
@@ -11,7 +11,7 @@
       },
       "GuiInput +=": {
         "count": 1,
-        "note": "On a click only: the provider's toggle works out the suggestion, from data in memory and the run state"
+        "note": "On a click only: the provider's toggle works out the suggestion and can load and save the run checkpoint (click time, not frame or hover)"
       }
     },
     "BotNet/BotNetLive.cs": {
@@ -24,6 +24,16 @@
       "hover-tip patch": {
         "count": 1,
         "note": "Per hover tip: cached settings, the stats pack and synergy table in memory, the run state"
+      }
+    },
+    "LiveRun.cs": {
+      "FocusEntered +=": {
+        "count": 1,
+        "note": "On the game window regaining focus: reads config.json once"
+      },
+      "Timeout +=": {
+        "count": 1,
+        "note": "One-shot, at most one pending: reads config.json once, about a second after a focus or a broken read"
       }
     },
     "MapAdvicePatch.cs": {
@@ -40,6 +50,10 @@
       "GuiInput +=": {
         "count": 1,
         "note": "On input: the uploader's held snapshot; opens the link on a click"
+      },
+      "FocusEntered +=": {
+        "count": 1,
+        "note": "Restyles the button; reads nothing"
       }
     },
     "RunPanelScreen.cs": {
@@ -96,6 +110,22 @@
       "ModConfig.": {
         "count": 1,
         "note": "The config file name, built when the settings tab is made"
+      }
+    },
+    "LiveRun.cs": {
+      "_settings": {
+        "count": 3,
+        "note": "Declaration, assignment and the SettingsCache loader, which only a refresh runs"
+      },
+      "RunCheckpoint.": {
+        "count": 2,
+        "note": "Records and team help for a hover: loads the checkpoint the first time a run asks, then memory"
+      }
+    },
+    "StrengthMark.cs": {
+      "DirAccess.": {
+        "count": 1,
+        "note": "Hover: makes the tip-bar folder and saves a bar image the first time each shape and colour is shown, then memory"
       }
     }
   }
