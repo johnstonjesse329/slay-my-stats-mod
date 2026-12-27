@@ -9,9 +9,14 @@ Status: test build `v0.0.20-test.1`, not yet released. Nothing here has been pla
   suggestion button that actually showed words; a press that shows nothing, or puts the words away, counts
   nothing. `asked` is true when `clicks` is above 0. A screen that was opened and never clicked is written as an
   explicit entry with `clicks: 0`, `asked: false`, not as a missing entry.
-- **Older entries** (no count) are counted on from a starting value: an older asked entry starts at 1 and an
-  older not-asked one at 0, then the new click is added (`HelpLog.cs` `CountClick`), so restored in-progress runs
-  keep working. On the site only a `map_pick` entry with no clicks reads as unknown; other kinds go by `asked`.
+- **Older entries** (no count) are counted on from a starting value, then the new click is added (`HelpLog.cs`
+  `CountClick`), so restored in-progress runs keep working. An entry starts at 1 if asked and 0 if not, except
+  `map_pick`, which starts at 0 (the older version marked it asked when the screen opened, with no press), and the
+  legacy `map` entry, which starts at 1 (it was only written after a press). On the site only a `map_pick` entry
+  with no clicks reads as unknown; other kinds go by `asked`.
+- **Map presses with no `map_pick` entry yet.** A floor's first `map_pick` entry takes over the count of that
+  floor's legacy `map` entry, so a press made on the map before the bot's answer arrived, or while looking at the
+  map during that floor's fight, counts on that floor's `map_pick`.
 - **Frame rate fix.** The display settings are held in memory and re-read on a tick box change, a new run, a
   new room or the window regaining focus; a hand edit of `config.json` applies at the next of those.
 - **Advice rev 54 is identity only.** `data/advice.json` goes from rev 53 to 54 because the advice code
