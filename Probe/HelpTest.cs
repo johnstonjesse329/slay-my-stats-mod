@@ -96,7 +96,7 @@ public static class HelpTest
         HelpLog.ShopBought(20, "CARD.A");
         Check("shop: asking again after a purchase is a new entry", HelpLog.Card("shop", 20, [O("CARD.B")], false, Deck(deck)));
         Check("shop: a card bought is taken, skip is never sent",
-            Json(HelpLog.Take()?[0]) == """{"kind":"shop","floor":20,"options":["CARD.A","CARD.B"],"rules":"RULES","build":"BUILD","commit":"COMMIT","party":1,"asked":true,"taken":["CARD.A"]}""".Replace("RULES", rules).Replace("BUILD", AdviceIdentity.Build).Replace("COMMIT", BuildCommit.Value));
+            Json(HelpLog.Take()?[0]) == """{"kind":"shop","floor":20,"options":["CARD.A","CARD.B"],"rules":"RULES","build":"BUILD","commit":"COMMIT","party":1,"asked":true,"asks":[0],"taken":["CARD.A"]}""".Replace("RULES", rules).Replace("BUILD", AdviceIdentity.Build).Replace("COMMIT", BuildCommit.Value));
         HelpLog.Resolve(Deck(deck));
         Check("shop: nothing bought is [], not SKIP", Json(HelpLog.Take()?[1]).Contains("\"taken\":[]"));
 
@@ -316,6 +316,30 @@ public static class HelpTest
         HelpLog.Reset();
         HelpLog.Card("card", 53, [O("CARD.A")], false, Deck(deck), null, 1, asked: false, values: gv);
         Check("grid values: not kept for a card reward", HelpLog.Take()?[0]?["values"] == null);
+
+        // shop "asks": the purchases already on the entry at each press that showed the suggestion.
+        HelpLog.Reset();
+        List<HelpOption> stock = [O("CARD.A"), O("CARD.B")];
+        bool Press(bool asked) => HelpLog.Card("shop", 60, stock, false, Deck(deck), null, 1, asked: asked);
+        Press(false);
+        Check("asks: none on a shop only opened", HelpLog.Take()?[0]?["asks"] == null);
+        Check("asks: the first press records 0 and is a change", Press(true) && Json(HelpLog.Take()?[0]?["asks"]) == "[0]");
+        Check("asks: a repeat of the same number adds nothing", !Press(true) && Json(HelpLog.Take()?[0]?["asks"]) == "[0]");
+        HelpLog.ShopBought(60, "RELIC.X");
+        Check("asks: reopening the screen records nothing", !Press(false) && Json(HelpLog.Take()?[0]?["asks"]) == "[0]");
+        Check("asks: a press after a purchase appends and is a change", Press(true) && Json(HelpLog.Take()?[0]?["asks"]) == "[0,1]");
+        Check("asks: asked and taken are as before", (bool?)HelpLog.Take()?[0]?["asked"] == true && Json(HelpLog.Take()?[0]?["taken"]) == "[\"RELIC.X\"]");
+        JsonArray kept = (JsonArray)JsonNode.Parse(HelpLog.Snapshot()!.ToJsonString())!;
+        HelpLog.Reset();
+        HelpLog.Restore(kept);
+        Check("asks: kept through the checkpoint text, and still not repeated", !Press(true) && Json(HelpLog.ForUpload(kept)?[0]?["asks"]) == "[0,1]");
+        HelpLog.ShopBought(60, "POTION.Y");
+        Check("asks: appends to a restored list", Press(true) && Json(HelpLog.Take()?[0]?["asks"]) == "[0,1,2]");
+        HelpLog.Reset();
+        Press(true);
+        HelpLog.Card("card", 61, stock, false, Deck(deck), null, 1, asked: true);
+        Check("asks: on an entry made by the press, and on shop entries only",
+            Json(HelpLog.Take()?[0]?["asks"]) == "[0]" && HelpLog.Take()?[1]?["asks"] == null);
 
         ok &= LocalLogs(Check);
         HelpLog.Reset();

@@ -29,6 +29,10 @@ public sealed record ShownCall(string Src, int Pick, BotShown? Bot = null, int? 
 /// at open (an exception, no deck, no data) the entry is still made, with the options and "error": the exception type
 /// or a short reason.
 ///
+/// A shop entry that was asked about also carries "asks": [n, ...], one number per press that showed the suggestion,
+/// saying how many purchases the entry's "taken" held at that moment (the same number is not repeated). It counts that
+/// entry only: a purchase that changes the cards for sale leads to a new entry, whose count starts at 0.
+///
 /// A card entry (kind "card" for a card reward, "shop", "grid" for a choose-cards screen) is
 /// { kind, floor, options: [id or { id, upgrade, mark }], skip, taken: [id] }. "skip" is there only on a reward
 /// when a 3-bar Skip was the suggestion. "call" is there on a reward when a suggestion showed (one card or Skip,
@@ -133,7 +137,12 @@ public static class HelpLog
         List<HelpOption> shown = options.Take(MaxOptions).ToList();
         string key = string.Join("|", shown.Select(o => o.Id));
         JsonObject? same = Entries.FirstOrDefault(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor && Key(e) == key);
-        if (same != null) return asked && Click(same, kind, shown, call, onDiffer, shownCall);
+        if (same != null)
+        {
+            if (!asked) return false;
+            bool noted = kind == "shop" && NoteAskedAfter(same);
+            return Click(same, kind, shown, call, onDiffer, shownCall) || noted;
+        }
         if (Entries.Count >= MaxEntries) return false;
         Resolve(deckCount);
 
@@ -189,7 +198,18 @@ public static class HelpLog
         }
         // A shop entry's "taken" is every purchase made there (ShopBought: cards, relics, potions, the removal), not a deck diff.
         if (kind != "shop") entry[Had] = had;
+        if (kind == "shop" && asked) NoteAskedAfter(entry);
         Entries.Add(entry);
+        return true;
+    }
+
+    /// <summary>Adds to a shop entry's "asks" how many purchases it holds now. Returns false when that number is there already.</summary>
+    private static bool NoteAskedAfter(JsonObject entry)
+    {
+        int bought = (entry["taken"] as JsonArray)?.Count ?? 0;
+        if (entry["asks"] is not JsonArray asks) entry["asks"] = asks = [];
+        if (asks.Any(n => (int?)n == bought)) return false;
+        asks.Add((JsonNode)bought);
         return true;
     }
 
