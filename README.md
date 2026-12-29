@@ -46,7 +46,7 @@ To update a manual install, close the game and repeat these steps with the newer
 ## What it sends
 
 Your Steam ID, a short-lived Steam ticket that says this Steam account is playing, and each run as the game
-saves it, with a log of each fight. Runs you played unmodded before installing it are sent too.
+saves it, with a log of each fight and, in multiplayer, everyone's chest votes and rock paper scissors rolls. Runs you played unmodded before installing it are sent too.
 
 ## Choosing what uploads
 
