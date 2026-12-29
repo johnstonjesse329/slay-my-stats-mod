@@ -22,16 +22,17 @@ public static class ChestLogPatch
     {
         try
         {
-            if (RunManager.Instance.DebugOnlyGetState() is not { } state || state.Players.Count <= 1 || results.Count == 0) return;
+            if (RunManager.Instance.DebugOnlyGetState() is not { } state || state.Players.Count <= 1) return;
             TreasureRoomRelicSynchronizer sync = RunManager.Instance.TreasureRoomRelicSynchronizer;
             IReadOnlyList<Player> players = state.Players;
-            int?[] votes = players.Select(p => sync.GetPlayerVote(p).index).ToArray();
+            // An empty award still drops what it supersedes; it has no votes to read.
+            int?[] votes = results.Count == 0 ? [] : players.Select(p => sync.GetPlayerVote(p).index).ToArray();
             bool blitz = state.GameMode == GameMode.Blitz;
 
             RunCheckpoint.EnsureLoaded();
-            ChestLog.Add(ChestEntry.Make(state.TotalFloor, blitz, isFinished, results, votes, players));
+            bool changed = ChestEntry.Record(state.TotalFloor, blitz, isFinished, results, votes, players);
             // The player may have changed their vote before the chest was settled; the help log keeps the last one.
-            if (!blitz && LocalContext.GetMe(state) is { } me)
+            if (results.Count > 0 && !blitz && LocalContext.GetMe(state) is { } me)
             {
                 int? mine = sync.GetPlayerVote(me).index;
                 string? taken = mine is { } place
@@ -39,7 +40,7 @@ public static class ChestLogPatch
                     : "SKIP";
                 if (taken != null) HelpLog.RoomFinal("treasure", state.TotalFloor, taken);
             }
-            RunCheckpoint.Save();
+            if (changed) RunCheckpoint.Save();
         }
         catch (Exception e)
         {

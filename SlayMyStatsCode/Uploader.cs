@@ -590,6 +590,16 @@ public sealed class Uploader
                 runs.RemoveRange(runs.Count / 2, runs.Count - runs.Count / 2);
                 body = Gzip(string.Join('\n', runs.Select(r => r.Line)));
             }
+            // The chest log is the newest part of a run and must never be why a run is lost.
+            if (body.Length > maxBytes && WithoutChests(runs[0].Line) is { } bare)
+            {
+                byte[] smaller = Gzip(bare);
+                if (smaller.Length <= maxBytes)
+                {
+                    _log($"{Path.GetFileName(batch[0])} is over the size limit with its chest log. Sending it without.");
+                    body = smaller;
+                }
+            }
             if (body.Length > maxBytes)
             {
                 _log($"{Path.GetFileName(batch[0])} is {body.Length} bytes compressed, over the limit. Dropping it.");
@@ -718,6 +728,13 @@ public sealed class Uploader
                 }
                 break;
         }
+    }
+
+    /// <summary>The line without the mod's "chests", or null when it has none.</summary>
+    private static string? WithoutChests(string line)
+    {
+        JsonObject run = JsonNode.Parse(line)!.AsObject();
+        return run["slay_my_stats_mod"] is JsonObject note && note.Remove("chests") ? run.ToJsonString() : null;
     }
 
     /// <summary>

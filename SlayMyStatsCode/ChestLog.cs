@@ -16,7 +16,7 @@ public sealed record ChestAward(int Floor, int Round, bool Blitz, string?[] Reli
 
 /// <summary>
 /// What happened at each multiplayer treasure chest, sent with the run as "chests" (left out when there is none) and kept in the
-/// checkpoint like "help". The same floor and round again replaces the entry (quit and continue). At most
+/// checkpoint like "help". An award first drops what it supersedes (quit and continue: see <see cref="ChestEntry.Record"/>). At most
 /// <see cref="MaxEntries"/> in a run. No Godot or game types, so the probe can link it.
 /// </summary>
 public static class ChestLog
@@ -58,6 +58,9 @@ public static class ChestLog
         }).ToArray());
         Put(entry);
     }
+
+    /// <summary>Removes the entry of that floor and round; false when there is none.</summary>
+    public static bool Drop(int floor, int round) => Entries.RemoveAll(e => Number(e, "floor") == floor && Number(e, "round") == round) > 0;
 
     private static JsonArray Numbers(int[] values) => new(values.Select(v => (JsonNode?)v).ToArray());
 

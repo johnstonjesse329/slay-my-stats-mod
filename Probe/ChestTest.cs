@@ -106,8 +106,63 @@ public static class ChestTest
         return null;
     }
 
-    public static int SelfTest()
+    /// <summary>A server on this computer that allows <paramref name="maxBytes"/> per upload; returns what the uploader stored there
+    /// (null when it stored nothing) and what it logged.</summary>
+    private static (string? Stored, string Log) Upload(string queue, string run, JsonArray? chests, long maxBytes)
     {
+        using var free = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        free.Start();
+        string address = $"http://127.0.0.1:{((System.Net.IPEndPoint)free.LocalEndpoint).Port}/";
+        free.Stop();
+        using System.Net.HttpListener server = new();
+        server.Prefixes.Add(address);
+        server.Start();
+
+        byte[]? form = null;
+        Task serving = Task.Run(async () =>
+        {
+            while (server.IsListening)
+            {
+                System.Net.HttpListenerContext call = await server.GetContextAsync();
+                using MemoryStream body = new();
+                await call.Request.InputStream.CopyToAsync(body);
+                if (call.Request.Url!.AbsolutePath == "/up") form = body.ToArray();
+                else
+                {
+                    byte[] answer = System.Text.Encoding.UTF8.GetBytes($$"""{"url":"/up","fields":{},"uploadId":"test","maxBytes":{{maxBytes}}}""");
+                    await call.Response.OutputStream.WriteAsync(answer);
+                }
+                call.Response.Close();
+            }
+        });
+
+        List<string> log = [];
+        Uploader uploader = new(new Uri(address + "mod"), queue,
+            () => Task.FromResult(new Uploader.Ticket("1", "00", () => { })), log.Add, "0.0.0");
+        uploader.Enqueue(run, mods: [], chests: chests);
+        uploader.DrainAsync().GetAwaiter().GetResult();
+        server.Stop();
+        if (form == null) return (null, string.Join('\n', log));
+
+        // The gzip file sits between the part's headers and the closing boundary.
+        int start = 0;
+        while (!(form[start] == 0x1f && form[start + 1] == 0x8b)) start++;
+        using var gzip = new System.IO.Compression.GZipStream(new MemoryStream(form, start, form.Length - start), System.IO.Compression.CompressionMode.Decompress);
+        using StreamReader reader = new(gzip);
+        return (reader.ReadToEnd(), string.Join('\n', log));
+    }
+
+    private static int Gzipped(string text)
+    {
+        using MemoryStream buffer = new();
+        using (var gzip = new System.IO.Compression.GZipStream(buffer, System.IO.Compression.CompressionLevel.Optimal))
+            gzip.Write(System.Text.Encoding.UTF8.GetBytes(text));
+        return buffer.ToArray().Length;
+    }
+
+    public static int SelfTest(string? entriesFile = null)
+    {
+        using StreamWriter? entries = entriesFile == null ? null : new StreamWriter(entriesFile) { NewLine = "\n" };
         bool ok = true;
         void Check(string what, bool passed)
         {
@@ -136,6 +191,7 @@ public static class ChestTest
                 ChestLog.Add(ChestEntry.Make(9, blitz, mode != 1, results, votes, seats));
                 JsonObject entry = (JsonObject)ChestLog.Take()![0]!;
                 awards++;
+                entries?.WriteLine(new JsonObject { ["seats"] = players, ["chest"] = entry.DeepClone() }.ToJsonString());
                 fights += entry["rolls"]!.AsArray().Count;
                 foreach (JsonNode? roll in entry["rolls"]!.AsArray()) longest = Math.Max(longest, roll!["rounds"]!.AsArray().Count);
                 sample ??= entry["rolls"]!.AsArray().Count > 0 && players == 3 && mode == 0 && entry["rolls"]![0]!["rounds"]!.AsArray().Count > 1 ? Json(entry) : null;
@@ -176,6 +232,34 @@ public static class ChestTest
         for (int f = 0; f < 60; f++) ChestLog.Add(fixedAward with { Floor = 100 + f });
         Check("cap: at most 40", ChestLog.Take()!.Count == 40);
 
+        // Quit and continue: the chest is awarded again, and the redo may have nothing to record.
+        void Record(int?[] votes, bool blitz, int round)
+        {
+            var (results, seats) = Award(2, blitz ? 4 : 2, votes, 7, blitz, round);
+            ChestEntry.Record(9, blitz, !blitz || round == 1, results, votes, seats);
+        }
+        ChestLog.Reset();
+        ChestLog.Add(fixedAward with { Floor = 4 });
+        Record([0, 0], blitz: true, round: 0);
+        bool rolled = ChestLog.Take()![1]!["rolls"]!.AsArray().Count == 1;
+        Record([0, 1], blitz: true, round: 1);
+        Check("redo: Blitz's second award leaves the first", rolled && ChestLog.Take()!.Count == 3);
+        var (none, two) = Award(2, 4, [null, null], 7, blitz: true, round: 0);
+        Check("redo: Blitz's first award, everybody skips, no results: both rounds of the floor go",
+            none.Count == 0 && ChestEntry.Record(9, true, false, none, [], two) && ChestLog.Take()!.Count == 1 && (int)ChestLog.Take()![0]!["floor"]! == 4);
+        Check("redo: an empty award with nothing to drop changes nothing", !ChestEntry.Record(9, true, false, none, [], two));
+        Record([0, 1], blitz: true, round: 1);
+        Check("redo: an empty second award drops only its own round",
+            ChestEntry.Record(9, true, true, none, [], two) && ChestLog.Take()!.Count == 1);
+        ChestLog.Reset();
+        Record([0, 0], blitz: false, round: 0);
+        Record([null, null], blitz: false, round: 0);
+        Check("redo: not Blitz, everybody skips: the roll is replaced",
+            ChestLog.Take()!.Count == 1 && ChestLog.Take()![0]!["rolls"]!.AsArray().Count == 0 && Json(ChestLog.Take()![0]!["votes"]) == "[-1,-1]");
+        ChestLog.Reset();
+        ChestLog.Add(fixedAward);
+        Check("drop: only that floor and round", !ChestLog.Drop(9, 1) && !ChestLog.Drop(8, 0) && ChestLog.Drop(9, 0) && ChestLog.Take() == null);
+
         // The help log's "taken" becomes the final vote.
         HelpLog.Reset();
         HelpLog.Room("treasure", 9, ["ANCHOR", "LANTERN"], null, null, asked: false);
@@ -213,6 +297,18 @@ public static class ChestTest
             Check("upload: chests are in the mod's note", Json(JsonNode.Parse(Sent("with", ChestLog.Take(), true))!["slay_my_stats_mod"]!["chests"]) == $"[{wanted}]");
             Check("upload: with no chests it is byte for byte what it was",
                 !without.Contains("chests") && Sent("null", null, true) == without && Sent("none", new JsonArray(), true) == without);
+
+            // A run over the size limit is tried again without the chest log before it is dropped.
+            const string big = """{"start_time":1700000000,"win":true}""";
+            JsonArray many = new(Enumerable.Range(0, 40).Select(f => (JsonNode?)new JsonObject { ["floor"] = f, ["x"] = Guid.NewGuid().ToString("N") }).ToArray());
+            var bare = Upload(Path.Combine(dir, "fits-bare"), big, null, 1_000_000);
+            var whole = Upload(Path.Combine(dir, "fits"), big, many, 1_000_000);
+            Check("size: under the limit the chests are sent", whole.Stored!.Contains("\"chests\"") && !whole.Log.Contains("chest log"));
+            var cut = Upload(Path.Combine(dir, "cut"), big, many, Gzipped(bare.Stored!));
+            Check("size: over it with chests, sent without, the run as it was before",
+                cut.Stored == bare.Stored && cut.Log.Split("Sending it without").Length == 2 && !cut.Log.Contains("Dropping"));
+            var dropped = Upload(Path.Combine(dir, "dropped"), big, many, 10);
+            Check("size: over it even without, dropped", dropped.Stored == null && dropped.Log.Contains("Dropping it"));
         }
         finally
         {

@@ -12,6 +12,22 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// </summary>
 public static class ChestEntry
 {
+    /// <summary>
+    /// Takes one award into <see cref="ChestLog"/>. After a quit and continue the chest is awarded again, so what this award
+    /// supersedes is dropped first, even when it has no results itself: Blitz's first award replays the whole chest and drops
+    /// both rounds of the floor, any other award drops its own floor and round. Returns whether the log changed.
+    /// The parameters are those of <see cref="Make"/>.
+    /// </summary>
+    public static bool Record(int floor, bool blitz, bool isFinished, IReadOnlyList<RelicPickingResult> results,
+        IReadOnlyList<int?> votes, IReadOnlyList<Player> players)
+    {
+        bool changed = ChestLog.Drop(floor, blitz && isFinished ? 1 : 0);
+        if (blitz && !isFinished) changed |= ChestLog.Drop(floor, 1);
+        if (results.Count == 0) return changed;
+        ChestLog.Add(Make(floor, blitz, isFinished, results, votes, players));
+        return true;
+    }
+
     /// <param name="votes">Per seat, the shelf place voted for in this award; null = skipped.</param>
     /// <param name="isFinished">The game's own flag: in Blitz false is the first award of the chest and true the second.</param>
     public static ChestAward Make(int floor, bool blitz, bool isFinished, IReadOnlyList<RelicPickingResult> results,
