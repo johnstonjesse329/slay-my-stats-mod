@@ -35,6 +35,7 @@ internal static class RunCheckpoint
 
         MapLog.Reset();
         HelpLog.Reset();
+        ChestLog.Reset();
         EventLog.Reset();
         _path = path;
         _lastFight = null;
@@ -47,6 +48,7 @@ internal static class RunCheckpoint
             CheckpointFile.Saved saved = CheckpointFile.Read(path);
             MapLog.Restore(saved.Maps);
             HelpLog.Restore(saved.Help);
+            ChestLog.Restore(saved.Chests);
             EventLog.Restore(saved.Telemetry, saved.LogInOwnFile, saved.LogHealth);
             _lastFight = saved.LastFight;
         }
@@ -91,6 +93,7 @@ internal static class RunCheckpoint
             {
                 ["maps"] = MapLog.Take(),
                 ["help"] = HelpLog.Snapshot(),
+                ["chests"] = ChestLog.Snapshot(),
                 ["lastFight"] = _lastFight,
                 ["truncated"] = EventLog.Truncated,
                 ["mods"] = mods?.DeepClone(),

@@ -437,7 +437,8 @@ public static class HelpLog
 
     /// <summary>A map, rest, reward or treasure screen (kinds "map_pick", "rest", "reward", "treasure"), made when it opens: { kind, floor, options: [id], asked, call: { src, pick },
     /// bot, ours: { pick } (when the bot's pick was shown and ours had one), taken }. Options are the screen's choices in the bot's order (a map node is "col_row"; a
-    /// skip or proceed button is not an option: pick -1 is it). "taken" is what the player chose (an option id, "SKIP" or "PROCEED"), set by <see cref="RoomTaken"/>.
+    /// skip or proceed button is not an option: pick -1 is it). "taken" is what the player chose (an option id, "SKIP" or "PROCEED"), set by <see cref="RoomTaken"/>;
+    /// on a multiplayer treasure chest outside Blitz it is the final vote (<see cref="RoomFinal"/>).
     /// The same screen noted again with no choice made in between flips "asked" only; a screen that was left and opened again with the same options is a new entry.
     /// Returns whether the log changed.</summary>
     public static bool Room(string kind, int floor, IReadOnlyList<string> options, ShownCall? shownCall, int? oursPick, bool asked)
@@ -485,6 +486,18 @@ public static class HelpLog
         JsonObject? entry = Entries.LastOrDefault(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor && e["taken"] == null);
         if (entry == null) return false;
         entry["taken"] = Clean(taken);
+        return true;
+    }
+
+    /// <summary>The chest is settled: <paramref name="taken"/> (the player's final vote, a relic id or "SKIP") overwrites "taken" of the latest
+    /// entry of this kind and floor that offered it (any entry of the kind and floor for "SKIP"). No-op with no such entry. Returns whether it did.</summary>
+    public static bool RoomFinal(string kind, int floor, string taken)
+    {
+        taken = Clean(taken);
+        JsonObject? entry = Entries.LastOrDefault(e => (string?)e["kind"] == kind && (int?)e["floor"] == floor &&
+            (taken == "SKIP" || (e["options"] is JsonArray options && options.Any(o => o is JsonValue v && v.TryGetValue(out string? id) && id == taken))));
+        if (entry == null) return false;
+        entry["taken"] = taken;
         return true;
     }
 

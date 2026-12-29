@@ -183,7 +183,8 @@ public sealed class Uploader
     /// <see cref="SessionSteamBuild"/> for a run that just ended, or the one saved in its checkpoint for a run
     /// recovered after a restart. Null (a run from history, or an old checkpoint) sends none, never a guess.</param>
     public void Enqueue(string runJson, JsonArray? mods, JsonObject? telemetry = null, JsonArray? maps = null, string? profile = null,
-        JsonArray? help = null, SteamBuildInfo? steamBuild = null, JsonObject? botHealth = null, JsonObject? logHealth = null)
+        JsonArray? help = null, SteamBuildInfo? steamBuild = null, JsonObject? botHealth = null, JsonObject? logHealth = null,
+        JsonArray? chests = null)
     {
         JsonObject run = JsonNode.Parse(runJson)?.AsObject() ?? throw new JsonException("not a run");
         // Which profile played it, for the config's profile list when the run is sent; removed before then.
@@ -193,6 +194,8 @@ public sealed class Uploader
             JsonObject note = new() { ["version"] = _modVersion, ["mods"] = mods.DeepClone() };
             if (maps != null) note["maps"] = maps.DeepClone();
             if (HelpLog.ForUpload(help) is { } asked) note["help"] = asked;
+            // Who voted for what at each multiplayer chest, and the rock paper scissors rolls (ChestLog).
+            if (ChestLog.ForUpload(chests) is { } opened) note["chests"] = opened;
             // How the bot's picks went this run (docs: BotPicks.HealthJson); counts only.
             if (botHealth != null) note["bot_health"] = botHealth.DeepClone();
             // Which stats snapshot the run was rated with, and whether it could be trusted (docs/snapshot-health.md).
@@ -418,7 +421,7 @@ public sealed class Uploader
                     .FirstOrDefault(file => ProfileOf(accountDir, file) == profile
                         && Path.GetFileName(Path.GetDirectoryName(file)) == "history");
                 if (history == null) continue;
-                Enqueue(File.ReadAllText(history), mods, checkpoint.Telemetry, checkpoint.Maps, profile, checkpoint.Help, SteamBuildInfo.FromJson(checkpoint.SteamBuild), logHealth: checkpoint.LogHealth);
+                Enqueue(File.ReadAllText(history), mods, checkpoint.Telemetry, checkpoint.Maps, profile, checkpoint.Help, SteamBuildInfo.FromJson(checkpoint.SteamBuild), logHealth: checkpoint.LogHealth, chests: checkpoint.Chests);
                 skip.Add(start.ToString());
                 _checkpointQueued?.Invoke(path, profile, start);
             }

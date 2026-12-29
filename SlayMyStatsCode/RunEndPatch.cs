@@ -41,6 +41,7 @@ public static class RunEndPatch
             JsonObject logHealth = LogHealth.Take();        // after Take: a recorder failure while serializing is in it
             JsonArray? maps = MapLog.Take();
             JsonArray? help = HelpLog.Take();
+            JsonArray? chests = ChestLog.Take();
             RunCheckpoint.Save(mods);
             (string? checkpoint, Task written) = RunCheckpoint.Detach(history.StartTime);
             MainFile.Logger.Info($"Run ended: {history.StartTime}.run win={history.Win} abandoned={history.WasAbandoned}.");
@@ -58,7 +59,7 @@ public static class RunEndPatch
                     foreach (Uploader uploader in MainFile.Uploaders.Where(u => u.Wants(profile)))
                     {
                         MainFile.Logger.Info($"Run {start}: queuing it for upload.");
-                        uploader.Enqueue(json, mods, telemetry, maps, profile, help, steamBuild, botHealth, logHealth);
+                        uploader.Enqueue(json, mods, telemetry, maps, profile, help, steamBuild, botHealth, logHealth, chests);
                         uploader.Kick();
                     }
                     if (checkpoint != null)
@@ -74,6 +75,7 @@ public static class RunEndPatch
             });
             MapLog.Reset();
             HelpLog.Reset();
+            ChestLog.Reset();
             EventLog.Reset();       // the next run starts with an empty log
             EventHooks.Reset();     // and a hook failure is retried on the next one
         }

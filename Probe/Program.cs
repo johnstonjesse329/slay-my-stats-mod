@@ -24,6 +24,9 @@ namespace SlayMyStats.Probe;
 ///   SlayMyStatsProbe botgrid
 ///       The "add cards" grid (Brain Leech: choose 1 of 5 generated cards) asks the bot and shows its pick bound to its prompt; every suggestion screen
 ///       is counted in bot_health, "never asked" apart from "asked, no usable pick". No game; reads the mod's source for the screen kinds.
+///   SlayMyStatsProbe chests
+///       Self-test of the multiplayer chest log (ChestLog, ChestEntry) with the game's own relic picking code. Needs no game or Steam.
+///
 ///   SlayMyStatsProbe health
 ///       Self-test of the debug health checks (RunHealth) on made-up event logs. Needs no game or Steam.
 ///
@@ -179,6 +182,7 @@ public static class Program
         if (args is ["shop"]) return ShopTest.SelfTest() | ShopScreenTest.SelfTest(false);
         if (args is ["shop", "dump"]) return ShopScreenTest.SelfTest(true);
         if (args is ["help"]) return HelpTest.SelfTest();
+        if (args is ["chests"]) return ChestTest.SelfTest();
         if (args is ["clicks"]) return ClickEvidenceTest.SelfTest();
         if (args is ["hover-cache"]) return HoverCacheTest.SelfTest();
         if (args is ["ancients"]) return AncientsTest.SelfTest();
