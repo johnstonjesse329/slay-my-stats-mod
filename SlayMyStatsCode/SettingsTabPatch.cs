@@ -98,6 +98,8 @@ public static class SettingsTabPatch
         Node divider = generalContent.GetNode("ScreenshakeDivider");
         string path = Path.Combine(ModFiles.UserRoot, ModConfig.UserFileName);
         List<ModTickbox> boxes = [];
+        // One read and parse for all the tickboxes.
+        var config = ConfigEditor.Read(path);
         foreach ((string key, string text, string hint) in Rows)
         {
             if (boxes.Count > 0) content.AddChild(divider.Duplicate());
@@ -112,7 +114,7 @@ public static class SettingsTabPatch
             name.Text = text;
             row.AddChild(name);
 
-            ModTickbox box = ModTickbox.Create(tickboxScene, path, key);
+            ModTickbox box = ModTickbox.Create(tickboxScene, path, key, config);
             row.AddChild(box);
             boxes.Add(box);
             AddHint(row, text, hint);
@@ -125,7 +127,9 @@ public static class SettingsTabPatch
         // Each time the tab opens it shows what the file says now, hand edits included.
         panel.VisibilityChanged += () =>
         {
-            if (panel.Visible) boxes.ForEach(box => box.Show(path));
+            if (!panel.Visible) return;
+            var now = ConfigEditor.Read(path);
+            boxes.ForEach(box => box.Show(now));
         };
         return panel;
     }

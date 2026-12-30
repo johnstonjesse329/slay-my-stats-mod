@@ -138,6 +138,22 @@
   {
    "window": "transition:before:ancient_off",
    "entry": "SettingsTabPatch.Postfix",
+   "cat": "store",
+   "total": 2,
+   "off": 0,
+   "reason": "once per settings screen built: config.json is checked, read and parsed once for all 7 tickboxes"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "SettingsTabPatch.Postfix",
+   "cat": "json",
+   "total": 1,
+   "off": 0,
+   "reason": "once per settings screen built: config.json is checked, read and parsed once for all 7 tickboxes"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "SettingsTabPatch.Postfix",
    "cat": "search",
    "total": 96,
    "off": 0,
@@ -814,6 +830,22 @@
    "total": 2,
    "off": 0,
    "reason": "once per settings screen built: loads the tab scene and the tickbox scene"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "SettingsTabPatch.Postfix",
+   "cat": "store",
+   "total": 2,
+   "off": 0,
+   "reason": "once per settings screen built: config.json is checked, read and parsed once for all 7 tickboxes"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "SettingsTabPatch.Postfix",
+   "cat": "json",
+   "total": 1,
+   "off": 0,
+   "reason": "once per settings screen built: config.json is checked, read and parsed once for all 7 tickboxes"
   },
   {
    "window": "transition:before:combat_idle_big",

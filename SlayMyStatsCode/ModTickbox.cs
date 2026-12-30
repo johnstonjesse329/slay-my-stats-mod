@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Godot;
 using MegaCrit.Sts2.Core.Nodes.Screens.Settings;
 
@@ -8,14 +9,17 @@ public partial class ModTickbox : NSettingsTickbox
 {
     private string _path = "";
     private string _key = "";
+    // config.json as read for this settings screen, shared by its tickboxes; let go once shown.
+    private JsonObject? _built;
 
-    public static ModTickbox Create(PackedScene scene, string path, string key)
+    public static ModTickbox Create(PackedScene scene, string path, string key, JsonObject? config)
     {
         ModTickbox box = new()
         {
             Name = "SettingsTickbox",
             _path = path,
             _key = key,
+            _built = config,
             CustomMinimumSize = new Vector2(320, 64),
             SizeFlagsHorizontal = SizeFlags.ShrinkEnd,
             FocusMode = FocusModeEnum.All,
@@ -37,13 +41,13 @@ public partial class ModTickbox : NSettingsTickbox
     public override void _Ready()
     {
         ConnectSignals();
-        Show(_path);
+        Show(_built);
+        _built = null;
     }
 
-    /// <summary>Tick as the file says: an absent key is on, and a file that can't be read is off.</summary>
-    public void Show(string path)
+    /// <summary>Tick as the file says: an absent key is on, and a file that can't be read (null) is off.</summary>
+    public void Show(JsonObject? config)
     {
-        var config = ConfigEditor.Read(path);
         IsTicked = config != null && !(config[_key] is { } node && node.ToJsonString() == "false");
     }
 
@@ -61,6 +65,6 @@ public partial class ModTickbox : NSettingsTickbox
         }
         MainFile.Logger.Error($"Settings: couldn't write {_key} to {_path}");
         // The box goes back to what the file says, after the game's own toggle has finished.
-        Callable.From(() => Show(_path)).CallDeferred();
+        Callable.From(() => Show(ConfigEditor.Read(_path))).CallDeferred();
     }
 }
