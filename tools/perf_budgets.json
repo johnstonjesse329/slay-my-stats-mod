@@ -1265,7 +1265,10 @@
   "StrengthMarkPatch.Add.Refresh": "re-rates the run on room entry, won fight, a settings change and once after the top bar is built; never on a timer or frame",
   "StrengthMarkPatch.Add.lambda": "the run mark's Draw handler: Godot redraws it only after Refresh queues a redraw or its canvas changes, and those happen at room changes",
   "StrengthMarkPatch.Add.lambda#5": "the run mark's CombatWon handler: once per won fight",
-  "StrengthMarkPatch.Postfix": "NTopBar.Initialize patch: adds the run mark once when a run's top bar is built, before the first window"
+  "StrengthMarkPatch.Postfix": "NTopBar.Initialize patch: adds the run mark once when a run's top bar is built, before the first window",
+  "AdviceButton.Add.lambda": "MouseEntered of the advice button: builds the hover tip once each time the pointer enters it, between windows",
+  "AdviceButton.Add.lambda#2": "MouseExited of the advice button: removes the hover tip once each time the pointer leaves it, between windows",
+  "AdviceButton.Add.lambda#3": "GuiInput of the advice button: any event other than a left press returns after one type test, with no search, file or reflection work; the counted work is the click's"
  },
  "windows_not_reached": {
   "event_on": "an event's suggestion is only the bot's pick, and the run has bot_picks off"
@@ -1415,6 +1418,15 @@
    "reason": "work done once per hover or click, not per frame"
   },
   {
+   "window": "run_panel_open",
+   "entry": "StrengthMarkPatch.Add.lambda#4",
+   "cat": "godotfile",
+   "max_frame": 6,
+   "total": 6,
+   "off": 0,
+   "reason": "one click opens the run panel: 2 GD.Load calls of the mod (back button and tab scenes; ResourceLoader reuses a copy still in memory) and 4 controller glyph loads by the game's own buttons: the back button 3 times as it is readied, disabled and enabled, and 1 from the covered room's button being disabled (read from the source, not traced)"
+  },
+  {
    "window": "run_panel_open_big",
    "entry": "StrengthMarkPatch.Add.lambda#2",
    "cat": "reflection",
@@ -1458,6 +1470,15 @@
    "total": 15,
    "off": 0,
    "reason": "work done once per hover or click, not per frame"
+  },
+  {
+   "window": "run_panel_open_big",
+   "entry": "StrengthMarkPatch.Add.lambda#4",
+   "cat": "godotfile",
+   "max_frame": 6,
+   "total": 6,
+   "off": 0,
+   "reason": "one click opens the run panel: 2 GD.Load calls of the mod (back button and tab scenes; ResourceLoader reuses a copy still in memory) and 4 controller glyph loads by the game's own buttons: the back button 3 times as it is readied, disabled and enabled, and 1 from the covered room's button being disabled (read from the source, not traced)"
   }
  ],
  "not_reached": {
