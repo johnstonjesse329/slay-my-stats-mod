@@ -7,11 +7,14 @@ namespace SlayMyStats.SlayMyStatsCode;
 /// <summary>The game's hover tip with the mod's own words in it.</summary>
 public static class ModTip
 {
+    // Looked up on the first tip and kept: a tip is made on every hover.
+    private static System.Reflection.MethodInfo? _setTitle;
+
     public static IHoverTip Create(string title, string description)
     {
         // A tip's title can only come from the game's text tables, so it is replaced on a tip made from one of them.
         object tip = new HoverTip(new LocString("settings_ui", "FASTMODE"), description);
-        AccessTools.PropertySetter(typeof(HoverTip), nameof(HoverTip.Title)).Invoke(tip, [title]);
+        (_setTitle ??= AccessTools.PropertySetter(typeof(HoverTip), nameof(HoverTip.Title))).Invoke(tip, [title]);
         return (IHoverTip)tip;
     }
 

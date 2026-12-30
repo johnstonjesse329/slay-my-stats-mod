@@ -20,6 +20,41 @@
     "reason": "Behind the held label: it runs on the first ask, or while the label is freed or off the screen; the removal is only marked while the shop has its slot."
   },
   {
+    "from": "StrengthMarkPatch.Add.lambda",
+    "to": "StrengthMarkPatch.FloorLabel",
+    "reason": "Behind the held floor label: the tree is searched on the mark's first draw, or while that label is freed or off the screen."
+  },
+  {
+    "from": "StrengthMarkPatch.SizeAndPlace",
+    "to": "search: Node.GetNode",
+    "reason": "The tip was made by this hover, so there is nothing to hold; two direct child paths, no tree search."
+  },
+  {
+    "from": "AdviceButton.Show",
+    "to": "search: Node.GetNode",
+    "reason": "The tip was made by this hover or click, so there is nothing to hold; two direct child paths, no tree search."
+  },
+  {
+    "from": "ModTip.Create",
+    "to": "reflection: AccessTools.PropertySetter",
+    "reason": "Looked up on the first tip only and kept."
+  },
+  {
+    "from": "CardTipPatch.Inspected",
+    "to": "reflection: Traverse.Create",
+    "reason": "The relic inspect screen's list and position are private and change as the player pages; read once per tip on that screen only, with HarmonyLib's own member cache."
+  },
+  {
+    "from": "CardTipPatch.Inspected",
+    "to": "reflection: Traverse.Field",
+    "reason": "The relic inspect screen's list and position are private and change as the player pages; read once per tip on that screen only, with HarmonyLib's own member cache."
+  },
+  {
+    "from": "CardTipPatch.Inspected",
+    "to": "reflection: Traverse.GetValue",
+    "reason": "The relic inspect screen's list and position are private and change as the player pages; read once per tip on that screen only, with HarmonyLib's own member cache."
+  },
+  {
     "from": "Advice.SolvesOf",
     "to": "SolveLists.Parse",
     "reason": "SolvesOf only builds the value AdviceFile.Get memoizes, so the parse runs once per advice file."

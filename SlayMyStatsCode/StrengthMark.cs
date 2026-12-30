@@ -63,6 +63,8 @@ public static class StrengthMarkPatch
             Visible = false,
         };
         Strength? strength = null;
+        // The floor number's label, whose look the caption copies.
+        RefHeld<Label> floorLabel = new();
 
         void Refresh()
         {
@@ -85,7 +87,7 @@ public static class StrengthMarkPatch
         mark.Draw += () =>
         {
             if (strength != null)
-                Bars(mark, strength);
+                Bars(mark, strength, floorLabel.TryGet(Shown, out Label floor) ? floor : floorLabel.Set(FloorLabel(mark)));
             else
             {
                 Vector2 middle = mark.Size / 2;
@@ -144,15 +146,20 @@ public static class StrengthMarkPatch
         Callable.From(Refresh).CallDeferred();
     }
 
+    /// <summary>A held label is good while its node exists and is on screen.</summary>
+    private static readonly Predicate<Label> Shown = label => GodotObject.IsInstanceValid(label) && label.IsInsideTree();
+
+    /// <summary>Searches the whole scene tree, so the mark keeps what it finds.</summary>
+    private static Label? FloorLabel(Control mark) => mark.GetTree()?.Root.FindChild("FloorNumLabel", true, false) as Label;
+
     /// <summary>
     /// The site's rating bars with a small caption under them in the top bar's own text style: the current act's
     /// three rising bars over "Act N", or once the run is won its four bars (OP lights the fourth) over "Run". Earlier acts are
     /// only in the panel. Lit bars take the rating's colour, the rest are faint white.
     /// </summary>
-    private static void Bars(Control mark, Strength strength)
+    private static void Bars(Control mark, Strength strength, Label? floor)
     {
         // The floor number's own label supplies the font, size and outline, so the text matches the top bar.
-        Label? floor = mark.GetTree()?.Root.FindChild("FloorNumLabel", true, false) as Label;
         Font font = floor?.GetThemeFont("font") ?? ThemeDB.FallbackFont;
         int size = floor?.GetThemeFontSize("font_size") is { } s and > 0 ? Math.Min(s, 30) : 28;
         int outline = floor?.GetThemeConstant("outline_size") ?? 8;
