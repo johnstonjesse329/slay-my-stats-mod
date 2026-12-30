@@ -38,6 +38,9 @@ public partial class ModTickbox : NSettingsTickbox
         return box;
     }
 
+    /// <summary>config.json for the settings screen: once when it is built or opened, shared by all its tickboxes.</summary>
+    public static JsonObject? ReadForScreen(string path) => ConfigEditor.Read(path);
+
     public override void _Ready()
     {
         ConnectSignals();

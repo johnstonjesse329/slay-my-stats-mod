@@ -99,7 +99,7 @@ public static class SettingsTabPatch
         string path = Path.Combine(ModFiles.UserRoot, ModConfig.UserFileName);
         List<ModTickbox> boxes = [];
         // One read and parse for all the tickboxes.
-        var config = ConfigEditor.Read(path);
+        var config = ModTickbox.ReadForScreen(path);
         foreach ((string key, string text, string hint) in Rows)
         {
             if (boxes.Count > 0) content.AddChild(divider.Duplicate());
@@ -128,7 +128,7 @@ public static class SettingsTabPatch
         panel.VisibilityChanged += () =>
         {
             if (!panel.Visible) return;
-            var now = ConfigEditor.Read(path);
+            var now = ModTickbox.ReadForScreen(path);
             boxes.ForEach(box => box.Show(now));
         };
         return panel;
