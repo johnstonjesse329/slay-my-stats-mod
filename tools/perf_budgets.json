@@ -1481,6 +1481,9 @@
    "reason": "one click opens the run panel: 2 GD.Load calls of the mod (back button and tab scenes; ResourceLoader reuses a copy still in memory) and 4 controller glyph loads by the game's own buttons: the back button 3 times as it is readied, disabled and enabled, and 1 from the covered room's button being disabled (read from the source, not traced)"
   }
  ],
+ "timing_dependent": {
+  "MainFile.Initialize.lambda#16": "start-up delay: the backfill continuation runs 30 s after the mod loads, so a slow start runs it before the profiler has instrumented the mod and a fast one inside or between windows"
+ },
  "not_reached": {
   "Advice.SolvesOf": "the parsed list was already cached before the mod was instrumented",
   "AdviceButton.Add.lambda#4": "runs when the top bar leaves the screen, which did not happen while instrumented",

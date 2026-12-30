@@ -146,14 +146,16 @@ def check(results, budgets):
     if set(results) == set(SCENARIOS) and all("inventory" in r for r in results.values()):
         ran = set().union(*(set(r.get("called_ever", [])) for r in results.values()))
         inventory = {k: v for r in results.values() for k, v in r["inventory"].items()}
+        # A start-up delay decides whether and where these are seen; what they do when seen is still budgeted above.
+        timed = {name for name, reason in budgets["timing_dependent"].items() if reason}
         for name, how in sorted(inventory.items()):
-            if name not in ran and not budgets["not_reached"].get(name):
+            if name not in ran and name not in timed and not budgets["not_reached"].get(name):
                 failures.append(f"entry point {name} ({how}) never ran and has no written reason")
         windowed = set().union(*(set(w["called"]) for r in results.values() for w in r.get("windows", []) if not w.get("transition")))
-        for name in sorted(set(inventory) & ran - windowed):
+        for name in sorted(set(inventory) & ran - windowed - timed):
             if not budgets["outside_windows"].get(name):
                 failures.append(f"entry point {name} ran only outside every window and has no written reason")
-        for key in ("not_reached", "outside_windows"):
+        for key in ("not_reached", "outside_windows", "timing_dependent"):
             failures += [f"{key} has a reason for {name}, which is not an entry point of this build"
                          for name in sorted(set(budgets[key]) - set(inventory))]
     else:
