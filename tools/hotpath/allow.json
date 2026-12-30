@@ -1,0 +1,17 @@
+[
+  {
+    "from": "AdviceButton.Tick",
+    "to": "AdviceButton.Deactivate",
+    "reason": "Reached from Tick only on a switch of the active provider, or when its screen node was freed."
+  },
+  {
+    "from": "Advice.SolvesOf",
+    "to": "SolveLists.Parse",
+    "reason": "SolvesOf only builds the value AdviceFile.Get memoizes, so the parse runs once per advice file."
+  },
+  {
+    "from": "StrengthMarkPatch.TipBarPath",
+    "to": "file: DirAccess.MakeDirRecursiveAbsolute",
+    "reason": "Behind the TipBarPaths cache: it runs once per bar image, not on every hover."
+  }
+]
