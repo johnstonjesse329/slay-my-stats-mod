@@ -27,7 +27,7 @@ internal static class Canary
 
     /// <summary>Operations of each category one call of <see cref="Body"/> makes.</summary>
     public static readonly Dictionary<string, int> PerBody = new()
-        { ["file"] = 2, ["store"] = 1, ["godotfile"] = 2, ["search"] = 3, ["slots"] = 1, ["reflection"] = 3, ["json"] = 3 };
+        { ["file"] = 3, ["store"] = 1, ["godotfile"] = 2, ["search"] = 3, ["slots"] = 1, ["reflection"] = 3, ["json"] = 3 };
 
     public const int Shapes = 3;
 
@@ -46,6 +46,8 @@ internal static class Canary
     {
         _ = System.IO.File.Exists("smsperf-none");
         _ = System.IO.Directory.Exists("smsperf-none");
+        using (var stream = new System.IO.FileStream("release_info.json", FileMode.Open, System.IO.FileAccess.Read))
+            _ = stream.ReadByte();
         _ = ModExists!("/ModStorage/smsperf-none");
         _ = Godot.FileAccess.FileExists("user://smsperf-none");
         _ = DirAccess.DirExistsAbsolute("user://smsperf-none");

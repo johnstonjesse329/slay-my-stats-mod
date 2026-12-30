@@ -228,6 +228,7 @@ internal static class Profiler
 
         Add(File_, Of(typeof(System.IO.File)).Where(m => ((MethodInfo)m).IsPublic));
         Add(File_, Of(typeof(System.IO.Directory)).Where(m => ((MethodInfo)m).IsPublic));
+        Add(File_, typeof(System.IO.FileStream).GetConstructors());
         Type store = mod.GetType("SlayMyStats.SlayMyStatsCode.GameStore", true)!;
         Add(Store, Of(store).Where(m => !m.IsStatic));
         Add(GodotFile, Of(typeof(Godot.FileAccess), "Open", "OpenCompressed", "OpenEncrypted", "OpenEncryptedWithPass", "FileExists",

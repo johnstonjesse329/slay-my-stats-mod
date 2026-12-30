@@ -48,9 +48,10 @@ public static class Driver
     {
         _root = System.Environment.GetEnvironmentVariable("SMSPERF_ROOT") ?? "";
         if (_root.Length == 0) return;
-        // Isolation first: the game's user folder must be inside this run's folder.
-        string user = Path.GetFullPath(ProjectSettings.GlobalizePath("user://"));
-        if (!user.StartsWith(Path.GetFullPath(_root).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+        // The staged mod depends on the profiler, so a bad launch stops before its initializer.
+        string user = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ProjectSettings.GlobalizePath("user://")));
+        if (!Path.IsPathFullyQualified(_root) ||
+            !user.Equals(Path.GetFullPath(Path.Combine(_root, "SlayTheSpire2")), StringComparison.OrdinalIgnoreCase))
         {
             GD.PrintErr("SMSPERF ABORT: the user folder is not inside the run folder");
             System.Environment.Exit(3);
@@ -142,7 +143,10 @@ public static class Driver
         }
         else
         {
-            var entries = System.IO.File.ReadAllLines(Path.Combine(_root, "entries.txt")).ToHashSet();
+            string path = Path.Combine(_root, "entries.txt");
+            var entries = System.IO.File.Exists(path)
+                ? System.IO.File.ReadAllLines(path).ToHashSet()
+                : Result["inventory"]!.AsObject().Select(p => p.Key).ToHashSet();
             Profiler.Patch(harmony, Profiler.AllMethods(types).Where(m => entries.Contains(Profiler.Name(m))).Concat(
                 mine.Where(m => m.Name is "Empty" or "Tick")));
         }
@@ -189,14 +193,16 @@ public static class Driver
         Profiler.Clear();
         Task? action = during?.Invoke();
         // A window with an action runs on until the action is done, so every frame of it is counted.
-        for (int i = 0; i < frames || action is { IsCompleted: false }; i++)
+        int elapsedFrames = 0;
+        while (elapsedFrames < frames || action is { IsCompleted: false })
         {
             await Frames(1);
             Profiler.EndFrame();
+            elapsedFrames++;
         }
         if (action != null) await action;
         var (entries, called) = Profiler.Snapshot();
-        JsonObject window = new() { ["name"] = name, ["frames"] = frames, ["entries"] = entries, ["called"] = called };
+        JsonObject window = new() { ["name"] = name, ["frames"] = elapsedFrames, ["entries"] = entries, ["called"] = called };
         Result["windows"]!.AsArray().Add(window);
         if (state?.Invoke(window) is { } wrong) Problem($"window {name}: {wrong}");
         GD.Print($"SMSPERF window {name} ({entries.Count} entry points)");

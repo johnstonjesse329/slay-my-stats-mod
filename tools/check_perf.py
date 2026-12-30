@@ -7,6 +7,7 @@ usage: python tools/check_perf.py                      the working tree
        --reuse main=DIR --reuse growth=DIR             check saved run folders instead of running the game
        --table FILE    also write the audit table          --cost    add the timing pass to the table
 
+Budgets apply inside named windows. Entry point discovery also tracks calls between those windows.
 Exit 1 on: a counted operation over its budget, an entry point that neither ran nor has a written reason, a
 window not reached, a counter whose canary is wrong, a method that newly fails to patch, or a mod error line.
 """
@@ -33,8 +34,8 @@ PLANTS = {
 }
 
 
-def plant(name):
-    source = perf.export(BASE, perf.WORK / "scratch" / f"plant-{name}")
+def plant(name, to):
+    source = perf.export(BASE, to)
     file, find, put = PLANTS[name]
     path = source / "SlayMyStatsCode" / file
     text = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
@@ -61,7 +62,10 @@ def canary(result, scenario):
             out.append(f"{scenario}: counter {cat} patched no method")
     if entries.get("SmsPerf.Canary.Deferred.lambda", {}).get("ops", {}).get("file", {}).get("off") != 1:
         out.append(f"{scenario}: a file read moved off the main thread was not counted")
-    if entries.get("SmsPerf.Canary.Empty", {}).get("bytes_total") != 0:
+    empty = entries.get("SmsPerf.Canary.Empty", {})
+    if empty.get("calls") != c["frames"]:
+        out.append(f"{scenario}: the empty canary did not run once per frame")
+    elif empty.get("bytes_total") != 0:
         out.append(f"{scenario}: the hooks themselves allocate")
     return out
 
@@ -76,7 +80,14 @@ def allowance(budgets, window, entry, cat):
 def check(results, budgets):
     failures = []
     for scenario, r in results.items():
+        if (r.get("format"), r.get("scenario"), r.get("pass")) != (perf.RESULT_FORMAT, scenario, "count"):
+            failures.append(f"{scenario}: expected a current count result for this scenario")
+            continue
         failures += [f"{scenario}: {p}" for p in r["problems"]]
+        if scenario == "growth":
+            growth = r.get("growth", {})
+            if growth.get("deck", 0) < 80 or growth.get("relics", 0) < 25 or growth.get("act") != 3:
+                failures.append(f"{scenario}: expected a deck of at least 80, at least 25 relics, and act 3, got {growth}")
         if "inventory" not in r:
             failures.append(f"{scenario}: the run did not get as far as instrumenting the mod")
             continue
@@ -99,6 +110,10 @@ def check(results, budgets):
                             if got[key] > allowed.get(key, 0)]
                     if over:
                         failures.append(f"{scenario}: {w['name']}: {e['entry']}: {cat} " + ", ".join(over))
+    for key in ("game", "mod_sha256", "profiler_sha256"):
+        values = {r.get(key) for r in results.values()}
+        if len(values) != 1 or not next(iter(values), None):
+            failures.append(f"scenarios disagree on or lack {key}")
     if set(results) == set(SCENARIOS) and all("inventory" in r for r in results.values()):
         ran = set().union(*(set(r.get("called_ever", [])) for r in results.values()))
         inventory = {k: v for r in results.values() for k, v in r["inventory"].items()}
@@ -110,41 +125,67 @@ def check(results, budgets):
     return failures
 
 
-def main():
-    a = argparse.ArgumentParser()
-    a.add_argument("--mod-source", default=str(perf.REPO))
-    a.add_argument("--mod-ref")
-    a.add_argument("--plant", choices=sorted(PLANTS))
-    a.add_argument("--reuse", action="append", default=[], metavar="SCENARIO=DIR")
-    a.add_argument("--table", type=Path)
-    a.add_argument("--cost", action="store_true")
-    o = a.parse_args()
-    budgets = json.loads(BUDGETS.read_text(encoding="utf-8"))
-    reuse = dict(x.split("=", 1) for x in o.reuse)
-    source, label = Path(o.mod_source), "tree"
+def load_or_run(o, reuse, job):
+    game = job / "game" if job is not None else None
+    source, label = Path(o.mod_source or perf.REPO), "tree"
     if o.mod_ref:
-        source, label = perf.export(o.mod_ref, perf.WORK / "scratch" / o.mod_ref), o.mod_ref
+        source, label = perf.export(o.mod_ref, job / "source"), "ref"
     if o.plant:
-        source, label = plant(o.plant), f"plant-{o.plant}"
-    built = perf.WORK / f"build-{label}"
+        source, label = plant(o.plant, job / "source"), f"plant-{o.plant}"
     if set(reuse) != set(SCENARIOS):
-        perf.build(source, built)
+        built = job / "build"
+        perf.setup_game(game)
+        perf.build(source, built, game)
+        perf.install(source, built, game)
     results = {}
     for s in SCENARIOS:
         if s in reuse:
             results[s] = json.loads((Path(reuse[s]) / "result.json").read_text(encoding="utf-8-sig"))
         else:
-            results[s] = perf.run(f"check-{label}-{s}", source, built, "count", s)
+            results[s] = perf.run(f"check-{label}-{s}", game, "count", s)
             print(f"{s}: {results[s]['seconds']} s, {len(results[s]['windows'])} windows", flush=True)
+    return game, label, results
+
+
+def main():
+    a = argparse.ArgumentParser()
+    source = a.add_mutually_exclusive_group()
+    source.add_argument("--mod-source")
+    source.add_argument("--mod-ref")
+    source.add_argument("--plant", choices=sorted(PLANTS))
+    a.add_argument("--reuse", action="append", default=[], metavar="SCENARIO=DIR")
+    a.add_argument("--table", type=Path)
+    a.add_argument("--cost", action="store_true")
+    o = a.parse_args()
+    reuse = {}
+    for argument in o.reuse:
+        scenario, separator, directory = argument.partition("=")
+        if not separator or not directory or scenario not in SCENARIOS or scenario in reuse:
+            a.error(f"invalid or repeated reuse argument {argument!r}")
+        reuse[scenario] = directory
+    if reuse and o.plant:
+        a.error("--plant requires fresh measurements")
+    if set(reuse) == set(SCENARIOS) and (o.mod_ref or o.mod_source or o.cost):
+        a.error("reusing both scenarios audits the saved build and cannot select a source or run a timing pass")
+    budgets = json.loads(BUDGETS.read_text(encoding="utf-8"))
+    if set(reuse) == set(SCENARIOS):
+        print("Checking saved count results")
+        return audit(o, reuse, None, budgets)
+    with perf.workspace() as directory:
+        return audit(o, reuse, Path(directory), budgets)
+
+
+def audit(o, reuse, job, budgets):
+    game, label, results = load_or_run(o, reuse, job)
     failures = check(results, budgets)
     cost = {}
     if o.cost and not failures:
         for s in SCENARIOS:
             entries = sorted({e["entry"] for w in results[s]["windows"] for e in w["entries"]})
-            cost[s] = perf.run(f"cost-{label}-{s}", source, built, "cost", s, entries)
+            cost[s] = perf.run(f"cost-{label}-{s}", game, "cost", s, entries)
             failures += [f"{s} timing pass: {p}" for p in cost[s]["problems"]]
     if o.table:
-        table.write(o.table, results, cost, budgets)
+        table.write(o.table, results, cost, budgets, failures)
     for line in failures:
         print("FAIL", line)
     print(f"check_perf: {len(failures)} failure(s)")
