@@ -190,13 +190,20 @@ public static class ShopAdvicePatch
         _ => null,
     };
 
+    /// <summary>A held cost label is good while its node exists and is on screen.</summary>
+    private static readonly Predicate<MegaLabel> Shown = label => GodotObject.IsInstanceValid(label) && label.IsInsideTree();
+
     /// <summary>The tint on the cost label of the relic, potion or card removal the bot picked, held every frame while the suggestion is on (the game resets the label's colour).</summary>
     private sealed class ItemMark(NMerchantInventory screen, MerchantInventory inventory)
     {
         private NMerchantSlot? _slot;
         private SceneTree? _tree;
+        // The picked slot's label, asked for every frame; cleared when the slot changes.
+        private readonly RefHeld<MegaLabel> _label = new();
 
-        private MegaLabel? Label => _slot != null && GodotObject.IsInstanceValid(_slot)
+        private MegaLabel? Label => _label.TryGet(Shown, out MegaLabel held) ? held : _label.Set(FindLabel());
+
+        private MegaLabel? FindLabel() => _slot != null && GodotObject.IsInstanceValid(_slot)
             ? Traverse.Create(_slot).Field("_costLabel").GetValue<MegaLabel?>() : null;
 
         private void Hold()
@@ -213,6 +220,7 @@ public static class ShopAdvicePatch
                 _tree = null;
                 if (Label is { } was && GodotObject.IsInstanceValid(was) && _slot?.Entry is { } old) was.Modulate = old.EnoughGold ? StsColors.cream : StsColors.red;
                 _slot = null;
+                _label.Clear();
                 if (judged?.Bot is not { Item: not null } bot) return;
                 if (bot.Removal) _slot = screen.GetAllSlots().OfType<NMerchantCardRemoval>().FirstOrDefault();
                 else
@@ -238,10 +246,14 @@ public static class ShopAdvicePatch
     {
         private ShopTint _tint = ShopTint.None;
         private SceneTree? _tree;
+        // The removal's cost label, asked for every frame: finding it walks every slot of the shop.
+        private readonly RefHeld<MegaLabel> _label = new();
 
         private NMerchantCardRemoval? Slot => screen.GetAllSlots().OfType<NMerchantCardRemoval>().FirstOrDefault();
 
-        private MegaLabel? Label => Slot is { } slot && GodotObject.IsInstanceValid(slot)
+        private MegaLabel? Label => _label.TryGet(Shown, out MegaLabel held) ? held : _label.Set(FindLabel());
+
+        private MegaLabel? FindLabel() => Slot is { } slot && GodotObject.IsInstanceValid(slot)
             ? Traverse.Create(slot).Field("_costLabel").GetValue<MegaLabel?>() : null;
 
         private static Color Colour(ShopTint tint) => tint == ShopTint.Green ? StsColors.green : NCardHighlight.gold;

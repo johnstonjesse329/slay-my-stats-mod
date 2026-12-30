@@ -4,7 +4,7 @@ using SlayMyStats.SlayMyStatsCode;
 namespace SlayMyStats.Probe;
 
 /// <summary>
-/// Self-test of values held between events (<see cref="EventHeld{T}"/>): on a made-up map the held count of reachable
+/// Self-test of values held between events (<see cref="EventHeld{T}"/>) and of held screen nodes (<see cref="RefHeld{T}"/>): on a made-up map the held count of reachable
 /// nodes is the one worked out afresh after every change, a change whose event is not reported is caught, and every
 /// game method the mod takes its events from still exists. That the game really goes through those methods needs the
 /// running game. Needs no game or Steam.
@@ -46,6 +46,41 @@ public static class HeldTest
         return null;
     }
 
+    private sealed class FakeNode
+    {
+        public bool Freed, InTree = true;
+    }
+
+    /// <summary>The name of the first change after which the held node is not the one a fresh search finds.</summary>
+    private static string? FirstStaleNode(Predicate<FakeNode> usable)
+    {
+        FakeNode? onScreen = new();
+        RefHeld<FakeNode> held = new();
+        int searches = 0;
+        FakeNode? Find()
+        {
+            searches++;
+            return onScreen;
+        }
+        FakeNode? Get() => held.TryGet(usable, out FakeNode n) ? n : held.Set(Find());
+        for (int frame = 0; frame < 100; frame++)
+            if (Get() != onScreen) return "first read";
+        if (searches != 1) return "searched again with nothing changed";
+        (string Name, Action Do)[] changes =
+        [
+            ("removed and replaced", () => { onScreen!.InTree = false; onScreen = new(); }),
+            ("freed and replaced", () => { onScreen!.Freed = true; onScreen!.InTree = false; onScreen = new(); }),
+            ("removed for good", () => { onScreen!.InTree = false; onScreen = null; }),
+            ("shown again", () => onScreen = new()),
+        ];
+        foreach (var (name, change) in changes)
+        {
+            change();
+            if (Get() != onScreen) return name;
+        }
+        return null;
+    }
+
     public static int SelfTest()
     {
         bool ok = true;
@@ -64,6 +99,10 @@ public static class HeldTest
         for (int frame = 0; frame < 100; frame++)
             if (!once.TryGet(5, out _)) once.Set(5, ++made);
         Check("100 frames without an event work it out once", made == 1);
+
+        Check("the held node is the one a fresh search finds after every change", FirstStaleNode(usable: n => !n.Freed && n.InTree) == null);
+        Check("keeping a node that left the screen is caught", FirstStaleNode(usable: n => !n.Freed) == "removed and replaced");
+        Check("never checking the held node is caught", FirstStaleNode(usable: _ => true) != null);
 
         const BindingFlags any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
         foreach (var (type, method, setter) in MapEventTargets.All)

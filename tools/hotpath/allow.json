@@ -10,6 +10,16 @@
     "reason": "Behind the held count: it runs on the first frame after an event that can change the reachable nodes (MapEvents), and every frame only if those patches failed to apply."
   },
   {
+    "from": "ShopAdvicePatch.ItemMark.get_Label",
+    "to": "ShopAdvicePatch.ItemMark.FindLabel",
+    "reason": "Behind the held label: it runs on the first ask after the picked slot changes, or while the label is freed or off the screen."
+  },
+  {
+    "from": "ShopAdvicePatch.RemovalMark.get_Label",
+    "to": "ShopAdvicePatch.RemovalMark.FindLabel",
+    "reason": "Behind the held label: it runs on the first ask, or while the label is freed or off the screen; the removal is only marked while the shop has its slot."
+  },
+  {
     "from": "Advice.SolvesOf",
     "to": "SolveLists.Parse",
     "reason": "SolvesOf only builds the value AdviceFile.Get memoizes, so the parse runs once per advice file."
