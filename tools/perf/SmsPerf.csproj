@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Local testing only: the performance profiler. Built by tools/perf/run.py against a copy of the game
+       (-p:GameDir=...). It is its own mod; nothing of it is compiled into SlayMyStats.dll. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>true</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);MSB3270</NoWarn>
+    <Data>$(GameDir)\data_sts2_windows_x86_64</Data>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="sts2"><HintPath>$(Data)\sts2.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="GodotSharp"><HintPath>$(Data)\GodotSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(Data)\0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Steamworks.NET"><HintPath>$(Data)\Steamworks.NET.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

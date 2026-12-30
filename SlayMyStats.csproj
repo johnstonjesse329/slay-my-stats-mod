@@ -36,7 +36,8 @@
         <None Include="project.godot"/>
         <!-- The probe is its own project; it borrows this one's uploader, not the other way round. -->
         <Compile Remove="Probe/**"/>
-        <Compile Remove="tools/hotpath/**"/>
+        <!-- Local test tools (the performance profiler is its own mod) are never part of the released dll. -->
+        <Compile Remove="tools/**"/>
     </ItemGroup>
 
     <!-- The stats snapshot a fresh install starts with, fetched by workshop/stage.ps1; a build without it just
