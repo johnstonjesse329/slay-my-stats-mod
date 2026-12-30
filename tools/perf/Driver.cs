@@ -548,8 +548,6 @@ public static class Driver
         if (_scenario == "main_a")
         {
             await Ancient();
-            await Map();
-            await MapLowHealth();
             await Shop();
             await ShopItem();
             await RunPanel();
@@ -560,9 +558,9 @@ public static class Driver
             await Frames(120 + Settle);
             Transition("before:ancient_off");
             await CardReward();
-            // Likewise what leaving the card screens did: main_a's map follows the Ancient, this is the same stretch.
-            await Frames(Settle);
-            Transition("before:map_off");
+            // The maps need a room that is not the Ancient: on it, the suggestion stays the Ancient's.
+            await Map();
+            await MapLowHealth();
             await Rest();
             await Event();
             await Command("room Treasure");
