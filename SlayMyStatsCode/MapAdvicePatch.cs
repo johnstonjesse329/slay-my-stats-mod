@@ -124,7 +124,8 @@ public static class MapAdvicePatch
         string? words = null;
         // Our own hints the last click showed: the old "map" entry is written from them when the click is counted.
         HintResult? lastResult = null;
-        List<(NNormalMapPoint Point, Color Tint)> tinted = [];
+        // The outline of each tinted node, looked up once when it is tinted.
+        List<(TextureRect Outline, Color Tint)> tinted = [];
         // A step one route takes: its own dots, recoloured.
         List<(TextureRect Dot, Color Color)> single = [];
         // A step several routes take: the game's dot is hidden and each route gets a copy beside it.
@@ -133,8 +134,8 @@ public static class MapAdvicePatch
 
         void Hold()
         {
-            foreach (var (point, tint) in tinted)
-                if (GodotObject.IsInstanceValid(point)) Outline(point).Modulate = tint;
+            foreach (var (outline, tint) in tinted)
+                if (GodotObject.IsInstanceValid(outline)) outline.Modulate = tint;
             foreach (var (dot, color) in single)
                 // The game turns a dot dark when the player walks it; leave that be.
                 if (GodotObject.IsInstanceValid(dot) && dot.Modulate != StsColors.pathDotTraveled) dot.Modulate = color;
@@ -154,8 +155,8 @@ public static class MapAdvicePatch
             tree = null;
             if (RunManager.Instance.DebugOnlyGetState() is { } state)
             {
-                foreach (var (point, _) in tinted)
-                    if (GodotObject.IsInstanceValid(point)) Outline(point).Modulate = state.Act.MapBgColor;
+                foreach (var (outline, _) in tinted)
+                    if (GodotObject.IsInstanceValid(outline)) outline.Modulate = state.Act.MapBgColor;
                 foreach (var (dot, _) in single)
                     if (GodotObject.IsInstanceValid(dot) &&
                         (dot.Modulate == RouteColor || dot.Modulate == SafeColor || dot.Modulate == ShopColor))
@@ -200,7 +201,7 @@ public static class MapAdvicePatch
             {
                 if (elite.Tint == HintTint.None) continue;
                 if (byCoord.TryGetValue(Coord(elite.Id), out NMapPoint? node) && node is NNormalMapPoint normal)
-                    tinted.Add((normal, elite.Tint == HintTint.Red ? NCardHighlight.red : NCardHighlight.gold));
+                    tinted.Add((Outline(normal), elite.Tint == HintTint.Red ? NCardHighlight.red : NCardHighlight.gold));
             }
             var paths = fields.Field("_paths").GetValue<Dictionary<(MapCoord, MapCoord), IReadOnlyList<TextureRect>>>();
             // Each step's routes in a fixed order, so the lanes sit the same way round all along the map.
@@ -219,7 +220,7 @@ public static class MapAdvicePatch
             {
                 if (byCoord.TryGetValue(pickCoord, out NMapPoint? pickNode) && pickNode is NNormalMapPoint pickNormal)
                 {
-                    tinted.Add((pickNormal, SafeColor));
+                    tinted.Add((Outline(pickNormal), SafeColor));
                     outlined++;
                 }
             }
