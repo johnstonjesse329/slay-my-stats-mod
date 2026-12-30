@@ -187,6 +187,7 @@ public static class Program
         if (args is ["chests", var entriesFile]) return ChestTest.SelfTest(entriesFile);
         if (args is ["clicks"]) return ClickEvidenceTest.SelfTest();
         if (args is ["hover-cache"]) return HoverCacheTest.SelfTest();
+        if (args is ["held"]) return HeldTest.SelfTest();
         if (args is ["ancients"]) return AncientsTest.SelfTest();
         if (args is ["mimic"]) return MimicTest.SelfTest();
         if (args is ["botpick"]) return BotPickTest.SelfTest();

@@ -268,9 +268,18 @@ public static class MapAdvicePatch
             return words;
         }
 
+        // How many nodes can be travelled to, asked every frame by the button: held between the events that change it.
+        EventHeld<int> reachable = new();
+        int Reachable()
+        {
+            long epoch = MapEvents.Epoch;
+            if (MapEvents.Wired && reachable.TryGet(epoch, out int held)) return held;
+            return reachable.Set(epoch, NextCoords(screen).Count);
+        }
+
         AdviceButton.Offer(screen, PathHints.TipTitle,
             () => !SwitchedOff && (bot != null || CardAdvicePatch.Solves != null) && screen.IsVisibleInTree() &&
-                  RunManager.Instance.DebugOnlyGetState() != null && !PickMarks.SoleOption(NextCoords(screen).Count),
+                  RunManager.Instance.DebugOnlyGetState() != null && !PickMarks.SoleOption(Reachable()),
             Toggle, Off,
             asked: () =>
             {

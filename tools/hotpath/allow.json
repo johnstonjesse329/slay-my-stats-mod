@@ -5,6 +5,11 @@
     "reason": "Reached from Tick only on a switch of the active provider, or when its screen node was freed."
   },
   {
+    "from": "MapAdvicePatch.Offer.Reachable",
+    "to": "MapAdvicePatch.NextCoords",
+    "reason": "Behind the held count: it runs on the first frame after an event that can change the reachable nodes (MapEvents), and every frame only if those patches failed to apply."
+  },
+  {
     "from": "Advice.SolvesOf",
     "to": "SolveLists.Parse",
     "reason": "SolvesOf only builds the value AdviceFile.Get memoizes, so the parse runs once per advice file."
