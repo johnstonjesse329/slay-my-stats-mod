@@ -196,10 +196,20 @@ public static class ShopAdvicePatch
     /// <summary>The tint on the cost label of the relic, potion or card removal the bot picked, held every frame while the suggestion is on (the game resets the label's colour).</summary>
     private sealed class ItemMark(NMerchantInventory screen, MerchantInventory inventory)
     {
-        private NMerchantSlot? _slot;
+        private NMerchantSlot? _picked;
         private SceneTree? _tree;
-        // The picked slot's label, asked for every frame; cleared when the slot changes.
+        // The picked slot's label, asked for every frame.
         private readonly RefHeld<MegaLabel> _label = new();
+
+        private NMerchantSlot? _slot
+        {
+            get => _picked;
+            set
+            {
+                if (!ReferenceEquals(_picked, value)) _label.Clear();
+                _picked = value;
+            }
+        }
 
         private MegaLabel? Label => _label.TryGet(Shown, out MegaLabel held) ? held : _label.Set(FindLabel());
 
@@ -220,7 +230,6 @@ public static class ShopAdvicePatch
                 _tree = null;
                 if (Label is { } was && GodotObject.IsInstanceValid(was) && _slot?.Entry is { } old) was.Modulate = old.EnoughGold ? StsColors.cream : StsColors.red;
                 _slot = null;
-                _label.Clear();
                 if (judged?.Bot is not { Item: not null } bot) return;
                 if (bot.Removal) _slot = screen.GetAllSlots().OfType<NMerchantCardRemoval>().FirstOrDefault();
                 else
@@ -317,6 +326,8 @@ public static class ShopAdvicePatch
             {
                 if (_tree != null && GodotObject.IsInstanceValid(_tree)) _tree.ProcessFrame -= Hold;
                 _tree = null;
+                // The shop may have a new removal slot since the label was found.
+                _label.Clear();
                 MegaLabel? label = Label;
                 if (!on || _tint == ShopTint.None)
                 {

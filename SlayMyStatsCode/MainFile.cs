@@ -50,6 +50,8 @@ public partial class MainFile : Node
                 Capabilities.Result(type, applied: false);
             }
         }
+        if (MapEvents.Missing.Count > 0)
+            Logger.Error($"Map events: the game no longer has {string.Join(", ", MapEvents.Missing)}; the reachable nodes are counted every frame.");
 
         List<string> sites = [];
         bool headless = false;

@@ -49,6 +49,7 @@
         <Compile Include="..\SlayMyStatsCode\GateCache.cs" Link="GateCache.cs"/>
         <Compile Include="..\SlayMyStatsCode\EventHeld.cs" Link="EventHeld.cs"/>
         <Compile Include="..\SlayMyStatsCode\MapEventTargets.cs" Link="MapEventTargets.cs"/>
+        <Compile Include="..\SlayMyStatsCode\MapEvents.cs" Link="MapEvents.cs"/>
         <Compile Include="..\SlayMyStatsCode\RefHeld.cs" Link="RefHeld.cs"/>
         <Compile Include="..\SlayMyStatsCode\LastMatch.cs" Link="LastMatch.cs"/>
         <Compile Include="..\SlayMyStatsCode\SourceGate.cs" Link="SourceGate.cs"/>
@@ -97,6 +98,9 @@
     <ItemGroup>
         <!-- The game's save types (plain data, no Godot needed to build or fill them) for the carry-over's merge test. The
              game's migrations and ProgressState need Godot and are not run here. -->
+        <Reference Include="0Harmony">
+            <HintPath>$(Sts2DataDir)/0Harmony.dll</HintPath>
+        </Reference>
         <Reference Include="sts2">
             <HintPath>$(Sts2DataDir)/sts2.dll</HintPath>
         </Reference>

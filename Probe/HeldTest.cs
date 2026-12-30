@@ -1,4 +1,7 @@
 using System.Reflection;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Runs;
 using SlayMyStats.SlayMyStatsCode;
 
 namespace SlayMyStats.Probe;
@@ -98,6 +101,24 @@ public static class HeldTest
         return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 
+    private static readonly string[] Required =
+    [
+        "NMapScreen.Open", "NMapScreen.SetMap", "NMapScreen.RecalculateTravelability",
+        "RunState.AddVisitedMapCoord", "RunState.RemoveStaleVisitedMapCoords", "RunState.ClearVisitedMapCoordsDebug",
+        "RunState.CurrentActIndex=", "Player.AddRelicInternal", "Player.RemoveRelicInternal", "Player.MeltRelicInternal",
+        "WingedBoots.TimesUsed=",
+    ];
+
+    private static HashSet<string> Listed(IEnumerable<(Type Type, string Name, bool Setter)> targets) =>
+        targets.Select(t => $"{t.Type.Name}.{t.Name}{(t.Setter ? "=" : "")}").ToHashSet();
+
+    /// <summary>The game's models that override the free travel hook. A type that cannot be loaded fails the run
+    /// (GetTypes throws), so none goes unlooked at.</summary>
+    private static List<string> FreeTravelModels() => typeof(AbstractModel).Assembly.GetTypes()
+        .Where(t => t != typeof(AbstractModel) && typeof(AbstractModel).IsAssignableFrom(t) &&
+            t.GetMethod(nameof(AbstractModel.ShouldAllowFreeTravel), BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly) != null)
+        .Select(t => t.Name).Order(StringComparer.Ordinal).ToList();
+
     public static int SelfTest()
     {
         bool ok = true;
@@ -127,12 +148,27 @@ public static class HeldTest
         Check("finding it every frame allocates nothing", Allocated(() => LastMatch.Of(offers, single)) == 0);
         Check("a filtered copy every frame is caught allocating", Allocated(() => offers.Where(single).ToList()) > 0);
 
-        const BindingFlags any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-        foreach (var (type, method, setter) in MapEventTargets.All)
+        var (found, missing) = MapEventTargets.Resolve(MapEventTargets.All);
+        Check($"the game still has every target{(missing.Count == 0 ? "" : ": missing " + string.Join(", ", missing))}", missing.Count == 0);
+        Check("the target list is the required one", Listed(MapEventTargets.All).SetEquals(Required));
+        Check("dropping a row from the list is caught", !Listed(MapEventTargets.All.Where(t => t.Name != "TimesUsed")).SetEquals(Required));
+
+        List<string> free = FreeTravelModels();
+        Check($"only Flight and WingedBoots allow free travel (found: {string.Join(", ", free)})", free.SequenceEqual(["Flight", "WingedBoots"]));
+
+        // The real patch class on the real game methods, as the mod's start applies it.
+        Harmony harmony = new("probe.held");
+        bool Apply(params (Type, string, bool)[] planted)
         {
-            bool found = setter ? type.GetProperty(method, any)?.GetSetMethod(true) != null : type.GetMethod(method, any) != null;
-            Check($"the game still has {type.Name}.{method}{(setter ? " (setter)" : "")}", found);
+            MapEvents.Wanted = [.. MapEventTargets.All, .. planted];
+            harmony.CreateClassProcessor(typeof(MapEvents)).Patch();
+            return harmony.GetPatchedMethods().Count() == found.Count;
         }
+        Check("with every target there the patches apply and values may be held", Apply() && MapEvents.Wired);
+        harmony.UnpatchAll("probe.held");
+        Check("a missing name does not throw, the rest are patched and nothing is held",
+            Apply((typeof(RunState), "PlantedMissingName", false)) && !MapEvents.Wired && MapEvents.Missing.SequenceEqual(["RunState.PlantedMissingName"]));
+        harmony.UnpatchAll("probe.held");
 
         Console.WriteLine(ok ? "held: all passed" : "held: FAILED");
         return ok ? 0 : 1;

@@ -1,3 +1,4 @@
+using System.Reflection;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
@@ -28,4 +29,19 @@ public static class MapEventTargets
         (typeof(Player), nameof(Player.MeltRelicInternal), false),
         (typeof(WingedBoots), nameof(WingedBoots.TimesUsed), true),
     ];
+
+    /// <summary>The targets the game has, and the names of those it no longer has (or has more than one of).</summary>
+    public static (List<MethodBase> Found, List<string> Missing) Resolve(IEnumerable<(Type Type, string Name, bool Setter)> targets)
+    {
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        List<MethodBase> found = [];
+        List<string> missing = [];
+        foreach (var (type, name, setter) in targets)
+        {
+            MethodInfo[] named = type.GetMethods(any).Where(m => m.Name == (setter ? "set_" + name : name)).ToArray();
+            if (named.Length == 1) found.Add(named[0]);
+            else missing.Add($"{type.Name}.{name}");
+        }
+        return (found, missing);
+    }
 }
