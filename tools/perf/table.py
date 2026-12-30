@@ -37,9 +37,10 @@ def write(path, results, cost, budgets, failures):
                     status = "not proven: " + broken[w["name"]]
                 if w["name"] in NOTES:
                     status += f" ({NOTES[w['name']]})"
-                calls = (e["calls"] + e["off_calls"]) / w["frames"]
+                n = e["calls"] + e["off_calls"]
+                calls = f"{n} total" if w.get("transition") else f"{n / w['frames']:.3g}"
                 lines.append(
-                    f"| {w['name']} | {e['entry']} | {calls:.3g} | "
+                    f"| {w['name']} | {e['entry']} | {calls} | "
                     + (f"{c['us_median']} / {c['us_p95']} | {c['bytes_median']} | " if c else "- | - | ")
                     + f"{cell(ops, 'file')}, {cell(ops, 'store')}, {cell(ops, 'godotfile')} | "
                     + f"{cell(ops, 'search')} (+{cell(ops, 'slots')}) | {cell(ops, 'reflection')} | {cell(ops, 'json')} | "

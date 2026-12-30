@@ -14,6 +14,7 @@ namespace SmsPerf;
 internal static class Canary
 {
     public sealed record Row(int X);
+    public const string ResourcePath = "user://smsperf-canary.tres";
     public static Node? Node;
     public static Func<string, bool>? ModExists;
     private static readonly NMerchantInventory? Bare = MakeBare();
@@ -27,7 +28,7 @@ internal static class Canary
 
     /// <summary>Operations of each category one call of <see cref="Body"/> makes.</summary>
     public static readonly Dictionary<string, int> PerBody = new()
-        { ["file"] = 3, ["store"] = 1, ["godotfile"] = 2, ["search"] = 3, ["slots"] = 1, ["reflection"] = 3, ["json"] = 3 };
+        { ["file"] = 3, ["store"] = 1, ["godotfile"] = 3, ["search"] = 3, ["slots"] = 1, ["reflection"] = 3, ["json"] = 3 };
 
     public const int Shapes = 3;
 
@@ -51,6 +52,7 @@ internal static class Canary
         _ = ModExists!("/ModStorage/smsperf-none");
         _ = Godot.FileAccess.FileExists("user://smsperf-none");
         _ = DirAccess.DirExistsAbsolute("user://smsperf-none");
+        _ = ResourceLoader.Load<Resource>(ResourcePath);
         _ = Node!.GetNodeOrNull("smsperf-none");
         _ = Node.FindChild("smsperf-none", false, false);
         _ = Node.GetChildren();

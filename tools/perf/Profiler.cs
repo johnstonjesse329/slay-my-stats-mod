@@ -235,6 +235,8 @@ internal static class Profiler
             "GetFileAsBytes", "GetFileAsString", "GetModifiedTime", "GetMd5", "GetSha256"));
         Add(GodotFile, Of(typeof(DirAccess), "Open", "DirExists", "DirExistsAbsolute", "FileExists", "GetFilesAt", "GetDirectoriesAt",
             "MakeDirAbsolute", "MakeDirRecursiveAbsolute", "RemoveAbsolute", "RenameAbsolute", "CopyAbsolute", "ListDirBegin"));
+        // Load<T> is generic and cannot be patched; it calls this one.
+        Add(GodotFile, Of(typeof(ResourceLoader), "Load"));
         Add(Search, Of(typeof(Node), "GetNode", "GetNodeOrNull", "FindChild", "FindChildren", "GetChildren", "FindParent"));
         Type merchant = typeof(MegaCrit.Sts2.Core.Nodes.Screens.Shops.NMerchantInventory);
         Add(Slots, Of(merchant, "GetAllSlots"));

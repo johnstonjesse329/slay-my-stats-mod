@@ -54,6 +54,8 @@
    "run_panel_big"
   ]
  },
+ "transitions": [],
+ "outside_windows": {},
  "windows_not_reached": {
   "event_on": "an event's suggestion is only the bot's pick, and the run has bot_picks off"
  },
@@ -378,7 +380,6 @@
   "EventAdvicePatch.Finish.lambda#3": "an event suggestion is only the bot's pick, and the run has bot_picks off",
   "EventAdvicePatch.Finish.lambda#4": "an event suggestion is only the bot's pick, and the run has bot_picks off",
   "EventAdvicePatch.Finish.lambda#5": "an event suggestion is only the bot's pick, and the run has bot_picks off",
-  "EventAdvicePatch.Finish.lambda#6": "an event suggestion is only the bot's pick, and the run has bot_picks off",
   "EventAdvicePatch.Postfix.lambda": "waits for the bot's answer, and the run has bot_picks off",
   "EventBlockBroken.Postfix": "Hook.AfterBlockBroken did not run: the one short fight never did what this hook reports",
   "EventCardDiscarded.Postfix": "Hook.AfterCardDiscarded did not run: the one short fight never did what this hook reports",

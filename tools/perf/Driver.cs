@@ -131,6 +131,8 @@ public static class Driver
         Result["inventory"] = Profiler.Inventory(_mod, types);
         Canary.ModExists = (Func<string, bool>)Delegate.CreateDelegate(typeof(Func<string, bool>),
             AccessTools.Method(_mod.GetType("SlayMyStats.SlayMyStatsCode.ModFiles", true), "Exists"));
+        // The canary loads this back; a missing path would log a game error.
+        ResourceSaver.Save(new Resource(), Canary.ResourcePath);
         Canary.Node = new Node { Name = "SmsPerfCanary" };
         _tree.Root.AddChild(Canary.Node);
 
@@ -171,7 +173,7 @@ public static class Driver
             Canary.Empty();
         }
         await Frames(Settle);
-        Profiler.Clear();
+        Transition("before:selftest");
         for (int i = 0; i < WindowFrames; i++)
         {
             Tick();
@@ -183,14 +185,39 @@ public static class Driver
         var (entries, called) = Profiler.Snapshot();
         Result["canary"] = new JsonObject { ["frames"] = WindowFrames, ["entries"] = entries, ["called"] = called,
             ["per_body"] = new JsonObject(Canary.PerBody.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value))), ["shapes"] = Canary.Shapes };
+        // What the mod itself did while the self-test ran is budgeted like any other time between windows.
+        JsonArray mods = new(entries.Where(e => !Own((string)e!["entry"]!)).Select(e => e!.DeepClone()).ToArray());
+        JsonObject ran = [];
+        foreach (var (name, n) in called)
+            if (!Own(name)) ran[name] = n!.DeepClone();
+        Between("selftest", mods, ran);
+        Profiler.Clear();
     }
 
+    private static bool Own(string name) => name.StartsWith("SmsPerf.", StringComparison.Ordinal);
+
     // ---- windows
+
+    /// <summary>Everything done since the last window (screen-open patches, clicks, settle frames) is a named
+    /// transition window of its own, budgeted by totals.</summary>
+    private static void Transition(string name)
+    {
+        var (entries, called) = Profiler.Snapshot();
+        Profiler.Clear();
+        Between(name, entries, called);
+    }
+
+    private static void Between(string name, JsonArray entries, JsonObject called)
+    {
+        if (called.Count == 0 && entries.Count == 0) return;
+        Result["windows"]!.AsArray().Add(new JsonObject
+            { ["name"] = "transition:" + name, ["transition"] = true, ["frames"] = 0, ["entries"] = entries, ["called"] = called });
+    }
 
     private static async Task Window(string name, int frames = WindowFrames, Func<JsonObject, string?>? state = null, Func<Task>? during = null)
     {
         await Frames(Settle);
-        Profiler.Clear();
+        Transition("before:" + name);
         Task? action = during?.Invoke();
         // A window with an action runs on until the action is done, so every frame of it is counted.
         int elapsedFrames = 0;
@@ -202,6 +229,8 @@ public static class Driver
         }
         if (action != null) await action;
         var (entries, called) = Profiler.Snapshot();
+        // Cleared at once, so whatever follows the window lands in the next transition.
+        Profiler.Clear();
         JsonObject window = new() { ["name"] = name, ["frames"] = elapsedFrames, ["entries"] = entries, ["called"] = called };
         Result["windows"]!.AsArray().Add(window);
         if (state?.Invoke(window) is { } wrong) Problem($"window {name}: {wrong}");
@@ -286,6 +315,8 @@ public static class Driver
         await Window(screen + "_on", state: w => Words == null || !Active().Contains(screenType) ? $"suggestion went off (active is {Active()})" : on?.Invoke(w));
         await Click(Button!);
         Mouse(new Vector2(5, 700));
+        await Frames(Settle);
+        Transition("toggle_off:" + screen);
     }
 
     private static void Missing(string window, string why) => Result["not_reached"]![window] = why;
@@ -542,7 +573,9 @@ public static class Driver
             await Shop("_big");
             await RunPanel("_big");
         }
-        // Everything the mod ran since it was instrumented, between the windows too (a fight starting, a room changing).
+        await Frames(Settle);
+        Transition("end");
+        // Everything the mod ran since it was instrumented; one that is in no window's calls fails the check.
         Result["called_ever"] = Profiler.CalledEver();
     }
 }

@@ -2,14 +2,15 @@
 
 usage: python tools/check_perf.py                      the working tree
        python tools/check_perf.py --mod-ref c643e11    a clean export of one commit
-       python tools/check_perf.py --plant node|file|task|entry
+       python tools/check_perf.py --plant node|file|task|entry|click
                                   build c643e11 with one planted mistake; the check must then exit 1
        --reuse main=DIR --reuse growth=DIR             check saved run folders instead of running the game
        --table FILE    also write the audit table          --cost    add the timing pass to the table
 
-Budgets apply inside named windows. Entry point discovery also tracks calls between those windows.
-Exit 1 on: a counted operation over its budget, an entry point that neither ran nor has a written reason, a
-window not reached, a counter whose canary is wrong, a method that newly fails to patch, or a mod error line.
+Budgets apply to the measured windows ("allow") and to the transition windows between them ("transitions",
+totals only: screen opens, clicks, settle frames). Bot-answer paths (bot_picks) are not measured.
+Exit 1 on: a counted operation over its budget, an entry point that neither ran nor has a written reason, one
+that ran only outside every window without a written reason, a reason naming no entry point, a window not reached, a counter whose canary is wrong, a method that newly fails to patch, or a mod error line.
 """
 import argparse, fnmatch, json, sys
 from pathlib import Path
@@ -31,6 +32,9 @@ PLANTS = {
         "() => ", '() => System.Threading.Tasks.Task.Run(() => System.IO.File.Exists("smsperf-plant")) != null && ')),
     "entry": ("MapAdvicePatch.cs", "            Offer(__instance);\n        }\n        catch",
               "            __instance.Resized += () => MainFile.Logger.Info(\"planted\");\n            Offer(__instance);\n        }\n        catch"),
+    # Runs only on the click, between two measured windows.
+    "click": ("AdviceButton.cs", "                _words = AdviceClick.Activate(active.Toggle",
+              "                _ = System.IO.File.Exists(\"smsperf-plant\");\n                _words = AdviceClick.Activate(active.Toggle"),
 }
 
 
@@ -71,7 +75,7 @@ def canary(result, scenario):
 
 
 def allowance(budgets, window, entry, cat):
-    for a in budgets["allow"]:
+    for a in budgets:
         if a["entry"] == entry and a["cat"] == cat and fnmatch.fnmatchcase(window, a["window"]):
             return a
     return {}
@@ -102,11 +106,16 @@ def check(results, budgets):
             if name not in seen and not budgets["windows_not_reached"].get(name):
                 failures.append(f"{scenario}: window {name} was not reached")
         for w in r["windows"]:
+            # A transition has no steady frame, so only its totals are budgeted.
+            between = w.get("transition", False)
+            keys = (("total", "in the window"), ("off", "off the main thread"))
+            if not between:
+                keys = (("max_frame", "per frame"), *keys)
             for e in w["entries"]:
                 for cat, got in e["ops"].items():
-                    allowed = allowance(budgets, w["name"], e["entry"], cat)
+                    allowed = allowance(budgets["transitions" if between else "allow"], w["name"], e["entry"], cat)
                     over = [f"{what} {got[key]} (allowed {allowed.get(key, 0)})"
-                            for key, what in (("max_frame", "per frame"), ("total", "in the window"), ("off", "off the main thread"))
+                            for key, what in keys
                             if got[key] > allowed.get(key, 0)]
                     if over:
                         failures.append(f"{scenario}: {w['name']}: {e['entry']}: {cat} " + ", ".join(over))
@@ -120,6 +129,13 @@ def check(results, budgets):
         for name, how in sorted(inventory.items()):
             if name not in ran and not budgets["not_reached"].get(name):
                 failures.append(f"entry point {name} ({how}) never ran and has no written reason")
+        windowed = set().union(*(set(w["called"]) for r in results.values() for w in r.get("windows", [])))
+        for name in sorted(set(inventory) & ran - windowed):
+            if not budgets["outside_windows"].get(name):
+                failures.append(f"entry point {name} ran only outside every window and has no written reason")
+        for key in ("not_reached", "outside_windows"):
+            failures += [f"{key} has a reason for {name}, which is not an entry point of this build"
+                         for name in sorted(set(budgets[key]) - set(inventory))]
     else:
         failures.append("entry point completeness not checked: it needs both scenarios")
     return failures
@@ -167,6 +183,7 @@ def main():
         a.error("--plant requires fresh measurements")
     if set(reuse) == set(SCENARIOS) and (o.mod_ref or o.mod_source or o.cost):
         a.error("reusing both scenarios audits the saved build and cannot select a source or run a timing pass")
+    print("check_perf: NOT MEASURED: bot-answer paths (bot_picks, on by default for players)", flush=True)
     budgets = json.loads(BUDGETS.read_text(encoding="utf-8"))
     if set(reuse) == set(SCENARIOS):
         print("Checking saved count results")

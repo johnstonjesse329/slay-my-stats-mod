@@ -19,7 +19,7 @@ STATS = Path("D:/SlayMyStats/release-27/prod-after/data/mod/v1")  # the publishe
 MOD_DATA = "SlayTheSpire2/default/1/mod_data/slaymystats-9acc95b6b7835a12/data"
 CAP_SECONDS = 290
 WAIT_SECONDS = 2400
-RESULT_FORMAT = 2
+RESULT_FORMAT = 3
 STATS_REQUEST = re.compile(r"/mod/v1/((?:pack(?:\.meta)?|picks)\.json\.gz|(?:advice|synergy)\.[0-9a-f]+\.json)")
 # The game's SDK may try to report a crash. CONNECT is rejected before it can send a payload.
 GAME_CRASH_REPORT = ("CONNECT", "o102851.ingest.us.sentry.io:443")
@@ -88,8 +88,9 @@ def install(mod_source, built, game):
         if name == "SlayMyStats":
             settings = json.loads(manifest.read_text(encoding="utf-8-sig"))
             dependencies = settings.setdefault("dependencies", [])
-            if "SmsPerf" not in dependencies:
-                dependencies.append("SmsPerf")
+            # The object form: the game logs an error for a dependency given as a bare name.
+            if not any(isinstance(x, dict) and x.get("id") == "SmsPerf" for x in dependencies):
+                dependencies.append({"id": "SmsPerf", "min_version": None})
             (d / manifest.name).write_text(json.dumps(settings), encoding="utf-8")
         else:
             shutil.copy(manifest, d)
