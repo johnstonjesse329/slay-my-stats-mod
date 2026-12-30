@@ -14,17 +14,10 @@
   }
  ],
  "windows": {
-  "main": [
+  "main_a": [
    "menu",
    "ancient_off",
    "ancient_on",
-   "combat_idle",
-   "hover_relic",
-   "combat_actions",
-   "rewards",
-   "card_reward_off",
-   "card_reward_on",
-   "hover_card",
    "map_off",
    "map_on",
    "map_lowhp_off",
@@ -34,7 +27,16 @@
    "shop_item",
    "hover_mark",
    "run_panel_open",
-   "run_panel",
+   "run_panel"
+  ],
+  "main_b": [
+   "combat_idle",
+   "hover_relic",
+   "combat_actions",
+   "rewards",
+   "card_reward_off",
+   "card_reward_on",
+   "hover_card",
    "rest",
    "event_off",
    "treasure",
@@ -1159,7 +1161,8 @@
    "entry": "RunCheckpoint.Save.lambda",
    "cat": "store",
    "totals": {
-    "main": 25,
+    "main_a": 10,
+    "main_b": 20,
     "growth": 19
    },
    "reason": "checkpoint writes queued on the thread pool by game events: which window a write finishes in depends on scheduling, so the whole run has one total"
@@ -1168,7 +1171,8 @@
    "entry": "RunEndPatch.Postfix.lambda",
    "cat": "json",
    "totals": {
-    "main": 3,
+    "main_a": 0,
+    "main_b": 3,
     "growth": 0
    },
    "reason": "queues the ended run on the thread pool, once per run end: no window owns it, so the whole run has one total"
@@ -1177,7 +1181,8 @@
    "entry": "RunEndPatch.Postfix.lambda",
    "cat": "store",
    "totals": {
-    "main": 11,
+    "main_a": 0,
+    "main_b": 11,
     "growth": 0
    },
    "reason": "queues the ended run on the thread pool, once per run end: no window owns it, so the whole run has one total"
@@ -1186,7 +1191,8 @@
    "entry": "Uploader.DrainAsync",
    "cat": "json",
    "totals": {
-    "main": 3,
+    "main_a": 1,
+    "main_b": 3,
     "growth": 1
    },
    "reason": "sends the queue on the thread pool, started 30 s after load and again at run end: the delayed pass lands in whichever window is open, or before instrumentation, so the whole run has one total"
@@ -1195,7 +1201,8 @@
    "entry": "Uploader.DrainAsync",
    "cat": "store",
    "totals": {
-    "main": 12,
+    "main_a": 4,
+    "main_b": 12,
     "growth": 4
    },
    "reason": "sends the queue on the thread pool, started 30 s after load and again at run end: the delayed pass lands in whichever window is open, or before instrumentation, so the whole run has one total"

@@ -3,7 +3,7 @@ import unittest
 
 import check_perf as c
 
-BUDGETS = {"transitions": [{}], "allow": [], "windows": {"main": [], "growth": []}, "windows_not_reached": {},
+BUDGETS = {"transitions": [{}], "allow": [], "windows": {s: [] for s in c.SCENARIOS}, "windows_not_reached": {},
            "unpatched": {}, "not_reached": {}, "outside_windows": {},
            "timing_dependent": {}, "background": []}
 HITS = {
@@ -41,21 +41,21 @@ class Verdicts(unittest.TestCase):
             self.assertFalse(c.plant_verdict(name, [line], [], BUDGETS)[0], (name, line))
 
     def test_background_has_one_total_for_the_run(self):
-        budgets = {**BUDGETS, "background": [{"entry": "U.D", "cat": "store", "totals": {"main": 8, "growth": 8}}]}
+        budgets = {**BUDGETS, "background": [{"entry": "U.D", "cat": "store", "totals": {"main_a": 8, "growth": 8}}]}
 
         def failures(*windows, off=None, frame=0, cat="store"):
             rows = [{"name": name, "transition": name.startswith("transition:"), "called": {},
                      "entries": [{"entry": "U.D", "ops": {cat: {"total": n, "off": n if off is None else off,
                                                                 "max_frame": frame}}}]}
                     for name, n in windows]
-            result = {"format": c.perf.RESULT_FORMAT, "scenario": "main", "pass": "count", "problems": [],
+            result = {"format": c.perf.RESULT_FORMAT, "scenario": "main_a", "pass": "count", "problems": [],
                       "inventory": {}, "called_ever": [], "windows": rows, "patch_classes": 0,
                       "patch_classes_applied": 0, "patch_failures": []}
-            return [f for f in c.check({"main": result}, budgets) if "U.D" in f]
+            return [f for f in c.check({"main_a": result}, budgets) if "U.D" in f]
 
         for window in ("menu", "transition:before:menu", "combat_idle"):
             self.assertEqual(failures((window, 4), ("run_end", 4)), [])
-        self.assertEqual(failures(("menu", 5), ("run_end", 4)), ["main: run: U.D: store in the whole run 9 (allowed 8)"])
+        self.assertEqual(failures(("menu", 5), ("run_end", 4)), ["main_a: run: U.D: store in the whole run 9 (allowed 8)"])
         self.assertIn("allowed 0", failures(("menu", 1), cat="json")[0])
         self.assertIn("on the main thread", failures(("menu", 1), off=0, frame=1)[0])
 
@@ -95,9 +95,42 @@ class Verdicts(unittest.TestCase):
         for budgets in (BUDGETS, {**BUDGETS, "timing_dependent": {"A.B": ""}}):
             self.assertIn("entry point A.B (task) never ran and has no written reason", c.check(results(False), budgets))
         over = c.check(results(True, "menu"), declared)
-        self.assertIn("main: menu: A.B: file in the window 1 (allowed 0), off the main thread 1 (allowed 0)", over)
+        self.assertIn("main_a: menu: A.B: file in the window 1 (allowed 0), off the main thread 1 (allowed 0)", over)
         stale = c.check(results(False), {**BUDGETS, "timing_dependent": {"X.Y": "start-up delay"}})
         self.assertIn("timing_dependent has a reason for X.Y, which is not an entry point of this build", stale)
+
+    def test_never_ran_is_judged_over_all_launches(self):
+        def results(where):
+            out = {}
+            for s in c.SCENARIOS:
+                window = {"name": "w", "entries": [], "called": {"A.B": 1} if s == where else {}}
+                out[s] = {"format": c.perf.RESULT_FORMAT, "scenario": s, "pass": "count", "problems": [],
+                          "inventory": {"A.B": "patch"}, "called_ever": ["A.B"] if s == where else [],
+                          "windows": [window], "patch_classes": 0, "patch_classes_applied": 0, "patch_failures": []}
+            return out
+
+        never = "entry point A.B (patch) never ran and has no written reason"
+        for where in c.SCENARIOS:
+            self.assertNotIn(never, c.check(results(where), BUDGETS))
+        self.assertIn(never, c.check(results(None), BUDGETS))
+
+    def test_every_budgeted_window_is_in_its_launch(self):
+        source = (c.perf.REPO / "tools/perf/Driver.cs").read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+        windows = c.json.loads(c.BUDGETS.read_text(encoding="utf-8"))["windows"]
+        self.assertEqual(set(windows), set(c.SCENARIOS))
+        self.assertFalse(set(windows["main_a"]) & set(windows["main_b"]))
+        run = source[source.index("private static async Task Run()"):]
+        a = run[run.index('if (_scenario == "main_a")\n        {'):run.index('else if (_scenario == "main_b")')]
+        b = run[run.index('else if (_scenario == "main_b")'):run.index("foreach (string id")]
+        calls = {"menu": 'Window("menu")', "ancient": "Ancient()", "map": "Map()", "map_lowhp": "MapLowHealth()",
+                 "shop": "Shop()", "shop_item": "ShopItem()", "combat_idle": "CardReward()", "rewards": "CardReward()",
+                 "combat_actions": "CardReward()", "card_reward": "CardReward()", "hover_relic": "CardReward()",
+                 "hover_card": "CardReward()", "hover_mark": "RunPanel()", "run_panel": "RunPanel()",
+                 "run_panel_open": "RunPanel()", "rest": "Rest()", "event": "Event()", "treasure": 'Window("treasure")',
+                 "run_end": 'Window("run_end"'}
+        for scenario, body in (("main_a", run[:run.index("await StartRun()")] + a), ("main_b", b)):
+            for window in windows[scenario]:
+                self.assertIn(calls[window.removesuffix("_off").removesuffix("_on")], body, (scenario, window))
 
 
 if __name__ == "__main__":

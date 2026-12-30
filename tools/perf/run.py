@@ -1,9 +1,11 @@
 """Run the performance profiler in a headless, offline copy of the game. Local testing only.
 
-usage: python tools/perf/run.py [--mod-source DIR] [--pass count|cost] [--scenario main|growth] [--name NAME]
+usage: python tools/perf/run.py [--mod-source DIR] [--pass count|cost] [--scenario main_a|main_b|growth] [--name NAME]
 
 One game at a time (a counting pass may run beside one game someone else started, never touched; counts do
 not depend on load; a timing pass needs the machine to itself and waits for it), pinned to one core that is not CPU 0, below normal priority, stopped after 5 minutes.
+The main screens take two launches (main_a: menu, Ancient, maps, shop, run panel; main_b: combat, card reward,
+rest, event, treasure, run end) because one launch of all of them came too close to the cap.
 The game copy and every run folder are under WORK; the installed game and the player's folders are not touched.
 Uploads are off and every address in the mod's config points at a listener in this process, which records
 each request and rejects forwarding. Unexpected requests fail the run.
@@ -263,7 +265,7 @@ if __name__ == "__main__":
     a.add_argument("--mod-source", default=str(REPO))
     a.add_argument("--mod-ref", help="build a clean export of this commit instead of --mod-source")
     a.add_argument("--pass", dest="which", default="count", choices=("count", "cost"))
-    a.add_argument("--scenario", default="main", choices=("main", "growth"))
+    a.add_argument("--scenario", default="main_a", choices=("main_a", "main_b", "growth"))
     a.add_argument("--name")
     o = a.parse_args()
     with workspace() as directory:

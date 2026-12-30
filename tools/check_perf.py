@@ -2,18 +2,20 @@
 
 usage: python tools/check_perf.py                      the working tree
        python tools/check_perf.py --mod-ref c643e11    a clean export of one commit
-       python tools/check_perf.py --plant node|file|task|entry|click --baseline main=DIR --baseline growth=DIR
+       python tools/check_perf.py --plant node|file|task|entry|click --baseline main_a=DIR --baseline main_b=DIR --baseline growth=DIR
                                   build HEAD with one planted mistake; prints PLANT CAUGHT (exit 0) only if the
                                   expected entry and category fail and do not fail in the baseline (saved run folders
                                   of the unplanted build), else PLANT MISSED (exit 1)
-       --reuse main=DIR --reuse growth=DIR             check saved run folders instead of running the game
+       --reuse main_a=DIR --reuse main_b=DIR --reuse growth=DIR
+                                                      check saved run folders instead of running the game
        --table FILE    also write the audit table          --cost    add the timing pass to the table
 
 Budgets apply to the measured windows ("allow") and to the transition windows between them ("transitions",
 totals only: screen opens, clicks, settle frames). "background" entries (started by a delay or on the thread pool,
-so no window owns them) have one total per scenario for the whole run, all off the main thread. Bot-answer paths (bot_picks) are not measured.
+so no window owns them) have one total per scenario (launch) for its whole run, all off the main thread. Bot-answer paths (bot_picks) are not measured.
 Exit 1 on: a counted operation over its budget, an entry point that neither ran nor has a written reason, one
 that ran only outside every window without a written reason, a reason naming no entry point, a window not reached, a counter whose canary is wrong, a method that newly fails to patch, or a mod error line.
+Whether an entry point ran, and whether only outside every window, is judged over all launches together.
 """
 import argparse, fnmatch, json, re, sys
 from pathlib import Path
@@ -24,7 +26,7 @@ import table  # noqa: E402
 
 BUDGETS = perf.REPO / "tools/perf_budgets.json"
 CATS = ("file", "store", "godotfile", "search", "slots", "reflection", "json")
-SCENARIOS = ("main", "growth")
+SCENARIOS = ("main_a", "main_b", "growth")
 BASE = "HEAD"
 ANCHOR = "() => !SwitchedOff && (bot != null || CardAdvicePatch.Solves != null)"
 # name: (file, text to find once, what it becomes). The map's "is it live" lambda runs every frame the map is up.
@@ -186,7 +188,7 @@ def check(results, budgets):
             failures += [f"{key} has a reason for {name}, which is not an entry point of this build"
                          for name in sorted(set(budgets[key]) - set(inventory))]
     else:
-        failures.append("entry point completeness not checked: it needs both scenarios")
+        failures.append("entry point completeness not checked: it needs every scenario")
     return failures
 
 
@@ -239,11 +241,11 @@ def main():
     reuse = folders(o.reuse, "reuse")
     o.baseline = folders(o.baseline, "baseline")
     if set(o.baseline) != (set(SCENARIOS) if o.plant else set()):
-        a.error("--plant takes --baseline for both scenarios, and nothing else takes it")
+        a.error("--plant takes --baseline for every scenario, and nothing else takes it")
     if reuse and o.plant:
         a.error("--plant requires fresh measurements")
     if set(reuse) == set(SCENARIOS) and (o.mod_ref or o.mod_source or o.cost):
-        a.error("reusing both scenarios audits the saved build and cannot select a source or run a timing pass")
+        a.error("reusing every scenario audits the saved build and cannot select a source or run a timing pass")
     print("check_perf: NOT MEASURED: bot-answer paths (bot_picks, on by default for players)", flush=True)
     budgets = json.loads(BUDGETS.read_text(encoding="utf-8"))
     if set(reuse) == set(SCENARIOS):

@@ -37,7 +37,7 @@ namespace SmsPerf;
 public static class Driver
 {
     private const int Settle = 30, WindowFrames = 240;
-    private static string _root = "", _pass = "count", _scenario = "main";
+    private static string _root = "", _pass = "count", _scenario = "main_a";
     private static SceneTree _tree = null!;
     private static Assembly _mod = null!;
     private static bool _started;
@@ -57,7 +57,7 @@ public static class Driver
             System.Environment.Exit(3);
         }
         _pass = System.Environment.GetEnvironmentVariable("SMSPERF_PASS") ?? "count";
-        _scenario = System.Environment.GetEnvironmentVariable("SMSPERF_SCENARIO") ?? "main";
+        _scenario = System.Environment.GetEnvironmentVariable("SMSPERF_SCENARIO") ?? "main_a";
         new Harmony("SmsPerf").Patch(AccessTools.Method(typeof(SteamUser), nameof(SteamUser.GetSteamID)),
             prefix: new HarmonyMethod(typeof(Driver), nameof(NoSteamId)));
         _tree = (SceneTree)Engine.GetMainLoop();
@@ -541,17 +541,28 @@ public static class Driver
         await Frames(120);
         Instrument();
         await SelfTest();
-        if (_scenario == "main") await Window("menu");
+        // The main screens are split over two launches so each stays well inside the cap (see tools/perf/run.py).
+        // Windows that depend on each other stay in one launch, in the same order.
+        if (_scenario == "main_a") await Window("menu");
         await StartRun();
-        if (_scenario == "main")
+        if (_scenario == "main_a")
         {
             await Ancient();
-            await CardReward();
             await Map();
             await MapLowHealth();
             await Shop();
             await ShopItem();
             await RunPanel();
+        }
+        else if (_scenario == "main_b")
+        {
+            // This launch measures nothing on the Ancient; what the run's start did keeps the name it is budgeted under.
+            await Frames(120 + Settle);
+            Transition("before:ancient_off");
+            await CardReward();
+            // Likewise what leaving the card screens did: main_a's map follows the Ancient, this is the same stretch.
+            await Frames(Settle);
+            Transition("before:map_off");
             await Rest();
             await Event();
             await Command("room Treasure");
