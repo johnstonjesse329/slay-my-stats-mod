@@ -184,7 +184,7 @@ public sealed class Uploader
     /// recovered after a restart. Null (a run from history, or an old checkpoint) sends none, never a guess.</param>
     public void Enqueue(string runJson, JsonArray? mods, JsonObject? telemetry = null, JsonArray? maps = null, string? profile = null,
         JsonArray? help = null, SteamBuildInfo? steamBuild = null, JsonObject? botHealth = null, JsonObject? logHealth = null,
-        JsonArray? chests = null)
+        JsonArray? chests = null, JsonArray? shops = null)
     {
         JsonObject run = JsonNode.Parse(runJson)?.AsObject() ?? throw new JsonException("not a run");
         // Which profile played it, for the config's profile list when the run is sent; removed before then.
@@ -196,6 +196,8 @@ public sealed class Uploader
             if (HelpLog.ForUpload(help) is { } asked) note["help"] = asked;
             // Who voted for what at each multiplayer chest, and the rock paper scissors rolls (ChestLog).
             if (ChestLog.ForUpload(chests) is { } opened) note["chests"] = opened;
+            // What every player's shops showed and what was bought there (ShopLog).
+            if (ShopLog.ForUpload(shops) is { } shopped) note["shops"] = shopped;
             // How the bot's picks went this run (docs: BotPicks.HealthJson); counts only.
             if (botHealth != null) note["bot_health"] = botHealth.DeepClone();
             // Which stats snapshot the run was rated with, and whether it could be trusted (docs/snapshot-health.md).
@@ -421,7 +423,7 @@ public sealed class Uploader
                     .FirstOrDefault(file => ProfileOf(accountDir, file) == profile
                         && Path.GetFileName(Path.GetDirectoryName(file)) == "history");
                 if (history == null) continue;
-                Enqueue(File.ReadAllText(history), mods, checkpoint.Telemetry, checkpoint.Maps, profile, checkpoint.Help, SteamBuildInfo.FromJson(checkpoint.SteamBuild), logHealth: checkpoint.LogHealth, chests: checkpoint.Chests);
+                Enqueue(File.ReadAllText(history), mods, checkpoint.Telemetry, checkpoint.Maps, profile, checkpoint.Help, SteamBuildInfo.FromJson(checkpoint.SteamBuild), logHealth: checkpoint.LogHealth, chests: checkpoint.Chests, shops: checkpoint.Shops);
                 skip.Add(start.ToString());
                 _checkpointQueued?.Invoke(path, profile, start);
             }
@@ -590,13 +592,13 @@ public sealed class Uploader
                 runs.RemoveRange(runs.Count / 2, runs.Count - runs.Count / 2);
                 body = Gzip(string.Join('\n', runs.Select(r => r.Line)));
             }
-            // The chest log is the newest part of a run and must never be why a run is lost.
-            if (body.Length > maxBytes && WithoutChests(runs[0].Line) is { } bare)
+            // The chest and shop logs are the newest parts of a run and must never be why a run is lost.
+            if (body.Length > maxBytes && WithoutExtras(runs[0].Line) is { } bare)
             {
                 byte[] smaller = Gzip(bare);
                 if (smaller.Length <= maxBytes)
                 {
-                    _log($"{Path.GetFileName(batch[0])} is over the size limit with its chest log. Sending it without.");
+                    _log($"{Path.GetFileName(batch[0])} is over the size limit with its chest and shop logs. Sending it without.");
                     body = smaller;
                 }
             }
@@ -730,11 +732,13 @@ public sealed class Uploader
         }
     }
 
-    /// <summary>The line without the mod's "chests", or null when it has none.</summary>
-    private static string? WithoutChests(string line)
+    /// <summary>The line without the mod's "chests" and "shops", or null when it has neither.</summary>
+    private static string? WithoutExtras(string line)
     {
         JsonObject run = JsonNode.Parse(line)!.AsObject();
-        return run["slay_my_stats_mod"] is JsonObject note && note.Remove("chests") ? run.ToJsonString() : null;
+        if (run["slay_my_stats_mod"] is not JsonObject note) return null;
+        bool removed = note.Remove("chests") | note.Remove("shops");
+        return removed ? run.ToJsonString() : null;
     }
 
     /// <summary>

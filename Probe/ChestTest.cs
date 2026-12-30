@@ -108,7 +108,7 @@ public static class ChestTest
 
     /// <summary>A server on this computer that allows <paramref name="maxBytes"/> per upload; returns what the uploader stored there
     /// (null when it stored nothing) and what it logged.</summary>
-    private static (string? Stored, string Log) Upload(string queue, string run, JsonArray? chests, long maxBytes)
+    internal static (string? Stored, string Log) Upload(string queue, string run, JsonArray? chests, long maxBytes, JsonArray? shops = null)
     {
         using var free = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         free.Start();
@@ -139,7 +139,7 @@ public static class ChestTest
         List<string> log = [];
         Uploader uploader = new(new Uri(address + "mod"), queue,
             () => Task.FromResult(new Uploader.Ticket("1", "00", () => { })), log.Add, "0.0.0");
-        uploader.Enqueue(run, mods: [], chests: chests);
+        uploader.Enqueue(run, mods: [], chests: chests, shops: shops);
         uploader.DrainAsync().GetAwaiter().GetResult();
         server.Stop();
         if (form == null) return (null, string.Join('\n', log));
@@ -152,7 +152,7 @@ public static class ChestTest
         return (reader.ReadToEnd(), string.Join('\n', log));
     }
 
-    private static int Gzipped(string text)
+    internal static int Gzipped(string text)
     {
         using MemoryStream buffer = new();
         using (var gzip = new System.IO.Compression.GZipStream(buffer, System.IO.Compression.CompressionLevel.Optimal))
@@ -303,7 +303,7 @@ public static class ChestTest
             JsonArray many = new(Enumerable.Range(0, 40).Select(f => (JsonNode?)new JsonObject { ["floor"] = f, ["x"] = Guid.NewGuid().ToString("N") }).ToArray());
             var bare = Upload(Path.Combine(dir, "fits-bare"), big, null, 1_000_000);
             var whole = Upload(Path.Combine(dir, "fits"), big, many, 1_000_000);
-            Check("size: under the limit the chests are sent", whole.Stored!.Contains("\"chests\"") && !whole.Log.Contains("chest log"));
+            Check("size: under the limit the chests are sent", whole.Stored!.Contains("\"chests\"") && !whole.Log.Contains("Sending it without"));
             var cut = Upload(Path.Combine(dir, "cut"), big, many, Gzipped(bare.Stored!));
             Check("size: over it with chests, sent without, the run as it was before",
                 cut.Stored == bare.Stored && cut.Log.Split("Sending it without").Length == 2 && !cut.Log.Contains("Dropping"));
