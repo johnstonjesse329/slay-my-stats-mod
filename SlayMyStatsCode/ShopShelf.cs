@@ -36,10 +36,10 @@ public static class ShopShelf
 
     /// <summary>A purchase is starting: holds what is bought, its price and the gold before, all of which the purchase itself
     /// changes. Nothing is held for an empty entry, which the game refuses.</summary>
-    public static void Begin(MerchantEntry entry, bool ignoreCost)
+    public static void Begin(MerchantEntry entry, bool ignoreCost, int floor, int seat)
     {
         if (!entry.IsStocked || Id(entry) is not { } id) return;
-        ShopLog.Begin(entry, id, ignoreCost ? 0 : entry.Cost, entry.Player.Gold);
+        ShopLog.Begin(entry, floor, seat, id, ignoreCost ? 0 : entry.Cost, entry.Player.Gold);
     }
 
     private static string Model(ModelId id) => RoomActionIds.Safe(id.Category + "." + id.Entry);

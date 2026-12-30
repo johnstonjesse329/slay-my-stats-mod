@@ -11,7 +11,8 @@ public sealed record ShopItem(int Slot, string Id, int Price, bool Sale);
 /// kept in the checkpoint like "chests". One entry per floor and seat (an index in the run's player list; no ids or names):
 /// the shelf as it opened and, per purchase, only the places that changed, so a reader can rebuild the shelf at any point.
 /// "moves" (left out when empty) holds gold that changed in the shop other than by paying a price, each as
-/// [purchases recorded before it, gold held after it].
+/// [purchases recorded before it, gold held after it]. Gold that changed while a purchase was under way is in that buy
+/// instead, as "during": [gold held after each change].
 /// An entry with "gap": true missed something, so its chain must not be trusted. The shelf is asked for once when an entry is
 /// opened and once per purchase, never otherwise. No Godot or game types, so the probe can link it.
 /// </summary>
@@ -21,15 +22,21 @@ public static class ShopLog
     public const int MaxBuys = 40;
     public const int MaxMoves = 40;
 
-    /// <summary>A purchase that has started: what is being bought, the price it was shown at (0 when free) and the gold before.</summary>
-    private sealed record Pending(string Id, int Price, int Gold);
+    /// <summary>A purchase that has started: what is being bought, the price it was shown at (0 when free), the gold before and
+    /// how many gold changes the entry had by then.</summary>
+    private sealed record Pending(string Id, int Price, int Gold, int Moves);
 
     private static readonly List<JsonObject> Entries = [];
     // Per shop entry, not one for all: a card removal waits for its pick while other players buy.
     private static readonly ConditionalWeakTable<object, Pending> Holds = new();
+    // Each entry's shelf as it is now. An entry back from the checkpoint has none until its next purchase rebuilds it.
+    private static readonly ConditionalWeakTable<JsonObject, Dictionary<int, ShopItem>> Shelves = new();
     // The floor whose event was rebuilt under a finished fight on load (see Restoring). Reset leaves it: the checkpoint
     // is loaded between that and the shop opening.
     private static int _restored = -1;
+
+    /// <summary>How many shelves were rebuilt from an entry's purchases; only a restored entry should need it.</summary>
+    public static int Rebuilds { get; private set; }
 
     public static void Reset() => Entries.Clear();
 
@@ -55,25 +62,36 @@ public static class ShopLog
     /// <summary>
     /// A player's shop was created: replaces what was held for this floor and seat, which undoes purchases a reload threw
     /// away. A rebuilt event (<see cref="Restoring"/>) makes a full shelf again although the purchases stayed, so there
-    /// the held entry is kept and the shelf is not read. Returns whether the log changed.
+    /// the held entry is kept and the shelf is not read; with none held, the new one is marked as not to be trusted.
+    /// Returns whether the log changed.
     /// </summary>
     public static bool Open(int floor, int seat, int gold, bool inEvent, Func<IReadOnlyList<ShopItem>> shelf)
     {
         int at = Find(floor, seat);
-        if (at >= 0 ? inEvent && floor == _restored : Entries.Count >= MaxEntries) return false;
-        Put(new JsonObject
+        bool rebuilt = inEvent && floor == _restored;
+        if (at >= 0 ? rebuilt : Entries.Count >= MaxEntries) return false;
+        IReadOnlyList<ShopItem> now = shelf();
+        JsonObject shop = new()
         {
             ["floor"] = floor,
             ["seat"] = seat,
             ["gold"] = gold,
-            ["shelf"] = Rows(shelf()),
+            ["shelf"] = Rows(now),
             ["buys"] = new JsonArray(),
-        });
+        };
+        if (rebuilt) shop["gap"] = true;
+        Shelves.Add(shop, now.ToDictionary(i => i.Slot));
+        Put(shop);
         return true;
     }
 
     /// <summary>A purchase of <paramref name="entry"/> (the shop's own object for that place) is starting.</summary>
-    public static void Begin(object entry, string id, int price, int gold) => Holds.AddOrUpdate(entry, new Pending(id, price, gold));
+    public static void Begin(object entry, int floor, int seat, string id, int price, int gold)
+    {
+        int at = Find(floor, seat);
+        int moves = at >= 0 && Entries[at]["moves"] is JsonArray made ? made.Count : 0;
+        Holds.AddOrUpdate(entry, new Pending(id, price, gold, moves));
+    }
 
     /// <summary>Forgets a started purchase of <paramref name="entry"/>.</summary>
     public static void Cancel(object entry) => Holds.Remove(entry);
@@ -90,11 +108,11 @@ public static class ShopLog
         JsonArray buys = shop["buys"]!.AsArray();
         if (!started || buys.Count >= MaxBuys) return Gap(floor, seat);
 
-        Dictionary<int, ShopItem> before = Held(shop);
+        if (!Shelves.TryGetValue(shop, out Dictionary<int, ShopItem>? before)) before = Rebuild(shop);
         IReadOnlyList<ShopItem> now = shelf();
         if (!before.TryGetValue(slot, out ShopItem? was) || was.Id != held!.Id) shop["gap"] = true;
         HashSet<int> stocked = now.Select(i => i.Slot).ToHashSet();
-        buys.Add((JsonNode)new JsonObject
+        JsonObject buy = new()
         {
             ["slot"] = slot,
             ["id"] = held!.Id,
@@ -103,7 +121,16 @@ public static class ShopLog
             ["after"] = after,
             ["set"] = Rows(now.Where(i => !before.TryGetValue(i.Slot, out ShopItem? old) || old != i)),
             ["gone"] = new JsonArray(before.Keys.Where(s => !stocked.Contains(s)).Order().Select(s => (JsonNode?)s).ToArray()),
-        });
+        };
+        // Some relics change gold before the price is taken: those changes belong to the purchase, not before it.
+        if (shop["moves"] is JsonArray moves && moves.Count > held.Moves)
+        {
+            buy["during"] = new JsonArray(moves.Skip(held.Moves).Select(m => (JsonNode?)m![1]!.GetValue<int>()).ToArray());
+            while (moves.Count > held.Moves) moves.RemoveAt(moves.Count - 1);
+            if (moves.Count == 0) shop.Remove("moves");
+        }
+        buys.Add((JsonNode)buy);
+        Shelves.AddOrUpdate(shop, now.ToDictionary(i => i.Slot));
         return true;
     }
 
@@ -122,10 +149,10 @@ public static class ShopLog
 
     /// <summary>The player's gold once the room is entered (Maw Bank pays after the shop is made), for an entry of this floor
     /// with nothing bought yet. Returns whether the log changed.</summary>
-    public static bool Gold(int floor, int seat, int gold)
+    public static bool Gold(int floor, int seat, int gold, bool inEvent)
     {
         int at = Find(floor, seat);
-        if (at < 0 || floor == _restored) return false;
+        if (at < 0 || inEvent && floor == _restored) return false;
         JsonObject shop = Entries[at];
         if (shop["buys"]!.AsArray().Count > 0 || Number(shop, "gold") == gold) return false;
         shop["gold"] = gold;
@@ -142,8 +169,9 @@ public static class ShopLog
     }
 
     /// <summary>The shelf as an entry last had it: how it opened, with each purchase's changes applied.</summary>
-    private static Dictionary<int, ShopItem> Held(JsonObject shop)
+    private static Dictionary<int, ShopItem> Rebuild(JsonObject shop)
     {
+        Rebuilds++;
         Dictionary<int, ShopItem> shelf = [];
         void Apply(JsonNode? rows)
         {

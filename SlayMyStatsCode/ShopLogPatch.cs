@@ -55,8 +55,9 @@ internal static class ShopHooks
             state = RunManager.Instance.DebugOnlyGetState();
             // A Fake Merchant fight is the same floor; its gold is not the gold at the shelf.
             if (state?.CurrentRoom is not (MerchantRoom or EventRoom)) return;
+            bool inEvent = state.CurrentRoom is EventRoom;
             bool changed = false;
-            for (int seat = 0; seat < state.Players.Count; seat++) changed |= ShopLog.Gold(state.TotalFloor, seat, state.Players[seat].Gold);
+            for (int seat = 0; seat < state.Players.Count; seat++) changed |= ShopLog.Gold(state.TotalFloor, seat, state.Players[seat].Gold, inEvent);
             if (changed) RunCheckpoint.Save();
         }
         catch (Exception e)
@@ -97,14 +98,17 @@ public static class ShopBuyingPatch
     [HarmonyPrefix]
     public static void Prefix(MerchantEntry __instance, bool ignoreCost)
     {
+        RunState? state = null;
         try
         {
-            ShopShelf.Begin(__instance, ignoreCost);
+            state = RunManager.Instance.DebugOnlyGetState();
+            if (state == null) return;
+            ShopShelf.Begin(__instance, ignoreCost, state.TotalFloor, state.GetPlayerSlotIndex(__instance.Player));
         }
         catch (Exception e)
         {
             ShopLog.Cancel(__instance);
-            ShopHooks.Broken(RunManager.Instance.DebugOnlyGetState(), __instance.Player, "read the shop entry being bought", e);
+            ShopHooks.Broken(state, __instance.Player, "read the shop entry being bought", e);
         }
     }
 }

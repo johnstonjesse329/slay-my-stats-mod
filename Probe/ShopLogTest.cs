@@ -148,6 +148,7 @@ public static class ShopLogTest
 
         ShopLog.Reset();
         ShopLog.Restoring(-1);
+        int rebuilds = ShopLog.Rebuilds;
         Shop first = new(400), second = new(500);
         Open(7, 0, first);
         Open(7, 1, second);
@@ -155,11 +156,11 @@ public static class ShopLogTest
         seen.Add((7, 1, 0, True(second.Inventory)));
         check?.Invoke("two players open: one read each", reads == 2);
 
-        bool gold = ShopLog.Gold(7, 0, 410) && !ShopLog.Gold(7, 0, 410) && !ShopLog.Gold(8, 0, 1) && (int)At(7, 0)["gold"]! == 410;
+        bool gold = ShopLog.Gold(7, 0, 410, false) && !ShopLog.Gold(7, 0, 410, false) && !ShopLog.Gold(8, 0, 1, false) && (int)At(7, 0)["gold"]! == 410;
         check?.Invoke("room entered: gold updated before any purchase, without a read", gold && reads == 2);
 
         // The Courier: seat 1's relic is restocked.
-        ShopShelf.Begin(second.Relic, false);
+        ShopShelf.Begin(second.Relic, false, 7, 1);
         second.Pay(second.Relic);
         Property(second.Relic, "Model", Relics.Value[1]);
         Set(second.Relic, "_cost", 141);
@@ -168,7 +169,7 @@ public static class ShopLogTest
             At(7, 1)["buys"]![0]!.ToJsonString() == """{"slot":2,"id":"RELIC.ANCHOR","price":160,"gold":500,"after":340,"set":[[2,"RELIC.LANTERN",141]],"gone":[]}""");
 
         // A Membership Card: the purchase reprices what is left.
-        ShopShelf.Begin(first.Relic, false);
+        ShopShelf.Begin(first.Relic, false, 7, 0);
         first.Pay(first.Relic);
         Property(first.Relic, "Model", null);
         foreach (MerchantEntry left in new MerchantEntry[] { first.Card, first.Potion, first.Removal }) Set(left, "_cost", left.Cost / 2);
@@ -178,8 +179,8 @@ public static class ShopLogTest
             && At(7, 0)["buys"]![0]!["gone"]!.ToJsonString() == "[2]");
 
         // Seat 0's card removal waits for its pick while seat 1 buys a card.
-        ShopShelf.Begin(first.Removal, false);
-        ShopShelf.Begin(second.Card, false);
+        ShopShelf.Begin(first.Removal, false, 7, 0);
+        ShopShelf.Begin(second.Card, false, 7, 1);
         second.Pay(second.Card);
         Property(second.Card, "CreationResult", null);
         Finish(7, 1, second, second.Card);
@@ -199,11 +200,11 @@ public static class ShopLogTest
             moved && At(7, 0)["moves"]!.ToJsonString() == "[[2,313]]" && At(7, 1)["moves"] == null && reads == before);
 
         // Lord's Parasol: nothing is paid.
-        ShopShelf.Begin(first.Potion, true);
+        ShopShelf.Begin(first.Potion, true, 7, 0);
         Property(first.Potion, "Model", null);
         Finish(7, 0, first, first.Potion);
         check?.Invoke("free purchase: price 0", (int)At(7, 0)["buys"]![2]!["price"]! == 0 && (int)At(7, 0)["buys"]![2]!["after"]! == 313);
-        check?.Invoke("room entered after a purchase changes nothing", !ShopLog.Gold(7, 0, 999));
+        check?.Invoke("room entered after a purchase changes nothing", !ShopLog.Gold(7, 0, 999, false));
         Rebuilt();
 
         // Quit and continue inside the shop: the checkpoint comes back and the shop is built again.
@@ -222,7 +223,7 @@ public static class ShopLogTest
         // Fake Merchant: bought from, fought, quit and continued, so the game builds the event's shop again.
         Shop fake = new(300);
         Open(9, 0, fake, inEvent: true);
-        ShopShelf.Begin(fake.Relic, false);
+        ShopShelf.Begin(fake.Relic, false, 9, 0);
         fake.Pay(fake.Relic);
         Property(fake.Relic, "Model", null);
         Finish(9, 0, fake, fake.Relic);
@@ -234,7 +235,7 @@ public static class ShopLogTest
         before = reads;
         Open(9, 0, new Shop(140), inEvent: true);
         check?.Invoke("rebuilt Fake Merchant: the entry is kept, no read, its gold left alone",
-            reads == before && !ShopLog.Gold(9, 0, 999) && ShopLog.Take()!.ToJsonString() == saved.ToJsonString());
+            reads == before && !ShopLog.Gold(9, 0, 999, true) && ShopLog.Take()!.ToJsonString() == saved.ToJsonString());
         ShopLog.Restoring(-1);
 
         // Leaving has no hook: nothing more is read, whatever is asked of the log.
@@ -242,6 +243,7 @@ public static class ShopLogTest
         ShopLog.Take();
         ShopLog.Snapshot();
         check?.Invoke("leaving: no read", reads == before);
+        check?.Invoke("shelves are held: no purchase so far rebuilt one from its entry", ShopLog.Rebuilds == rebuilds);
 
         if (mistake == Mistake.ExtraRead) Counted(second)();
         check?.Invoke($"reads: {reads} for {wanted} recorded openings and purchases", reads == wanted && wanted == 10);
@@ -304,21 +306,21 @@ public static class ShopLogTest
             && At(7, 0)["buys"]!.AsArray().Count == 0);
         Fresh();
         object other = new();
-        ShopLog.Begin(other, "CARD.BASH", 1, 212);
+        ShopLog.Begin(other, 7, 0, "CARD.BASH", 1, 212);
         Check("gap: the place held something else", ShopLog.Bought(7, 0, other, 0, 100, Read) && Gapped());
         Fresh();
         Property(shop.Potion, "Model", null);
-        ShopShelf.Begin(shop.Potion, false);
+        ShopShelf.Begin(shop.Potion, false, 7, 0);
         Check("an empty place holds no purchase", ShopLog.Bought(7, 0, shop.Potion, 3, 212, Read) && Gapped());
         Fresh();
-        ShopLog.Begin(other, "CARD.STRIKE_IRONCLAD", 1, 212);
+        ShopLog.Begin(other, 7, 0, "CARD.STRIKE_IRONCLAD", 1, 212);
         ShopLog.Cancel(other);
         Check("gap: a cancelled start", ShopLog.Bought(7, 0, other, 0, 100, Read) && Gapped());
         Fresh();
         for (int i = 0; i <= ShopLog.MaxBuys; i++)
         {
             if (i == ShopLog.MaxBuys) Check("cap: 40 purchases without a gap", !Gapped() && At(7, 0)["buys"]!.AsArray().Count == 40);
-            ShopLog.Begin(other, "CARD.STRIKE_IRONCLAD", 1, 212);
+            ShopLog.Begin(other, 7, 0, "CARD.STRIKE_IRONCLAD", 1, 212);
             ShopLog.Bought(7, 0, other, 0, 211, i == ShopLog.MaxBuys ? () => throw new InvalidOperationException("read past the cap") : Read);
         }
         Check("cap: the 41st marks a gap and reads nothing", Gapped() && At(7, 0)["buys"]!.AsArray().Count == 40);
@@ -330,6 +332,72 @@ public static class ShopLogTest
         ShopLog.Reset();
         for (int f = 0; f < 120; f++) ShopLog.Open(f, 0, 0, false, () => []);
         Check("cap: at most 100 entries", ShopLog.Take()!.Count == 100);
+
+        // Gold that changes while a purchase is under way (Lucky Fysh pays before the price is taken).
+        Shop paying = new(212);
+        ShopLog.Reset();
+        ShopLog.Open(7, 0, 212, false, () => ShopShelf.Read(paying.Inventory));
+        ShopLog.Moved(7, 0, 220);
+        ShopShelf.Begin(paying.Card, false, 7, 0);
+        ShopLog.Moved(7, 0, 235);
+        ShopLog.Moved(7, 0, 183);
+        Property(paying.Card, "CreationResult", null);
+        ShopLog.Bought(7, 0, paying.Card, 0, 183, () => ShopShelf.Read(paying.Inventory));
+        Check("gold changes during a purchase are in the buy, the earlier one stays in moves",
+            At(7, 0)["buys"]![0]!["during"]!.ToJsonString() == "[235,183]" && At(7, 0)["moves"]!.ToJsonString() == "[[0,220]]");
+        ShopShelf.Begin(paying.Sale, false, 7, 0);
+        ShopLog.Moved(7, 0, 190);
+        Property(paying.Sale, "CreationResult", null);
+        ShopLog.Bought(7, 0, paying.Sale, 1, 153, () => ShopShelf.Read(paying.Inventory));
+        ShopShelf.Begin(paying.Relic, false, 7, 0);
+        Property(paying.Relic, "Model", null);
+        ShopLog.Bought(7, 0, paying.Relic, 2, 0, () => ShopShelf.Read(paying.Inventory));
+        Check("a buy with no gold change has no during", At(7, 0)["buys"]![1]!["during"]!.ToJsonString() == "[190]"
+            && At(7, 0)["buys"]![2]!["during"] == null && At(7, 0)["moves"]!.ToJsonString() == "[[0,220]]");
+        // A card removal the player backs out of never completes.
+        ShopShelf.Begin(paying.Removal, false, 7, 0);
+        ShopLog.Moved(7, 0, 60);
+        ShopShelf.Begin(paying.Potion, false, 7, 0);
+        Property(paying.Potion, "Model", null);
+        ShopLog.Bought(7, 0, paying.Potion, 3, 11, () => ShopShelf.Read(paying.Inventory));
+        Check("a cancelled purchase leaves its gold changes in moves",
+            At(7, 0)["moves"]!.ToJsonString() == "[[0,220],[3,60]]" && At(7, 0)["buys"]![3]!["during"] == null);
+
+        // A purchase after a restore rebuilds the shelf from the entry, once.
+        Shop resumed = new(400);
+        ShopLog.Reset();
+        ShopLog.Open(7, 0, 400, false, () => ShopShelf.Read(resumed.Inventory));
+        ShopShelf.Begin(resumed.Card, false, 7, 0);
+        Property(resumed.Card, "CreationResult", null);
+        ShopLog.Bought(7, 0, resumed.Card, 0, 348, () => ShopShelf.Read(resumed.Inventory));
+        JsonArray held = ShopLog.Snapshot()!;
+        ShopLog.Reset();
+        ShopLog.Restore(held);
+        int rebuilds = ShopLog.Rebuilds;
+        Set(resumed.Potion, "_cost", 20);
+        ShopShelf.Begin(resumed.Relic, false, 7, 0);
+        Property(resumed.Relic, "Model", null);
+        ShopLog.Bought(7, 0, resumed.Relic, 2, 188, () => ShopShelf.Read(resumed.Inventory));
+        ShopShelf.Begin(resumed.Sale, false, 7, 0);
+        Property(resumed.Sale, "CreationResult", null);
+        ShopLog.Bought(7, 0, resumed.Sale, 1, 151, () => ShopShelf.Read(resumed.Inventory));
+        Check("restore then buy: the changes are against the restored shelf, rebuilt once",
+            !Gapped() && ShopLog.Rebuilds == rebuilds + 1
+            && At(7, 0)["buys"]![1]!["set"]!.ToJsonString() == """[[3,"POTION.FIRE_POTION",20]]"""
+            && At(7, 0)["buys"]![1]!["gone"]!.ToJsonString() == "[2]" && At(7, 0)["buys"]![2]!["gone"]!.ToJsonString() == "[1]"
+            && Rebuild(At(7, 0), 3) == True(resumed.Inventory));
+
+        // A rebuilt event with nothing held for it: its full shelf cannot be trusted.
+        ShopLog.Reset();
+        ShopLog.Restoring(9);
+        Check("rebuilt event, nothing held: recorded with a gap",
+            ShopLog.Open(9, 0, 140, true, () => ShopShelf.Read(new Shop(140).Inventory)) && At(9, 0)["gap"] != null);
+        // The restored floor is only about the event: a later run's shop room on that floor is not affected.
+        ShopLog.Reset();
+        ShopLog.Open(9, 0, 140, false, () => []);
+        Check("restored floor: a shop room on it has no gap and takes the gold",
+            At(9, 0)["gap"] == null && ShopLog.Gold(9, 0, 150, false) && !ShopLog.Gold(9, 0, 160, true));
+        ShopLog.Restoring(-1);
 
         // Through the checkpoint file and the uploader.
         ShopLog.Reset();
