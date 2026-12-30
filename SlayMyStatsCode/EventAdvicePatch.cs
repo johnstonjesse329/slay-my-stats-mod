@@ -90,8 +90,15 @@ public static class EventAdvicePatch
                 if (GodotObject.IsInstanceValid(node)) node.Modulate = was;
             painted.Clear();
         }
+        // Asked every frame by the button, so a plain loop: a LINQ check would allocate each time.
+        bool NoneChosen()
+        {
+            for (int i = 0; i < options.Count; i++)
+                if (options[i].WasChosen) return false;
+            return true;
+        }
         AdviceButton.Offer(layout, EventTitle,
-            () => !CardAdvicePatch.SwitchedOff && GodotObject.IsInstanceValid(layout) && layout.IsVisibleInTree() && !ev.IsFinished && options.All(o => !o.WasChosen),
+            () => !CardAdvicePatch.SwitchedOff && GodotObject.IsInstanceValid(layout) && layout.IsVisibleInTree() && !ev.IsFinished && NoneChosen(),
             () =>
             {
                 if (words != null)

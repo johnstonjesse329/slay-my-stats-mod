@@ -40,6 +40,9 @@ public static class AncientAdvicePatch
         public int Floor { get; } = floor;
         public IReadOnlyList<string> Ids { get; } = ids;
         public AncientCall Call { get; } = call;
+        /// <summary>The layout's buttons were seen to hold exactly <see cref="Options"/>. They only change through
+        /// AddOptions and ClearOptions, which both drop this offer, so they are not listed again every frame.</summary>
+        public bool ButtonsMatched { get; set; }
     }
 
     private static Bound? _current;
@@ -229,13 +232,14 @@ public static class AncientAdvicePatch
             _current = null;
             return false;
         }
-        if (bound.Options.Any(o => o.WasChosen))
+        for (int i = 0; i < bound.Options.Count; i++)
         {
+            if (!bound.Options[i].WasChosen) continue;
             _current = null;
             return false;
         }
         bool same = GodotObject.IsInstanceValid(bound.Layout) && bound.Layout.IsVisibleInTree() && !bound.Event.IsFinished &&
-            bound.Layout.OptionButtons.Select(b => b.Option).SequenceEqual(bound.Options);
+            (bound.ButtonsMatched || (bound.ButtonsMatched = bound.Layout.OptionButtons.Select(b => b.Option).SequenceEqual(bound.Options)));
         if (!same) _current = null;
         return same;
     }

@@ -50,6 +50,7 @@
         <Compile Include="..\SlayMyStatsCode\EventHeld.cs" Link="EventHeld.cs"/>
         <Compile Include="..\SlayMyStatsCode\MapEventTargets.cs" Link="MapEventTargets.cs"/>
         <Compile Include="..\SlayMyStatsCode\RefHeld.cs" Link="RefHeld.cs"/>
+        <Compile Include="..\SlayMyStatsCode\LastMatch.cs" Link="LastMatch.cs"/>
         <Compile Include="..\SlayMyStatsCode\SourceGate.cs" Link="SourceGate.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickModel.cs" Link="PickModel.cs"/>
         <Compile Include="..\SlayMyStatsCode\PickStore.cs" Link="PickStore.cs"/>

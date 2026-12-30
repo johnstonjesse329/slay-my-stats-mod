@@ -180,12 +180,19 @@ public static class AdviceButton
         try
         {
             if (_button == null || !GodotObject.IsInstanceValid(_button)) return;
-            foreach (Provider gone in Providers.Where(p => !GodotObject.IsInstanceValid(p.Owner)).ToList())
+            // Plain loops: this runs every frame and must not allocate while nothing changes.
+            for (int i = 0; i < Providers.Count;)
             {
-                Providers.Remove(gone);
+                Provider gone = Providers[i];
+                if (GodotObject.IsInstanceValid(gone.Owner))
+                {
+                    i++;
+                    continue;
+                }
+                Providers.RemoveAt(i);
                 if (gone == _active) Deactivate();
             }
-            Provider? now = Providers.LastOrDefault(IsLive);
+            Provider? now = LastMatch.Of(Providers, IsLive);
             if (now != _active)
             {
                 Deactivate();

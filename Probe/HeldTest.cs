@@ -81,6 +81,23 @@ public static class HeldTest
         return null;
     }
 
+    private static bool SameAsLinq(List<string> items, Func<string, bool> matches)
+    {
+        List<string> mine = [], theirs = [];
+        string? found = LastMatch.Of(items, s => { mine.Add(s); return matches(s); });
+        string? expected = items.LastOrDefault(s => { theirs.Add(s); return matches(s); });
+        return found == expected && mine.SequenceEqual(theirs);
+    }
+
+    /// <summary>Bytes this thread allocates over 1000 calls, after one that may set things up.</summary>
+    private static long Allocated(Func<object?> once)
+    {
+        once();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int frame = 0; frame < 1000; frame++) once();
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
     public static int SelfTest()
     {
         bool ok = true;
@@ -103,6 +120,12 @@ public static class HeldTest
         Check("the held node is the one a fresh search finds after every change", FirstStaleNode(usable: n => !n.Freed && n.InTree) == null);
         Check("keeping a node that left the screen is caught", FirstStaleNode(usable: n => !n.Freed) == "removed and replaced");
         Check("never checking the held node is caught", FirstStaleNode(usable: _ => true) != null);
+
+        List<string> offers = ["a", "bb", "c", "dd"];
+        Check("the last match is LINQ's, asked in the same order", SameAsLinq(offers, s => s.Length == 2) && SameAsLinq(offers, _ => false) && SameAsLinq([], _ => true));
+        Func<string, bool> single = s => s.Length == 1;
+        Check("finding it every frame allocates nothing", Allocated(() => LastMatch.Of(offers, single)) == 0);
+        Check("a filtered copy every frame is caught allocating", Allocated(() => offers.Where(single).ToList()) > 0);
 
         const BindingFlags any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
         foreach (var (type, method, setter) in MapEventTargets.All)
