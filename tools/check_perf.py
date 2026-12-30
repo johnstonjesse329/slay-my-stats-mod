@@ -3,7 +3,8 @@
 usage: python tools/check_perf.py                      the working tree
        python tools/check_perf.py --mod-ref c643e11    a clean export of one commit
        python tools/check_perf.py --plant node|file|task|entry|click
-                                  build c643e11 with one planted mistake; the check must then exit 1
+                                  build HEAD with one planted mistake; prints PLANT CAUGHT (exit 0) only if the
+                                  expected entry and category fail, else PLANT MISSED (exit 1)
        --reuse main=DIR --reuse growth=DIR             check saved run folders instead of running the game
        --table FILE    also write the audit table          --cost    add the timing pass to the table
 
@@ -12,7 +13,7 @@ totals only: screen opens, clicks, settle frames). Bot-answer paths (bot_picks) 
 Exit 1 on: a counted operation over its budget, an entry point that neither ran nor has a written reason, one
 that ran only outside every window without a written reason, a reason naming no entry point, a window not reached, a counter whose canary is wrong, a method that newly fails to patch, or a mod error line.
 """
-import argparse, fnmatch, json, sys
+import argparse, fnmatch, json, re, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "perf"))
@@ -22,7 +23,7 @@ import table  # noqa: E402
 BUDGETS = perf.REPO / "tools/perf_budgets.json"
 CATS = ("file", "store", "godotfile", "search", "slots", "reflection", "json")
 SCENARIOS = ("main", "growth")
-BASE = "c643e11"
+BASE = "HEAD"
 ANCHOR = "() => !SwitchedOff && (bot != null || CardAdvicePatch.Solves != null)"
 # name: (file, text to find once, what it becomes). The map's "is it live" lambda runs every frame the map is up.
 PLANTS = {
@@ -36,6 +37,25 @@ PLANTS = {
     "click": ("AdviceButton.cs", "                _words = AdviceClick.Activate(active.Toggle",
               "                _ = System.IO.File.Exists(\"smsperf-plant\");\n                _words = AdviceClick.Activate(active.Toggle"),
 }
+# The failure line each plant has to produce; any other failure says nothing about the plant.
+EXPECTED = {
+    "node": r"\w+: map\w*: MapAdvicePatch\.\S+: search ",
+    "file": r"\w+: map\w*: MapAdvicePatch\.\S+: file ",
+    "task": r"\w+: map\w*: MapAdvicePatch\.\S+: file .*off the main thread",
+    "entry": r"entry point MapAdvicePatch\.\S+ \([^)]*add_Resized[^)]*\) never ran",
+    "click": r"\w+: transition:\S+: AdviceButton\.\S+: file ",
+}
+
+
+def plant_verdict(name, failures, budgets):
+    """(caught, the line to print)."""
+    # With no transition budgets the unplanted click fails the same way, so a match would prove nothing.
+    if name == "click" and not budgets["transitions"]:
+        return False, "PLANT MISSED click: unprovable while the transition budgets are empty"
+    hits = [f for f in failures if re.match(EXPECTED[name], f)]
+    if hits:
+        return True, f"PLANT CAUGHT {name}: {hits[0]}"
+    return False, f"PLANT MISSED {name}: {len(failures)} failure(s), none of them the expected one"
 
 
 def plant(name, to):
@@ -129,7 +149,7 @@ def check(results, budgets):
         for name, how in sorted(inventory.items()):
             if name not in ran and not budgets["not_reached"].get(name):
                 failures.append(f"entry point {name} ({how}) never ran and has no written reason")
-        windowed = set().union(*(set(w["called"]) for r in results.values() for w in r.get("windows", [])))
+        windowed = set().union(*(set(w["called"]) for r in results.values() for w in r.get("windows", []) if not w.get("transition")))
         for name in sorted(set(inventory) & ran - windowed):
             if not budgets["outside_windows"].get(name):
                 failures.append(f"entry point {name} ran only outside every window and has no written reason")
@@ -206,6 +226,10 @@ def audit(o, reuse, job, budgets):
     for line in failures:
         print("FAIL", line)
     print(f"check_perf: {len(failures)} failure(s)")
+    if o.plant:
+        caught, line = plant_verdict(o.plant, failures, budgets)
+        print(line)
+        return 0 if caught else 1
     return 1 if failures else 0
 
 

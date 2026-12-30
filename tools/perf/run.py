@@ -240,8 +240,11 @@ def run(name, game, which, scenario, entries=None):
     elif p.returncode:
         problems.append(f"the game exited with {p.returncode}")
     problems += [f"log: {e}" for e in log_errors(rd)]
-    problems += [f"unexpected request: {r}" for r in unexpected_requests(server.requests)]
-    result["requests"] = server.requests
+    for method, path in unexpected_requests(server.requests):
+        # The query is left off: it can carry a key.
+        print(f"rejected outbound request: {method} {path.split('?')[0]}", flush=True)
+        problems.append(f"unexpected request: {(method, path.split('?')[0])}")
+    result["requests"] = [(method, path.split("?")[0]) for method, path in server.requests]
     result["seconds"] = round(time.monotonic() - started)
     release = json.loads((game / "release_info.json").read_text(encoding="utf-8-sig"))
     result["game"] = release["version"]
