@@ -54,8 +54,1187 @@
    "run_panel_big"
   ]
  },
- "transitions": [],
- "outside_windows": {},
+ "transitions": [
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "AdviceButton.Postfix",
+   "cat": "search",
+   "total": 1,
+   "off": 0,
+   "reason": "once per top bar built: one lookup of the run mark to place the button after it"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "AdviceButton.Tick",
+   "cat": "search",
+   "total": 1,
+   "off": 0,
+   "reason": "only on the frame the active advice provider changes (a screen arrives or leaves): the old one's marks are put away; the measured windows show none on settled screens"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "AncientAdvicePatch.Postfix",
+   "cat": "store",
+   "total": 1,
+   "off": 0,
+   "reason": "once per event page listing its options: reads the layout's event and makes the pick entry"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "AncientAdvicePatch.Postfix",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "once per event page listing its options: reads the layout's event and makes the pick entry"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "AncientAdvicePatch.Postfix",
+   "cat": "json",
+   "total": 1,
+   "off": 0,
+   "reason": "once per event page listing its options: reads the layout's event and makes the pick entry"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "EventAdvicePatch.Postfix",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "once per event page listing its options: reads the layout's event"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "store",
+   "total": 3,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "json",
+   "total": 1,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "MapVisitPatch.Postfix",
+   "cat": "store",
+   "total": 1,
+   "off": 0,
+   "reason": "once per map step: notes the visit and saves the checkpoint"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "SettingsTabPatch.Postfix",
+   "cat": "godotfile",
+   "total": 2,
+   "off": 0,
+   "reason": "once per settings screen built: loads the tab scene and the tickbox scene"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "SettingsTabPatch.Postfix",
+   "cat": "search",
+   "total": 96,
+   "off": 0,
+   "reason": "once per settings screen built, the same count at both run sizes: node lookups for the tab plus those made by the game code readying its 7 tickboxes"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "SettingsTabPatch.Postfix",
+   "cat": "reflection",
+   "total": 9,
+   "off": 0,
+   "reason": "once per settings screen built: the tabs field, the switch method and one title setter per row (7 rows)"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "LiveRun.Watch.lambda#2",
+   "cat": "store",
+   "total": 3,
+   "off": 0,
+   "reason": "once per run start: rereads the config before the run's first screen"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "LiveRun.Watch.lambda#2",
+   "cat": "json",
+   "total": 1,
+   "off": 0,
+   "reason": "once per run start: rereads the config before the run's first screen"
+  },
+  {
+   "window": "transition:before:ancient_off",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 5,
+   "off": 5,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:before:ancient_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:ancient_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 4,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:ancient_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:ancient_on",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 1,
+   "off": 1,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:toggle_off:ancient",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:ancient",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 3,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:ancient",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:combat_idle",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "store",
+   "total": 3,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:combat_idle",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "json",
+   "total": 1,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:combat_idle",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 2,
+   "off": 2,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:before:rewards",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 4,
+   "off": 4,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:before:card_reward_off",
+   "entry": "CardAdvicePatch.Postfix",
+   "cat": "store",
+   "total": 1,
+   "off": 0,
+   "reason": "once per card reward shown or rerolled: reads the offered cards and notes the call"
+  },
+  {
+   "window": "transition:before:card_reward_off",
+   "entry": "CardAdvicePatch.Postfix",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "once per card reward shown or rerolled: reads the offered cards and notes the call"
+  },
+  {
+   "window": "transition:before:card_reward_off",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 4,
+   "off": 4,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:before:card_reward_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:card_reward_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 3,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:card_reward_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 7,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:card_reward_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:card_reward_on",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 1,
+   "off": 1,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:toggle_off:card_reward",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:card_reward",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 3,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:card_reward",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:map_off",
+   "entry": "AdviceButton.Tick",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "only on the frame the active advice provider changes (a screen arrives or leaves): the old one's marks are put away; the measured windows show none on settled screens"
+  },
+  {
+   "window": "transition:before:map_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:map_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 3,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:map_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:map_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "reflection",
+   "total": 5,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:map_on",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 1,
+   "off": 1,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:toggle_off:map",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:map",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 3,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:map",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:map_lowhp_off",
+   "entry": "AdviceButton.Tick",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "only on the frame the active advice provider changes (a screen arrives or leaves): the old one's marks are put away; the measured windows show none on settled screens"
+  },
+  {
+   "window": "transition:before:map_lowhp_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:map_lowhp_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 3,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:map_lowhp_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:map_lowhp_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "reflection",
+   "total": 8,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:map_lowhp_on",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 1,
+   "off": 1,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:toggle_off:map_lowhp",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:map_lowhp",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 3,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:map_lowhp",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:shop_off",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "store",
+   "total": 3,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:shop_off",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "json",
+   "total": 1,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:shop_off",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 1,
+   "off": 1,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:before:shop_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:shop_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 3,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:shop_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 14,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:shop_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "slots",
+   "total": 2,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:shop_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "reflection",
+   "total": 8,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:shop_on",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 1,
+   "off": 1,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:toggle_off:shop",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:shop",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 3,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:shop",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 10,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:toggle_off:shop",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "slots",
+   "total": 1,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:toggle_off:shop",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:shop_item",
+   "entry": "ShopAdvicePatch.ItemMark.Paint",
+   "cat": "search",
+   "total": 4,
+   "off": 0,
+   "reason": "once when the advice toggle marks a relic or potion: finds its shop slot"
+  },
+  {
+   "window": "transition:before:shop_item",
+   "entry": "ShopAdvicePatch.ItemMark.Paint",
+   "cat": "slots",
+   "total": 1,
+   "off": 0,
+   "reason": "once when the advice toggle marks a relic or potion: finds its shop slot"
+  },
+  {
+   "window": "transition:before:shop_item",
+   "entry": "ShopAdvicePatch.ItemMark.Paint",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "once when the advice toggle marks a relic or potion: finds its shop slot"
+  },
+  {
+   "window": "transition:before:rest",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "store",
+   "total": 3,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:rest",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "json",
+   "total": 1,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:rest",
+   "entry": "RunPanelScreen.AfterCapstoneClosed",
+   "cat": "godotfile",
+   "total": 1,
+   "off": 0,
+   "reason": "once per close of the run panel; the load is inside a game call this handler makes, not in the mod's source"
+  },
+  {
+   "window": "transition:before:rest",
+   "entry": "AdviceButton.Offer.lambda",
+   "cat": "search",
+   "total": 4,
+   "off": 0,
+   "reason": "once when a screen that offered advice is freed: its marks are put away"
+  },
+  {
+   "window": "transition:before:rest",
+   "entry": "AdviceButton.Offer.lambda",
+   "cat": "slots",
+   "total": 1,
+   "off": 0,
+   "reason": "once when a screen that offered advice is freed: its marks are put away"
+  },
+  {
+   "window": "transition:before:rest",
+   "entry": "AdviceButton.Offer.lambda",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "once when a screen that offered advice is freed: its marks are put away"
+  },
+  {
+   "window": "transition:before:event_off",
+   "entry": "AncientAdvicePatch.Postfix",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "once per event page listing its options: reads the layout's event and makes the pick entry"
+  },
+  {
+   "window": "transition:before:event_off",
+   "entry": "EventAdvicePatch.Postfix",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "once per event page listing its options: reads the layout's event"
+  },
+  {
+   "window": "transition:before:event_off",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "store",
+   "total": 3,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:event_off",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "json",
+   "total": 1,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:treasure",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "store",
+   "total": 3,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:treasure",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "json",
+   "total": 1,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "AdviceButton.Postfix",
+   "cat": "search",
+   "total": 1,
+   "off": 0,
+   "reason": "once per top bar built: one lookup of the run mark to place the button after it"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "AdviceButton.Tick",
+   "cat": "search",
+   "total": 1,
+   "off": 0,
+   "reason": "only on the frame the active advice provider changes (a screen arrives or leaves): the old one's marks are put away; the measured windows show none on settled screens"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "AdviceButton.Tick",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "only on the frame the active advice provider changes (a screen arrives or leaves): the old one's marks are put away; the measured windows show none on settled screens"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "AncientAdvicePatch.Postfix",
+   "cat": "store",
+   "total": 1,
+   "off": 0,
+   "reason": "once per event page listing its options: reads the layout's event and makes the pick entry"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "AncientAdvicePatch.Postfix",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "once per event page listing its options: reads the layout's event and makes the pick entry"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "AncientAdvicePatch.Postfix",
+   "cat": "json",
+   "total": 1,
+   "off": 0,
+   "reason": "once per event page listing its options: reads the layout's event and makes the pick entry"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "EventAdvicePatch.Postfix",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "once per event page listing its options: reads the layout's event"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "store",
+   "total": 9,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "json",
+   "total": 3,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "MapVisitPatch.Postfix",
+   "cat": "store",
+   "total": 1,
+   "off": 0,
+   "reason": "once per map step: notes the visit and saves the checkpoint"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "SettingsTabPatch.Postfix",
+   "cat": "godotfile",
+   "total": 2,
+   "off": 0,
+   "reason": "once per settings screen built: loads the tab scene and the tickbox scene"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "SettingsTabPatch.Postfix",
+   "cat": "search",
+   "total": 96,
+   "off": 0,
+   "reason": "once per settings screen built, the same count at both run sizes: node lookups for the tab plus those made by the game code readying its 7 tickboxes"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "SettingsTabPatch.Postfix",
+   "cat": "reflection",
+   "total": 9,
+   "off": 0,
+   "reason": "once per settings screen built: the tabs field, the switch method and one title setter per row (7 rows)"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "LiveRun.Watch.lambda#2",
+   "cat": "store",
+   "total": 3,
+   "off": 0,
+   "reason": "once per run start: rereads the config before the run's first screen"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "LiveRun.Watch.lambda#2",
+   "cat": "json",
+   "total": 1,
+   "off": 0,
+   "reason": "once per run start: rereads the config before the run's first screen"
+  },
+  {
+   "window": "transition:before:combat_idle_big",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 7,
+   "off": 7,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:before:rewards_big",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 4,
+   "off": 4,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:before:card_reward_big_off",
+   "entry": "CardAdvicePatch.Postfix",
+   "cat": "store",
+   "total": 1,
+   "off": 0,
+   "reason": "once per card reward shown or rerolled: reads the offered cards and notes the call"
+  },
+  {
+   "window": "transition:before:card_reward_big_off",
+   "entry": "CardAdvicePatch.Postfix",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "once per card reward shown or rerolled: reads the offered cards and notes the call"
+  },
+  {
+   "window": "transition:before:card_reward_big_off",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 4,
+   "off": 4,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:before:card_reward_big_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:card_reward_big_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 4,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:card_reward_big_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 7,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:card_reward_big_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:card_reward_big_on",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 1,
+   "off": 1,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:toggle_off:card_reward_big",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:card_reward_big",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 3,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:card_reward_big",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:map_big_off",
+   "entry": "AdviceButton.Tick",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "only on the frame the active advice provider changes (a screen arrives or leaves): the old one's marks are put away; the measured windows show none on settled screens"
+  },
+  {
+   "window": "transition:before:map_big_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:map_big_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 3,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:map_big_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:map_big_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "reflection",
+   "total": 5,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:map_big_on",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 1,
+   "off": 1,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:toggle_off:map_big",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:map_big",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 3,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:map_big",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:shop_big_off",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "store",
+   "total": 3,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:shop_big_off",
+   "entry": "LiveRun.RefreshSettings",
+   "cat": "json",
+   "total": 1,
+   "off": 0,
+   "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
+  },
+  {
+   "window": "transition:before:shop_big_off",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 1,
+   "off": 1,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:before:shop_big_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:shop_big_on",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 3,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:before:shop_big_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 14,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:shop_big_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "slots",
+   "total": 2,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:shop_big_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "reflection",
+   "total": 8,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:before:shop_big_on",
+   "entry": "RunCheckpoint.Save.lambda",
+   "cat": "store",
+   "total": 1,
+   "off": 1,
+   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
+  },
+  {
+   "window": "transition:toggle_off:shop_big",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "search",
+   "total": 6,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:shop_big",
+   "entry": "AdviceButton.Add.lambda",
+   "cat": "reflection",
+   "total": 3,
+   "off": 0,
+   "reason": "once per pointer entering the advice button: builds its tip"
+  },
+  {
+   "window": "transition:toggle_off:shop_big",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "search",
+   "total": 10,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:toggle_off:shop_big",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "slots",
+   "total": 1,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:toggle_off:shop_big",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "reflection",
+   "total": 1,
+   "off": 0,
+   "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
+  },
+  {
+   "window": "transition:end",
+   "entry": "RunPanelScreen.AfterCapstoneClosed",
+   "cat": "godotfile",
+   "total": 1,
+   "off": 0,
+   "reason": "once per close of the run panel; the load is inside a game call this handler makes, not in the mod's source"
+  }
+ ],
+ "outside_windows": {
+  "Advice.Flag.lambda": "parses one advice flag the first time judging asks for that name; Advice memoizes it, so it does not run again for that advice file, and the first asks fell during screen opens",
+  "Advice.Line.lambda": "parses one advice line of text the first time it is asked for; memoized per name and advice file, and the first asks fell during screen opens and clicks",
+  "Advice.TopNumber.lambda": "parses one top-level advice number the first time judging asks for it; memoized, and the first ask fell on a card screen opening",
+  "AdviceButton.Add.Hook": "TreeEntered handler of the advice button: connects the per-frame Tick once when the top bar enters the scene tree, at run start",
+  "AdviceButton.Offer.lambda": "TreeExiting handler of a screen that offered advice: runs once when that screen is freed, between screens",
+  "AdviceButton.Postfix": "NTopBar.Initialize patch: adds the button once when a run's top bar is built, before the first window",
+  "AncientAdvicePatch.ClearPatch.Prefix": "the game calls NEventLayout.ClearOptions when an event page changes; an event layout is rebuilt only between windows",
+  "AncientAdvicePatch.Finish.lambda#4": "the Ancient pick's toggle: runs once per click on the advice button, between the off and on windows",
+  "AncientAdvicePatch.Finish.lambda#5": "the Ancient pick's put-away callback: runs when the button drops this provider (second click or screen leaving), not on a steady screen",
+  "AncientAdvicePatch.Finish.lambda#6": "the Ancient pick's asked callback: notes the help entry once for a click that turned the pick on",
+  "AncientAdvicePatch.Postfix": "NEventLayout.AddOptions patch: runs once when an event page lists its options, during the screen change",
+  "BotMapPatch.OpenPatch.Postfix": "NMapScreen.Open patch: runs once each time the map screen is opened, before its window starts",
+  "BotMapPatch.Postfix": "NMapScreen.SetTravelEnabled patch: the game calls it when a room, reward or purchase switches travel off or on, not on a settled screen",
+  "BotNet.BotNetCardScreenPatch.Postfix": "NCardRewardSelectionScreen.RefreshOptions patch: runs when a card reward shows or rerolls its cards, during the screen open",
+  "BotNet.BotNetCardSelect.Prefix": "prefix of the CardSelectCmd.From* calls that open a card selection prompt; runs once per prompt, here only while the deck was being grown before the first big window",
+  "BotNet.BotNetCardSelect.Postfix": "postfix of the CardSelectCmd.From* calls that open a card selection prompt; runs once per prompt, here only while the deck was being grown before the first big window",
+  "BotNet.BotNetDeckCardScreenPatch.Postfix": "NDeckCardSelectScreen.Create patch: runs once when a deck selection screen is created, here only during deck growth",
+  "BotNet.BotNetEventScreenPatch.Postfix": "NEventLayout.AddOptions patch: runs once when an event page lists its options, during the screen change",
+  "BotNet.BotNetShopScreenPatch.Postfix": "NMerchantInventory.Initialize patch: runs once per shop visit, before the shop window starts",
+  "BotNet.BotNetTransformScreenPatch.Postfix": "NDeckTransformSelectScreen.ShowScreen patch: runs once when a transform screen opens, here only during deck growth",
+  "BotRestPatch.Postfix": "NRestSiteRoom.UpdateRestSiteOptions patch: runs when the rest site lists its options (on open and after a choice), before the rest window",
+  "BotRewardPatch.ClaimPatch.Prefix": "NRewardButton.GetReward patch: runs once per click on a reward, between windows",
+  "BotRewardPatch.Postfix": "NRewardsScreen._Ready patch: runs once when the rewards screen is created, before its window",
+  "CardAdvicePatch.DeckCounts.lambda#4": "deck count lookup used when a help log entry is written or resolved: at a card or shop screen open, a click, or a map step",
+  "CardAdvicePatch.Offer.lambda#2": "the card advice toggle: runs once per click on the advice button, between the off and on windows",
+  "CardAdvicePatch.Offer.lambda#3": "the card advice put-away callback: runs when the button drops this provider (second click or screen leaving), not on a steady screen",
+  "CardAdvicePatch.Offer.lambda#4": "the card advice asked callback: notes the help entry once for a click that turned the marks on",
+  "CardAdvicePatch.Painter.lambda": "draws or removes the card outlines: called only from the advice toggle and put-away callbacks",
+  "CardAdvicePatch.Postfix": "NCardRewardSelectionScreen.RefreshOptions patch: runs when a card reward shows or rerolls its cards, before its window",
+  "CardAdvicePatch.Present.lambda#3": "hands the reward's cards to the offer: asked at screen open and on a click only",
+  "CardAdvicePatch.RewardPainter.lambda#3": "lists the reward's card nodes for the painter: runs only when a click paints the marks",
+  "CardAdvicePatch.RewardPainter.lambda#4": "colours the Skip or Sacrifice button after the cards are painted: runs only on an advice click",
+  "CardJudge.JudgeCards.lambda#48": "synergy predicate inside card judging, which runs when a card or shop screen opens or the advice button is clicked",
+  "CardJudge.JudgeCards.lambda#49": "synergy predicate inside card judging, which runs when a card or shop screen opens or the advice button is clicked",
+  "CardJudge.JudgeCards.lambda#73": "payoff predicate inside card judging, which runs when a card or shop screen opens or the advice button is clicked",
+  "EventAdvicePatch.Postfix": "NEventLayout.AddOptions patch: runs once when an event page lists its options, during the screen change",
+  "EventBeforeHandDraw.Postfix": "patch on Hook.BeforeHandDraw, once per player turn before the hand is drawn; the run's combat events happen while fights start, are grown or are won, none of them inside a window",
+  "EventBlockCleared.Postfix": "patch on Hook.AfterBlockCleared, when a creature's block is cleared at a turn boundary; the run's combat events happen while fights start, are grown or are won, none of them inside a window",
+  "EventCardGenerated.Postfix": "patch on Hook.AfterCardGeneratedForCombat, once per card created in combat; the run's combat events happen while fights start, are grown or are won, none of them inside a window",
+  "EventCombatEnd.Postfix": "patch on Hook.AfterCombatEnd, once per fight; the run's combat events happen while fights start, are grown or are won, none of them inside a window",
+  "EventCombatStart.Postfix": "patch on Hook.BeforeCombatStart, once per fight; the run's combat events happen while fights start, are grown or are won, none of them inside a window",
+  "EventCombatVictory.Postfix": "patch on Hook.AfterCombatVictory, once per won fight; the run's combat events happen while fights start, are grown or are won, none of them inside a window",
+  "EventEnergyReset.Postfix": "patch on Hook.AfterEnergyReset, once per player turn; the run's combat events happen while fights start, are grown or are won, none of them inside a window",
+  "EventSideTurnStart.Postfix": "patch on Hook.BeforeSideTurnStart, once per side per turn; the run's combat events happen while fights start, are grown or are won, none of them inside a window",
+  "EventHooks.BeforeHandDraw.lambda": "the event log body of the BeforeHandDraw hook, run once per player turn before the hand is drawn; none of these happened inside a window",
+  "EventHooks.BlockCleared.lambda": "the event log body of the BlockCleared hook, run when a creature's block is cleared; none of these happened inside a window",
+  "EventHooks.CardGenerated.lambda": "the event log body of the CardGenerated hook, run once per card created in combat; none of these happened inside a window",
+  "EventHooks.EnergyReset.lambda": "the event log body of the EnergyReset hook, run once per player turn; none of these happened inside a window",
+  "EventHooks.FightEnd.lambda": "the event log body of the FightEnd hook, run once per fight; none of these happened inside a window",
+  "EventHooks.FightVictory.lambda": "the event log body of the FightVictory hook, run once per won fight; none of these happened inside a window",
+  "EventHooks.MaxHpChanged.lambda": "the event log body of the MaxHpChanged hook, run when a creature's max HP changes; none of these happened inside a window",
+  "EventHooks.SideTurnStart.lambda": "the event log body of the SideTurnStart hook, run once per side per turn; none of these happened inside a window",
+  "EventHooks.FightStart.lambda#3": "the guarded body of the fight start record, run once when a fight begins, before the combat window",
+  "GoldGainedPatch.Prefix": "PlayerCmd.GainGold patch: runs once per gold gain, which the run only does while setting up the shop",
+  "LiveRun.OnCombatWon": "CombatManager.CombatWon handler: once per won fight, between the combat and rewards windows",
+  "LiveRun.RefreshSettings": "RunManager.RoomEntered and RunStarted handler that rereads the config: once per room, while the room is loading",
+  "LiveRun.Watch.lambda": "the settings cache's reader: runs only on a refresh (room entry, run start, window focus, a settings tick)",
+  "LiveRun.Watch.lambda#2": "RunManager.RunStarted handler: once per run start or load, before the first window",
+  "MainFile.Bundled": "reads a file built into the dll: the pack store and the button art ask for it at start-up or run start, not on a settled screen",
+  "MainFile.Initialize.lambda#10": "bot health's run context reader: runs when a suggestion outcome is written to the suggest log, at a screen open",
+  "MainFile.Initialize.lambda#6": "bot health's info logger: its callers log once per run or per event, here at run start",
+  "MainFile.StartStats.Settings": "reads the display settings from the config: runs only on a settings refresh (room entry, run start, window focus, a settings tick)",
+  "MapAdvicePatch.Offer.Off": "removes the map marks: runs on a second click or when the button drops the map provider",
+  "MapAdvicePatch.Offer.Toggle": "the map advice toggle: runs once per click on the advice button, between the off and on windows",
+  "MapAdvicePatch.Offer.lambda#3": "the map advice asked callback: notes the click once when it turned the marks on",
+  "MapAdvicePatch.Postfix": "NMapScreen.SetMap patch: runs once when an act's map is built, before the map windows",
+  "MapEvents.Postfix": "counter bump after the game methods that can change reachable nodes (map open, new map, travel recalculation, map step, relic change); all happen during screen changes and setup",
+  "MapVisitPatch.Postfix": "RunState.AddVisitedMapCoord patch: once per map step, during the move to a room",
+  "MaxHpPatch.Prefix": "Creature.SetMaxHpInternal patch: runs when max HP is set, here only during the growth setup",
+  "MaxHpPatch.Postfix": "Creature.SetMaxHpInternal patch: runs when max HP is set, here only during the growth setup",
+  "MenuVersionPatch.Postfix": "NDebugInfoLabelManager.UpdateText patch: the game calls it when that label is created and again once the commit id is known, during loading",
+  "ModTickbox._Ready": "Godot ready callback of each settings tickbox: once per box when a settings screen is built, at run start",
+  "PathHints.LastShopRoute.lambda#2": "end test of the act 3 last-shop route walk: runs while map advice is judged for a click, not on a settled map",
+  "PickReasons.Boost": "synergy trigger test used only inside card judging, which runs when a card or shop screen opens or the advice button is clicked",
+  "PickReasons.DoomKey": "synergy key test used only inside card judging, which runs when a card or shop screen opens or the advice button is clicked",
+  "RunPanelScreen._ExitTree": "Godot exit callback: once when the run panel leaves the tree on close, after its windows",
+  "SettingsTabPatch.Postfix": "NSettingsTabManager._Ready patch: once when a settings screen is built, at run start",
+  "ShopAdvicePatch.Make.Budget": "applies the gold limit to the shop's marks inside card judging: at shop open and on a click",
+  "ShopAdvicePatch.Make.OnSale": "lists the cards on sale for judging: at shop open and on a click",
+  "ShopAdvicePatch.Make.lambda#5": "lists the shop's card nodes for the painter: runs only when a click paints or removes the marks",
+  "ShopAdvicePatch.Make.lambda#7": "counts what is for sale once, as the shop's offer is made",
+  "ShopAdvicePatch.Make.lambda#8": "paints the card and item marks: runs on the advice toggle and put-away callbacks only",
+  "ShopAdvicePatch.Postfix": "NMerchantInventory.Initialize patch: runs once per shop visit, before the shop window",
+  "ShopAdvicePatch.RemovalMark.Paint": "paints or restores the card removal price tint: runs on the advice toggle and put-away callbacks only",
+  "ShopAdvicePatch.RemovalMark.Words": "words for the card removal suggestion: asked once per click that shows advice",
+  "StrengthMarkPatch.Add.Refresh": "re-rates the run on room entry, won fight, a settings change and once after the top bar is built; never on a timer or frame",
+  "StrengthMarkPatch.Add.lambda": "the run mark's Draw handler: Godot redraws it only after Refresh queues a redraw or its canvas changes, and those happen at room changes",
+  "StrengthMarkPatch.Add.lambda#5": "the run mark's CombatWon handler: once per won fight",
+  "StrengthMarkPatch.Postfix": "NTopBar.Initialize patch: adds the run mark once when a run's top bar is built, before the first window"
+ },
  "windows_not_reached": {
   "event_on": "an event's suggestion is only the bot's pick, and the run has bot_picks off"
  },
