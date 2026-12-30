@@ -5,10 +5,10 @@ import check_perf as c
 
 BUDGETS = {"transitions": [{}], "allow": [], "windows": {"main": [], "growth": []}, "windows_not_reached": {},
            "unpatched": {}, "not_reached": {}, "outside_windows": {},
-           "timing_dependent": {}}
+           "timing_dependent": {}, "background": []}
 HITS = {
-    "node": "main: map_on: MapAdvicePatch.Offer.lambda: search per frame 1 (allowed 0)",
-    "file": "main: map_on: MapAdvicePatch.Offer.lambda: file per frame 1 (allowed 0)",
+    "node": "main: map_on: AdviceButton.Tick: search per frame 1 (allowed 0)",
+    "file": "main: map_on: AdviceButton.Tick: file per frame 1 (allowed 0)",
     "task": "main: map_on: MapAdvicePatch.Offer.lambda: file off the main thread 1 (allowed 0)",
     "entry": "entry point MapAdvicePatch.Postfix.lambda (delegate given to Control.add_Resized in MapAdvicePatch.Postfix)"
              " never ran and has no written reason",
@@ -20,14 +20,53 @@ class Verdicts(unittest.TestCase):
     def test_caught_and_missed(self):
         other = "main: shop_on: ShopAdvicePatch.Postfix: json per frame 1 (allowed 0)"
         for name, hit in HITS.items():
-            self.assertTrue(c.plant_verdict(name, [other, hit], BUDGETS)[0], name)
-            caught, line = c.plant_verdict(name, [other], BUDGETS)
+            self.assertTrue(c.plant_verdict(name, [other, hit], [other], BUDGETS)[0], name)
+            caught, line = c.plant_verdict(name, [other], [], BUDGETS)
             self.assertFalse(caught, name)
             self.assertIn("PLANT MISSED", line)
-            self.assertFalse(c.plant_verdict(name, [], BUDGETS)[0], name)
+            self.assertFalse(c.plant_verdict(name, [], [], BUDGETS)[0], name)
+
+    def test_failure_without_the_plant_does_not_count(self):
+        for name, hit in HITS.items():
+            caught, line = c.plant_verdict(name, [hit], [hit], BUDGETS)
+            self.assertFalse(caught, name)
+            self.assertIn("without the plant", line)
+        moved = HITS["node"].replace("map_on", "map_off").replace("frame 1", "frame 2")
+        self.assertFalse(c.plant_verdict("node", [HITS["node"]], [moved], BUDGETS)[0])
+
+    def test_wrong_entry_or_category_is_missed(self):
+        for name, line in (("node", HITS["file"]), ("file", HITS["node"]),
+                           ("node", HITS["node"].replace("Tick", "Add")),
+                           ("click", HITS["click"].replace("Add.lambda", "Tick"))):
+            self.assertFalse(c.plant_verdict(name, [line], [], BUDGETS)[0], (name, line))
+
+    def test_background_has_one_total_for_the_run(self):
+        budgets = {**BUDGETS, "background": [{"entry": "U.D", "cat": "store", "totals": {"main": 8, "growth": 8}}]}
+
+        def failures(*windows, off=None, frame=0, cat="store"):
+            rows = [{"name": name, "transition": name.startswith("transition:"), "called": {},
+                     "entries": [{"entry": "U.D", "ops": {cat: {"total": n, "off": n if off is None else off,
+                                                                "max_frame": frame}}}]}
+                    for name, n in windows]
+            result = {"format": c.perf.RESULT_FORMAT, "scenario": "main", "pass": "count", "problems": [],
+                      "inventory": {}, "called_ever": [], "windows": rows, "patch_classes": 0,
+                      "patch_classes_applied": 0, "patch_failures": []}
+            return [f for f in c.check({"main": result}, budgets) if "U.D" in f]
+
+        for window in ("menu", "transition:before:menu", "combat_idle"):
+            self.assertEqual(failures((window, 4), ("run_end", 4)), [])
+        self.assertEqual(failures(("menu", 5), ("run_end", 4)), ["main: run: U.D: store in the whole run 9 (allowed 8)"])
+        self.assertIn("allowed 0", failures(("menu", 1), cat="json")[0])
+        self.assertIn("on the main thread", failures(("menu", 1), off=0, frame=1)[0])
+
+    def test_real_background_entries_have_no_window_budgets(self):
+        budgets = c.json.loads(c.BUDGETS.read_text(encoding="utf-8"))
+        names = {b["entry"] for b in budgets["background"]}
+        self.assertTrue(all(b["reason"] for b in budgets["background"]))
+        self.assertFalse([a for k in ("allow", "transitions") for a in budgets[k] if a["entry"] in names])
 
     def test_click_needs_transition_budgets(self):
-        self.assertFalse(c.plant_verdict("click", [HITS["click"]], {"transitions": []})[0])
+        self.assertFalse(c.plant_verdict("click", [HITS["click"]], [], {"transitions": []})[0])
 
     def test_seen_only_in_a_transition_is_outside_every_window(self):
         def result(scenario):

@@ -184,14 +184,6 @@
    "reason": "once per run start: rereads the config before the run's first screen"
   },
   {
-   "window": "transition:before:ancient_off",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 5,
-   "off": 5,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
-  },
-  {
    "window": "transition:before:ancient_on",
    "entry": "AdviceButton.Add.lambda",
    "cat": "search",
@@ -214,14 +206,6 @@
    "total": 6,
    "off": 0,
    "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
-  },
-  {
-   "window": "transition:before:ancient_on",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 1,
-   "off": 1,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
   },
   {
    "window": "transition:toggle_off:ancient",
@@ -264,22 +248,6 @@
    "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
   },
   {
-   "window": "transition:before:combat_idle",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 2,
-   "off": 2,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
-  },
-  {
-   "window": "transition:before:rewards",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 4,
-   "off": 4,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
-  },
-  {
    "window": "transition:before:card_reward_off",
    "entry": "CardAdvicePatch.Postfix",
    "cat": "store",
@@ -294,14 +262,6 @@
    "total": 1,
    "off": 0,
    "reason": "once per card reward shown or rerolled: reads the offered cards and notes the call"
-  },
-  {
-   "window": "transition:before:card_reward_off",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 4,
-   "off": 4,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
   },
   {
    "window": "transition:before:card_reward_on",
@@ -334,14 +294,6 @@
    "total": 1,
    "off": 0,
    "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
-  },
-  {
-   "window": "transition:before:card_reward_on",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 1,
-   "off": 1,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
   },
   {
    "window": "transition:toggle_off:card_reward",
@@ -408,14 +360,6 @@
    "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
   },
   {
-   "window": "transition:before:map_on",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 1,
-   "off": 1,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
-  },
-  {
    "window": "transition:toggle_off:map",
    "entry": "AdviceButton.Add.lambda",
    "cat": "search",
@@ -480,14 +424,6 @@
    "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
   },
   {
-   "window": "transition:before:map_lowhp_on",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 1,
-   "off": 1,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
-  },
-  {
    "window": "transition:toggle_off:map_lowhp",
    "entry": "AdviceButton.Add.lambda",
    "cat": "search",
@@ -528,14 +464,6 @@
    "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
   },
   {
-   "window": "transition:before:shop_off",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 1,
-   "off": 1,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
-  },
-  {
    "window": "transition:before:shop_on",
    "entry": "AdviceButton.Add.lambda",
    "cat": "search",
@@ -574,14 +502,6 @@
    "total": 8,
    "off": 0,
    "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
-  },
-  {
-   "window": "transition:before:shop_on",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 1,
-   "off": 1,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
   },
   {
    "window": "transition:toggle_off:shop",
@@ -880,22 +800,6 @@
    "reason": "once per run start: rereads the config before the run's first screen"
   },
   {
-   "window": "transition:before:combat_idle_big",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 7,
-   "off": 7,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
-  },
-  {
-   "window": "transition:before:rewards_big",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 4,
-   "off": 4,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
-  },
-  {
    "window": "transition:before:card_reward_big_off",
    "entry": "CardAdvicePatch.Postfix",
    "cat": "store",
@@ -910,14 +814,6 @@
    "total": 1,
    "off": 0,
    "reason": "once per card reward shown or rerolled: reads the offered cards and notes the call"
-  },
-  {
-   "window": "transition:before:card_reward_big_off",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 4,
-   "off": 4,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
   },
   {
    "window": "transition:before:card_reward_big_on",
@@ -950,14 +846,6 @@
    "total": 1,
    "off": 0,
    "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
-  },
-  {
-   "window": "transition:before:card_reward_big_on",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 1,
-   "off": 1,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
   },
   {
    "window": "transition:toggle_off:card_reward_big",
@@ -1024,14 +912,6 @@
    "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
   },
   {
-   "window": "transition:before:map_big_on",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 1,
-   "off": 1,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
-  },
-  {
    "window": "transition:toggle_off:map_big",
    "entry": "AdviceButton.Add.lambda",
    "cat": "search",
@@ -1072,14 +952,6 @@
    "reason": "rereads the config once per room entered (3 store calls and 1 parse each); this total is the number of rooms entered in this stretch"
   },
   {
-   "window": "transition:before:shop_big_off",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 1,
-   "off": 1,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
-  },
-  {
    "window": "transition:before:shop_big_on",
    "entry": "AdviceButton.Add.lambda",
    "cat": "search",
@@ -1118,14 +990,6 @@
    "total": 8,
    "off": 0,
    "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
-  },
-  {
-   "window": "transition:before:shop_big_on",
-   "entry": "RunCheckpoint.Save.lambda",
-   "cat": "store",
-   "total": 1,
-   "off": 1,
-   "reason": "one background write per checkpoint save asked for by a game event (fight start, turn end, fight end, map step, help log entry)"
   },
   {
    "window": "transition:toggle_off:shop_big",
@@ -1290,52 +1154,54 @@
   "Uploader.DrainAsync.async.MoveNext": "Harmony cannot rewrite this method's exception blocks; its own calls and time are not counted. Counted APIs inside it are charged to the measured caller, or missed when it resumes as its own entry",
   "Uploader.ReportResultAsync.async.MoveNext": "Harmony cannot rewrite this method's exception blocks; its own calls and time are not counted. Counted APIs inside it are charged to the measured caller, or missed when it resumes as its own entry"
  },
- "allow": [
+ "background": [
   {
-   "window": "*",
    "entry": "RunCheckpoint.Save.lambda",
    "cat": "store",
-   "max_frame": 0,
-   "total": 4,
-   "off": 4,
-   "reason": "work done once when a game event happens, not per frame"
+   "totals": {
+    "main": 25,
+    "growth": 19
+   },
+   "reason": "checkpoint writes queued on the thread pool by game events: which window a write finishes in depends on scheduling, so the whole run has one total"
   },
   {
-   "window": "*",
    "entry": "RunEndPatch.Postfix.lambda",
    "cat": "json",
-   "max_frame": 0,
-   "total": 3,
-   "off": 3,
-   "reason": "work done once when a game event happens, not per frame"
+   "totals": {
+    "main": 3,
+    "growth": 0
+   },
+   "reason": "queues the ended run on the thread pool, once per run end: no window owns it, so the whole run has one total"
   },
   {
-   "window": "*",
    "entry": "RunEndPatch.Postfix.lambda",
    "cat": "store",
-   "max_frame": 0,
-   "total": 11,
-   "off": 11,
-   "reason": "work done once when a game event happens, not per frame"
+   "totals": {
+    "main": 11,
+    "growth": 0
+   },
+   "reason": "queues the ended run on the thread pool, once per run end: no window owns it, so the whole run has one total"
   },
   {
-   "window": "*",
    "entry": "Uploader.DrainAsync",
    "cat": "json",
-   "max_frame": 0,
-   "total": 2,
-   "off": 2,
-   "reason": "work done once when a game event happens, not per frame"
+   "totals": {
+    "main": 3,
+    "growth": 1
+   },
+   "reason": "sends the queue on the thread pool, started 30 s after load and again at run end: the delayed pass lands in whichever window is open, or before instrumentation, so the whole run has one total"
   },
   {
-   "window": "*",
    "entry": "Uploader.DrainAsync",
    "cat": "store",
-   "max_frame": 0,
-   "total": 8,
-   "off": 8,
-   "reason": "work done once when a game event happens, not per frame"
-  },
+   "totals": {
+    "main": 12,
+    "growth": 4
+   },
+   "reason": "sends the queue on the thread pool, started 30 s after load and again at run end: the delayed pass lands in whichever window is open, or before instrumentation, so the whole run has one total"
+  }
+ ],
+ "allow": [
   {
    "window": "hover_card",
    "entry": "CardTipPatch.Prefix",

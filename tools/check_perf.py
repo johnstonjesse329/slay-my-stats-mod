@@ -2,14 +2,16 @@
 
 usage: python tools/check_perf.py                      the working tree
        python tools/check_perf.py --mod-ref c643e11    a clean export of one commit
-       python tools/check_perf.py --plant node|file|task|entry|click
+       python tools/check_perf.py --plant node|file|task|entry|click --baseline main=DIR --baseline growth=DIR
                                   build HEAD with one planted mistake; prints PLANT CAUGHT (exit 0) only if the
-                                  expected entry and category fail, else PLANT MISSED (exit 1)
+                                  expected entry and category fail and do not fail in the baseline (saved run folders
+                                  of the unplanted build), else PLANT MISSED (exit 1)
        --reuse main=DIR --reuse growth=DIR             check saved run folders instead of running the game
        --table FILE    also write the audit table          --cost    add the timing pass to the table
 
 Budgets apply to the measured windows ("allow") and to the transition windows between them ("transitions",
-totals only: screen opens, clicks, settle frames). Bot-answer paths (bot_picks) are not measured.
+totals only: screen opens, clicks, settle frames). "background" entries (started by a delay or on the thread pool,
+so no window owns them) have one total per scenario for the whole run, all off the main thread. Bot-answer paths (bot_picks) are not measured.
 Exit 1 on: a counted operation over its budget, an entry point that neither ran nor has a written reason, one
 that ran only outside every window without a written reason, a reason naming no entry point, a window not reached, a counter whose canary is wrong, a method that newly fails to patch, or a mod error line.
 """
@@ -37,24 +39,35 @@ PLANTS = {
     "click": ("AdviceButton.cs", "                _words = AdviceClick.Activate(active.Toggle",
               "                _ = System.IO.File.Exists(\"smsperf-plant\");\n                _words = AdviceClick.Activate(active.Toggle"),
 }
-# The failure line each plant has to produce; any other failure says nothing about the plant.
+# The failure line each plant has to produce; any other failure says nothing about the plant. An entry is the
+# bottom-most mod frame: the map's "is it live" lambda is called by AdviceButton.Tick, so its work is charged there.
 EXPECTED = {
-    "node": r"\w+: map\w*: MapAdvicePatch\.\S+: search ",
-    "file": r"\w+: map\w*: MapAdvicePatch\.\S+: file ",
-    "task": r"\w+: map\w*: MapAdvicePatch\.\S+: file .*off the main thread",
-    "entry": r"entry point MapAdvicePatch\.\S+ \([^)]*add_Resized[^)]*\) never ran",
-    "click": r"\w+: transition:\S+: AdviceButton\.\S+: file ",
+    "node": r"\w+: map\w*: AdviceButton\.Tick: search per frame ",
+    "file": r"\w+: map\w*: AdviceButton\.Tick: file per frame ",
+    "task": r"\w+: map\w*: MapAdvicePatch\.Offer\.lambda(#\d+)?: file .*off the main thread",
+    "entry": r"entry point MapAdvicePatch\.Postfix\.lambda(#\d+)? \([^)]*add_Resized[^)]*\) never ran",
+    "click": r"\w+: transition:\S+: AdviceButton\.Add\.lambda(#\d+)?: file ",
 }
 
 
-def plant_verdict(name, failures, budgets):
-    """(caught, the line to print)."""
+def failure_key(line):
+    """A failure without its window and numbers, so the same fault in another window is still the same fault."""
+    m = re.match(r"(\w+): (?:transition:(?:before|toggle_off):\w+|transition:\w+|\w+): (\S+): (\w+) ", line)
+    return m.groups() if m else line
+
+
+def plant_verdict(name, failures, baseline, budgets):
+    """(caught, the line to print). baseline: the failures of the same check on the unplanted build."""
     # With no transition budgets the unplanted click fails the same way, so a match would prove nothing.
     if name == "click" and not budgets["transitions"]:
         return False, "PLANT MISSED click: unprovable while the transition budgets are empty"
-    hits = [f for f in failures if re.match(EXPECTED[name], f)]
+    without = {failure_key(f) for f in baseline}
+    matches = [f for f in failures if re.match(EXPECTED[name], f)]
+    hits = [f for f in matches if failure_key(f) not in without]
     if hits:
         return True, f"PLANT CAUGHT {name}: {hits[0]}"
+    if matches:
+        return False, f"PLANT MISSED {name}: the expected failure is there without the plant: {matches[0]}"
     return False, f"PLANT MISSED {name}: {len(failures)} failure(s), none of them the expected one"
 
 
@@ -103,7 +116,9 @@ def allowance(budgets, window, entry, cat):
 
 def check(results, budgets):
     failures = []
+    background = {b["entry"] for b in budgets["background"]}
     for scenario, r in results.items():
+        run_totals = {}
         if (r.get("format"), r.get("scenario"), r.get("pass")) != (perf.RESULT_FORMAT, scenario, "count"):
             failures.append(f"{scenario}: expected a current count result for this scenario")
             continue
@@ -133,12 +148,24 @@ def check(results, budgets):
                 keys = (("max_frame", "per frame"), *keys)
             for e in w["entries"]:
                 for cat, got in e["ops"].items():
+                    if e["entry"] in background:
+                        key = (e["entry"], cat)
+                        run_totals[key] = run_totals.get(key, 0) + got["total"]
+                        if got["max_frame"] or got["total"] != got["off"]:
+                            failures.append(f"{scenario}: {w['name']}: {e['entry']}: {cat} on the main thread "
+                                            f"{got['total'] - got['off']} (background work, allowed 0)")
+                        continue
                     allowed = allowance(budgets["transitions" if between else "allow"], w["name"], e["entry"], cat)
                     over = [f"{what} {got[key]} (allowed {allowed.get(key, 0)})"
                             for key, what in keys
                             if got[key] > allowed.get(key, 0)]
                     if over:
                         failures.append(f"{scenario}: {w['name']}: {e['entry']}: {cat} " + ", ".join(over))
+        for (entry, cat), total in sorted(run_totals.items()):
+            allowed = next((b["totals"].get(scenario, 0) for b in budgets["background"]
+                            if b["entry"] == entry and b["cat"] == cat), 0)
+            if total > allowed:
+                failures.append(f"{scenario}: run: {entry}: {cat} in the whole run {total} (allowed {allowed})")
     for key in ("game", "mod_sha256", "profiler_sha256"):
         values = {r.get(key) for r in results.values()}
         if len(values) != 1 or not next(iter(values), None):
@@ -163,6 +190,10 @@ def check(results, budgets):
     return failures
 
 
+def saved(directory):
+    return json.loads((Path(directory) / "result.json").read_text(encoding="utf-8-sig"))
+
+
 def load_or_run(o, reuse, job):
     game = job / "game" if job is not None else None
     source, label = Path(o.mod_source or perf.REPO), "tree"
@@ -178,7 +209,7 @@ def load_or_run(o, reuse, job):
     results = {}
     for s in SCENARIOS:
         if s in reuse:
-            results[s] = json.loads((Path(reuse[s]) / "result.json").read_text(encoding="utf-8-sig"))
+            results[s] = saved(reuse[s])
         else:
             results[s] = perf.run(f"check-{label}-{s}", game, "count", s)
             print(f"{s}: {results[s]['seconds']} s, {len(results[s]['windows'])} windows", flush=True)
@@ -192,15 +223,23 @@ def main():
     source.add_argument("--mod-ref")
     source.add_argument("--plant", choices=sorted(PLANTS))
     a.add_argument("--reuse", action="append", default=[], metavar="SCENARIO=DIR")
+    a.add_argument("--baseline", action="append", default=[], metavar="SCENARIO=DIR")
     a.add_argument("--table", type=Path)
     a.add_argument("--cost", action="store_true")
     o = a.parse_args()
-    reuse = {}
-    for argument in o.reuse:
-        scenario, separator, directory = argument.partition("=")
-        if not separator or not directory or scenario not in SCENARIOS or scenario in reuse:
-            a.error(f"invalid or repeated reuse argument {argument!r}")
-        reuse[scenario] = directory
+    def folders(arguments, option):
+        out = {}
+        for argument in arguments:
+            scenario, separator, directory = argument.partition("=")
+            if not separator or not directory or scenario not in SCENARIOS or scenario in out:
+                a.error(f"invalid or repeated {option} argument {argument!r}")
+            out[scenario] = directory
+        return out
+
+    reuse = folders(o.reuse, "reuse")
+    o.baseline = folders(o.baseline, "baseline")
+    if set(o.baseline) != (set(SCENARIOS) if o.plant else set()):
+        a.error("--plant takes --baseline for both scenarios, and nothing else takes it")
     if reuse and o.plant:
         a.error("--plant requires fresh measurements")
     if set(reuse) == set(SCENARIOS) and (o.mod_ref or o.mod_source or o.cost):
@@ -229,7 +268,11 @@ def audit(o, reuse, job, budgets):
         print("FAIL", line)
     print(f"check_perf: {len(failures)} failure(s)")
     if o.plant:
-        caught, line = plant_verdict(o.plant, failures, budgets)
+        before = {s: saved(d) for s, d in o.baseline.items()}
+        for key in ("game", "profiler_sha256"):
+            if {r.get(key) for r in before.values()} != {r.get(key) for r in results.values()}:
+                raise SystemExit(f"the baseline runs differ from this run in {key}")
+        caught, line = plant_verdict(o.plant, failures, check(before, budgets), budgets)
         print(line)
         return 0 if caught else 1
     return 1 if failures else 0
