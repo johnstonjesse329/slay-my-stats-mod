@@ -1059,7 +1059,6 @@
   "ShopRestorePatch.Prefix": "EventRoom.EnterInternal patch: runs once as an event room is entered, while it loads",
   "Advice.Flag.lambda": "parses one advice flag the first time judging asks for that name; Advice memoizes it, so it does not run again for that advice file, and the first asks fell during screen opens",
   "Advice.Line.lambda": "parses one advice line of text the first time it is asked for; memoized per name and advice file, and the first asks fell during screen opens and clicks",
-  "Advice.TopNumber.lambda": "parses one top-level advice number the first time judging asks for it; memoized, and the first ask fell on a card screen opening",
   "AdviceButton.Add.Hook": "TreeEntered handler of the advice button: connects the per-frame Tick once when the top bar enters the scene tree, at run start",
   "AdviceButton.Offer.lambda": "TreeExiting handler of a screen that offered advice: runs once when that screen is freed, between screens",
   "AdviceButton.Postfix": "NTopBar.Initialize patch: adds the button once when a run's top bar is built, before the first window",
@@ -1636,6 +1635,9 @@
   "SupportEnsembleDiscount.Postfix.lambda": "the one short fight never did what this hook reports (multiplayer support)",
   "Uploader.NextBatch.lambda#2": "uploads are off and there is no Steam",
   "Uploader.SendAsync.lambda#5": "uploads are off and there is no Steam",
-  "Uploader.ctor.lambda": "uploads are off and there is no Steam"
+  "Uploader.ctor.lambda": "uploads are off and there is no Steam",
+  "Advice.TopNumber.lambda": "parses one top-level advice number the first time it is asked for, then keeps it: the launch warm-up thread asks first, and the profiler waits for that thread before it instruments the mod",
+  "MainFile.StartStats.lambda#5": "the pick model refresh queued on the thread pool at launch, before the profiler instruments the mod",
+  "Warmup.Start.lambda": "body of the launch warm-up thread: runs once per process, and the profiler waits for it before it instruments the mod, so none of it lands in a window"
  }
 }

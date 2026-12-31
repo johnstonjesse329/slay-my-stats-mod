@@ -214,21 +214,33 @@ internal static class Profiler
 
     public static readonly JsonObject Counted = [];
 
-    public static void PatchCounters(Harmony harmony, Assembly mod)
+    /// <summary>Patch the counted APIs. A target that names no patchable method is a failure of its own.</summary>
+    /// <param name="only">For the target test: the one category to patch.</param>
+    public static void PatchCounters(Harmony harmony, Assembly mod, string? only = null)
     {
-        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-        void Add(int cat, IEnumerable<MethodBase> methods)
+        foreach (var (cat, target, methods) in CounterTargets(mod))
         {
+            if (only != null && Cats[cat] != only) continue;
             var pre = new HarmonyMethod(typeof(Profiler), "P" + cat);
             var fin = new HarmonyMethod(typeof(Profiler), "F" + cat);
             int n = 0;
-            foreach (MethodBase m in methods.Where(m => Measurable(m, out _)).ToList())
+            if (methods.Count == 0) PatchFailures.Add($"counter {Cats[cat]} {target}: no method to patch");
+            foreach (MethodBase m in methods)
             {
                 try { harmony.Patch(m, prefix: pre, finalizer: fin); n++; }
                 catch (Exception e) { PatchFailures.Add($"counter {Cats[cat]} {m.DeclaringType!.Name}.{m.Name}: {e.GetBaseException().Message}"); }
             }
             Counted[Cats[cat]] = (Counted[Cats[cat]]?.GetValue<int>() ?? 0) + n;
         }
+    }
+
+    /// <summary>What each counter patches: its category, the target's name, and the patchable methods it resolves to.</summary>
+    public static List<(int Cat, string Target, List<MethodBase> Methods)> CounterTargets(Assembly mod)
+    {
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        List<(int, string, List<MethodBase>)> found = [];
+        void Add(int cat, IEnumerable<MethodBase> methods, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(methods))] string target = "") =>
+            found.Add((cat, target, methods.Where(m => Measurable(m, out _)).ToList()));
         IEnumerable<MethodBase> Of(Type t, params string[] names) =>
             t.GetMethods(all).Where(m => names.Length == 0 || names.Contains(m.Name));
 
@@ -255,9 +267,10 @@ internal static class Profiler
         // JsonSerializer.Deserialize<T> is generic and cannot be patched whole: every parse builds a reader, so that is counted too.
         Add(Json, typeof(Utf8JsonReader).GetConstructors().Where(c => c.GetParameters().Length == 3));
         // Deep copies of the synergy table only (see P7); the mod's other copies are not this cost.
-        Add(Copy, Of(typeof(JsonObject), "DeepClone"));
+        Add(Copy, Of(typeof(JsonNode), "DeepClone"));
         // Every read of one synergy row from the table's JSON.
         Add(Parse, Of(mod.GetType("SlayMyStats.SlayMyStatsCode.Synergy", true)!, "Parse"));
+        return found;
     }
 
     // ---- windows

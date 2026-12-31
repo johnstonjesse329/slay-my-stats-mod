@@ -1,5 +1,8 @@
 """check_perf's verdicts on synthetic results; no game needed. usage: python tools/test_check_perf.py"""
+import os
+import subprocess
 import unittest
+from pathlib import Path
 
 import check_perf as c
 
@@ -197,6 +200,23 @@ class Verdicts(unittest.TestCase):
         for scenario, body in (("main_a", run[:run.index("await StartRun()")] + a), ("main_b", b)):
             for window in windows[scenario]:
                 self.assertIn(calls[window.removesuffix("_off").removesuffix("_on")], body, (scenario, window))
+
+    @unittest.skipUnless((c.perf.SIM / "data_sts2_windows_x86_64/sts2.dll").is_file(), "no staged game")
+    def test_profiler_counter_targets_resolve(self):
+        with c.perf.workspace() as directory:
+            out = Path(directory)
+            game = [f"-p:Sts2Path={c.perf.SIM}", f"-p:GameDir={c.perf.SIM}", "-p:InstallMod=false"]
+            for project, to in (("SlayMyStats.csproj", "mod"), ("tools/perf_targets/PerfTargets.csproj", "targets")):
+                built = subprocess.run(["dotnet", "build", str(c.perf.REPO / project), "-c", "Release", "-o", str(out / to),
+                                        "-nologo", "-v", "q", "-nodeReuse:false", "-p:UseSharedCompilation=false", *game],
+                                       capture_output=True, text=True, timeout=300)
+                self.assertEqual(built.returncode, 0, built.stdout[-3000:])
+            # 0Harmony is the game's own, so it is found the way the game finds it.
+            ran = subprocess.run(["dotnet", str(out / "targets/PerfTargets.dll"), str(out / "mod/SlayMyStats.dll"),
+                                  str(c.perf.SIM / "data_sts2_windows_x86_64")], capture_output=True, text=True, timeout=120,
+                                 env={**os.environ, "DOTNET_JitMinOpts": "1", "DOTNET_TieredCompilation": "0",
+                                      "DOTNET_ReadyToRun": "0", "DOTNET_TieredPGO": "0"})
+            self.assertEqual(ran.returncode, 0, ran.stdout[-3000:] + ran.stderr[-3000:])
 
 
 if __name__ == "__main__":

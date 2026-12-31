@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Local testing only: checks that the profiler's counter targets resolve against the game's assemblies and the
+       built mod, without starting the game. Run by tools/test_check_perf.py. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>true</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);MSB3270</NoWarn>
+    <TieredCompilation>false</TieredCompilation>
+    <Data>$(GameDir)\data_sts2_windows_x86_64</Data>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../perf/Profiler.cs" />
+    <Reference Include="sts2"><HintPath>$(Data)\sts2.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="GodotSharp"><HintPath>$(Data)\GodotSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(Data)\0Harmony.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

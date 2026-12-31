@@ -12,6 +12,8 @@ namespace SlayMyStats.SlayMyStatsCode;
 public static class Warmup
 {
     private static int _started;
+    /// <summary>The started thread; the performance check waits for it before it starts counting.</summary>
+    internal static Thread? Launched;
 
     /// <summary>Starts the warm-up, once per process; null when it did not start.</summary>
     /// <param name="suggestions">The player's suggestion switch as already read; null when not known, which warms.</param>
@@ -35,6 +37,7 @@ public static class Warmup
                 }
             }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "SlayMyStats warm-up" };
             thread.Start();
+            Launched = thread;
             return thread;
         }
         catch (Exception e)

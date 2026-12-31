@@ -113,6 +113,19 @@ public static class Driver
 
     private static Action? _canary;
 
+    /// <summary>The mod's launch warm-up runs the advice code on its own thread. It has to be over before counting
+    /// starts, or what is counted and which lookups are already kept depends on how fast it was.</summary>
+    private static void AwaitWarmup()
+    {
+        Type? warmup = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "SlayMyStats")
+            ?.GetType("SlayMyStats.SlayMyStatsCode.Warmup");
+        if (warmup == null) return;
+        if (warmup.GetField("Launched", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+                ?.GetValue(null) is not Thread thread)
+            throw new InvalidOperationException("the mod's warm-up thread was not found");
+        if (!thread.Join(TimeSpan.FromSeconds(60))) throw new InvalidOperationException("the mod's warm-up did not finish");
+    }
+
     private static void Instrument()
     {
         _mod = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "SlayMyStats");
@@ -570,6 +583,7 @@ public static class Driver
     {
         if (!await Until(() => NGame.Instance?.MainMenu?.IsVisibleInTree() == true, 120)) throw new InvalidOperationException("no main menu");
         await Frames(120);
+        AwaitWarmup();
         Instrument();
         await SelfTest();
         // The main screens are split over two launches so each stays well inside the cap (see tools/perf/run.py).
