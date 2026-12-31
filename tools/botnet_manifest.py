@@ -20,8 +20,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 MANIFEST = REPO / "SlayMyStatsCode" / "BotNet" / "botnet_manifest.json"
-SPIKE = Path(r"E:\GitHub repos\slay-my-stats\local_data\sim_learn\spirenet\onnx_spike")
-MODELS = Path(r"E:\GitHub repos\spirenet\models\manifest.json")
+SPIKE = Path(r"E:\GitHub repos\slay-my-stats\local_data\sim_learn\spirenet\onnx_spike_v22")
+MODELS = SPIKE / "models.json"   # reset flags and vocabulary hash per character
 VOCAB = Path(r"E:\GitHub repos\spirenet\host\vocab")
 RATINGS = Path(r"E:\GitHub repos\spirenet\py\configs\removal-ratings.json")   # the table the bot feeds on removal prompts (history slot 0)
 MANAGED = "managed"   # onnx_spike/managed/<character>/{graph.json, weights.bin}: the plain-C# engine's files (spirenet convert.py)
