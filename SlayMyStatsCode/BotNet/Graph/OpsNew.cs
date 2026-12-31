@@ -32,6 +32,14 @@ public static partial class Ops
 
     private static Tensor[] ReduceMin(GNode n, Tensor?[] x)
     {
+        Tensor r = ReduceMinDropped(n, x)[0];
+        if (n.Int("keepdims", 1) == 0) return [r];
+        var kept = Axes(x[0]!, x);
+        return [new Tensor(r.Type, x[0]!.Shape.Select((d, k) => kept[k] ? 1 : d).ToArray(), r.Data)];
+    }
+
+    private static Tensor[] ReduceMinDropped(GNode n, Tensor?[] x)
+    {
         Tensor a = x[0]!;
         if (a.Type == DType.Float) return [ReduceFold(a, Axes(a, x), float.PositiveInfinity, MathF.Min)];
         if (a.Type != DType.Int64) throw new InvalidDataException($"ReduceMin {a}");

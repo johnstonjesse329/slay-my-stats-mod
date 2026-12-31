@@ -287,10 +287,11 @@ public sealed partial class ObsEncoder
                 g[Gl.SeatScreen0 + s] = _d != null && s == actingSeat ? (int)kind : _d!.SeatScreens[s];
                 g[Gl.SeatStatus0 + s] = _d!.SeatStatuses[s];
             }
-        if (Options.Calc5Truth)
+        }
+        // Only Dread runs have a Dominion (else both slots stay 0), and older game versions lack its classes.
+        if (Options.Calc5Truth && _run.GameMode == GameMode.Dread)
         {
             EncodeActDominion(g);
-        }
         }
     }
 

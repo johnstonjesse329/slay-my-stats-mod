@@ -10,8 +10,8 @@ Per character it pins tok_params.bin, tok_params.json and the plain-C# engine's 
 catalog are pinned once, and must carry the vocab hash every checkpoint was trained with. The ONNX input
 contract is kept from the existing manifest (it is a contract, not something to regenerate); every
 character's model is not opened here, the mod's loader checks each model's inputs against it at load.
-Export layout: Ironclad's files sit in the onnx_spike root (ironclad_v2.1.onnx, tok_params.*), every other
-character's in onnx_spike/<character>/<character>_v2.1.onnx. Characters not listed keep the entry they have.
+Export layout: Ironclad's files sit in the onnx_spike root (ironclad_v2.2.onnx, tok_params.*), every other
+character's in onnx_spike/<character>/<character>_v2.2.onnx. Characters not listed keep the entry they have.
 """
 import argparse
 import hashlib
@@ -68,6 +68,9 @@ def main() -> None:
     bad = [c for c in want if c not in ALL]
     if bad or not want:
         raise SystemExit(f"characters: pick from {ALL}")
+    kept = sorted(set(chars) - set(want))
+    if kept and old.get("network") != "spirenet v2.2":
+        raise SystemExit(f"the manifest is from {old.get('network')}; rebuild these too: {kept}")
 
     mm = json.loads(a.models.read_text(encoding="utf-8"))
     flags = {m["character"]: m["reset_flags"] for m in mm["models"]}

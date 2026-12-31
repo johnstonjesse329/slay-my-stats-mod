@@ -15,7 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-MANAGED = Path(r"E:\GitHub repos\slay-my-stats\local_data\sim_learn\spirenet\onnx_spike\managed")
+MANAGED = Path(r"E:\GitHub repos\slay-my-stats\local_data\sim_learn\spirenet\onnx_spike_v22\managed")
 OUT = REPO / "SlayMyStatsCode" / "BotNet" / "Graph" / "GraphSupport.cs"
 CHARS = ["ironclad", "regent", "necrobinder", "silent", "fool", "defect"]
 
