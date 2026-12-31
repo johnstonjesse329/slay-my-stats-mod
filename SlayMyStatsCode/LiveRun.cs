@@ -25,6 +25,7 @@ public static class LiveRun
     private static bool _retryPending;
     private static StatsPack? _pack;
     private static CombatRecords? _finishedRecords;
+    private static IReadOnlyDictionary<int, int>? _finishedRemoved;
     /// <summary>The hover tip's gated synergy table, for this run.</summary>
     private static readonly GateCache Gate = new();
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<ModelId, string> IdTexts = new();
@@ -41,6 +42,11 @@ public static class LiveRun
 
     /// <summary>What to show changed: a setting ticked in the game, or a refresh that found another value.</summary>
     public static event Action? SettingsChanged;
+
+    /// <summary>The run has ended and the game has written its last floor's HP and turns.</summary>
+    public static event Action? RunEnded;
+
+    internal static void NotifyRunEnded() => RunEnded?.Invoke();
 
     public static void ChangedSettings()
     {
@@ -117,8 +123,8 @@ public static class LiveRun
         if (Pack?.Data.Ruler is not { } demand || Record() is not { } run ||
             RunManager.Instance.DebugOnlyGetState() is not { } state) return null;
         if (SlayMyStatsCode.Strength.Of(run, demand, state.CurrentActIndex, LocalPlayer()) is not { } strength ||
-            strength.Current.Act != state.CurrentActIndex) return null;
-        return (strength.Current.Taken, strength.Current.WinTaken);
+            strength.Current is not { } current || current.Act != state.CurrentActIndex) return null;
+        return (current.Taken, current.WinTaken);
     }
 
     /// <summary>The current act against winners for the card tip (<see cref="ActReadingTip"/>), whether or not the top-bar
@@ -129,7 +135,7 @@ public static class LiveRun
         if (Pack?.Data.Ruler is not { } demand || Record() is not { } run ||
             RunManager.Instance.DebugOnlyGetState() is not { } state) return (false, null);
         if (SlayMyStatsCode.Strength.Of(run, demand, state.CurrentActIndex, LocalPlayer()) is { } strength &&
-            strength.Current.Act == state.CurrentActIndex) return (true, ReadOf(strength.Current));
+            strength.Current?.Act == state.CurrentActIndex) return (true, ReadOf(strength.Current));
         // No fight in this act yet: no act reading, but the last fights still read against this act's cut.
         (string? speed, string? held) = RecentMarks(demand, Ruler.ActCut(demand.Cuts, state.CurrentActIndex));
         return (true, speed == null ? null : new ActRead(0, "", "", 0, 0, speed, held));
@@ -232,6 +238,19 @@ public static class LiveRun
                 skippedRewardFloors++;
         }
         return new RunChoices(elites, rested, smithed, removed, skippedRewardFloors);
+    }
+
+    /// <summary>Keep the logged HP removed for the end screen's rating after the upload takes the event log.</summary>
+    internal static void KeepFinishedRemoved()
+    {
+        try
+        {
+            _finishedRemoved = Record()?.Removed;
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Stats: couldn't keep the finished fight log: {e}");
+        }
     }
 
     /// <summary>Keep the records available on the victory screen after the upload takes the event log.</summary>
@@ -403,6 +422,7 @@ public static class LiveRun
             _pack = store.Current;
             SnapshotHealth.PinForRun();
             _finishedRecords = null;
+            _finishedRemoved = null;
             Gate.Clear();
             if (MainFile.Uploaders.Count != 0) return;
             EventHooks.Reset();
@@ -417,7 +437,7 @@ public static class LiveRun
     {
         if (Pack?.Data.Ruler is not { } demand || Record() is not { } run) return null;
         int player = LocalPlayer();
-        return Ruler.Recent(Ruler.RunFights(run), demand,
+        return Ruler.Recent(Ruler.RunFights(run, player, demand), demand,
             f => f.Coop && player < f.Each.Length ? f.Each[player] : f.Taken, last);
     }
 
@@ -425,7 +445,7 @@ public static class LiveRun
     public static RunRecord? Record()
     {
         if (RunManager.Instance.DebugOnlyGetState() is not { } state) return null;
-        return new RunRecord
+        RunRecord record = new()
         {
             InProgress = !state.IsGameOver,
             WasAbandoned = state.IsGameOver && RunManager.Instance.IsAbandoned,
@@ -433,6 +453,7 @@ public static class LiveRun
             Ascension = state.AscensionLevel,
             Players = state.Players.Select(p => new RunPlayer
             {
+                Id = p.NetId,
                 Relics = p.Relics.Select(r => new RunRelic
                 {
                     Id = r.Id.ToString(),
@@ -462,6 +483,9 @@ public static class LiveRun
                 }).ToList(),
             }).ToList()).ToList(),
         };
+        List<(string, int)> logged = EventLog.RemovedByFight();
+        record.Removed = logged.Count > 0 ? Ruler.ByFloor(record, logged) : _finishedRemoved;
+        return record;
     }
 
     private static void OnCombatWon(CombatRoom room)
@@ -471,8 +495,8 @@ public static class LiveRun
         {
             if (Settings?.RunStrength != true || Pack?.Data.Ruler is not { } demand || Record() is not { } run)
                 return;
-            List<Fight> fights = Ruler.RunFights(run);
             int who = LocalPlayer();
+            List<Fight> fights = Ruler.RunFights(run, who, demand);
             List<ActReading> acts = Ruler.ActReadings(fights, demand,
                 f => f.Coop && who < f.Each.Length ? f.Each[who] : f.Taken);
             string reading = acts.Count == 0

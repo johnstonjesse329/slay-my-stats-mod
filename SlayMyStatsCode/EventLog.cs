@@ -206,6 +206,28 @@ public static class EventLog
         }
     }
 
+    /// <summary>Each logged fight's encounter and the HP that came off its enemies, in the order fought; an attempt
+    /// the player quit is left out. Empty with an incomplete log.</summary>
+    public static List<(string Encounter, int Removed)> RemovedByFight()
+    {
+        List<(string Encounter, int Removed)> fights = [];
+        if (_broken || _truncated || Entries.Count == 0) return fights;
+        HashSet<int> abandoned = AbandonedFights();
+        if (LogHealth.AnyIncompleteExcept(abandoned)) return fights;
+        foreach (Entry e in Entries)
+        {
+            if (abandoned.Contains(e.Fight)) continue;
+            if (e.Kind == "fight0") fights.Add(((string?)e.Args["enc"] ?? "", 0));
+            else if (e.Kind == "hp" && fights.Count > 0 && (string?)e.Args["c"] is not ("P" or "Osty" or "Byrdpip") &&
+                     (int?)e.Args["d"] is < 0 and > -HpSentinel and var delta)
+                fights[^1] = (fights[^1].Encounter, fights[^1].Removed - delta);
+        }
+        return fights;
+    }
+
+    // A change this large is the game saying "infinite", not damage.
+    private const int HpSentinel = 100_000_000;
+
     /// <summary>
     /// What the player in <paramref name="slot"/> has dealt to enemies this run.
     /// The total includes damage to Block and excludes overkill. The biggest card play includes overkill

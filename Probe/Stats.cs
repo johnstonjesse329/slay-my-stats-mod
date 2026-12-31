@@ -21,7 +21,7 @@ public static class Stats
         RunRecord? run = JsonSerializer.Deserialize<RunRecord>(File.ReadAllText(runFile));
         if (demand == null || run == null) { Console.WriteLine("FAIL the pack's ruler or the run did not load"); return 1; }
         if (Strength.Of(run, demand, (run.Acts?.Count ?? 1) - 1, 0) is not { } s) { Console.WriteLine("no reading"); return 0; }
-        Console.WriteLine($"act {s.Current.Act + 1}, {s.Current.Verdict}");
+        Console.WriteLine($"act {s.Current?.Act + 1}, {s.Current?.Verdict}");
         foreach (FightLine f in s.Fights)
             Console.WriteLine($"  {f.Encounter}: taken {f.Taken} / {f.WinTaken:0}, turns {f.Turns} / {f.WinTurns:0}");
         Console.WriteLine(s.Lost is { } l
@@ -238,6 +238,29 @@ public static class Stats
         Check("strength: the fight the run was lost in counts its damage and toward three fights, and no turns",
             Strength.Of(lostRun, ruler, 0, 0, over: true) is
                 { Current: { Fights: 3, Turns: 8, WinTurns: 8, Taken: 6, WinTaken: 30 }, Run: not null });
+        // A party run's floor rows are matched to the player by id, whatever their order or number.
+        RunRecord Party(params PointStats[] last) => new()
+        {
+            Players = [new RunPlayer { Id = 1 }, new RunPlayer { Id = 2 }],
+            Acts = [[new RunPoint { Stats = [.. last], Rooms = [new RunRoom { ModelId = "E", MonsterIds = ["M"], Turns = 4 }] }]],
+        };
+        PointStats alive = new() { PlayerId = 2, CurrentHp = 9 }, dead = new() { PlayerId = 1 };
+        Check("rows: reordered stats rows are matched by player id",
+            Ruler.RunFights(Party(alive, dead), 0)[0].Died && !Ruler.RunFights(Party(alive, dead), 1)[0].Died);
+        Check("rows: a player with no row of their own is read from all rows",
+            !Ruler.RunFights(Party(alive), 0)[0].Died && Ruler.RunFights(Party(dead), 1)[0].Died);
+        RunRecord Coat(int? removed) => new()
+        {
+            Win = true,
+            Players = [new RunPlayer { Relics = [new RunRelic { Id = Ruler.FurCoat, Floor = 0 }] }],
+            Acts = [[new RunPoint { Rooms = [new RunRoom { ModelId = "E", MonsterIds = ["M", "M"], Turns = 1 }] }]],
+            Removed = removed is { } r ? new Dictionary<int, int> { [1] = r } : null,
+        };
+        Check("fur coat: only a logged fight with no more HP removed than enemies is left out, as on the page",
+            !Ruler.RunFights(Coat(null), 0)[0].PossibleFurCoat && Ruler.RunFights(Coat(2), 0)[0].PossibleFurCoat &&
+            !Ruler.RunFights(Coat(3), 0)[0].PossibleFurCoat);
+        Check("fur coat: logged fights land on their floors from the latest back",
+            Ruler.ByFloor(Coat(null), [("OTHER", 5), ("E", 2)]) is { Count: 1 } placed && placed[1] == 2);
         Check("strength: an act with only the fight died in has no speed to read, so no reading",
             Strength.Of(Played(1, lost: true), ruler, 0, 0) == null);
 
@@ -273,7 +296,7 @@ public static class Stats
         Check("strength: a won run is read whole",
             Strength.Of(Played(3), ruler, 0, 0, over: true) is { Run: { Verdict: Ruler.Ahead, Op: false } });
         Check("strength: a won run needs the site's number of fights in an act",
-            Strength.Of(Played(2), ruler, 0, 0, over: true) == null);
+            Strength.Of(Played(2), ruler, 0, 0, over: true) is { Current: null, Run: null, PerAct.Count: 1 });
 
         string root = Directory.CreateTempSubdirectory("smst-stats").FullName;
         List<string> log = [];

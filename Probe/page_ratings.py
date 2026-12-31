@@ -31,6 +31,9 @@ def main():
         runs.append(parsed)
         raws.append(raw)
 
+    logs = Path(demand_file).with_name("measured_runs.json")
+    if logs.exists():  # the page is given the same logs the mod's side was
+        check.NODE = check.NODE.replace("measuredRuns: {}", "measuredRuns: " + logs.read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory() as tmp:
         page = check.page_readings(site, demand, runs, tmp)
 
@@ -49,13 +52,14 @@ def main():
         counts["with a fight died in"] += check.died_in(run)
         counts["acts rated by the page"] += len(got["acts"])
         counts["runs rated by the page"] += bool(got["run"])
+        counts["with a log, used on both sides"] += row["logged"]
+        counts["holding Fur Coat"] += "RELIC.FUR_COAT" in json.dumps(raw)
         ours, theirs = clean(row["rating"]), clean(got)
         if name in show:
             print(f"{name}: page {json.dumps(theirs)}\n{name}: mod  {json.dumps(ours)}")
         if ours == theirs:
             continue
         why = ("mode the mod does not rate" if raw.get("game_mode", "standard") != "standard"
-               else "Fur Coat (mod omits without a log, page needs one)" if row["noCoat"] and clean(row["noCoat"]) == theirs
                else "UNEXPLAINED")
         verdicts = lambda r: ([a["verdict"] for a in r["acts"]], r["run"] and (r["run"]["verdict"], r["run"]["op"]))
         mismatches.append((why, name, verdicts(ours) != verdicts(theirs), ours, theirs))

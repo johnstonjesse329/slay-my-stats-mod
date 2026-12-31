@@ -120,6 +120,8 @@ public static class Driver
         Type? warmup = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "SlayMyStats")
             ?.GetType("SlayMyStats.SlayMyStatsCode.Warmup");
         if (warmup == null) return;
+        if (warmup.GetField("Skipped", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+                ?.GetValue(null) is true) return;
         if (warmup.GetField("Launched", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
                 ?.GetValue(null) is not Thread thread)
             throw new InvalidOperationException("the mod's warm-up thread was not found");

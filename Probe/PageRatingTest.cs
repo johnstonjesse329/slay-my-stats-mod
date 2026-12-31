@@ -26,6 +26,9 @@ public static class PageRatingTest
 
     public static int Run(string site, string demandFile, string saves, string[] show)
     {
+        // The logs the page has on this machine: measured_runs.json beside the demand file, rows by run.
+        string logs = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(demandFile))!, "measured_runs.json");
+        using JsonDocument measured = JsonDocument.Parse(File.Exists(logs) ? File.ReadAllText(logs) : "{}");
         RulerData demand = JsonSerializer.Deserialize<RulerData>(File.ReadAllText(demandFile))!;
         List<object> rows = [];
         foreach (string file in Directory.EnumerateFiles(saves, "*.run", SearchOption.AllDirectories).Order())
@@ -39,13 +42,13 @@ public static class PageRatingTest
                 ? Math.Max(0, players.EnumerateArray().ToList().FindIndex(p =>
                     p.TryGetProperty("id", out JsonElement id) && id.ToString() == parts[0]))
                 : 0;
+            Dictionary<int, int>? removed = measured.RootElement.TryGetProperty(Path.GetFileNameWithoutExtension(file), out JsonElement log)
+                ? log.EnumerateArray().ToDictionary(r => r.GetProperty("floor").GetInt32(), r => r.GetProperty("removed").GetInt32())
+                : null;
+            run.Removed = removed;
             rows.Add(new
             {
-                file, steam = parts[0], rating = Rate(run, demand, seat),
-                // Read again as if no Fur Coat were held: a Fur Coat run that then agrees differs by that rule alone.
-                noCoat = text.Contains(Ruler.FurCoat)
-                    ? Rate(JsonSerializer.Deserialize<RunRecord>(text.Replace(Ruler.FurCoat, "RELIC.NONE"))!, demand, seat)
-                    : null,
+                file, steam = parts[0], rating = Rate(run, demand, seat), logged = removed != null,
             });
         }
 

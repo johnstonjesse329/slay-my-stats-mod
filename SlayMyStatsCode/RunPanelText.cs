@@ -57,10 +57,10 @@ public static class RunPanelText
     {
         string ActLine(ActReading a) => ratingLine($"Act {a.Act + 1}", a.Verdict, 3, false);
         string text;
-        if (strength == null) text = $"{NoFights}\n{ClickLine}";
+        if (strength?.Current == null) text = $"{NoFights}\n{ClickLine}";
         else if (strength.Run is { } run)
         {
-            List<ActReading> acts = [.. strength.Earlier, strength.Current];
+            List<ActReading> acts = [.. strength.Earlier, strength.Current!];
             List<string> cells = Header("Act");
             foreach (ActReading a in acts)
             {
@@ -73,7 +73,7 @@ public static class RunPanelText
         }
         else
         {
-            ActReading act = strength.Current;
+            ActReading act = strength.Current!;
             // One table: the header, the act's reading bars in the same columns, the fights, the total.
             List<string> cells = Header("Fight");
             cells.AddRange(ActReadingTip.Rows(read, barsFor));

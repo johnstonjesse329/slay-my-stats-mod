@@ -10,9 +10,10 @@ public sealed record FightLine(string Encounter, int Turns, double WinTurns, dou
 /// <summary>
 /// What the run strength mark shows: the latest act's reading, the fights it rests on, and the readings of the
 /// acts before it. Unlike the site, an act reads from its first fight. Once the run is over it also has the run as
-/// a whole, read as the site reads it. No Godot or game code.
+/// a whole, read as the site reads it. A finished run with no act that has enough fights keeps its fights and has no
+/// reading (Current is null). No Godot or game code.
 /// </summary>
-public sealed record Strength(ActReading Current, IReadOnlyList<FightLine> Fights, IReadOnlyList<ActReading> Earlier,
+public sealed record Strength(ActReading? Current, IReadOnlyList<FightLine> Fights, IReadOnlyList<ActReading> Earlier,
     RunReading? Run = null)
 {
     /// <summary>The number of fights the log must cover for the local player's run records.</summary>
@@ -34,10 +35,11 @@ public sealed record Strength(ActReading Current, IReadOnlyList<FightLine> Fight
     /// <param name="over">The run is over, won or lost: acts need the site's number of fights, and the run is read.</param>
     public static Strength? Of(RunRecord run, RulerData demand, int act, int player, bool over = false)
     {
-        List<Fight> fights = Ruler.RunFights(run, player);
+        List<Fight> fights = Ruler.RunFights(run, player, demand);
         double Taken(Fight f) => f.Coop && player < f.Each.Length ? f.Each[player] : f.Taken;
         List<ActReading> acts = Ruler.ActReadings(fights, demand, Taken, min: over ? Ruler.ActMin : 1);
-        if (acts.LastOrDefault(a => over || a.Act <= act) is not { } current) return null;
+        ActReading? current = acts.LastOrDefault(a => over || a.Act <= act);
+        if (current == null && !(over && fights.Count > 0)) return null;
 
         // The fights each act's reading counts, per act; the fight the run was lost in once, apart, in its own act.
         SortedDictionary<int, List<FightLine>> byAct = [];
@@ -56,8 +58,9 @@ public sealed record Strength(ActReading Current, IReadOnlyList<FightLine> Fight
         }
         List<ActFights> perAct = byAct.Keys.Union(lostIn.Keys).Order()
             .Select(a => new ActFights(a, byAct.GetValueOrDefault(a) ?? [], lostIn.GetValueOrDefault(a))).ToList();
-        ActFights? now = perAct.FirstOrDefault(a => a.Act == current.Act);
-        return new Strength(current, now?.Lines ?? [], acts.Where(a => a.Act < current.Act).ToList(),
+        ActFights? now = perAct.FirstOrDefault(a => a.Act == current?.Act);
+        if (current == null && perAct.Count == 0) return null;
+        return new Strength(current, now?.Lines ?? [], acts.Where(a => a.Act < current?.Act).ToList(),
             over ? Ruler.ReadRun(acts, demand.Cuts) : null)
         {
             FightCount = fights.Count, Lost = now?.Lost, PerAct = perAct, All = acts,

@@ -37,6 +37,9 @@ public sealed class Encounter
     /// <summary>The HP to get through: [base, Tough Enemies].</summary>
     [JsonPropertyName("pool")] public double[] Pool { get; init; } = [];
 
+    /// <summary>How many enemies it puts on screen; 0 when the file does not say.</summary>
+    [JsonPropertyName("count")] public int Count { get; init; }
+
     /// <summary>What winning runs did here: [under ascension 8, 8 and up].</summary>
     [JsonPropertyName("tiers")] public Line[] Tiers { get; init; } = [];
 }

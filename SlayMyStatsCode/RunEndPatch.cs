@@ -36,6 +36,7 @@ public static class RunEndPatch
             SteamBuild.Capture();
             Uploader.SteamBuildInfo? steamBuild = Uploader.SessionSteamBuild;
             EventLog.Verify(runEnded: true);
+            LiveRun.KeepFinishedRemoved();
             if (history.Win) LiveRun.KeepFinishedRecords();
             JsonObject? telemetry = EventLog.Take();
             JsonObject logHealth = LogHealth.Take();        // after Take: a recorder failure while serializing is in it
@@ -123,5 +124,23 @@ public static class RunEndPatch
         }
 
         return mods;
+    }
+}
+
+/// <summary>Tells the top bar the run is over, once the game has written the last floor's HP and turns.</summary>
+[HarmonyPatch(typeof(RunManager), nameof(RunManager.OnEnded))]
+public static class RunOverPatch
+{
+    [HarmonyPostfix]
+    public static void Postfix()
+    {
+        try
+        {
+            LiveRun.NotifyRunEnded();
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Stats: couldn't refresh the rating as the run ended: {e}");
+        }
     }
 }

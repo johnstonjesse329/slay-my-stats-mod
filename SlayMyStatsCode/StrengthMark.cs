@@ -86,7 +86,7 @@ public static class StrengthMarkPatch
 
         mark.Draw += () =>
         {
-            if (strength != null)
+            if (strength?.Current != null)
                 Bars(mark, strength, floorLabel.TryGet(Shown, out Label floor) ? floor : floorLabel.Set(FloorLabel(mark)));
             else
             {
@@ -107,11 +107,11 @@ public static class StrengthMarkPatch
                 }
                 // Its own first line when the stats snapshot can't be trusted (SnapshotHealth); nothing when it can.
                 string description = RunPanelText.Hover(strength, SnapshotHealth.Warning(SnapshotHealth.Latest),
-                    strength == null ? null : LiveRun.ActNow().Read, VerdictTipBars, RatingLine, Name);
+                    strength?.Current == null ? null : LiveRun.ActNow().Read, VerdictTipBars, RatingLine, Name);
                 NHoverTipSet? tips =
                     NHoverTipSet.CreateAndShow(mark, ModTip.Create("Slay My Stats", description));
                 if (tips == null) return;
-                SizeAndPlace(tips, mark, strength == null ? 280 : TipTextWidth);
+                SizeAndPlace(tips, mark, strength?.Current == null ? 280 : TipTextWidth);
             }
             catch (Exception e)
             {
@@ -133,11 +133,13 @@ public static class StrengthMarkPatch
         CombatManager.Instance.CombatWon += won;
         RunManager.Instance.RoomEntered += entered;
         LiveRun.SettingsChanged += entered;
+        LiveRun.RunEnded += entered;
         mark.TreeExiting += () =>
         {
             CombatManager.Instance.CombatWon -= won;
             RunManager.Instance.RoomEntered -= entered;
             LiveRun.SettingsChanged -= entered;
+            LiveRun.RunEnded -= entered;
         };
 
         bar.LeftContainer.AddChild(mark);
@@ -167,7 +169,7 @@ public static class StrengthMarkPatch
         Color textColor = floor?.GetThemeColor("font_color") ?? new Color(1, 1, 1);
 
         RunReading? run = strength.Run;
-        string label = run == null ? $"Act {strength.Current.Act + 1}" : "Run";
+        string label = run == null ? $"Act {strength.Current!.Act + 1}" : "Run";
         float height = run == null ? ActBarsHeight : RunBarsHeight;
         int count = run == null ? 3 : 4;
         float barsWidth = count * BarWidth + (count - 1) * BarGap;
@@ -184,7 +186,7 @@ public static class StrengthMarkPatch
         mark.DrawString(font, at, label, HorizontalAlignment.Left, -1, labelSize, textColor);
 
         float x = (mark.Size.X - barsWidth) / 2;
-        if (run == null) BarGroup(mark, x, barsBaseline, height, count, strength.Current.Verdict, op: false);
+        if (run == null) BarGroup(mark, x, barsBaseline, height, count, strength.Current!.Verdict, op: false);
         else BarGroup(mark, x, barsBaseline, height, count, run.Verdict, run.Op);
     }
 

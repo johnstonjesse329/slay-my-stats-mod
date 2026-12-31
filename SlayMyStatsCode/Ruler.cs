@@ -15,10 +15,15 @@ public sealed class RunRecord
 
     /// <summary>The run is still going, so its last fight isn't the one that ended it. Not in a run file.</summary>
     [JsonIgnore] public bool InProgress { get; init; }
+
+    /// <summary>HP that came off the enemies in the fight on a floor (the first floor is 1), from the mod's event log;
+    /// no entry for a fight it did not log. Not in a run file.</summary>
+    [JsonIgnore] public IReadOnlyDictionary<int, int>? Removed { get; set; }
 }
 
 public sealed class RunPlayer
 {
+    [JsonPropertyName("id")] public ulong Id { get; init; }
     [JsonPropertyName("relics")] public List<RunRelic>? Relics { get; init; }
 }
 
@@ -105,16 +110,19 @@ public static class Ruler
     /// <summary>
     /// One run's fights; empty for any mode but standard, and for an abandoned run unless <paramref name="seat"/>
     /// is given. Without a seat this is fight_demand.run_fights. With one (that player's place in the run's players)
-    /// it reads as the site's run page does: an abandoned run too, and only that player's floor says whether the
-    /// last fight was survived.
+    /// it reads as the site's run page does: an abandoned run too, only that player's floor says whether the last
+    /// fight was survived, and only their Fur Coat leaves out a one-turn fight, where the log shows no more HP
+    /// removed than there were enemies (without a log it counts).
     /// </summary>
-    public static List<Fight> RunFights(RunRecord run, int? seat = null)
+    /// <param name="demand">With a seat: each encounter's enemy count; where it has none, the fight's own.</param>
+    public static List<Fight> RunFights(RunRecord run, int? seat = null, RulerData? demand = null)
     {
         List<Fight> fights = [];
         int party = run.Players?.Count ?? 0;
         if (party == 0 || (run.WasAbandoned && seat == null) || (run.GameMode ?? "standard") != "standard") return fights;
 
-        int coatFloor = run.Players!.SelectMany(p => p.Relics ?? [])
+        RunPlayer? own = seat is { } mine && mine < party ? run.Players![mine] : null;
+        int coatFloor = (own != null ? [own] : run.Players!).SelectMany(p => p.Relics ?? [])
             .Where(r => r.Id == FurCoat && r.Floor != null)
             .Select(r => r.Floor!.Value)
             .DefaultIfEmpty(int.MaxValue).Min();
@@ -128,7 +136,7 @@ public static class Ruler
                 floor++;
                 List<PointStats> stats = point.Stats ?? [];
                 lastStats = stats;
-                if (stats.Any(s => s.RelicChoices?.Any(c => c.Choice == FurCoat && c.WasPicked) == true))
+                if ((own != null ? Own(stats, own, seat!.Value) : stats).Any(s => s.RelicChoices?.Any(c => c.Choice == FurCoat && c.WasPicked) == true))
                     coatFloor = Math.Min(coatFloor, floor);
                 foreach (RunRoom room in point.Rooms ?? [])
                 {
@@ -137,7 +145,7 @@ public static class Ruler
                     double[] each = stats.Count == 0 ? [0] : stats.Select(s => (double)NetTaken(s)).ToArray();
                     fights.Add(new Fight(room.ModelId, room.Turns, each.Sum() / each.Length, each, run.Ascension,
                         point.Type, act, party > 1, party > 1 ? HpShare(act, point.Type) : 1,
-                        floor > coatFloor && room.Turns == 1));
+                        floor > coatFloor && room.Turns == 1 && (seat == null || Marked(run, demand, floor, room))));
                     lastFightFloor = floor;
                 }
             }
@@ -147,10 +155,44 @@ public static class Ruler
         // there. A survived last fight counts like any other.
         if (fights.Count > 0 && !run.InProgress && !run.Win && lastFightFloor == floor)
         {
-            IEnumerable<PointStats> whose = seat is { } at && at < lastStats.Count ? [lastStats[at]] : lastStats;
+            IEnumerable<PointStats> whose = own != null ? Own(lastStats, own, seat!.Value) : lastStats;
             if (!whose.Any(s => Survived(s, run.WasAbandoned))) fights[^1] = fights[^1] with { Died = true, PossibleFurCoat = false };
         }
         return fights;
+    }
+
+    /// <summary>The floor's stats of one player, matched by player id. Rows with no ids are in roster order; where the
+    /// ids do not include this player's, every row answers.</summary>
+    private static IReadOnlyList<PointStats> Own(List<PointStats> stats, RunPlayer player, int seat)
+    {
+        if (stats.Find(s => s.PlayerId == player.Id && s.PlayerId != 0) is { } row) return [row];
+        return stats.All(s => s.PlayerId == 0) && seat < stats.Count ? [stats[seat]] : stats;
+    }
+
+    /// <summary>The page's furCoatFight evidence: the log shows HP removed, at most one per enemy.</summary>
+    private static bool Marked(RunRecord run, RulerData? demand, int floor, RunRoom room)
+    {
+        int count = demand != null && demand.Encounters.TryGetValue(room.ModelId!, out Encounter? d) && d.Count > 0
+            ? d.Count : room.MonsterIds!.Count;
+        return run.Removed != null && run.Removed.TryGetValue(floor, out int removed) && removed > 0 && removed <= count;
+    }
+
+    /// <summary>Places the logged fights (in the order fought) on the run's floors, matching encounters from the latest
+    /// back, so a log that began part-way through the run still lands on the right floors.</summary>
+    public static Dictionary<int, int> ByFloor(RunRecord run, IReadOnlyList<(string Encounter, int Removed)> logged)
+    {
+        List<(int Floor, string? Encounter)> floors = (run.Acts ?? []).SelectMany(a => a).SelectMany((point, i) =>
+            (point.Rooms ?? []).Where(r => r.MonsterIds is { Count: > 0 }).Select(r => (i + 1, r.ModelId))).ToList();
+        Dictionary<int, int> found = [];
+        int at = floors.Count - 1;
+        for (int i = logged.Count - 1; i >= 0; i--)
+        {
+            int match = at < 0 ? -1 : floors.FindLastIndex(at, f => f.Encounter == logged[i].Encounter);
+            if (match < 0) continue;
+            found[floors[match].Floor] = logged[i].Removed;
+            at = match - 1;
+        }
+        return found;
     }
 
     /// <summary>HP left, or a card or relic offer (only a won fight makes one). Abandoning sets HP to 0, so there gold

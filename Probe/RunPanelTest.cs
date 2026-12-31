@@ -45,7 +45,7 @@ public static class RunPanelTest
         string? Bars(string verdict) => $"<{verdict}>";
         string Rating(string label, string verdict, int count, bool op) => $"{label} <{(op ? "op" : verdict)}x{count}>";
         string Hover(Strength? s, string? warning = null) => RunPanelText.Hover(s, warning,
-            s == null ? null : new ActRead(s.Current.Fights, s.Current.Speed, s.Current.Held, 1, 1), Bars, Rating, e => $"N:{e}");
+            s == null ? null : new ActRead(s.Current!.Fights, s.Current.Speed, s.Current.Held, 1, 1), Bars, Rating, e => $"N:{e}");
         string Opened(Strength? s, int act)
         {
             List<PanelTab> tabs = RunPanelText.Tabs(s);
@@ -129,7 +129,7 @@ public static class RunPanelTest
 
         // Fight names never wrap: no breakable space in a name cell, the longest game name kept whole, a longer one ellipsised.
         string Named(Strength? s, string name) => RunPanelText.Hover(s, null,
-            s == null ? null : new ActRead(s.Current.Fights, s.Current.Speed, s.Current.Held, 1, 1), Bars, Rating, _ => name);
+            s == null ? null : new ActRead(s.Current!.Fights, s.Current.Speed, s.Current.Held, 1, 1), Bars, Rating, _ => name);
         string longName = "[img=20x20]res://x.png[/img] Two Gremlins in a Trenchcoat";
         string overLong = "A name that is far too long to ever fit on one line of the tip";
         bool NamesUnbroken(string hover, string tag) =>

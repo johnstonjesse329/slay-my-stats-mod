@@ -14,6 +14,8 @@ public static class Warmup
     private static int _started;
     /// <summary>The started thread; the performance check waits for it before it starts counting.</summary>
     internal static Thread? Launched;
+    /// <summary>The player's suggestions are off, so there is deliberately no thread to wait for.</summary>
+    internal static bool Skipped;
 
     /// <summary>Starts the warm-up, once per process; null when it did not start.</summary>
     /// <param name="suggestions">The player's suggestion switch as already read; null when not known, which warms.</param>
@@ -23,7 +25,12 @@ public static class Warmup
     {
         try
         {
-            if (suggestions == false || Interlocked.Exchange(ref _started, 1) != 0) return null;
+            if (suggestions == false)
+            {
+                Skipped = true;
+                return null;
+            }
+            if (Interlocked.Exchange(ref _started, 1) != 0) return null;
             Thread thread = new(() =>
             {
                 try
