@@ -93,7 +93,7 @@ public static class RunPanelTest
             lostLate is { PerAct.Count: 1 } && lostLate.PerAct[0].Lines.Count == 3 && lostLate.PerAct[0].Lost != null);
 
         // A won run.
-        Strength? won = Strength.Of(Run(won: true, acts: [Fights(3), Fights(3), Fights(3)]), Demand, 2, 0, won: true);
+        Strength? won = Strength.Of(Run(won: true, acts: [Fights(3), Fights(3), Fights(3)]), Demand, 2, 0, over: true);
         Check("won run: opens on Run whatever the act", Opened(won, 2) == "Act 1|Act 2|Act 3|Run -> Run" && won?.Run != null);
         Check("won run: a per-act reading for each act", won != null && won.All.Count == 3);
 

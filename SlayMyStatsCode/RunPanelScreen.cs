@@ -342,7 +342,7 @@ public partial class RunPanelScreen : Control, ICapstoneScreen
         list.AddThemeConstantOverride("separation", 8);
         foreach (FightLine f in fights?.Lines ?? [])
             list.AddChild(FightRow(f, lost: false));
-        // The fight the run was lost in, after the ones counted; not in the act's total.
+        // The fight the run was lost in, after the others; the act's total has its damage and not its turns.
         if (fights?.Lost is { } l) list.AddChild(FightRow(l, lost: true));
         ScrollContainer scroll = AddScroll(list, box);
         // The total sits right under the list; once the list outgrows the room it scrolls and the total stays at the bottom.

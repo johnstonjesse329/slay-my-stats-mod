@@ -232,9 +232,14 @@ public static class Stats
         Check("strength: a new act keeps the last reading until its first fight",
             Strength.Of(Played(3), ruler, 1, 0) is { Current.Act: 0, Earlier.Count: 0 });
         RunRecord lostRun = Played(3, lost: true);
-        Check("strength: the fight the run was lost in is listed apart, not counted",
+        Check("strength: the fight the run was lost in is listed apart from the counted ones",
             Strength.Of(lostRun, ruler, 0, 0) is { Fights.Count: 2, Lost: { Encounter: "E", WinTurns: 4 } } &&
             Strength.Of(Played(3), ruler, 0, 0) is { Lost: null });
+        Check("strength: the fight the run was lost in counts its damage and toward three fights, and no turns",
+            Strength.Of(lostRun, ruler, 0, 0, over: true) is
+                { Current: { Fights: 3, Turns: 8, WinTurns: 8, Taken: 6, WinTaken: 30 }, Run: not null });
+        Check("strength: an act with only the fight died in has no speed to read, so no reading",
+            Strength.Of(Played(1, lost: true), ruler, 0, 0) == null);
 
         JsonObject links = JsonNode.Parse("""
             {"basic":["STRIKE","BASH"],
@@ -266,9 +271,9 @@ public static class Stats
         Check("synergy: starters linking only each other say nothing", Links(Card("BASH"), Card("STRIKE")) == null);
 
         Check("strength: a won run is read whole",
-            Strength.Of(Played(3), ruler, 0, 0, won: true) is { Run: { Verdict: Ruler.Ahead, Op: false } });
+            Strength.Of(Played(3), ruler, 0, 0, over: true) is { Run: { Verdict: Ruler.Ahead, Op: false } });
         Check("strength: a won run needs the site's number of fights in an act",
-            Strength.Of(Played(2), ruler, 0, 0, won: true) == null);
+            Strength.Of(Played(2), ruler, 0, 0, over: true) == null);
 
         string root = Directory.CreateTempSubdirectory("smst-stats").FullName;
         List<string> log = [];

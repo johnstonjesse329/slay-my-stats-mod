@@ -104,9 +104,9 @@ public static class LiveRun
         if (Settings?.RunStrength != true || Pack?.Data.Ruler is not { } demand || Record() is not { } run)
             return null;
         RunState state = RunManager.Instance.DebugOnlyGetState()!;
-        // The room after the last boss: the run is won.
+        // Over: the room after the last boss (won), or every player dead (lost or abandoned).
         return SlayMyStatsCode.Strength.Of(run, demand, state.CurrentActIndex, LocalPlayer(),
-            won: state.CurrentRoom?.IsVictoryRoom == true);
+            over: state.CurrentRoom?.IsVictoryRoom == true || state.IsGameOver);
     }
 
     /// <summary>The current act's total damage taken and what winners took on the same fights, the figures of the
@@ -427,7 +427,8 @@ public static class LiveRun
         if (RunManager.Instance.DebugOnlyGetState() is not { } state) return null;
         return new RunRecord
         {
-            InProgress = true,
+            InProgress = !state.IsGameOver,
+            WasAbandoned = state.IsGameOver && RunManager.Instance.IsAbandoned,
             GameMode = state.GameMode.ToString().ToLowerInvariant(),
             Ascension = state.AscensionLevel,
             Players = state.Players.Select(p => new RunPlayer
@@ -446,6 +447,9 @@ public static class LiveRun
                     PlayerId = s.PlayerId,
                     DamageTaken = s.DamageTaken,
                     HpHealed = s.HpHealed,
+                    CurrentHp = s.CurrentHp,
+                    GoldGained = s.GoldGained,
+                    CardChoices = s.CardChoices.Select(_ => new CardOffer()).ToList(),
                     RelicChoices = s.RelicChoices
                         .Select(c => new RelicChoice { Choice = c.choice.ToString(), WasPicked = c.wasPicked })
                         .ToList(),

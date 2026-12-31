@@ -78,6 +78,10 @@ namespace SlayMyStats.Probe;
 ///   SlayMyStatsProbe warmup-race [loops] [processes] [picks.json.gz]
 ///       Stress of the warm-up thread beside a screen on two CPUs, with planted shared writes it must see.
 ///
+///   SlayMyStatsProbe pagerate <site folder> <fight_demand.json> [saves folder] [run name ...]
+///       Rates every local run file with the mod's code and with the site's run page code, and fails on a mismatch
+///       no known difference explains. Needs the site repo, python and node.
+///
 ///   SlayMyStatsProbe shop
 ///       Self-test of the shop's card removal advice (ShopRules) and of whole shop screens replayed with prices, sale flags
 ///       and gold (ShopBudget, the energy rule, the damage-cutting job). Needs no game or Steam.
@@ -191,6 +195,11 @@ public static class Program
         if (args is ["shop"]) return ShopTest.SelfTest() | ShopScreenTest.SelfTest(false);
         if (args is ["shop", "dump"]) return ShopScreenTest.SelfTest(true);
         if (args is ["help"]) return HelpTest.SelfTest();
+        if (args is ["pagerate", var siteFolder, var demandFile, .. var pageArgs])
+            return PageRatingTest.Run(siteFolder, demandFile,
+                pageArgs.Length > 0 ? pageArgs[0]
+                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SlayTheSpire2", "steam"),
+                pageArgs.Skip(1).ToArray());
         if (args is ["warmup-race", .. var raceArgs]) return WarmupRaceTest.Run(raceArgs);
         if (args is ["warmup"]) return WarmupTest.SelfTest();
         if (args is ["warmup", var warmMode]) return WarmupTest.Time(warmMode);

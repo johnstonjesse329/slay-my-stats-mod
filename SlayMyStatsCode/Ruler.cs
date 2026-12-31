@@ -47,8 +47,14 @@ public sealed class PointStats
     [JsonPropertyName("player_id")] public ulong PlayerId { get; init; }
     [JsonPropertyName("damage_taken")] public int DamageTaken { get; init; }
     [JsonPropertyName("hp_healed")] public int HpHealed { get; init; }
+    [JsonPropertyName("current_hp")] public int CurrentHp { get; init; }
+    [JsonPropertyName("gold_gained")] public int GoldGained { get; init; }
+    [JsonPropertyName("card_choices")] public List<CardOffer>? CardChoices { get; init; }
     [JsonPropertyName("relic_choices")] public List<RelicChoice>? RelicChoices { get; init; }
 }
+
+/// <summary>A card offered on a floor; the ruler only asks whether there was one.</summary>
+public sealed class CardOffer;
 
 public sealed class RelicChoice
 {
@@ -62,6 +68,7 @@ public sealed record RecentFights(double Took, double Winners, double Turns, dou
 public sealed record Fight(string Encounter, int Turns, double Taken, double[] Each, int Ascension, string? Kind,
     int Act, bool Coop, double Share, bool PossibleFurCoat)
 {
+    /// <summary>The player died in this fight: it counts its damage and no turns.</summary>
     public bool Died { get; init; }
 }
 
@@ -96,19 +103,23 @@ public static class Ruler
         stats == null ? 0 : Math.Max(0, stats.DamageTaken - stats.HpHealed);
 
     /// <summary>
-    /// One run's fights; empty for an abandoned run or any mode but standard.
+    /// One run's fights; empty for any mode but standard, and for an abandoned run unless <paramref name="seat"/>
+    /// is given. Without a seat this is fight_demand.run_fights. With one (that player's place in the run's players)
+    /// it reads as the site's run page does: an abandoned run too, and only that player's floor says whether the
+    /// last fight was survived.
     /// </summary>
-    public static List<Fight> RunFights(RunRecord run)
+    public static List<Fight> RunFights(RunRecord run, int? seat = null)
     {
         List<Fight> fights = [];
         int party = run.Players?.Count ?? 0;
-        if (party == 0 || run.WasAbandoned || (run.GameMode ?? "standard") != "standard") return fights;
+        if (party == 0 || (run.WasAbandoned && seat == null) || (run.GameMode ?? "standard") != "standard") return fights;
 
         int coatFloor = run.Players!.SelectMany(p => p.Relics ?? [])
             .Where(r => r.Id == FurCoat && r.Floor != null)
             .Select(r => r.Floor!.Value)
             .DefaultIfEmpty(int.MaxValue).Min();
-        int floor = 0;
+        int floor = 0, lastFightFloor = 0;
+        List<PointStats> lastStats = [];
         List<List<RunPoint>> acts = run.Acts ?? [];
         for (int act = 0; act < acts.Count; act++)
         {
@@ -116,6 +127,7 @@ public static class Ruler
             {
                 floor++;
                 List<PointStats> stats = point.Stats ?? [];
+                lastStats = stats;
                 if (stats.Any(s => s.RelicChoices?.Any(c => c.Choice == FurCoat && c.WasPicked) == true))
                     coatFloor = Math.Min(coatFloor, floor);
                 foreach (RunRoom room in point.Rooms ?? [])
@@ -126,13 +138,25 @@ public static class Ruler
                     fights.Add(new Fight(room.ModelId, room.Turns, each.Sum() / each.Length, each, run.Ascension,
                         point.Type, act, party > 1, party > 1 ? HpShare(act, point.Type) : 1,
                         floor > coatFloor && room.Turns == 1));
+                    lastFightFloor = floor;
                 }
             }
         }
 
-        if (fights.Count > 0) fights[^1] = fights[^1] with { Died = !run.InProgress && !run.Win };
+        // The fight the player died in: a lost run's fight on its final floor with no HP left and nothing offered
+        // there. A survived last fight counts like any other.
+        if (fights.Count > 0 && !run.InProgress && !run.Win && lastFightFloor == floor)
+        {
+            IEnumerable<PointStats> whose = seat is { } at && at < lastStats.Count ? [lastStats[at]] : lastStats;
+            if (!whose.Any(s => Survived(s, run.WasAbandoned))) fights[^1] = fights[^1] with { Died = true, PossibleFurCoat = false };
+        }
         return fights;
     }
+
+    /// <summary>HP left, or a card or relic offer (only a won fight makes one). Abandoning sets HP to 0, so there gold
+    /// gained on the floor also shows the fight was won.</summary>
+    private static bool Survived(PointStats s, bool abandoned) =>
+        s.CurrentHp > 0 || s.CardChoices is { Count: > 0 } || s.RelicChoices is { Count: > 0 } || (abandoned && s.GoldGained > 0);
 
     /// <summary>Whether <paramref name="fights"/> include the encounter <paramref name="encounter"/> (a model id).</summary>
     public static bool Fought(IEnumerable<Fight> fights, string encounter) => fights.Any(f => f.Encounter == encounter);
@@ -184,7 +208,9 @@ public static class Ruler
     }
 
     /// <summary>One row per act with enough fights. <paramref name="taken"/> picks whose damage counts:
-    /// <see cref="Fight.Each"/>[local player] in a party. <paramref name="min"/> is how many fights are enough.</summary>
+    /// <see cref="Fight.Each"/>[local player] in a party. <paramref name="min"/> is how many fights are enough. The fight
+    /// the player died in counts toward them and adds its damage and winners', but no turns on either side; an act
+    /// with no other fight has no speed to read and gets no row.</summary>
     public static List<(int Act, int Fights, Totals Totals, double Each)> ActTotals(IReadOnlyList<Fight> fights,
         RulerData demand, Func<Fight, double>? taken = null, int min = ActMin)
     {
@@ -195,12 +221,13 @@ public static class Ruler
             List<(Fight Fight, Line How)> part = [];
             foreach (Fight f in fights)
             {
-                if (f.Act != act || f.Died || f.PossibleFurCoat ||
+                if (f.Act != act || f.PossibleFurCoat ||
                     !demand.Encounters.TryGetValue(f.Encounter, out Encounter? d)) continue;
                 if (WinnersOf(f, d) is { } how) part.Add((f, how));
             }
-            if (part.Count < min) continue;
-            Totals totals = Total(Sum(part.Select(p => (double)p.Fight.Turns)), Sum(part.Select(p => p.How.Turns!.Value)),
+            var timed = part.Where(p => !p.Fight.Died).ToList();
+            if (part.Count < min || timed.Count == 0) continue;
+            Totals totals = Total(Sum(timed.Select(p => (double)p.Fight.Turns)), Sum(timed.Select(p => p.How.Turns!.Value)),
                 Sum(part.Select(p => taken(p.Fight))), Sum(part.Select(p => p.How.Taken)));
             rows.Add((act, part.Count, totals, totals.Guard / totals.Pace));
         }

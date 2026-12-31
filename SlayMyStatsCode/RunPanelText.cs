@@ -82,7 +82,7 @@ public static class RunPanelText
                 (string name, string taken, string turns) = FightCells(Fit(nameOf(f.Encounter)), f, lost: false);
                 cells.AddRange(Row(NoBreak(name), taken, turns));
             }
-            // The fight the run was lost in, after the ones counted; not in the act total.
+            // The fight the run was lost in, after the others; the act total has its damage and not its turns.
             if (strength.Lost is { } l)
             {
                 (string name, string taken, string turns) = FightCells(Fit(nameOf(l.Encounter)), l, lost: true);
