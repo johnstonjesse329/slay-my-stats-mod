@@ -75,6 +75,9 @@ namespace SlayMyStats.Probe;
 ///       Self-test that every string and key the mod sends in a run's help log matches the site's ingest rule
 ///       (SAFE_STRING_RE), for a downloaded advice file name and the built-in one. Needs no game or Steam.
 ///
+///   SlayMyStatsProbe warmup-race [loops] [processes] [picks.json.gz]
+///       Stress of the warm-up thread beside a screen on two CPUs, with planted shared writes it must see.
+///
 ///   SlayMyStatsProbe shop
 ///       Self-test of the shop's card removal advice (ShopRules) and of whole shop screens replayed with prices, sale flags
 ///       and gold (ShopBudget, the energy rule, the damage-cutting job). Needs no game or Steam.
@@ -188,6 +191,7 @@ public static class Program
         if (args is ["shop"]) return ShopTest.SelfTest() | ShopScreenTest.SelfTest(false);
         if (args is ["shop", "dump"]) return ShopScreenTest.SelfTest(true);
         if (args is ["help"]) return HelpTest.SelfTest();
+        if (args is ["warmup-race", .. var raceArgs]) return WarmupRaceTest.Run(raceArgs);
         if (args is ["warmup"]) return WarmupTest.SelfTest();
         if (args is ["warmup", var warmMode]) return WarmupTest.Time(warmMode);
         if (args is ["chests"]) return ChestTest.SelfTest();
