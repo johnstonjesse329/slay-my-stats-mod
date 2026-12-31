@@ -41,14 +41,15 @@ public static class JobGate
             Same(kept.Relics, run.Relics))
             return kept.Run;
         RunFacts made = Make(run, cond);
-        Keep(run, made);
+        // The advice read before making: if it was replaced meanwhile, the next call makes the answer again.
+        Keep(run, made, advice);
         return made;
     }
 
-    /// <summary>Keeps <paramref name="answer"/> as <paramref name="run"/>'s. Apart from <see cref="Effective"/>, only the Probe calls
-    /// it, to plant a stale answer and see its comparison fail.</summary>
-    internal static void Keep(RunFacts run, RunFacts answer) =>
-        Kept.AddOrUpdate(run, new(Advice.Current, [.. run.Deck], [.. run.Relics], answer));
+    /// <summary>Keeps <paramref name="answer"/> as <paramref name="run"/>'s, made under <paramref name="advice"/>. Apart from
+    /// <see cref="Effective"/>, only the Probe calls it, to plant a stale answer and see its comparison fail.</summary>
+    internal static void Keep(RunFacts run, RunFacts answer, AdviceFile advice) =>
+        Kept.AddOrUpdate(run, new(advice, [.. run.Deck], [.. run.Relics], answer));
 
     private static bool Same<T>(T[] was, IReadOnlyList<T> now) where T : class
     {

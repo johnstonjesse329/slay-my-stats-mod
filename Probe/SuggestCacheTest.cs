@@ -139,18 +139,48 @@ public static class SuggestCacheTest
             JsonObject table = Table(new(i), pairs);
             Case c = Make(i, pairs, table), from = Make(i + 1, pairs, table);
             string want = Reference(c);
-            JobGate.Keep(c.Run, JobGate.Effective(from.Run));
+            JobGate.Keep(c.Run, JobGate.Effective(from.Run), Rules.Current);
             if (Both(c) != want) seen++;
         }
         check($"suggestion caches: the comparison fails on a planted stale gate answer ({seen} of 50 differ)", seen > 25);
 
         StaleRows(check, pairs);
+        Swapped(check, pairs);
         Case one = Make(3, pairs, Table(new(3), pairs));
         RunFacts gated = JobGate.Effective(one.Run);
         check("suggestion caches: a run is gated once, a changed advice file gates it again, and the shared answer refuses a write",
             ReferenceEquals(JobGate.Effective(one.Run), gated) && Regated(one.Run, gated) &&
             gated.Deck is not List<CardFacts> && Throws(() => ((IList<CardFacts>)gated.Deck).Clear()) &&
             Throws(() => ((ICollection<string>)gated.Usable!).Add("CARD.X")));
+    }
+
+    /// <summary>An advice file replaced while an answer is being made: that answer is not kept as the new file's.</summary>
+    private static void Swapped(Action<string, bool> check, Dictionary<string, IReadOnlyList<string>> pairs)
+    {
+        Case c = Make(3, pairs, Table(new(3), pairs));
+        SwappingDeck deck = new(c.Deck, () => Rules.Use(AdviceFile.Empty()));
+        RunFacts run = c.Run with { Deck = deck };
+        RunFacts first = JobGate.Effective(run);
+        bool swapped = !ReferenceEquals(Rules.Current, Rules.Builtin);
+        bool again = !ReferenceEquals(JobGate.Effective(run), first);
+        Rules.Use(null);
+        check("suggestion caches: an advice file replaced while an answer is made gates the run again", swapped && again);
+    }
+
+    /// <summary>A deck that runs <paramref name="swap"/> the first time it is read, which is inside the gate's making.</summary>
+    private sealed class SwappingDeck(List<CardFacts> cards, Action swap) : IReadOnlyList<CardFacts>
+    {
+        private Action? _swap = swap;
+        public int Count => cards.Count;
+        public CardFacts this[int index] => cards[index];
+
+        public IEnumerator<CardFacts> GetEnumerator()
+        {
+            Interlocked.Exchange(ref _swap, null)?.Invoke();
+            return cards.GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     /// <summary>The planted mistake for the rows: a table written to after its rows were parsed. And the advice file's

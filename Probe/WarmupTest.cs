@@ -86,6 +86,11 @@ public static class WarmupTest
         Check("warm-up: runs in the background at low priority", low);
         Check("warm-up: a failure is logged once and goes no further", logged.Count == 1 && logged[0].Contains("planted"));
         Check("warm-up: starts once per process", Warmup.Start(true, null, logged.Add) == null);
+        // Its own process: an exception leaving the thread ends it, and this one has already started its warm-up.
+        bool survived;
+        try { survived = Child("throwlog") == "survived"; }
+        catch (InvalidOperationException) { survived = false; }
+        Check("warm-up: a failure whose logger throws does not end the process", survived);
         Console.WriteLine(failed == 0 ? "warm-up: all passed" : $"warm-up: {failed} FAILED");
         return failed == 0 ? 0 : 1;
     }
@@ -104,9 +109,25 @@ public static class WarmupTest
         return said.Trim().Split('\n')[^1].Trim();
     }
 
+    /// <summary>One process: a warm-up that fails with a logger that throws.</summary>
+    private static int ThrowingLogger()
+    {
+        int told = 0;
+        Thread? thread = Warmup.Start(null, null, _ =>
+        {
+            told++;
+            throw new InvalidOperationException("planted logger");
+        }, () => throw new InvalidOperationException("planted"));
+        thread?.Join();
+        if (thread == null || told != 1) return 1;
+        Console.WriteLine("survived");
+        return 0;
+    }
+
     /// <summary>One process: the first card reward of a screen unlike the warm-up's, with or without the warm-up before it.</summary>
     public static int Time(string mode)
     {
+        if (mode == "throwlog") return ThrowingLogger();
         // One core, never logical CPU 0.
         if (OperatingSystem.IsWindows() && Environment.ProcessorCount > 2) Process.GetCurrentProcess().ProcessorAffinity = 4;
         Dictionary<string, IReadOnlyList<string>> pairs = SourceGateTest.FixturePairs();

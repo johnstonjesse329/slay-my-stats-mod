@@ -31,7 +31,7 @@ public static class Warmup
                 }
                 catch (Exception e)
                 {
-                    logError($"Suggestion warm-up failed; the first screen just takes longer: {e}");
+                    Tell(logError, $"Suggestion warm-up failed; the first screen just takes longer: {e}");
                 }
             }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "SlayMyStats warm-up" };
             thread.Start();
@@ -39,9 +39,16 @@ public static class Warmup
         }
         catch (Exception e)
         {
-            logError($"Suggestion warm-up did not start: {e}");
+            Tell(logError, $"Suggestion warm-up did not start: {e}");
             return null;
         }
+    }
+
+    /// <summary>A logger that throws is ignored: an exception leaving the background thread would end the game.</summary>
+    private static void Tell(Action<string> logError, string message)
+    {
+        try { logError(message); }
+        catch { }
     }
 
     /// <summary>The made-up screens. Returns what was said, so the Probe can see the rules really ran.</summary>
