@@ -1161,11 +1161,11 @@
    "entry": "RunCheckpoint.Save.lambda",
    "cat": "store",
    "totals": {
-    "main_a": 10,
-    "main_b": 20,
+    "main_a": 8,
+    "main_b": 22,
     "growth": 19
    },
-   "reason": "checkpoint writes queued on the thread pool by game events: which window a write finishes in depends on scheduling, so the whole run has one total"
+   "reason": "checkpoint writes queued on the thread pool, one at a time and in order, with no coalescing: every save that changed something writes, so the total is fixed by the driver's game events (only the window a write lands in may vary, hence one total per run). A write costs 1 for the small file, plus 1 when it first writes the log, or 3 (exists, read, append) when it adds to it; the first write of a launch also creates 3 folders. main_a: 3 + writes (run start 2: start map node, Ancient screen; suggestion clicked there 1; shop opened 1; clicked 1) = 8. main_b: 3 + 9 writes (run start 2, fight start, fight end, card reward opened, clicked, map clicked, low-health map clicked, run end) + 1 first log + 3 x 3 appends (fight end, card reward opened, run end) = 22. growth: 3 + 9 writes (run start 2, fight start, fight end, card reward opened, clicked, map clicked, shop opened, clicked) + 1 first log + 2 x 3 appends (fight end, card reward opened) = 19. A save that changes nothing writes nothing and is not counted here"
   },
   {
    "entry": "RunEndPatch.Postfix.lambda",

@@ -65,6 +65,27 @@ class Verdicts(unittest.TestCase):
         self.assertTrue(all(b["reason"] for b in budgets["background"]))
         self.assertFalse([a for k in ("allow", "transitions") for a in budgets[k] if a["entry"] in names])
 
+    def test_checkpoint_writes_have_no_slack(self):
+        budgets = c.json.loads(c.BUDGETS.read_text(encoding="utf-8"))
+        entry = "RunCheckpoint.Save.lambda"
+        real = [b for b in budgets["background"] if b["entry"] == entry]
+        # 3 folders, 1 per write, 1 for the first log, 3 per append (derivation in the budget's reason).
+        derived = {"main_a": 3 + 5, "main_b": 3 + 9 + 1 + 3 * 3, "growth": 3 + 9 + 1 + 2 * 3}
+        self.assertEqual([b["totals"] for b in real], [derived])
+        for scenario, total in derived.items():
+            def failures(n):
+                row = {"name": "run_end", "called": {},
+                       "entries": [{"entry": entry, "ops": {"store": {"total": n, "off": n, "max_frame": 0}}}]}
+                result = {"format": c.perf.RESULT_FORMAT, "scenario": scenario, "pass": "count", "problems": [],
+                          "inventory": {}, "called_ever": [], "windows": [row], "patch_classes": 0,
+                          "patch_classes_applied": 0, "patch_failures": []}
+                return [f for f in c.check({scenario: result}, budgets) if f": run: {entry}" in f]
+
+            self.assertEqual(failures(total), [])
+            # One more save that writes costs at least the small file.
+            self.assertEqual(failures(total + 1),
+                             [f"{scenario}: run: {entry}: store in the whole run {total + 1} (allowed {total})"])
+
     def test_click_needs_transition_budgets(self):
         self.assertFalse(c.plant_verdict("click", [HITS["click"]], [], {"transitions": []})[0])
 
