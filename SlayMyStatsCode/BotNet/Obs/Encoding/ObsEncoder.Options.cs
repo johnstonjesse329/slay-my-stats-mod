@@ -266,6 +266,7 @@ public sealed partial class ObsEncoder
                     }
                 }
             }
+            EncodeEventStructRefs(ev, b, r);
             if (Options.StructuredRefs && ev is TheFutureOfPotions fop && TryGetFutureOfPotionsCardType(fop, b, out CardType rewardCardType))
             {
                 int typeId = Enum(Ev.CardType, (int)rewardCardType);

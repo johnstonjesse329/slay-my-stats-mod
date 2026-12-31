@@ -52,6 +52,24 @@ public static class BotNetAccess
         return Convert.ToInt32(_rewardType.GetValue(reward)!);
     }
 
+    private static FieldInfo? _ownedRelics, _newRelics, _drinkRelic;
+
+    /// <summary>RelicTrader._ownedRelics / _newRelics (private fields; the getters fill them with the event's RNG, so they are not called).</summary>
+    public static IReadOnlyList<RelicModel>? RelicTraderOwned(MegaCrit.Sts2.Core.Models.Events.RelicTrader ev)
+    {
+        return (IReadOnlyList<RelicModel>?)Field(ref _ownedRelics, typeof(MegaCrit.Sts2.Core.Models.Events.RelicTrader), "_ownedRelics").GetValue(ev);
+    }
+
+    public static IReadOnlyList<RelicModel>? RelicTraderNew(MegaCrit.Sts2.Core.Models.Events.RelicTrader ev)
+    {
+        return (IReadOnlyList<RelicModel>?)Field(ref _newRelics, typeof(MegaCrit.Sts2.Core.Models.Events.RelicTrader), "_newRelics").GetValue(ev);
+    }
+
+    public static RelicModel? NonupeipeDrink(MegaCrit.Sts2.Core.Models.Events.ThermaeNonupeipe ev)
+    {
+        return (RelicModel?)Field(ref _drinkRelic, typeof(MegaCrit.Sts2.Core.Models.Events.ThermaeNonupeipe), "_drinkRelic").GetValue(ev);
+    }
+
     /// <summary>TheFutureOfPotions._cardTypes (private field, filled when the event is generated; read directly so no RNG is drawn).</summary>
     public static Dictionary<PotionModel, MegaCrit.Sts2.Core.Entities.Cards.CardType>? FutureOfPotionsCardTypes(MegaCrit.Sts2.Core.Models.Events.TheFutureOfPotions ev)
     {
