@@ -148,13 +148,16 @@ public static class ShopLog
     }
 
     /// <summary>The player's gold once the room is entered (Maw Bank pays after the shop is made), for an entry of this floor
-    /// with nothing bought yet. Returns whether the log changed.</summary>
+    /// with nothing bought yet. A change noted while entering is part of this gold, so it is taken out of "moves".
+    /// Returns whether the log changed.</summary>
     public static bool Gold(int floor, int seat, int gold, bool inEvent)
     {
         int at = Find(floor, seat);
         if (at < 0 || inEvent && floor == _restored) return false;
         JsonObject shop = Entries[at];
-        if (shop["buys"]!.AsArray().Count > 0 || Number(shop, "gold") == gold) return false;
+        if (shop["buys"]!.AsArray().Count > 0) return false;
+        bool moved = shop.Remove("moves");
+        if (!moved && Number(shop, "gold") == gold) return false;
         shop["gold"] = gold;
         return true;
     }

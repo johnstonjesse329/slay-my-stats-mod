@@ -363,6 +363,18 @@ public static class ShopLogTest
         Check("a cancelled purchase leaves its gold changes in moves",
             At(7, 0)["moves"]!.ToJsonString() == "[[0,220],[3,60]]" && At(7, 0)["buys"]![3]!["during"] == null);
 
+        // Maw Bank pays after the shop is made, while the room is being entered: the payment is noted as a move first.
+        Shop bank = new(100);
+        ShopLog.Reset();
+        ShopLog.Open(5, 0, 100, false, () => ShopShelf.Read(bank.Inventory));
+        ShopLog.Moved(5, 0, 112);
+        Check("gold paid on entry is in the opening gold only, not also a move",
+            ShopLog.Gold(5, 0, 112, false) && (int)At(5, 0)["gold"]! == 112 && At(5, 0)["moves"] == null);
+        ShopLog.Moved(5, 0, 130);
+        ShopLog.Moved(5, 0, 112);
+        Check("gold back to the opening figure by room entry leaves no moves",
+            ShopLog.Gold(5, 0, 112, false) && At(5, 0)["moves"] == null);
+
         // A purchase after a restore rebuilds the shelf from the entry, once.
         Shop resumed = new(400);
         ShopLog.Reset();
@@ -434,6 +446,10 @@ public static class ShopLogTest
             var cut = ChestTest.Upload(Path.Combine(dir, "cut"), solo, null, limit, Many());
             Check("size: over it with shops only, sent without, the run as it was before",
                 cut.Stored == bare.Stored && cut.Log.Contains("Sending it without") && !cut.Log.Contains("Dropping"));
+            var chestsOnly = ChestTest.Upload(Path.Combine(dir, "chests-only"), solo, Many(), 1_000_000);
+            var kept = ChestTest.Upload(Path.Combine(dir, "keep-chests"), solo, Many(), ChestTest.Gzipped(chestsOnly.Stored!) + 100, Many());
+            Check("size: over it with both but not with chests alone, only the shops are left out",
+                kept.Stored!.Contains("\"chests\"") && !kept.Stored.Contains("\"shops\"") && kept.Log.Contains("with its shop log."));
             var both = ChestTest.Upload(Path.Combine(dir, "both"), solo, Many(), limit, Many());
             Check("size: over it with chests and shops, both left out", both.Stored == bare.Stored && !both.Log.Contains("Dropping"));
         }

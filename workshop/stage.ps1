@@ -27,18 +27,22 @@ $ErrorActionPreference = "Stop"
 $workshop = $PSScriptRoot
 $repo = Split-Path $workshop
 
+# The first Python that runs: on Windows "python3" can be the Microsoft Store alias, which only prints a hint.
+$py = Get-Command python3, python -CommandType Application -ErrorAction SilentlyContinue | Where-Object {
+    try { (& $_.Source -c "print('ok')" 2>$null) -eq "ok" } catch { $false }
+} | Select-Object -First 1
+
 # A release needs a recorded pass of the limit check on this code (tools/perf_stamp.py). Test builds staged
 # with uploads off (tools/install_local.py) don't.
 $version = (Get-Content "$repo\SlayMyStats.json" -Raw | ConvertFrom-Json).version
 if ($Uploads -eq "On" -or $version -notmatch '-test\.\d+$') {
-    $py = (Get-Command python3 -ErrorAction SilentlyContinue) ?? (Get-Command python -ErrorAction SilentlyContinue)
-    $passed = $false
-    if ($py) {
-        Push-Location $repo
-        try { & $py.Source "$repo\tools\perf_stamp.py" require | Out-Host; $passed = $LASTEXITCODE -eq 0 }
-        finally { Pop-Location }
-    }
-    if (-not $passed) {
+    if (-not $py) { throw "No working python found; can't check the limit check's record, so nothing was staged." }
+    Push-Location $repo
+    try { & $py.Source "$repo\tools\perf_stamp.py" require | Out-Host; $gate = $LASTEXITCODE }
+    finally { Pop-Location }
+    # 3 is a refusal (tools/perf_stamp.py). Anything else but 0 means the check never ran: leave content\ alone.
+    if ($gate -ne 0 -and $gate -ne 3) { throw "The limit check's record couldn't be read (exit $gate); nothing was staged." }
+    if ($gate -eq 3) {
         # Nothing staged earlier is left to upload by mistake.
         $old = Join-Path $workshop "content"
         if (Test-Path $old) { Remove-Item $old -Recurse -Force }
@@ -100,7 +104,6 @@ if (Test-Path $content) { Remove-Item $content -Recurse -Force }
 New-Item -ItemType Directory $content | Out-Null
 Copy-Item $dll, "$repo\SlayMyStats.json", "$repo\THIRD_PARTY_NOTICES.md" $content
 
-$py = (Get-Command python3 -ErrorAction SilentlyContinue) ?? (Get-Command python -ErrorAction SilentlyContinue)
 if (-not $py) { Remove-Item $content -Recurse -Force; throw "No python found; can't run the Workshop rules check, so nothing was staged." }
 # The bot network's data (six characters' graph.json + weights.bin + tokenizer files, the vocabulary), read by the mod
 # through its own folder. botnet_stage.py checks every file's size and sha256 against the manifest before and after the copy.

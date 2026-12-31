@@ -1,6 +1,7 @@
 """The record that the limit check (tools/check_perf.py) passed on what a release would ship.
 
-usage: python tools/perf_stamp.py require    exit 0 when this commit has passed, else 1 with the command to run
+usage: python tools/perf_stamp.py require    exit 0 when this commit has passed, else 3 with the command to run
+                                             (any other code: the check itself could not run)
 
 A full pass of check_perf.py on a clean tree writes <git common dir>/perf-stamps/<key> (shared by every worktree,
 never committed). The key hashes the committed files that ship (version.shipped; the manifest's version number is
@@ -22,7 +23,13 @@ import version  # noqa: E402
 TOOLING = ("tools/check_perf.py", "tools/perf_budgets.json", "tools/perf_stamp.py", "tools/perf/")
 # Untracked files here would be built or measured without being part of the hashed commit (.cs anywhere, too).
 UNTRACKED = ("SlayMyStatsCode/", "data/", "art/", "tools/perf/")
+# Files a build picks up with no tracked file naming them, ignored ones included (.gitignore lists
+# Directory.Build.props): the project folder's MSBuild and SDK files, and any compiled source.
+BUILD_INPUTS = tuple(f":(glob,icase){p}" for p in (
+    "*.props", "*.targets", "*.rsp", "*.user", "global.json", "nuget.config", "**/.editorconfig", "**/*.cs"))
+NOT_COMPILED = ("obj/", "bin/", ".godot/", "Probe/", "tools/")  # build output, and what the .csproj leaves out
 COMMAND = "python tools/check_perf.py"
+REFUSED = 3  # not 1: a crash of this script exits 1, and workshop/stage.ps1 tells the two apart
 
 
 def git(repo, *args) -> bytes:
@@ -40,6 +47,8 @@ def dirty(repo) -> list:
             next(entries, None)  # the old name
         if state != "??" or path.endswith(".cs") or path.startswith(UNTRACKED):
             out.append(path)
+    others = git(repo, "ls-files", "--others", "-z", "--", *BUILD_INPUTS).decode("utf-8").split("\0")
+    out += [p for p in others if p and p not in out and not p.startswith(NOT_COMPILED)]
     return out
 
 
@@ -97,7 +106,7 @@ def main(argv=None) -> int:
     problem = refusal(git(".", "rev-parse", "--show-toplevel").decode("utf-8").strip())
     if problem:
         print(problem)
-        return 1
+        return REFUSED
     print("perf stamp: this mod code has passed the limit check.")
     return 0
 

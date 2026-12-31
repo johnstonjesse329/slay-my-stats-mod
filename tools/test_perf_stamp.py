@@ -70,6 +70,24 @@ class Gate(Repo):
         Path("SlayMyStatsCode/A.cs").write_text("2")
         self.assertIn("uncommitted", perf_stamp.refusal("."))
 
+    def test_untracked_build_inputs_refuse_even_when_ignored(self):
+        self.commit(".gitignore", "Directory.Build.props\n*.user\nProperties/\nobj/\n")
+        self.passed()
+        for path in ("Directory.Build.props", "Directory.Build.targets", "Directory.Build.rsp", "global.json",
+                     "NuGet.config", "SlayMyStats.csproj.user", "SlayMyStatsCode/Properties/Extra.cs"):
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).write_text("1")
+            self.assertIn(path, perf_stamp.refusal(".") or "", path)
+            os.remove(path)
+        Path("obj").mkdir()
+        Path("obj/Generated.cs").write_text("1")
+        Path("obj/SlayMyStats.csproj.nuget.g.props").write_text("1")
+        self.assertIsNone(perf_stamp.refusal("."))
+
+    def test_refusal_exit_code_is_not_a_crash(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(perf_stamp.main(["require"]), 3)
+
     def test_release_push_refuses_before_changing_anything(self):
         with self.assertRaises(SystemExit) as e:
             version.push("origin", "main", release=True)

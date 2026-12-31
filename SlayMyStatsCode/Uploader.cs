@@ -593,13 +593,21 @@ public sealed class Uploader
                 body = Gzip(string.Join('\n', runs.Select(r => r.Line)));
             }
             // The chest and shop logs are the newest parts of a run and must never be why a run is lost.
-            if (body.Length > maxBytes && WithoutExtras(runs[0].Line) is { } bare)
+            // The shop log goes first, being the larger; the chest log only if the run is still too big.
+            if (body.Length > maxBytes)
             {
-                byte[] smaller = Gzip(bare);
-                if (smaller.Length <= maxBytes)
+                string line = runs[0].Line;
+                List<string> left = [];
+                foreach ((string key, string name) in new[] { ("shops", "shop"), ("chests", "chest") })
                 {
-                    _log($"{Path.GetFileName(batch[0])} is over the size limit with its chest and shop logs. Sending it without.");
+                    if (Without(line, key) is not { } less) continue;
+                    line = less;
+                    left.Add(name);
+                    byte[] smaller = Gzip(line);
+                    if (smaller.Length > maxBytes) continue;
+                    _log($"{Path.GetFileName(batch[0])} is over the size limit with its {string.Join(" and ", left)} log{(left.Count > 1 ? "s" : "")}. Sending it without.");
                     body = smaller;
+                    break;
                 }
             }
             if (body.Length > maxBytes)
@@ -732,13 +740,12 @@ public sealed class Uploader
         }
     }
 
-    /// <summary>The line without the mod's "chests" and "shops", or null when it has neither.</summary>
-    private static string? WithoutExtras(string line)
+    /// <summary>The line without the mod's <paramref name="key"/> ("shops" or "chests"), or null when it has none.</summary>
+    private static string? Without(string line, string key)
     {
         JsonObject run = JsonNode.Parse(line)!.AsObject();
         if (run["slay_my_stats_mod"] is not JsonObject note) return null;
-        bool removed = note.Remove("chests") | note.Remove("shops");
-        return removed ? run.ToJsonString() : null;
+        return note.Remove(key) ? run.ToJsonString() : null;
     }
 
     /// <summary>
