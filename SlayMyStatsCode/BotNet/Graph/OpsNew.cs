@@ -73,8 +73,10 @@ public static partial class Ops
     private static Tensor[] BitwiseOr(GNode n, Tensor?[] x)
     {
         Tensor a = x[0]!, b = x[1]!, o = Tensor.Alloc(a.Type, a.Shape);
-        if (a.Type != DType.Int32 || !Shapes.Same(a.Shape, b.Shape)) throw new InvalidDataException($"BitwiseOr {a} {b}");
-        for (int i = 0; i < a.Count; i++) o.I[i] = a.I[i] | b.I[i];
+        if ((a.Type != DType.Int32 && a.Type != DType.Int64) || b.Type != a.Type || !Shapes.Same(a.Shape, b.Shape))
+            throw new InvalidDataException($"BitwiseOr {a} {b}");
+        if (a.Type == DType.Int32) for (int i = 0; i < a.Count; i++) o.I[i] = a.I[i] | b.I[i];
+        else for (int i = 0; i < a.Count; i++) o.L[i] = a.L[i] | b.L[i];
         return [o];
     }
 
