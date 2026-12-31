@@ -35,6 +35,19 @@ internal static class CoatLogTest
         const string want = "A=20 B=1 C=1 D=41 E=7";
         bool ok = got == want && same;
         Console.WriteLine($"{(ok ? "OK" : "FAIL")} coatlog: {got} (want {want}), unchanged log reread: {!same}");
-        return ok ? 0 : 1;
+        // An abandoned run that gained gold on its last floor had won that fight, unless it is Maw Bank's 12.
+        bool Died(int gold, string relic) => Ruler.RunFights(new RunRecord
+        {
+            WasAbandoned = true,
+            Players = [new RunPlayer { Id = 1, Relics = [new RunRelic { Id = relic }] }],
+            Acts = [[new RunPoint
+            {
+                Stats = [new PointStats { PlayerId = 1, GoldGained = gold }],
+                Rooms = [new RunRoom { ModelId = "ENCOUNTER.X", MonsterIds = ["MONSTER.X"], Turns = 3 }],
+            }]],
+        }, 0).Single().Died;
+        bool gold = Died(12, "RELIC.MAW_BANK") && !Died(13, "RELIC.MAW_BANK") && !Died(12, "RELIC.ANCHOR");
+        Console.WriteLine($"{(gold ? "OK" : "FAIL")} abandoned-run gold: Maw Bank's 12 is not a reward");
+        return ok && gold ? 0 : 1;
     }
 }

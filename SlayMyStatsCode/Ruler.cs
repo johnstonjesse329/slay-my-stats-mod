@@ -97,6 +97,7 @@ public static class Ruler
     public const int Tough = 8;
     public const int ActMin = 3;
     public const string FurCoat = "RELIC.FUR_COAT";
+    private const string MawBank = "RELIC.MAW_BANK";
     public const string Ahead = "ahead", Meeting = "meeting", Behind = "behind";
 
     private static readonly int[] OpActs = [1, 2];
@@ -156,7 +157,8 @@ public static class Ruler
         if (fights.Count > 0 && !run.InProgress && !run.Win && lastFightFloor == floor)
         {
             IEnumerable<PointStats> whose = own != null ? Own(lastStats, own, seat!.Value) : lastStats;
-            if (!whose.Any(s => Survived(s, run.WasAbandoned))) fights[^1] = fights[^1] with { Died = true, PossibleFurCoat = false };
+            bool maw = (own != null ? [own] : run.Players!).SelectMany(p => p.Relics ?? []).Any(r => r.Id == MawBank);
+            if (!whose.Any(s => Survived(s, run.WasAbandoned, maw))) fights[^1] = fights[^1] with { Died = true, PossibleFurCoat = false };
         }
         return fights;
     }
@@ -202,9 +204,10 @@ public static class Ruler
     }
 
     /// <summary>HP left, or a card or relic offer (only a won fight makes one). Abandoning sets HP to 0, so there gold
-    /// gained on the floor also shows the fight was won.</summary>
-    private static bool Survived(PointStats s, bool abandoned) =>
-        s.CurrentHp > 0 || s.CardChoices is { Count: > 0 } || s.RelicChoices is { Count: > 0 } || (abandoned && s.GoldGained > 0);
+    /// gained on the floor also shows the fight was won, unless it is the 12 a held Maw Bank pays on entering the room.</summary>
+    private static bool Survived(PointStats s, bool abandoned, bool maw) =>
+        s.CurrentHp > 0 || s.CardChoices is { Count: > 0 } || s.RelicChoices is { Count: > 0 } ||
+        (abandoned && s.GoldGained > 0 && !(maw && s.GoldGained == 12));
 
     /// <summary>Whether <paramref name="fights"/> include the encounter <paramref name="encounter"/> (a model id).</summary>
     public static bool Fought(IEnumerable<Fight> fights, string encounter) => fights.Any(f => f.Encounter == encounter);
