@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 
 namespace SlayMyStats.SlayMyStatsCode;
@@ -32,13 +35,13 @@ public sealed record Synergy(
     {
         if (data["synergy"] is not { } table) return null;
         HashSet<string> basic = Strings(data["basic"]).ToHashSet();
-        List<(SynergyItem Item, JsonArray? Row)> others =
+        List<(SynergyItem Item, ParsedRow? Row)> others =
             owned.Where(o => o.Id != item.Id).Select(o => (o, Row(table, o))).ToList();
 
         // Every deck starts with its starter cards and relics, so a link that rests on starters alone says nothing, for
         // a new card too: starters may be named in a link an added card already supports, never be its basis. This replaces the 2026-12-02 call that a new card's link to a starter alone counts.
         HashSet<string> starters = [.. basic, .. PickReasons.StarterRelics];
-        List<SynergyLink> Links(JsonArray? row, int mine, int theirs) => Strings(row?[mine])
+        List<SynergyLink> Links(ParsedRow? row, int mine, int theirs) => Strings(row?[mine])
             .Where(key => leaveOut?.Contains(key) != true)
             .Order(StringComparer.Ordinal)
             .Select(key => (Key: key, Matches: others.Where(o => Strings(o.Row?[theirs]).Contains(key))
@@ -48,7 +51,7 @@ public sealed record Synergy(
             .Select(l => new SynergyLink(Label(l.Key), l.Matches.Select(m => m.Name).ToList(), l.Key))
             .ToList();
 
-        JsonArray? own = Row(table, item);
+        ParsedRow? own = Row(table, item);
         List<SynergyLink> wants = Links(own, Needs, Makes), gives = Links(own, Makes, Needs);
         List<SynergyLink> archetypes = [];
         if (!item.Relic && data["archetypes"]?[character] is JsonObject all)
@@ -86,7 +89,7 @@ public sealed record Synergy(
     /// What the item depends on: what its row says it needs, plus Forge for a card that changes the Sovereign Blade.
     /// The blade only exists once something has Forged, and the table leaves that out for some of these cards (Parry).
     /// </summary>
-    private static List<string> Depends(JsonNode row)
+    private static List<string> Depends(ParsedRow row)
     {
         List<string> needs = Strings(row[Needs]).ToList();
         if (Strings(row[Makes]).Contains(BladeUpgrades) && !needs.Contains(Forge)) needs.Add(Forge);
@@ -99,7 +102,7 @@ public sealed record Synergy(
     /// only on a card that makes nothing and just multiplies it (Cruelty does nothing alone); a card that makes something
     /// works without it. Strength, Dexterity, Focus and Weak stay boosts.
     /// </summary>
-    private static bool Real(JsonNode row, string key, Func<string, bool> boost, bool feeding) =>
+    private static bool Real(ParsedRow row, string key, Func<string, bool> boost, bool feeding) =>
         !OnHand(key) && (!boost(key) || (key == VulnerableKey && (feeding || Strings(row[Makes]).Count() == 0)));
 
     /// <summary>
@@ -353,8 +356,8 @@ public sealed record Synergy(
         int perMaker = 2)
     {
         if (data["synergy"] is not { } table || Row(table, item) is not { } row) return false;
-        bool Costs(JsonArray? r) => Strings(r?[Makes]).Contains(StarCost);
-        bool Gains(JsonArray? r) => Strings(r?[Makes]).Contains(StarGain);
+        bool Costs(ParsedRow? r) => Strings(r?[Makes]).Contains(StarCost);
+        bool Gains(ParsedRow? r) => Strings(r?[Makes]).Contains(StarGain);
         // A card that makes Stars but costs them up front (Royal Gamble: 5 to play, 9 back) still needs the Stars to
         // play it.
         if (!Costs(row)) return false;
@@ -433,38 +436,72 @@ public sealed record Synergy(
     // whose effect waits on something the deck lacks (Heirloom Hammer's creation without a Colorless card). The file's own rows are never changed.
     // A rolled card reads only its own roll: the card's plain row is every roll at once, which made a Skill
     // Mad Science an Attack source. A roll the table does not list links with nothing.
-    private static JsonArray? Row(JsonNode table, SynergyItem item) => Conditional(item.Id, Arrows((item.Relic
-        ? table["relics"]?[item.Id]
-        : item.Roll != null ? table["cardRolls"]?[item.Id]?[$"{item.Id}.{item.Roll}"]?[item.Upgraded ? 1 : 0]
-        : table["cardVariants"]?[item.Id]?[item.Upgraded ? 1 : 0] ?? table["cards"]?[item.Id]) as JsonArray));
+    // The rows are parsed once per table and item: every copy of every card asks for the same ones, several times a screen.
+    private static ParsedRow? Row(JsonNode table, SynergyItem item)
+    {
+        if (Uncached) return Parse(table, item);
+        AdviceFile advice = Advice.Current;
+        // Weak on the table, so its rows go when it does; parsed again when the advice file (sometimesMakes) changes.
+        TableRows kept = Kept.GetValue(table, static _ => new(Advice.Current));
+        if (!ReferenceEquals(kept.Advice, advice)) Kept.AddOrUpdate(table, kept = new(advice));
+        SynergyItem key = item;
+        return kept.Rows.TryGetValue(key, out ParsedRow? row) ? row : kept.Rows.GetOrAdd(key, Parse(table, item));
+    }
+
+    /// <summary>A row as the rules read it. Shared between callers, so its lists refuse writes.</summary>
+    private sealed class ParsedRow(List<string> makes, List<string> needs)
+    {
+        private readonly ReadOnlyCollection<string> _makes = makes.AsReadOnly(), _needs = needs.AsReadOnly();
+        public IReadOnlyList<string> this[int side] => side == Makes ? _makes : _needs;
+    }
+
+    private sealed class TableRows(AdviceFile advice)
+    {
+        public AdviceFile Advice { get; } = advice;
+        public ConcurrentDictionary<SynergyItem, ParsedRow?> Rows { get; } = new();
+    }
+
+    private static readonly ConditionalWeakTable<JsonNode, TableRows> Kept = new();
+
+    /// <summary>For the Probe's uncached reference; the mod never sets it.</summary>
+    internal static bool Uncached;
+
+    /// <summary>How many times a row was asked of the table's JSON; the Probe's cost limit reads it.</summary>
+    internal static long Parses;
+
+    private static ParsedRow? Parse(JsonNode table, SynergyItem item)
+    {
+        Interlocked.Increment(ref Parses);
+        if ((item.Relic
+                ? table["relics"]?[item.Id]
+                : item.Roll != null ? table["cardRolls"]?[item.Id]?[$"{item.Id}.{item.Roll}"]?[item.Upgraded ? 1 : 0]
+                : table["cardVariants"]?[item.Id]?[item.Upgraded ? 1 : 0] ?? table["cards"]?[item.Id]) is not JsonArray row)
+            return null;
+        List<string> makes = Strings(row[Makes]).ToList(), needs = Strings(row[Needs]).ToList();
+        Arrows(makes, needs);
+        return new(Conditional(item.Id, makes), needs);
+    }
 
     /// <summary>What an item makes only now and then, so no card should count on it. Reptile Trinket's Strength comes
     /// from using a potion and lasts that turn (ReptileTrinketPower is a TemporaryStrengthPower; it is the only relic
     /// in the decompile that applies one).</summary>
     private static Dictionary<string, string[]> SometimesMakes => Advice.Map("sometimesMakes");
 
-    private static JsonArray? Conditional(string id, JsonArray? row)
-    {
-        if (row == null || !SometimesMakes.TryGetValue(id, out string[]? drop)) return row;
-        JsonArray copy = (JsonArray)row.DeepClone();
-        copy[Makes] = new JsonArray(Strings(row[Makes]).Except(drop).Select(k => (JsonNode?)k).ToArray());
-        return copy;
-    }
+    private static List<string> Conditional(string id, List<string> makes) =>
+        SometimesMakes.TryGetValue(id, out string[]? drop) ? makes.Except(drop).ToList() : makes;
 
     private const string ArrowsKey = "arrows", Dislodge = "dislodge", Impale = "impale", Aim = "aim";
 
     /// <summary>A card that adds Arrows without pulling lodged ones out (Quiver) means more Shots, so it also counts
     /// as lodging Arrows (impale) and as spending Aim. Cards that dislodge are left as the table has them.</summary>
-    private static JsonArray? Arrows(JsonArray? row)
+    private static void Arrows(List<string> makes, List<string> needs)
     {
-        if (row == null) return null;
-        List<string> makes = Strings(row[Makes]).ToList(), needs = Strings(row[Needs]).ToList();
-        if (!makes.Contains(ArrowsKey) || makes.Contains(Dislodge)) return row;
+        if (!makes.Contains(ArrowsKey) || makes.Contains(Dislodge)) return;
         if (!makes.Contains(Impale)) makes.Add(Impale);
         if (!needs.Contains(Aim)) needs.Add(Aim);
-        return new JsonArray(new JsonArray(makes.Select(k => (JsonNode?)k).ToArray()),
-            new JsonArray(needs.Select(k => (JsonNode?)k).ToArray()));
     }
+
+    private static IEnumerable<string> Strings(IReadOnlyList<string>? list) => list ?? [];
 
     private static IEnumerable<string> Strings(JsonNode? list) =>
         (list as JsonArray)?.Select(n => n!.GetValue<string>()) ?? [];

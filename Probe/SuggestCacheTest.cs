@@ -7,9 +7,10 @@ using Rules = SlayMyStats.SlayMyStatsCode.Advice;
 namespace SlayMyStats.Probe;
 
 /// <summary>
-/// The suggestion screens' caches (<see cref="JobGate.Effective"/>'s answer per run): over deterministic random decks and shops
-/// the cached answers are the uncached ones, a planted stale answer is seen, and one screen open costs no more table copies than its
-/// limit, which an open with the caches off breaks. The synergy tables are made from the real (item, made tag) pairs.
+/// The suggestion screens' caches (<see cref="JobGate.Effective"/>'s answer per run, the
+/// parsed <see cref="Synergy"/> rows per table): over deterministic random decks and shops
+/// the cached answers are the uncached ones, a planted stale answer is seen, and one screen open costs no more table copies and row parses
+/// than its limits, which an open with the caches off breaks. The synergy tables are made from the real (item, made tag) pairs.
 /// </summary>
 public static class SuggestCacheTest
 {
@@ -19,7 +20,7 @@ public static class SuggestCacheTest
 
     private sealed record Case(RunFacts Run, List<CardFacts> Deck, List<CardFacts> Offered, int Gold);
 
-    private static void Cache(bool on) => JobGate.Uncached = !on;
+    private static void Cache(bool on) => JobGate.Uncached = Synergy.Uncached = !on;
 
     private static JsonObject Table(Random rnd, Dictionary<string, IReadOnlyList<string>> pairs)
     {
@@ -106,13 +107,15 @@ public static class SuggestCacheTest
     private static void Same(Action<string, bool> check, Dictionary<string, IReadOnlyList<string>> pairs)
     {
         const int cases = 300;
-        List<int> wrong = [], changedTable = [], changedState = [];
+        List<int> wrong = [], changedTable = [], changedState = [], written = [];
         long copied = SourceGate.Copies;
         for (int i = 0; i < cases; i++)
         {
             Case c = Make(i, pairs, Table(new(i), pairs));
             string want = Reference(c);
             if (Both(c) != want || Both(c) != want) wrong.Add(i);
+            // The kept table is a JsonObject, which cannot be made read-only: after the screens it must still be a fresh one.
+            if (!JsonNode.DeepEquals(JobGate.Effective(c.Run).Table, JobGate.Effective(c.Run with { }).Table)) written.Add(i);
             // The same deck over another table (a new snapshot).
             Case other = c with { Run = c.Run with { Table = Table(new(i + 10_000), pairs) } };
             if (Both(other) != Reference(other)) changedTable.Add(i);
@@ -123,6 +126,7 @@ public static class SuggestCacheTest
         }
         Console.WriteLine($"  suggestion caches: {cases} random decks and shops, {SourceGate.Copies - copied} table copies");
         check($"suggestion caches: cached and uncached answers are identical over {cases} random decks and shops (cold and warm)", wrong.Count == 0);
+        check("suggestion caches: no caller wrote to the shared gated table", written.Count == 0);
         check("suggestion caches: the same deck over a changed table answers as uncached", changedTable.Count == 0);
         check("suggestion caches: a run whose deck changed between calls answers as uncached", changedState.Count == 0);
     }
@@ -140,12 +144,40 @@ public static class SuggestCacheTest
         }
         check($"suggestion caches: the comparison fails on a planted stale gate answer ({seen} of 50 differ)", seen > 25);
 
+        StaleRows(check, pairs);
         Case one = Make(3, pairs, Table(new(3), pairs));
         RunFacts gated = JobGate.Effective(one.Run);
         check("suggestion caches: a run is gated once, a changed advice file gates it again, and the shared answer refuses a write",
             ReferenceEquals(JobGate.Effective(one.Run), gated) && Regated(one.Run, gated) &&
             gated.Deck is not List<CardFacts> && Throws(() => ((IList<CardFacts>)gated.Deck).Clear()) &&
             Throws(() => ((ICollection<string>)gated.Usable!).Add("CARD.X")));
+    }
+
+    /// <summary>The planted mistake for the rows: a table written to after its rows were parsed. And the advice file's
+    /// sometimesMakes, which a row is parsed with, must drop them.</summary>
+    private static void StaleRows(Action<string, bool> check, Dictionary<string, IReadOnlyList<string>> pairs)
+    {
+        JsonObject table = Table(new(7), pairs);
+        Case c = Make(7, pairs, table);
+        // An already gated run reads this very table, never a copy of it.
+        c = c with { Run = c.Run with { Gated = true } };
+        string before = Both(c);
+        foreach ((string _, JsonNode? row) in table["synergy"]!["cards"]!.AsObject()) row![0] = new JsonArray();
+        string cached = Both(c with { Run = c.Run with { } }), fresh = Reference(c);
+        check("suggestion caches: the comparison fails on planted stale rows (a table written to after it was read)",
+            before != fresh && cached != fresh);
+
+        (string id, IReadOnlyList<string> makes) = pairs.OrderBy(p => p.Key, StringComparer.Ordinal).First(p => p.Key.StartsWith("CARD.", StringComparison.Ordinal) && p.Value.Count > 0);
+        JsonObject read = Table(new(7), pairs);
+        SynergyItem item = new(id, id);
+        bool had = Synergy.MadeTags(read, item).Contains(makes[0]);
+        using Stream from = typeof(Rules).Assembly.GetManifestResourceStream("advice.json")!;
+        JsonObject file = JsonNode.Parse(from)!.AsObject();
+        file["sometimesMakes"] = new JsonObject { [id] = new JsonArray(makes[0]) };
+        Rules.Use(AdviceFile.Parse(Encoding.UTF8.GetBytes(file.ToJsonString())));
+        bool dropped = !Synergy.MadeTags(read, item).Contains(makes[0]);
+        Rules.Use(null);
+        check("suggestion caches: a changed advice file parses the rows again", had && dropped && Synergy.MadeTags(read, item).Contains(makes[0]));
     }
 
     private static bool Regated(RunFacts run, RunFacts was)
@@ -164,9 +196,9 @@ public static class SuggestCacheTest
 
     private static long[] Spent(Action open)
     {
-        long copies = SourceGate.Copies;
+        long copies = SourceGate.Copies, parses = Synergy.Parses;
         open();
-        return [SourceGate.Copies - copies];
+        return [SourceGate.Copies - copies, Synergy.Parses - parses];
     }
 
     private static void Cost(Action<string, bool> check, Dictionary<string, IReadOnlyList<string>> pairs)
@@ -176,6 +208,10 @@ public static class SuggestCacheTest
         foreach ((string screen, Func<Case, RunFacts, string> open, long copyLimit) in
                  new (string, Func<Case, RunFacts, string>, long)[] { ("card reward", CardOpen, 1), ("shop", ShopOpen, 12) })
         {
+            // Rows: each table read (the file's and each gated copy) parses a row once per card or relic it is asked about.
+            Case sized = Make(seed, pairs, Table(new(seed), pairs), 60, 61);
+            long items = sized.Deck.Concat(sized.Offered).Select(x => x.Item with { Name = "" }).Distinct().Count() + sized.Run.Relics.Count;
+            long parseLimit = items * (1 + copyLimit);
             long[] Measure(bool cached)
             {
                 Case c = Make(seed, pairs, Table(new(seed), pairs), 60, 61);
@@ -185,10 +221,10 @@ public static class SuggestCacheTest
                 return spent;
             }
             long[] on = Measure(true), off = Measure(false);
-            bool Within(long[] spent) => spent[0] <= copyLimit;
-            Console.WriteLine($"  {screen} open: table copies {off[0]} uncached, {on[0]} cached (limit {copyLimit})");
-            check($"cost limit: a {screen} open copies the table at most {copyLimit} times, and copies it at all", Within(on) && on[0] > 0);
-            check($"cost limit: a {screen} open with the caches off breaks the limit", !Within(off));
+            bool Within(long[] spent) => spent[0] <= copyLimit && spent[1] <= parseLimit;
+            Console.WriteLine($"  {screen} open: table copies {off[0]} uncached, {on[0]} cached (limit {copyLimit}); row parses {off[1]} uncached, {on[1]} cached (limit {parseLimit})");
+            check($"cost limit: a {screen} open copies the table at most {copyLimit} times and parses at most {parseLimit} rows", Within(on) && on[0] > 0 && on[1] > 0);
+            check($"cost limit: a {screen} open with the caches off breaks both limits", off[0] > copyLimit && off[1] > parseLimit);
         }
     }
 }
