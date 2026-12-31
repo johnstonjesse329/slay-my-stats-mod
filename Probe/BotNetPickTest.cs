@@ -64,7 +64,7 @@ public static class BotNetPickTest
 
         BotTokenizer tok = BotTokenizer.Load(paramsPath, entry, vocabPath ?? BotNetTokTest.DefaultVocab, BotNetTokTest.DefaultRatings);
         var graph = SlayMyStats.SlayMyStatsCode.BotNet.Graph.GraphModel.Load(Path.Combine(modelPath, "graph.json"), Path.Combine(modelPath, "weights.bin"));
-        SlayMyStats.SlayMyStatsCode.BotNet.Graph.Ops.MaxDegree = 1;
+        SlayMyStats.SlayMyStatsCode.BotNet.Graph.Ops.MaxDegree = 2; // the mod runs two threads
         var exec = new SlayMyStats.SlayMyStatsCode.BotNet.Graph.GraphExecutor(graph);
 
         int nl = labels.Count;
@@ -76,6 +76,7 @@ public static class BotNetPickTest
         var errors = new int[nl];
         var histDiff = new int[nl];
         var maskDiff = new int[nl];
+        var times = new List<double>();
         foreach (var x in frames)
         {
             string name = labels[x.Label];
@@ -93,6 +94,7 @@ public static class BotNetPickTest
                 {
                     if (!cycles.TryGetValue((x.Episode, x.Seat), out cyc)) cycles[(x.Episode, x.Seat)] = cyc = new BotCycleState();
                 }
+                var watch = System.Diagnostics.Stopwatch.StartNew();
                 BotInputs inp = tok.Encode(x.Frame, cyc);
                 if (cyc != null && runPicks.TryGetValue(x.Seq, out int rp)) cyc.Record(rp);
                 if (hists.TryGetValue(x.Seq, out var hm))
@@ -103,6 +105,7 @@ public static class BotNetPickTest
                     if (m != hm.Mask) { maskDiff[x.Label]++; if (maskDiff[x.Label] <= 3) Console.WriteLine($"{name} seq {x.Seq}: act_mask differs, run {hm.Mask} mod {m}"); }
                 }
                 var o = exec.Run(inp.Tensors().Select(GraphBotEngine.ToTensor).ToArray());
+                times.Add(watch.Elapsed.TotalMilliseconds);
                 long cols = o[0].Shape[^1];
                 float[] logits = o[0].F.Slice(0, (int)cols).ToArray();
                 int n = Math.Min(logits.Length, x.Actions.Length);
@@ -131,6 +134,8 @@ public static class BotNetPickTest
             Console.WriteLine($"{labels[l]}: frames {total[l]}, mod pick = host pick {equal[l]}, no host pick {missing[l]}, exceptions {errors[l]}, history differs {histDiff[l]}, act_mask differs {maskDiff[l]}");
             bad += errors[l] + missing[l] + (total[l] - equal[l]);
         }
+        times.Sort();
+        if (times.Count > 0) Console.WriteLine($"ms per screen (tokenizer + network, 2 threads): median {times[times.Count / 2]:F0}, p95 {times[times.Count * 95 / 100]:F0}, screens {times.Count}");
         return bad == 0 ? 0 : 1;
     }
 }
