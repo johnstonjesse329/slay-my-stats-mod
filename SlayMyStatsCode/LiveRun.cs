@@ -483,7 +483,7 @@ public static class LiveRun
                 }).ToList(),
             }).ToList()).ToList(),
         };
-        List<(string, int)> logged = EventLog.RemovedByFight();
+        List<(string, int)> logged = Ruler.HoldsFurCoat(record) ? EventLog.RemovedByFight() : [];
         record.Removed = logged.Count > 0 ? Ruler.ByFloor(record, logged) : _finishedRemoved;
         return record;
     }

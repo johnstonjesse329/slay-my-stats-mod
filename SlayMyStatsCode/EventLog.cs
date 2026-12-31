@@ -207,23 +207,46 @@ public static class EventLog
     }
 
     /// <summary>Each logged fight's encounter and the HP that came off its enemies, in the order fought; an attempt
-    /// the player quit is left out. Empty with an incomplete log.</summary>
+    /// the player quit is left out. Empty with an incomplete log. As on the site, an enemy set to exactly 1 HP with no
+    /// hit to show for it (Fur Coat) removed nothing.</summary>
     public static List<(string Encounter, int Removed)> RemovedByFight()
     {
+        if (_broken || _truncated || Entries.Count == 0) return [];
+        if (_removed is { } done && done.Events == Entries.Count) return done.Fights;
         List<(string Encounter, int Removed)> fights = [];
-        if (_broken || _truncated || Entries.Count == 0) return fights;
         HashSet<int> abandoned = AbandonedFights();
         if (LogHealth.AnyIncompleteExcept(abandoned)) return fights;
+        // Losses that left 1 HP, by creature and size, until a hit or a receipt shows they were damage.
+        Dictionary<(string Target, int Size), Stack<int>> onOne = [];
         foreach (Entry e in Entries)
         {
             if (abandoned.Contains(e.Fight)) continue;
-            if (e.Kind == "fight0") fights.Add(((string?)e.Args["enc"] ?? "", 0));
-            else if (e.Kind == "hp" && fights.Count > 0 && (string?)e.Args["c"] is not ("P" or "Osty" or "Byrdpip") &&
-                     (int?)e.Args["d"] is < 0 and > -HpSentinel and var delta)
-                fights[^1] = (fights[^1].Encounter, fights[^1].Removed - delta);
+            JsonObject a = e.Args;
+            if (e.Kind == "fight0") fights.Add(((string?)a["enc"] ?? "", 0));
+            else if (e.Kind == "hp" && fights.Count > 0 && (string?)a["c"] is not ("P" or "Osty" or "Byrdpip" or "Paels Legion") &&
+                     (int?)a["d"] is < 0 and > -HpSentinel and var delta)
+            {
+                if ((int?)a["hp"] != 1) Take(fights.Count - 1, -delta);
+                else
+                {
+                    (string, int) loss = (Target(a, "c"), -delta);
+                    if (!onOne.TryGetValue(loss, out Stack<int>? waiting)) onOne[loss] = waiting = new();
+                    waiting.Push(fights.Count - 1);
+                }
+            }
+            else if (e.Kind is "hit" or "recv" && (int?)a["unb"] is > 0 and var unblocked &&
+                     onOne.TryGetValue((Target(a, "t"), unblocked), out Stack<int>? found) && found.Count > 0)
+                Take(found.Pop(), unblocked);
         }
+        _removed = (Entries.Count, fights);
         return fights;
+
+        void Take(int fight, int hp) => fights[fight] = (fights[fight].Encounter, fights[fight].Removed + hp);
+        static string Target(JsonObject a, string name) => a["targetId"]?.ToString() ?? (string?)a[name] ?? "";
     }
+
+    // The last reading of an unchanged log.
+    private static (int Events, List<(string Encounter, int Removed)> Fights)? _removed;
 
     // A change this large is the game saying "infinite", not damage.
     private const int HpSentinel = 100_000_000;
@@ -494,6 +517,7 @@ public static class EventLog
         RunHealth.Reset();
         LogHealth.Reset();
         Entries.Clear();
+        _removed = null;
         _seq = 0;
         _fight = -1;
         _turn = 0;

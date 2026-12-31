@@ -177,6 +177,12 @@ public static class Ruler
         return run.Removed != null && run.Removed.TryGetValue(floor, out int removed) && removed > 0 && removed <= count;
     }
 
+    /// <summary>Whether anyone in the run has or picked Fur Coat: without it no logged HP is needed.</summary>
+    public static bool HoldsFurCoat(RunRecord run) =>
+        (run.Players ?? []).SelectMany(p => p.Relics ?? []).Any(r => r.Id == FurCoat) ||
+        (run.Acts ?? []).SelectMany(a => a).SelectMany(p => p.Stats ?? [])
+            .Any(s => s.RelicChoices?.Any(c => c.Choice == FurCoat && c.WasPicked) == true);
+
     /// <summary>Places the logged fights (in the order fought) on the run's floors, matching encounters from the latest
     /// back, so a log that began part-way through the run still lands on the right floors.</summary>
     public static Dictionary<int, int> ByFloor(RunRecord run, IReadOnlyList<(string Encounter, int Removed)> logged)
