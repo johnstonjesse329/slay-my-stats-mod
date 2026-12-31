@@ -375,6 +375,7 @@ public static class LiveRun
         RefreshSettings();
         // Subscribed before any screen subscribes, so their handlers see the fresh value.
         RunManager.Instance.RoomEntered += RefreshSettings;
+        RunManager.Instance.RoomEntered += ShopHooks.RoomEntered;
         // A hand edit of the file means leaving the game window.
         if (Engine.GetMainLoop() is SceneTree { Root: { } window }) window.FocusEntered += RefreshOnFocus;
         else MainFile.Logger.Error("Stats: no game window to watch; a hand edit of the config applies at the next room.");

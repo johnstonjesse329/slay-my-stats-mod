@@ -62,6 +62,8 @@
         <Compile Include="..\SlayMyStatsCode\HelpLog.cs" Link="HelpLog.cs"/>
         <Compile Include="..\SlayMyStatsCode\ChestLog.cs" Link="ChestLog.cs"/>
         <Compile Include="..\SlayMyStatsCode\ChestEntry.cs" Link="ChestEntry.cs"/>
+        <Compile Include="..\SlayMyStatsCode\ShopLog.cs" Link="ShopLog.cs"/>
+        <Compile Include="..\SlayMyStatsCode\ShopShelf.cs" Link="ShopShelf.cs"/>
         <Compile Include="..\SlayMyStatsCode\AdviceClick.cs" Link="AdviceClick.cs"/>
         <Compile Include="..\SlayMyStatsCode\AncientPick.cs" Link="AncientPick.cs"/>
         <Compile Include="..\SlayMyStatsCode\Mimic.cs" Link="Mimic.cs"/>

@@ -28,6 +28,11 @@ namespace SlayMyStats.Probe;
 ///       Self-test of the multiplayer chest log (ChestLog, ChestEntry) with the game's own relic picking code. Needs no game or Steam.
 ///       With a file, also writes every entry made from the game's awards to it, one {"seats":n,"chest":{...}} per line.
 ///
+///   SlayMyStatsProbe shops
+///       Self-test of the shop log (ShopLog, ShopShelf) on the game's shop objects: how often a shelf is read, what a reader
+///       rebuilds, the checkpoint and the upload. The Harmony hooks are only checked against the game's method names. Needs no
+///       game or Steam.
+///
 ///   SlayMyStatsProbe health
 ///       Self-test of the debug health checks (RunHealth) on made-up event logs. Needs no game or Steam.
 ///
@@ -185,6 +190,7 @@ public static class Program
         if (args is ["help"]) return HelpTest.SelfTest();
         if (args is ["chests"]) return ChestTest.SelfTest();
         if (args is ["chests", var entriesFile]) return ChestTest.SelfTest(entriesFile);
+        if (args is ["shops"]) return ShopLogTest.SelfTest();
         if (args is ["clicks"]) return ClickEvidenceTest.SelfTest();
         if (args is ["hover-cache"]) return HoverCacheTest.SelfTest();
         if (args is ["held"]) return HeldTest.SelfTest();
