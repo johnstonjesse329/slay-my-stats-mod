@@ -2406,6 +2406,7 @@ public static class Advice
         ok &= AdviceFileTest.Run(Check);
         JobGateTest.Run(Check);
         SourceGateTest.Run(Check);
+        SuggestCacheTest.Run(Check);
         ok &= CondJobsTest.Run(Check);
         ok &= PicksTest.SelfTest(Check);
         ok &= MimicTest.SelfTest(Check);

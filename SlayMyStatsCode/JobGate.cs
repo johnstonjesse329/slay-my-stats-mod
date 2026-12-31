@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 
 namespace SlayMyStats.SlayMyStatsCode;
@@ -15,12 +17,49 @@ public sealed record UnmetJob(string List, Requirement Need);
 /// </summary>
 public static class JobGate
 {
+    /// <summary>An answer of <see cref="Effective"/> and what it was made from that the run object alone does not pin down: the advice
+    /// file, and the deck and relics as they were (a caller's list can change under the same run).</summary>
+    private sealed record Answer(AdviceFile Advice, CardFacts[] Deck, SynergyItem[] Relics, RunFacts Run);
+
+    // Weak: an answer lives only as long as its run, so this never grows with the length of the game's run.
+    private static readonly ConditionalWeakTable<RunFacts, Answer> Kept = new();
+
+    /// <summary>For the Probe's uncached reference; the mod never sets it.</summary>
+    internal static bool Uncached;
+
     /// <summary>The run with the deck's own unmet pairs taken off the lists and the deck's cards masked (<see cref="Mask"/>), once.
     /// A card counts toward a requirement only when it is usable: every requirement of its own is met, so two payoffs that
-    /// would enable each other enable neither (no circular credit). A run with no conditions in its lists is returned as it is.</summary>
+    /// would enable each other enable neither (no circular credit). A run with no conditions in its lists is returned as it is.
+    /// The answer is kept for this run object, so the judge, the bars and the size rule of one screen share one copy of the table; it
+    /// is shared, so read it only.</summary>
     public static RunFacts Effective(RunFacts run)
     {
         if (run.Gated || run.Lists?.Conditions is not { } cond) return run;
+        if (Uncached) return Make(run, cond);
+        AdviceFile advice = Advice.Current;
+        if (Kept.TryGetValue(run, out Answer? kept) && ReferenceEquals(kept.Advice, advice) && Same(kept.Deck, run.Deck) &&
+            Same(kept.Relics, run.Relics))
+            return kept.Run;
+        RunFacts made = Make(run, cond);
+        Keep(run, made);
+        return made;
+    }
+
+    /// <summary>Keeps <paramref name="answer"/> as <paramref name="run"/>'s. Apart from <see cref="Effective"/>, only the Probe calls
+    /// it, to plant a stale answer and see its comparison fail.</summary>
+    internal static void Keep(RunFacts run, RunFacts answer) =>
+        Kept.AddOrUpdate(run, new(Advice.Current, [.. run.Deck], [.. run.Relics], answer));
+
+    private static bool Same<T>(T[] was, IReadOnlyList<T> now) where T : class
+    {
+        if (was.Length != now.Count) return false;
+        for (int i = 0; i < was.Length; i++)
+            if (!ReferenceEquals(was[i], now[i])) return false;
+        return true;
+    }
+
+    private static RunFacts Make(RunFacts run, JobConditions cond)
+    {
         SolveLists lists = run.Lists;
         // The table the file gave, never one an earlier call made for another deck.
         JsonObject? raw = run.Source ?? run.Table;
@@ -64,7 +103,8 @@ public static class JobGate
             .ToDictionary(id => id, id => Unmet(run, cond, lists, id, usable, effective));
         List<(string, string)> pairs = unmetByCard.SelectMany(p => p.Value.Select(u => (p.Key, u.List))).Distinct().ToList();
         List<CardFacts> deck = run.Deck.Select(c => unmetByCard.TryGetValue(c.Id, out List<UnmetJob>? u) && u.Count > 0 ? Mask(c, u.Select(x => x.List)) : c).ToList();
-        return run with { Lists = lists.WithoutPairs(pairs), Deck = deck, Table = table, Source = raw, Gated = true, Usable = usable };
+        // Read-only wrappers: the answer is shared by every later caller, so a write to it throws.
+        return run with { Lists = lists.WithoutPairs(pairs), Deck = deck.AsReadOnly(), Table = table, Source = raw, Gated = true, Usable = usable.ToFrozenSet() };
     }
 
     /// <summary>The jobs of this card that the run's deck does not meet, the card's own copies in the deck never counting as

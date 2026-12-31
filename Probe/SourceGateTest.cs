@@ -339,7 +339,7 @@ public static class SourceGateTest
         return found.ToDictionary(p => p.Key, p => (IReadOnlyList<string>)p.Value.ToList());
     }
 
-    private static Dictionary<string, IReadOnlyList<string>> FixturePairs()
+    internal static Dictionary<string, IReadOnlyList<string>> FixturePairs()
     {
         JsonObject fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "synergy_pairs_fixture.json")))!.AsObject();
         return fixture.ToDictionary(p => p.Key, p => (IReadOnlyList<string>)p.Value!.AsArray().Select(t => t!.GetValue<string>()).ToList());

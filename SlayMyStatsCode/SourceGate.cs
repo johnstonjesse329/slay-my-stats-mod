@@ -62,12 +62,16 @@ public sealed class SourceGate
             if (row.Class == JobConditions.Requires && made.Contains(tag) && !_on.Contains((item.Id, tag))) yield return (tag, row);
     }
 
+    /// <summary>How many times <see cref="Derive"/> has copied a table; the Probe's cost limit reads it.</summary>
+    internal static long Copies;
+
     /// <summary>A copy of <paramref name="raw"/> with each item's listed tags taken off every row that makes them (the plain row, both
     /// upgrade rows, every Mad Science roll, a relic's row); <paramref name="raw"/> itself is untouched. The same table when
     /// there is nothing to drop.</summary>
     public static JsonObject Derive(JsonObject raw, IReadOnlyDictionary<string, HashSet<string>> drops)
     {
         if (drops.Count == 0 || raw["synergy"] == null) return raw;
+        Interlocked.Increment(ref Copies);
         JsonObject copy = (JsonObject)raw.DeepClone();
         JsonNode table = copy["synergy"]!;
         foreach ((string item, HashSet<string> tags) in drops)
