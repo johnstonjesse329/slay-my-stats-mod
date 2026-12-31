@@ -212,14 +212,31 @@ public static partial class Ops
     private static Tensor[] CumSum(GNode n, Tensor?[] x)
     {
         Tensor a = x[0]!;
-        if (a.Type != DType.Int64 || n.Int("exclusive", 0) != 0 || n.Int("reverse", 0) != 0)
-            throw new BotNetRefusedException("graph: CumSum is implemented for int64, exclusive=0, reverse=0");
+        if ((a.Type != DType.Int64 && a.Type != DType.Float) || n.Int("exclusive", 0) != 0 || n.Int("reverse", 0) != 0)
+            throw new BotNetRefusedException("graph: CumSum is implemented for int64 and float, exclusive=0, reverse=0");
         int ax = Shapes.Axis(x[1]!.ToLongs()[0], a.Rank);
-        Tensor o = Tensor.Alloc(DType.Int64, a.Shape);
+        Tensor o = Tensor.Alloc(a.Type, a.Shape);
         long outer = 1, inner = 1;
         for (int i = 0; i < ax; i++) outer *= a.Shape[i];
         for (int i = ax + 1; i < a.Rank; i++) inner *= a.Shape[i];
         int dim = a.Shape[ax];
+        if (a.Type == DType.Float)
+        {
+            ReadOnlySpan<float> fs = a.F;
+            Span<float> fd = o.F;
+            for (long ou = 0; ou < outer; ou++)
+                for (long inn = 0; inn < inner; inn++)
+                {
+                    float sum = 0f;
+                    for (int j = 0; j < dim; j++)
+                    {
+                        int q = (int)((ou * dim + j) * inner + inn);
+                        sum += fs[q];
+                        fd[q] = sum;
+                    }
+                }
+            return [o];
+        }
         ReadOnlySpan<long> s = a.L;
         Span<long> d = o.L;
         for (long ou = 0; ou < outer; ou++)

@@ -401,10 +401,10 @@ public static partial class Ops
                 if (a.Type == DType.Float) throw new BotNetRefusedException($"graph: Cast {a.Type} -> {to} is not implemented");
                 for (int i = 0; i < a.Count; i++)
                 {
-                    long v = a.Type switch { DType.Int64 => a.L[i], DType.Int32 => a.I[i], DType.UInt32 => (uint)a.I[i], DType.Int16 => a.S[i], DType.Bool => a.U[i] != 0 ? 1 : 0, _ => a.U[i] };
+                    long v = a.Type switch { DType.Int64 or DType.UInt64 => a.L[i], DType.Int32 => a.I[i], DType.UInt32 => (uint)a.I[i], DType.Int16 => a.S[i], DType.Bool => a.U[i] != 0 ? 1 : 0, _ => a.U[i] };
                     switch (to)
                     {
-                        case DType.Int64: o.L[i] = v; break;
+                        case DType.Int64: case DType.UInt64: o.L[i] = v; break;
                         case DType.Int32: case DType.UInt32: o.I[i] = unchecked((int)v); break;
                         case DType.Int16: o.S[i] = unchecked((short)v); break;
                         case DType.Bool: o.U[i] = v != 0 ? (byte)1 : (byte)0; break;

@@ -41,7 +41,7 @@ def canon(a: dict) -> str:
     raise SystemExit(f"attribute type {t}")
 
 
-ONNX = {1: "FLOAT", 2: "UINT8", 5: "INT16", 6: "INT32", 7: "INT64", 9: "BOOL", 12: "UINT32"}
+ONNX = {1: "FLOAT", 2: "UINT8", 5: "INT16", 6: "INT32", 7: "INT64", 9: "BOOL", 12: "UINT32", 13: "UINT64"}
 TO_BOOL = {"Equal", "Greater", "GreaterOrEqual", "Less", "LessOrEqual", "IsNaN", "And", "Or", "Not"}
 
 

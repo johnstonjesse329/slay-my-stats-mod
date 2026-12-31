@@ -64,9 +64,9 @@ public static partial class Ops
     private static Tensor[] BitShift(GNode n, Tensor?[] x)
     {
         Tensor a = x[0]!, b = x[1]!, o = Tensor.Alloc(a.Type, a.Shape);
-        if (a.Type != DType.UInt32 || b.Count != 1) throw new InvalidDataException($"BitShift {a} {b}");
-        int s = b.I[0];
-        for (int i = 0; i < a.Count; i++) o.I[i] = unchecked((int)((uint)a.I[i] << s));
+        if ((a.Type != DType.UInt32 && a.Type != DType.UInt64) || b.Type != a.Type || b.Count != 1) throw new InvalidDataException($"BitShift {a} {b}");
+        if (a.Type == DType.UInt32) for (int i = 0; i < a.Count; i++) o.I[i] = unchecked((int)((uint)a.I[i] << b.I[0]));
+        else for (int i = 0; i < a.Count; i++) o.L[i] = unchecked(a.L[i] << (int)b.L[0]);
         return [o];
     }
 
@@ -75,6 +75,14 @@ public static partial class Ops
         Tensor a = x[0]!, b = x[1]!, o = Tensor.Alloc(a.Type, a.Shape);
         if (a.Type != DType.Int32 || !Shapes.Same(a.Shape, b.Shape)) throw new InvalidDataException($"BitwiseOr {a} {b}");
         for (int i = 0; i < a.Count; i++) o.I[i] = a.I[i] | b.I[i];
+        return [o];
+    }
+
+    private static Tensor[] BitwiseNot(GNode n, Tensor?[] x)
+    {
+        Tensor a = x[0]!, o = Tensor.Alloc(a.Type, a.Shape);
+        if (a.Type != DType.Int64) throw new InvalidDataException($"BitwiseNot {a}");
+        for (int i = 0; i < a.Count; i++) o.L[i] = ~a.L[i];
         return [o];
     }
 

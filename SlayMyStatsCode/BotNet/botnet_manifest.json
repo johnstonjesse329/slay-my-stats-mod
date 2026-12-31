@@ -71,51 +71,51 @@
  ],
  "characters": {
   "IRONCLAD": {
-   "checkpoint_version": 41954,
-   "reset_flags": 15131,
+   "checkpoint_version": 97070,
+   "reset_flags": 134216475,
    "tok_params": {
     "name": "tok_params.bin",
-    "bytes": 11008,
-    "sha256": "70ec522ae602db501232e746377a8ed3188c466dd590080a53f3fe9ef7547fb4"
+    "bytes": 12760,
+    "sha256": "368a9e51fd9d431c1c728c6b90b1d86aee30d1409b70967d9af11e7687ac36f6"
    },
    "tok_json": {
     "name": "tok_params.json",
-    "bytes": 7866,
-    "sha256": "485076adfaaf9f9418dd8b1c1d1fec862919722649e016deffd33410b23a1d82"
+    "bytes": 1699,
+    "sha256": "4bfbbe932698bbcf5e1863229750d077886027ad7d399a6a3d6c5a0ac1dcec51"
    },
    "graph": {
     "name": "graph.json",
-    "bytes": 1558112,
-    "sha256": "41d33a167c3a7c7d9f8babd6b14b5ac6ca46efce080933b7208561dfa4f8e35e"
+    "bytes": 4743908,
+    "sha256": "b4ec9caddea17b8e7d18f811f1f0fe3e41fb6585405ff1227b8b3338e07c3092"
    },
    "weights": {
     "name": "weights.bin",
-    "bytes": 79463552,
-    "sha256": "72bcdf22603d3aeb8124d209797f40ed52da488781111dc46784458212e549fa"
+    "bytes": 84383360,
+    "sha256": "6124a53fdd9b7c2c5841f7d213949e2af10258c31e83a5fb94d8aa305ec54b10"
    }
   },
   "SILENT": {
-   "checkpoint_version": 133333,
-   "reset_flags": 795,
+   "checkpoint_version": 244774,
+   "reset_flags": 134216475,
    "tok_params": {
     "name": "tok_params.bin",
-    "bytes": 11008,
-    "sha256": "7f7cb728c8d56fb8759b0cbd4a8b1e8e7ca2365da037979ff0d89db972d856a1"
+    "bytes": 12760,
+    "sha256": "368a9e51fd9d431c1c728c6b90b1d86aee30d1409b70967d9af11e7687ac36f6"
    },
    "tok_json": {
     "name": "tok_params.json",
-    "bytes": 7871,
-    "sha256": "13554912fd41f1a0aa8ee3111dde0fba05057297e7e2ffe14e40832da9c19ee7"
+    "bytes": 1700,
+    "sha256": "c0fb9b37fea4d6cdffecaf51839905c3aebc8d3f8801d7885c1e899867dad4c2"
    },
    "graph": {
     "name": "graph.json",
-    "bytes": 1072268,
-    "sha256": "896e5b02c10f1d7efed04f8638cd66121d6bb82f2423ae9cc512e7c65b44a5f9"
+    "bytes": 4971810,
+    "sha256": "0fbbbecc37eb25c58e6c59c9de1e1af2cf6a91eccdae5dbee4b37b177cd59927"
    },
    "weights": {
     "name": "weights.bin",
-    "bytes": 75509632,
-    "sha256": "ad5a99de04fbbe70254f19b639c3b2b5b783a2389d2fc7c69ef2b6c86dabd0e9"
+    "bytes": 84292736,
+    "sha256": "cccfec9d95aa173df9f312d622c62a2572fb2226f6f263971d54cf0fd0c74a84"
    }
   },
   "DEFECT": {
@@ -143,51 +143,51 @@
    }
   },
   "REGENT": {
-   "checkpoint_version": 8515,
-   "reset_flags": 15131,
+   "checkpoint_version": 64618,
+   "reset_flags": 134216475,
    "tok_params": {
     "name": "tok_params.bin",
-    "bytes": 11008,
-    "sha256": "70ec522ae602db501232e746377a8ed3188c466dd590080a53f3fe9ef7547fb4"
+    "bytes": 12760,
+    "sha256": "368a9e51fd9d431c1c728c6b90b1d86aee30d1409b70967d9af11e7687ac36f6"
    },
    "tok_json": {
     "name": "tok_params.json",
-    "bytes": 7862,
-    "sha256": "6f9598fc5f4050b29b62abda35174db98c0de0a031f938e47fd801d9833e7709"
+    "bytes": 1699,
+    "sha256": "d494a6c79d610c91453dde51f0a1b8cf2243abdbdf58f2a7d38353301d143b26"
    },
    "graph": {
     "name": "graph.json",
-    "bytes": 1551542,
-    "sha256": "1696ad50c05f0d2f8033ab02fb59b91089bb289f07b04831f1985800c477074a"
+    "bytes": 4355689,
+    "sha256": "ee6de0a88746edccebb3ea93535f460da6795474ed9f63ebf9b07ae3e0481238"
    },
    "weights": {
     "name": "weights.bin",
-    "bytes": 79456832,
-    "sha256": "3e0c289271446c466477335a2b519409d8d26416c1776614a3e55fef1bc15017"
+    "bytes": 83926208,
+    "sha256": "0e429a580a2fe4a5013b81876f962a5d845aac07420ba206ff5392cdf696735f"
    }
   },
   "NECROBINDER": {
-   "checkpoint_version": 43692,
-   "reset_flags": 15131,
+   "checkpoint_version": 107696,
+   "reset_flags": 134216475,
    "tok_params": {
     "name": "tok_params.bin",
-    "bytes": 11008,
-    "sha256": "70ec522ae602db501232e746377a8ed3188c466dd590080a53f3fe9ef7547fb4"
+    "bytes": 12760,
+    "sha256": "368a9e51fd9d431c1c728c6b90b1d86aee30d1409b70967d9af11e7687ac36f6"
    },
    "tok_json": {
     "name": "tok_params.json",
-    "bytes": 7869,
-    "sha256": "da9cbf13edf12e51827fd7e3dca937f31a8671d775906879eddd732c931b7e9d"
+    "bytes": 1700,
+    "sha256": "13ba869c12015602ce3bc6375ee6848c000b0ca0b75415694a21d94b83ecf607"
    },
    "graph": {
     "name": "graph.json",
-    "bytes": 1551547,
-    "sha256": "3121363739e7e28f4032d2e29988bb61a9a4864c9f0f855176f8f8f1a25a3ba8"
+    "bytes": 4664728,
+    "sha256": "9f1980c70755f62b46a68a16b5256977162bbc1f7b24d91cf51993f509435fda"
    },
    "weights": {
     "name": "weights.bin",
-    "bytes": 79456832,
-    "sha256": "90f58735a3003e8f322c3e97505cf3c80cb58753c5445da56056ee66d3e90924"
+    "bytes": 84271872,
+    "sha256": "62da3998117599323e0bca0dfc2b9dd09719ab3a2f8fabdadb753fe8be0b114a"
    }
   },
   "FOOL": {
