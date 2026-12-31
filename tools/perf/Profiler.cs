@@ -17,15 +17,15 @@ namespace SmsPerf;
 /// </summary>
 internal static class Profiler
 {
-    public static readonly string[] Cats = ["file", "store", "godotfile", "search", "slots", "reflection", "json"];
-    private const int File_ = 0, Store = 1, GodotFile = 2, Search = 3, Slots = 4, Reflection = 5, Json = 6;
+    public static readonly string[] Cats = ["file", "store", "godotfile", "search", "slots", "reflection", "json", "copy", "parse"];
+    private const int File_ = 0, Store = 1, GodotFile = 2, Search = 3, Slots = 4, Reflection = 5, Json = 6, Copy = 7, Parse = 8;
     private const int Samples = 1024;
 
     private sealed class ThreadState
     {
         public int Depth, Entry;
         public long Bytes, Ticks;
-        public readonly int[] Cat = new int[7];
+        public readonly int[] Cat = new int[Cats.Length];
     }
 
     [ThreadStatic] private static ThreadState? _state;
@@ -35,7 +35,7 @@ internal static class Profiler
     {
         public long Calls, OffCalls, Exceptions, MethodCalls, OffMethodCalls, Ever;
         public long FrameCalls, MaxFrameCalls;
-        public readonly long[] Total = new long[7], Off = new long[7], Frame = new long[7], MaxFrame = new long[7];
+        public readonly long[] Total = new long[Cats.Length], Off = new long[Cats.Length], Frame = new long[Cats.Length], MaxFrame = new long[Cats.Length];
         public readonly long[] Ticks = new long[Samples], Bytes = new long[Samples];
         public long ByteSum, TickSum, FrameBytes, MaxFrameBytes;
         public int Sampled;
@@ -205,6 +205,12 @@ internal static class Profiler
     private static void F5(bool __state) => Done(Reflection, __state);
     private static void P6(out bool __state) => __state = Hit(Json);
     private static void F6(bool __state) => Done(Json, __state);
+    // The synergy table is the only object the mod copies that has a "synergy" key.
+    private static void P7(object __instance, out bool __state) =>
+        __state = __instance is JsonObject o && o.ContainsKey("synergy") && Hit(Copy);
+    private static void F7(bool __state) => Done(Copy, __state);
+    private static void P8(out bool __state) => __state = Hit(Parse);
+    private static void F8(bool __state) => Done(Parse, __state);
 
     public static readonly JsonObject Counted = [];
 
@@ -248,6 +254,10 @@ internal static class Profiler
         Add(Json, Of(typeof(JsonDocument), "Parse"));
         // JsonSerializer.Deserialize<T> is generic and cannot be patched whole: every parse builds a reader, so that is counted too.
         Add(Json, typeof(Utf8JsonReader).GetConstructors().Where(c => c.GetParameters().Length == 3));
+        // Deep copies of the synergy table only (see P7); the mod's other copies are not this cost.
+        Add(Copy, Of(typeof(JsonObject), "DeepClone"));
+        // Every read of one synergy row from the table's JSON.
+        Add(Parse, Of(mod.GetType("SlayMyStats.SlayMyStatsCode.Synergy", true)!, "Parse"));
     }
 
     // ---- windows
@@ -264,7 +274,7 @@ internal static class Profiler
             if (s.FrameCalls > s.MaxFrameCalls) s.MaxFrameCalls = s.FrameCalls;
             if (s.FrameBytes > s.MaxFrameBytes) s.MaxFrameBytes = s.FrameBytes;
             s.FrameCalls = s.FrameBytes = 0;
-            for (int c = 0; c < 7; c++)
+            for (int c = 0; c < Cats.Length; c++)
             {
                 if (s.Frame[c] > s.MaxFrame[c]) s.MaxFrame[c] = s.Frame[c];
                 s.Frame[c] = 0;
@@ -287,7 +297,7 @@ internal static class Profiler
             int n = Math.Min(s.Sampled, Samples);
             long[] ticks = s.Ticks.Take(n).Order().ToArray(), bytes = s.Bytes.Take(n).Order().ToArray();
             JsonObject cats = [];
-            for (int c = 0; c < 7; c++)
+            for (int c = 0; c < Cats.Length; c++)
                 if (s.Total[c] > 0) cats[Cats[c]] = new JsonObject { ["total"] = s.Total[c], ["max_frame"] = s.MaxFrame[c], ["off"] = s.Off[c] };
             entries.Add(new JsonObject
             {

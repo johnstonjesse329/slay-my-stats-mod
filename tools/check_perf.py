@@ -8,6 +8,8 @@ usage: python tools/check_perf.py                      the working tree
                                   of the unplanted build), else PLANT MISSED (exit 1)
        --reuse main_a=DIR --reuse main_b=DIR --reuse growth=DIR
                                                       check saved run folders instead of running the game
+       --fill          write the copy (synergy table deep copies) and parse (synergy row reads) budgets from this run
+       --plant copy-cache|parse-cache --baseline ...  switch that suggestion cache off; needs filled budgets
        --table FILE    also write the audit table          --cost    add the timing pass to the table
 
 Budgets apply to the measured windows ("allow") and to the transition windows between them ("transitions",
@@ -30,7 +32,9 @@ import table  # noqa: E402
 import perf_stamp  # noqa: E402
 
 BUDGETS = perf.REPO / "tools/perf_budgets.json"
-CATS = ("file", "store", "godotfile", "search", "slots", "reflection", "json")
+CATS = ("file", "store", "godotfile", "search", "slots", "reflection", "json", "copy", "parse")
+# Budgets --fill writes from a measured run: what the suggestion caches save.
+FILLED = ("copy", "parse")
 SCENARIOS = ("main_a", "main_b", "growth")
 BASE = "HEAD"
 ANCHOR = "() => !SwitchedOff && (bot != null || CardAdvicePatch.Solves != null)"
@@ -45,6 +49,9 @@ PLANTS = {
     # Runs only on the click, between two measured windows.
     "click": ("AdviceButton.cs", "                _words = AdviceClick.Activate(active.Toggle",
               "                _ = System.IO.File.Exists(\"smsperf-plant\");\n                _words = AdviceClick.Activate(active.Toggle"),
+    # Each switches one suggestion cache off.
+    "copy-cache": ("JobGate.cs", "internal static bool Uncached;", "internal static bool Uncached = true;"),
+    "parse-cache": ("Synergy.cs", "internal static bool Uncached;", "internal static bool Uncached = true;"),
 }
 # The failure line each plant has to produce; any other failure says nothing about the plant. An entry is the
 # bottom-most mod frame: the map's "is it live" lambda is called by AdviceButton.Tick, so its work is charged there.
@@ -53,6 +60,8 @@ EXPECTED = {
     "file": r"\w+: map\w*: AdviceButton\.Tick: file per frame ",
     "task": r"\w+: map\w*: MapAdvicePatch\.Offer\.lambda(#\d+)?: file .*off the main thread",
     "entry": r"entry point MapAdvicePatch\.Postfix\.lambda(#\d+)? \([^)]*add_Resized[^)]*\) never ran",
+    "copy-cache": r"\w+: (transition:\S+|\w+): \S+: copy ",
+    "parse-cache": r"\w+: (transition:\S+|\w+): \S+: parse ",
     "click": r"\w+: transition:\S+: AdviceButton\.Add\.lambda(#\d+)?: file ",
 }
 
@@ -68,6 +77,10 @@ def plant_verdict(name, failures, baseline, budgets):
     # With no transition budgets the unplanted click fails the same way, so a match would prove nothing.
     if name == "click" and not budgets["transitions"]:
         return False, "PLANT MISSED click: unprovable while the transition budgets are empty"
+    # Likewise a cache plant before its category has been filled from a measured run.
+    cat = name.removesuffix("-cache") if name.endswith("-cache") else None
+    if cat and not any(a["cat"] == cat for k in ("allow", "transitions") for a in budgets[k]):
+        return False, f"PLANT MISSED {name}: unprovable while there are no {cat} budgets (run --fill first)"
     without = {failure_key(f) for f in baseline}
     matches = [f for f in failures if re.match(EXPECTED[name], f)]
     hits = [f for f in matches if failure_key(f) not in without]
@@ -197,6 +210,41 @@ def check(results, budgets):
     return failures
 
 
+def fill(results, budgets):
+    """Replaces the copy and parse budgets with what these runs counted. Refuses a run that fails on anything else."""
+    bare = {**budgets, **{k: [b for b in budgets[k] if b.get("cat") not in FILLED] for k in ("allow", "transitions", "background")}}
+    other = [f for f in check(results, bare) if not any(failure_key(f)[2:] == (cat,) for cat in FILLED
+                                                       if isinstance(failure_key(f), tuple))]
+    if other:
+        raise SystemExit("nothing filled; the run fails on something else:\n" + "\n".join(other))
+    background = {b["entry"] for b in budgets["background"]}
+    rows, totals = {}, {}
+    for scenario, r in results.items():
+        for w in r["windows"]:
+            between = w.get("transition", False)
+            for e in w["entries"]:
+                for cat in FILLED:
+                    got = e["ops"].get(cat)
+                    if not got:
+                        continue
+                    if e["entry"] in background:
+                        run = totals.setdefault((e["entry"], cat), {})
+                        run[scenario] = run.get(scenario, 0) + got["total"]
+                        continue
+                    key = ("transitions" if between else "allow", w["name"], e["entry"], cat)
+                    row = rows.setdefault(key, {})
+                    # The same window name in two launches gets the larger of the two.
+                    for field in ("total", "off") if between else ("max_frame", "total", "off"):
+                        row[field] = max(row.get(field, 0), got[field])
+    for (kind, window, entry, cat), counts in sorted(rows.items()):
+        bare[kind].append({"window": window, "entry": entry, "cat": cat, **counts,
+                           "reason": f"measured: synergy {'table copies' if cat == 'copy' else 'row parses'} with the caches on"})
+    for (entry, cat), run in sorted(totals.items()):
+        bare["background"].append({"entry": entry, "cat": cat, "totals": run,
+                                   "reason": "measured with the caches on"})
+    return bare
+
+
 def saved(directory):
     return json.loads((Path(directory) / "result.json").read_text(encoding="utf-8-sig"))
 
@@ -233,6 +281,7 @@ def main():
     a.add_argument("--baseline", action="append", default=[], metavar="SCENARIO=DIR")
     a.add_argument("--table", type=Path)
     a.add_argument("--cost", action="store_true")
+    a.add_argument("--fill", action="store_true")
     o = a.parse_args()
     def folders(arguments, option):
         out = {}
@@ -247,6 +296,8 @@ def main():
     o.baseline = folders(o.baseline, "baseline")
     if set(o.baseline) != (set(SCENARIOS) if o.plant else set()):
         a.error("--plant takes --baseline for every scenario, and nothing else takes it")
+    if o.fill and (o.plant or o.mod_ref or o.mod_source):
+        a.error("--fill writes budgets for the working tree only")
     if reuse and o.plant:
         a.error("--plant requires fresh measurements")
     if set(reuse) == set(SCENARIOS) and (o.mod_ref or o.mod_source or o.cost):
@@ -256,7 +307,7 @@ def main():
     if set(reuse) == set(SCENARIOS):
         print("Checking saved count results")
         return audit(o, reuse, None, budgets)
-    whole = not (o.plant or reuse or o.mod_ref or o.mod_source)
+    whole = not (o.plant or o.fill or reuse or o.mod_ref or o.mod_source)
     before = perf_stamp.clean_key(perf.REPO) if whole else None
     with perf.workspace() as directory:
         code = audit(o, reuse, Path(directory), budgets)
@@ -271,6 +322,10 @@ def main():
 
 def audit(o, reuse, job, budgets):
     game, label, results = load_or_run(o, reuse, job)
+    if o.fill:
+        BUDGETS.write_text(json.dumps(fill(results, budgets), indent=1) + "\n", encoding="utf-8", newline="\n")
+        print(f"check_perf: copy and parse budgets written to {BUDGETS.name}; review the diff, commit, then run the check")
+        return 0
     failures = check(results, budgets)
     cost = {}
     if o.cost and not failures:

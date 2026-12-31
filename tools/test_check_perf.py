@@ -86,6 +86,51 @@ class Verdicts(unittest.TestCase):
             self.assertEqual(failures(total + 1),
                              [f"{scenario}: run: {entry}: store in the whole run {total + 1} (allowed {total})"])
 
+    def test_cache_plants_need_filled_budgets_and_their_own_category(self):
+        for name, cat, wrong in (("copy-cache", "copy", "parse"), ("parse-cache", "parse", "copy")):
+            hit = f"main_b: card_reward_on: CardAdvicePatch.Postfix: {cat} per frame 3 (allowed 1)"
+            filled = {**BUDGETS, "transitions": [{"cat": cat}]}
+            self.assertTrue(c.plant_verdict(name, [hit], [], filled)[0], name)
+            self.assertFalse(c.plant_verdict(name, [hit.replace(cat, wrong)], [], filled)[0], name)
+            self.assertFalse(c.plant_verdict(name, [hit], [hit], filled)[0], name)
+            caught, line = c.plant_verdict(name, [hit], [], {**filled, "allow": [], "transitions": [{"cat": wrong}]})
+            self.assertFalse(caught, name)
+            self.assertIn("run --fill first", line)
+
+    def test_cache_plants_change_the_build(self):
+        for name in ("copy-cache", "parse-cache"):
+            file, find, put = c.PLANTS[name]
+            self.assertEqual((c.perf.REPO / "SlayMyStatsCode" / file).read_text(encoding="utf-8-sig").count(find), 1, name)
+            self.assertNotEqual(find, put)
+
+    def test_fill_writes_what_was_counted_and_nothing_else_passes(self):
+        def results(copies, problems=()):
+            def row(name, between=False):
+                ops = {"copy": {"total": copies, "max_frame": 0 if between else copies, "off": 0},
+                       "parse": {"total": 40, "max_frame": 0 if between else 40, "off": 0}}
+                return {"name": name, "transition": between, "called": {"A.B": 1},
+                        "entries": [{"entry": "A.B", "ops": ops}]}
+
+            return {s: {"format": c.perf.RESULT_FORMAT, "scenario": s, "pass": "count", "problems": list(problems),
+                        "inventory": {"A.B": "patch"}, "called_ever": ["A.B"], "patch_classes": 0,
+                        "patch_classes_applied": 0, "patch_failures": [], "windows": [row("w"), row("transition:x", True)],
+                        "canary": {"frames": 1, "shapes": 1, "per_body": {k: 1 for k in c.CATS}, "entries": [
+                            {"entry": "SmsPerf.Canary.Tick", "ops": {k: {"max_frame": 1, "total": 1} for k in c.CATS}},
+                            {"entry": "SmsPerf.Canary.Deferred.lambda", "ops": {"file": {"off": 1}}},
+                            {"entry": "SmsPerf.Canary.Empty", "calls": 1, "bytes_total": 0}]},
+                        "counters_patched": {k: 1 for k in c.CATS}, "game": "g", "mod_sha256": "m",
+                        "profiler_sha256": "p", "growth": {"deck": 80, "relics": 25, "act": 3}}
+                    for s in c.SCENARIOS}
+
+        filled = c.fill(results(2), {**BUDGETS, "transitions": []})
+        self.assertEqual(c.check(results(2), filled), [])
+        over = c.check(results(3), filled)
+        self.assertIn("main_a: w: A.B: copy per frame 3 (allowed 2), in the window 3 (allowed 2)", over)
+        self.assertIn("main_a: transition:x: A.B: copy in the window 3 (allowed 2)", over)
+        self.assertEqual(c.fill(results(2), filled), filled)
+        with self.assertRaises(SystemExit):
+            c.fill(results(2, ["window w was wrong"]), {**BUDGETS, "transitions": []})
+
     def test_click_needs_transition_budgets(self):
         self.assertFalse(c.plant_verdict("click", [HITS["click"]], [], {"transitions": []})[0])
 

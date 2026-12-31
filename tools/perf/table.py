@@ -23,8 +23,8 @@ def write(path, results, cost, budgets, failures):
               "Count results cover the windows below. Time and bytes come from the optional timing pass.", "",
               f"Check result: {'FAILED' if failures else 'passed'}.", "",
               "| Screen | Entry point | Calls/frame | us median / p95 | Bytes/call | File ops (System.IO, store, Godot) "
-              "| Node searches (+GetAllSlots) | Reflection | JSON | Thread | Status |",
-              "|---|---|---|---|---|---|---|---|---|---|---|"]
+              "| Node searches (+GetAllSlots) | Reflection | JSON | Table copies, row parses | Thread | Status |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for scenario, r in results.items():
         timed = {(w["name"], e["entry"]): e for w in cost.get(scenario, {}).get("windows", []) for e in w["entries"]}
         broken = {p.split(":")[0].removeprefix("window ").strip(): p for p in r["problems"] if p.startswith("window ")}
@@ -43,7 +43,7 @@ def write(path, results, cost, budgets, failures):
                     f"| {w['name']} | {e['entry']} | {calls} | "
                     + (f"{c['us_median']} / {c['us_p95']} | {c['bytes_median']} | " if c else "- | - | ")
                     + f"{cell(ops, 'file')}, {cell(ops, 'store')}, {cell(ops, 'godotfile')} | "
-                    + f"{cell(ops, 'search')} (+{cell(ops, 'slots')}) | {cell(ops, 'reflection')} | {cell(ops, 'json')} | "
+                    + f"{cell(ops, 'search')} (+{cell(ops, 'slots')}) | {cell(ops, 'reflection')} | {cell(ops, 'json')} | {cell(ops, 'copy')}, {cell(ops, 'parse')} | "
                     + f"{thread} | {status} |")
     ran = set().union(*(set(r.get("called_ever", [])) for r in results.values()))
     inventory = {k: v for r in results.values() for k, v in r.get("inventory", {}).items()}

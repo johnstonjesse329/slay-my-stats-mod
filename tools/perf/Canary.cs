@@ -17,6 +17,7 @@ internal static class Canary
     public const string ResourcePath = "user://smsperf-canary.tres";
     public static Node? Node;
     public static Func<string, bool>? ModExists;
+    public static Action? ModParse;
     private static readonly NMerchantInventory? Bare = MakeBare();
     private static string _field = "";
 
@@ -28,7 +29,7 @@ internal static class Canary
 
     /// <summary>Operations of each category one call of <see cref="Body"/> makes.</summary>
     public static readonly Dictionary<string, int> PerBody = new()
-        { ["file"] = 3, ["store"] = 1, ["godotfile"] = 3, ["search"] = 3, ["slots"] = 1, ["reflection"] = 3, ["json"] = 3 };
+        { ["file"] = 3, ["store"] = 1, ["godotfile"] = 3, ["search"] = 3, ["slots"] = 1, ["reflection"] = 3, ["json"] = 3, ["copy"] = 1, ["parse"] = 1 };
 
     public const int Shapes = 3;
 
@@ -64,6 +65,8 @@ internal static class Canary
         _ = JsonNode.Parse("{}");
         using var doc = JsonDocument.Parse("{}");
         _ = JsonSerializer.Deserialize<Row>("{\"X\":1}");
+        _ = new JsonObject { ["synergy"] = null }.DeepClone();
+        ModParse?.Invoke();
     }
 
     /// <summary>Does nothing: what it costs under the hooks is the hooks' own overhead.</summary>

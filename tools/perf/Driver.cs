@@ -132,6 +132,15 @@ public static class Driver
         Result["inventory"] = Profiler.Inventory(_mod, types);
         Canary.ModExists = (Func<string, bool>)Delegate.CreateDelegate(typeof(Func<string, bool>),
             AccessTools.Method(_mod.GetType("SlayMyStats.SlayMyStatsCode.ModFiles", true), "Exists"));
+        // One row read through the mod's own parser; a build without it leaves the parse counter at zero, which fails the run.
+        Type synergy = _mod.GetType("SlayMyStats.SlayMyStatsCode.Synergy", true)!;
+        MethodInfo? parse = AccessTools.DeclaredMethod(synergy, "Parse");
+        if (parse != null)
+        {
+            object item = Activator.CreateInstance(parse.GetParameters()[1].ParameterType, "CARD.SMSPERF", "SMSPERF", false, false, null)!;
+            object[] row = [new JsonObject(), item];
+            Canary.ModParse = () => parse.Invoke(null, row);
+        }
         // The canary loads this back; a missing path would log a game error.
         ResourceSaver.Save(new Resource(), Canary.ResourcePath);
         Canary.Node = new Node { Name = "SmsPerfCanary" };
