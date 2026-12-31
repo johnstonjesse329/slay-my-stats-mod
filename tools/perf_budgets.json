@@ -1035,6 +1035,14 @@
    "reason": "once per click on the advice button: the active screen's advice is judged, painted or put away, and the tip rebuilt"
   },
   {
+   "window": "transition:before:shop_buy",
+   "entry": "RunPanelScreen.AfterCapstoneClosed",
+   "cat": "godotfile",
+   "total": 1,
+   "off": 0,
+   "reason": "once per close of the run panel; the load is inside a game call this handler makes, not in the mod's source. The shop_buy window follows the run panel, so the close lands before it"
+  },
+  {
    "window": "transition:end",
    "entry": "RunPanelScreen.AfterCapstoneClosed",
    "cat": "godotfile",
