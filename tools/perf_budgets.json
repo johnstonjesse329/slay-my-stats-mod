@@ -1049,6 +1049,134 @@
    "total": 1,
    "off": 0,
    "reason": "once per close of the run panel; the load is inside a game call this handler makes, not in the mod's source"
+  },
+  {
+   "window": "transition:before:card_reward_big_off",
+   "entry": "CardAdvicePatch.Postfix",
+   "cat": "copy",
+   "total": 1,
+   "off": 0,
+   "reason": "measured: synergy table copies with the caches on"
+  },
+  {
+   "window": "transition:before:card_reward_big_off",
+   "entry": "CardAdvicePatch.Postfix",
+   "cat": "parse",
+   "total": 68,
+   "off": 0,
+   "reason": "measured: synergy row parses with the caches on"
+  },
+  {
+   "window": "transition:before:card_reward_big_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "copy",
+   "total": 1,
+   "off": 0,
+   "reason": "measured: synergy table copies with the caches on"
+  },
+  {
+   "window": "transition:before:card_reward_big_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "parse",
+   "total": 34,
+   "off": 0,
+   "reason": "measured: synergy row parses with the caches on"
+  },
+  {
+   "window": "transition:before:card_reward_off",
+   "entry": "CardAdvicePatch.Postfix",
+   "cat": "copy",
+   "total": 1,
+   "off": 0,
+   "reason": "measured: synergy table copies with the caches on"
+  },
+  {
+   "window": "transition:before:card_reward_off",
+   "entry": "CardAdvicePatch.Postfix",
+   "cat": "parse",
+   "total": 11,
+   "off": 0,
+   "reason": "measured: synergy row parses with the caches on"
+  },
+  {
+   "window": "transition:before:card_reward_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "copy",
+   "total": 1,
+   "off": 0,
+   "reason": "measured: synergy table copies with the caches on"
+  },
+  {
+   "window": "transition:before:card_reward_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "parse",
+   "total": 7,
+   "off": 0,
+   "reason": "measured: synergy row parses with the caches on"
+  },
+  {
+   "window": "transition:before:shop_big_off",
+   "entry": "ShopAdvicePatch.Postfix",
+   "cat": "copy",
+   "total": 2,
+   "off": 0,
+   "reason": "measured: synergy table copies with the caches on"
+  },
+  {
+   "window": "transition:before:shop_big_off",
+   "entry": "ShopAdvicePatch.Postfix",
+   "cat": "parse",
+   "total": 45,
+   "off": 0,
+   "reason": "measured: synergy row parses with the caches on"
+  },
+  {
+   "window": "transition:before:shop_big_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "copy",
+   "total": 3,
+   "off": 0,
+   "reason": "measured: synergy table copies with the caches on"
+  },
+  {
+   "window": "transition:before:shop_big_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "parse",
+   "total": 38,
+   "off": 0,
+   "reason": "measured: synergy row parses with the caches on"
+  },
+  {
+   "window": "transition:before:shop_off",
+   "entry": "ShopAdvicePatch.Postfix",
+   "cat": "copy",
+   "total": 2,
+   "off": 0,
+   "reason": "measured: synergy table copies with the caches on"
+  },
+  {
+   "window": "transition:before:shop_off",
+   "entry": "ShopAdvicePatch.Postfix",
+   "cat": "parse",
+   "total": 22,
+   "off": 0,
+   "reason": "measured: synergy row parses with the caches on"
+  },
+  {
+   "window": "transition:before:shop_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "copy",
+   "total": 12,
+   "off": 0,
+   "reason": "measured: synergy table copies with the caches on"
+  },
+  {
+   "window": "transition:before:shop_on",
+   "entry": "AdviceButton.Add.lambda#3",
+   "cat": "parse",
+   "total": 65,
+   "off": 0,
+   "reason": "measured: synergy row parses with the caches on"
   }
  ],
  "outside_windows": {
@@ -1365,6 +1493,33 @@
    "total": 6,
    "off": 0,
    "reason": "one click opens the run panel: 2 GD.Load calls of the mod (back button and tab scenes; ResourceLoader reuses a copy still in memory) and 4 controller glyph loads by the game's own buttons: the back button 3 times as it is readied, disabled and enabled, and 1 from the covered room's button being disabled (read from the source, not traced)"
+  },
+  {
+   "window": "hover_card",
+   "entry": "CardTipPatch.Prefix",
+   "cat": "parse",
+   "max_frame": 1,
+   "total": 1,
+   "off": 0,
+   "reason": "measured: synergy row parses with the caches on"
+  },
+  {
+   "window": "hover_relic",
+   "entry": "CardTipPatch.Prefix",
+   "cat": "copy",
+   "max_frame": 1,
+   "total": 1,
+   "off": 0,
+   "reason": "measured: synergy table copies with the caches on"
+  },
+  {
+   "window": "hover_relic",
+   "entry": "CardTipPatch.Prefix",
+   "cat": "parse",
+   "max_frame": 7,
+   "total": 7,
+   "off": 0,
+   "reason": "measured: synergy row parses with the caches on"
   }
  ],
  "timing_dependent": {
@@ -1380,6 +1535,7 @@
   "AffInternalPatch.Postfix": "CardModel.AfflictInternal did not run: no card was afflicted",
   "AncientAdvicePatch.ChosenPatch.Prefix": "EventOption.Chosen did not run: no Ancient or event option was chosen",
   "AncientAdvicePatch.Make.lambda": "waits for the bot's answer, and the run has bot_picks off",
+  "BotNet.Graph.Ops.ReduceProd.lambda": "the bot network's product reduction, run only while it answers, and the run has bot_picks off",
   "BotMapPatch.Begin.lambda": "only used when the bot network answers, and the run has bot_picks off",
   "BotMapPatch.Begin.lambda#2": "only used when the bot network answers, and the run has bot_picks off",
   "BotMapPatch.Begin.lambda#3": "only used when the bot network answers, and the run has bot_picks off",
