@@ -163,14 +163,7 @@ python tools/check_patches.py          # after a game update: fails if a patch n
 .\workshop\.uploader\ModUploader.exe upload -w workshop
 ```
 
-A release needs the limit check: run `python tools/check_perf.py` (about 8 minutes, needs the game copy) on the
-committed tree. A full pass is recorded, and `version.py push <branch> --release` and `stage.ps1` refuse to release
-code with no recorded pass. A change to the shipped code, the check or its budgets needs a new pass.
-
-The `copy` (synergy table deep copies) and `parse` (synergy row reads) budgets come from a measured run:
-`python tools/check_perf.py --fill`, then review and commit `tools/perf_budgets.json`.
-
-Each release: `check_patches.py`, `check_perf.py`, push with `version.py push <branch> --release`, set `changeNote` in
+Each release: `check_patches.py`, push with `version.py push <branch> --release`, set `changeNote` in
 `workshop\workshop.json`, stage, upload. Set visibility and branches in `workshop.json`, not on the Workshop
 page: every upload sends them again.
 
