@@ -184,7 +184,7 @@ public sealed partial class ObsEncoder
             flags |= FrameFlag.TargetPreview;
         }
         _w.Header[Hd.Flags] = flags;
-        _w.Build(Options.Forecast, Options.Calc, Options.StructuredRefs, Options.PublicInputsV2);
+        _w.Build(Options.Forecast, Options.Calc, Options.StructuredRefs, Options.PublicInputsV2, Options.Calc5Truth, Options.Calc6Truth);
         if (Options.StructuredRefs)
         {
             Stats.StructRefRows += _w.StructRefCount;
@@ -287,6 +287,10 @@ public sealed partial class ObsEncoder
                 g[Gl.SeatScreen0 + s] = _d != null && s == actingSeat ? (int)kind : _d!.SeatScreens[s];
                 g[Gl.SeatStatus0 + s] = _d!.SeatStatuses[s];
             }
+        if (Options.Calc5Truth)
+        {
+            EncodeActDominion(g);
+        }
         }
     }
 
