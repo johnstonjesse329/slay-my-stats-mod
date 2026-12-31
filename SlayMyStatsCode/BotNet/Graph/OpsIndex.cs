@@ -269,12 +269,25 @@ public static partial class Ops
     private static Tensor[] Reduce(GNode n, Tensor?[] x)
     {
         Tensor a = x[0]!;
+        bool noAxes = x.Length < 2 || x[1] == null || x[1]!.Count == 0;
+        if (noAxes && n.Int("noop_with_empty_axes", 0) != 0) return [a];
+        var y = (Tensor?[])x.Clone();
+        Tensor r = Reduce0(new GNode { Name = n.Name, Op = n.Op, In = n.In, Out = n.Out, Attrs = new() { ["keepdims"] = 0L }, Fn = n.Fn }, y)[0];
+        if (n.Int("keepdims", 1) == 0) return [r];
+        var red = Axes(a, x);
+        return [new Tensor(r.Type, a.Shape.Select((d, k) => red[k] ? 1 : d).ToArray(), r.Data)];
+    }
+
+    private static Tensor[] Reduce0(GNode n, Tensor?[] x)
+    {
+        Tensor a = x[0]!;
         if (n.Int("keepdims", 1) != 0 || n.Int("noop_with_empty_axes", 0) != 0) throw new BotNetRefusedException($"graph: {n.Op} is implemented for keepdims=0, noop_with_empty_axes=0");
         var red = new bool[a.Rank];
         if (x.Length > 1 && x[1] != null && x[1]!.Count > 0)
             foreach (long ax in x[1]!.ToLongs()) red[Shapes.Axis(ax, a.Rank)] = true;
         else Array.Fill(red, true);
         bool max = n.Op == "ReduceMax";
+        if (a.Type == DType.Float && max) return [ReduceFold(a, red, float.NegativeInfinity, MathF.Max)];
         return [(a.Type, max) switch
         {
             (DType.Float, false) => ReduceT<float>(a, red, false),

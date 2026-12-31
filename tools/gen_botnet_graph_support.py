@@ -2,12 +2,12 @@
 
     python tools/gen_botnet_graph_support.py
 
-The table is the union over the six converted graphs (onnx_spike/managed/<char>/graph.json) with the per-node dtypes of
-onnx_spike/managed/inventory.json. The loader refuses any node whose op, input/output dtypes or attribute values are not in it.
+The table is the union over the six converted graphs (onnx_spike/managed/<char>/graph.json). The loader refuses any node whose op, input/output dtypes or attribute values are not in it.
 Attribute values are written in the canonical form GraphSupport.Canon produces in C#:
 INT "5"; FLOAT "f<float32 bits, hex>"; STRING "s<text>"; INTS "[1,2]"; FLOATS "f[<bits>,..]"; TENSOR "t:<DTYPE>:<dims>:<bytes hex>";
 an attribute the node does not set is "-".
 """
+import argparse
 import base64
 import json
 import struct
@@ -41,28 +41,56 @@ def canon(a: dict) -> str:
     raise SystemExit(f"attribute type {t}")
 
 
+ONNX = {1: "FLOAT", 2: "UINT8", 5: "INT16", 6: "INT32", 7: "INT64", 9: "BOOL", 12: "UINT32"}
+TO_BOOL = {"Equal", "Greater", "GreaterOrEqual", "Less", "LessOrEqual", "IsNaN", "And", "Or", "Not"}
+
+
+def outputs(n: dict, ins: list) -> list:
+    """The element types a node produces: the rules of GraphModel.InferOutputs, which the loader applies."""
+    op, x, k = n["op"], ins[0] if ins else "-", len(n["outputs"])
+    if op == "Cast":
+        return [ONNX[n["attrs"]["to"]["v"]]]
+    if op == "Shape":
+        return ["INT64"]
+    if op in TO_BOOL:
+        return ["BOOL"]
+    if op == "ConstantOfShape":
+        return [n["attrs"]["value"]["v"]["dtype"] if "value" in n["attrs"] else "FLOAT"]
+    if op == "Where":
+        return [ins[1]]
+    if op == "TopK":
+        return [x, "INT64"]
+    return [x] * (k if op == "Split" else 1)
+
+
 def main() -> None:
-    inv = json.loads((MANAGED / "inventory.json").read_text(encoding="utf-8"))
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--managed", type=Path, nargs="+", default=[MANAGED],
+                    help="folders holding <character>/graph.json; the table is the union over every graph found")
+    graphs = [p for root in ap.parse_args().managed for c in CHARS if (p := root / c / "graph.json").is_file()]
+    if not graphs:
+        raise SystemExit("no graph.json found")
     sigs: dict[str, set] = defaultdict(set)
     attrs: dict[str, dict[str, set]] = defaultdict(lambda: defaultdict(set))
     opcount: dict[str, int] = defaultdict(int)
-    for ch in CHARS:
-        g = json.loads((MANAGED / ch / "graph.json").read_text(encoding="utf-8"))
-        inode = inv[ch]["nodes"]
-        assert len(inode) == len(g["nodes"])
-        for n, i in zip(g["nodes"], inode):
-            assert n["name"] == i["name"] and n["domain"] == ""
-            ins = list(i["in_dtypes"])
-            assert len(ins) == len(n["inputs"]) and all((d == "-") == (x == "") for d, x in zip(ins, n["inputs"]))
-            outs = [i2 for i2 in i["out_dtypes"]]
+    for path in graphs:
+        g = json.loads(path.read_text(encoding="utf-8"))
+        types = {e["name"]: e["dtype"] for e in g["inputs"] + g["initializers"]}
+        for n in g["nodes"]:
+            assert n["domain"] == ""
+            ins = [types[x] if x else "-" for x in n["inputs"]]
+            outs = outputs(n, ins)
+            assert len(outs) == len(n["outputs"]), n["name"]
+            types.update(zip(n["outputs"], outs))
+            outs = [t if o else "-" for o, t in zip(n["outputs"], outs)]
             sigs[n["op"]].add(",".join(ins) + ">" + ",".join(outs))
             opcount[n["op"]] += 1
             for k, a in n["attrs"].items():
                 attrs[n["op"]][k].add(canon(a))
     ops = sorted(sigs)
     # an attribute missing on some nodes of an op is allowed as "-"
-    for ch in CHARS:
-        g = json.loads((MANAGED / ch / "graph.json").read_text(encoding="utf-8"))
+    for path in graphs:
+        g = json.loads(path.read_text(encoding="utf-8"))
         for n in g["nodes"]:
             for k in attrs[n["op"]]:
                 if k not in n["attrs"]:

@@ -1,6 +1,6 @@
 {
  "version": 2,
- "network": "spirenet v2.1",
+ "network": "spirenet v2.2",
  "vocab_hash": "0x82D83FD5",
  "shared": {
   "vocab": {
@@ -119,27 +119,27 @@
    }
   },
   "DEFECT": {
-   "checkpoint_version": 31332,
-   "reset_flags": 6939,
+   "checkpoint_version": 104813,
+   "reset_flags": 134216475,
    "tok_params": {
     "name": "tok_params.bin",
-    "bytes": 11008,
-    "sha256": "a870b8df8b710edb3531c07a48e381d59b960f9a45b07db783dccfb51ccf149d"
+    "bytes": 12760,
+    "sha256": "368a9e51fd9d431c1c728c6b90b1d86aee30d1409b70967d9af11e7687ac36f6"
    },
    "tok_json": {
     "name": "tok_params.json",
-    "bytes": 7865,
-    "sha256": "080f9450d9a8f8df0d6d20f424521ff2c35d098cba719829d9b735877a9fcad8"
+    "bytes": 1700,
+    "sha256": "88219962f31e47f458101924c90571f10fc182fdde411fe14d38574cafe1b22e"
    },
    "graph": {
     "name": "graph.json",
-    "bytes": 1258360,
-    "sha256": "d21c85f4160ff6b34201bfe59f0e161db6d1b07882bbec5b6fc125d98fa2e688"
+    "bytes": 4653340,
+    "sha256": "44fed004eef122a078e25e4d3d4c5a069e1f8153ca5a5e27272a9d53c536d619"
    },
    "weights": {
     "name": "weights.bin",
-    "bytes": 77804032,
-    "sha256": "c65e95c706df63e77f94783a38af2faa73faa0fc15002da13656cb163b4d1188"
+    "bytes": 114052800,
+    "sha256": "033029fa0264f45bf790d22f85ba54f76d56e207be525621bdef0ce037b103fb"
    }
   },
   "REGENT": {

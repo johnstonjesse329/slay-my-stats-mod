@@ -84,7 +84,7 @@ def main() -> None:
         raise SystemExit("the existing manifest carries the onnx_inputs/onnx_outputs contract; this script does not invent one")
     out = {
         "version": 2,
-        "network": "spirenet v2.1",
+        "network": "spirenet v2.2",
         "vocab_hash": sorted(vocab_hashes)[0],
         "shared": {"vocab": entry(a.vocab / "vocab.json"), "catalog": entry(a.vocab / "catalog.json"), "removal_ratings": entry(a.ratings)},
         **contract,

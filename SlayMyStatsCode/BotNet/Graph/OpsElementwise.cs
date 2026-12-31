@@ -396,7 +396,24 @@ public static partial class Ops
             case (DType.Int16, DType.Int32): { var s = a.S; var d = o.I; for (int i = 0; i < d.Length; i++) d[i] = s[i]; break; }
             case (DType.Int32, DType.Int16): { var s = a.I; var d = o.S; for (int i = 0; i < d.Length; i++) d[i] = unchecked((short)s[i]); break; }
             case (DType.Int64, DType.UInt8): { var s = a.L; var d = o.U; for (int i = 0; i < d.Length; i++) d[i] = unchecked((byte)s[i]); break; }
-            default: throw new BotNetRefusedException($"graph: Cast {a.Type} -> {to} is not implemented");
+            default:
+            {
+                if (a.Type == DType.Float) throw new BotNetRefusedException($"graph: Cast {a.Type} -> {to} is not implemented");
+                for (int i = 0; i < a.Count; i++)
+                {
+                    long v = a.Type switch { DType.Int64 => a.L[i], DType.Int32 => a.I[i], DType.UInt32 => (uint)a.I[i], DType.Int16 => a.S[i], DType.Bool => a.U[i] != 0 ? 1 : 0, _ => a.U[i] };
+                    switch (to)
+                    {
+                        case DType.Int64: o.L[i] = v; break;
+                        case DType.Int32: case DType.UInt32: o.I[i] = unchecked((int)v); break;
+                        case DType.Int16: o.S[i] = unchecked((short)v); break;
+                        case DType.Bool: o.U[i] = v != 0 ? (byte)1 : (byte)0; break;
+                        case DType.Float: o.F[i] = v; break;
+                        default: o.U[i] = unchecked((byte)v); break;
+                    }
+                }
+                break;
+            }
         }
         return [o];
     }

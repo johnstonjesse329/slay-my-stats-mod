@@ -3,13 +3,13 @@ using System.Runtime.InteropServices;
 namespace SlayMyStats.SlayMyStatsCode.BotNet.Graph;
 
 /// <summary>The element types the six networks use. Bool is one byte, 0 or 1.</summary>
-public enum DType { Float, Int64, Int32, Int16, UInt8, Bool }
+public enum DType { Float, Int64, Int32, Int16, UInt8, Bool, UInt32 }
 
 public static class DTypes
 {
     public static int Size(DType t) => t switch
     {
-        DType.Float or DType.Int32 => 4,
+        DType.Float or DType.Int32 or DType.UInt32 => 4,
         DType.Int64 => 8,
         DType.Int16 => 2,
         _ => 1
@@ -19,20 +19,20 @@ public static class DTypes
     public static string Name(DType t) => t switch
     {
         DType.Float => "FLOAT", DType.Int64 => "INT64", DType.Int32 => "INT32",
-        DType.Int16 => "INT16", DType.UInt8 => "UINT8", _ => "BOOL"
+        DType.Int16 => "INT16", DType.UInt32 => "UINT32", DType.UInt8 => "UINT8", _ => "BOOL"
     };
 
     /// <summary>The TensorProto enum value a Cast's <c>to</c> attribute carries.</summary>
     public static DType FromOnnx(long code) => code switch
     {
-        1 => DType.Float, 2 => DType.UInt8, 5 => DType.Int16, 6 => DType.Int32, 7 => DType.Int64, 9 => DType.Bool,
+        1 => DType.Float, 2 => DType.UInt8, 5 => DType.Int16, 6 => DType.Int32, 7 => DType.Int64, 9 => DType.Bool, 12 => DType.UInt32,
         _ => throw new BotNetRefusedException($"graph: element type code {code} is not implemented")
     };
 
     public static DType Parse(string name) => name switch
     {
         "FLOAT" => DType.Float, "INT64" => DType.Int64, "INT32" => DType.Int32,
-        "INT16" => DType.Int16, "UINT8" => DType.UInt8, "BOOL" => DType.Bool,
+        "INT16" => DType.Int16, "UINT32" => DType.UInt32, "UINT8" => DType.UInt8, "BOOL" => DType.Bool,
         _ => throw new BotNetRefusedException($"graph: element type {name} is not implemented")
     };
 }

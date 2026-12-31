@@ -109,7 +109,7 @@ public sealed class BotTokenizer
 
         long[] p = Slice("params"), prog = Slice("prog"), progn = Slice("progn"), poly = Slice("poly");
         if (p.Length != NP.END || p[NP.COUNT] != NP.END || p[NP.VERSION] != NP.NativeVersion)
-            throw new InvalidDataException("tok_params: params layout is not native version 9");
+            throw new InvalidDataException("tok_params: params layout is not native version 11");
         if (prog.Length != p[NP.N_ENT] * p[NP.WIDTH] || progn.Length != p[NP.N_ENT])
             throw new InvalidDataException("tok_params: prog / progn sizes");
         BotCycleBan? cycleBan = null;
@@ -225,6 +225,12 @@ public sealed class BotTokenizer
         else if (diff == 5 && P[NP.STRUCTURED_OBS] != 0 && P[NP.PUBLIC_INPUTS_V2] != 0) { hasSr = true; nPv2 = 4; }
         else if (diff == 6 && P[NP.PUBLIC_INPUTS_V2] != 0) nPv2 = 6;
         else if (diff == 7 && P[NP.STRUCTURED_OBS] != 0 && P[NP.PUBLIC_INPUTS_V2] != 0) { hasSr = true; nPv2 = 6; }
+        // v2.2 frames: three Calc5 and two Calc6 trailers follow the public_inputs_v2 ones.
+        else if (P[NP.CALC5] != 0 && P[NP.CALC6] != 0 && P[NP.PUBLIC_INPUTS_V2] != 0 && (diff == 11 || (diff == 12 && P[NP.STRUCTURED_OBS] != 0)))
+        {
+            hasSr = diff == 12;
+            nPv2 = 6;
+        }
         else throw new InvalidDataException($"frame has N_TABLES {W[fb + P[NP.H_N_TABLES]]} that this tokenizer does not accept");
 
         long dBase = fb + P[NP.DIR_W0], x0 = P[NP.DATA_W0], stride = P[NP.DIR_STRIDE];
@@ -297,9 +303,18 @@ public sealed class BotTokenizer
                 x0 = off + rows * nc;
             }
 
+            if (diff >= 11)
+            {
+                x0 = CombatOnlyTrailers(W, x0, len, NP.T_CALC5, NP.WIRE_CALC5, NP.CALC5_NCOLS, NP.CALC5_MAX_ROWS, 3);
+                x0 = CombatOnlyTrailers(W, x0, len, NP.T_CALC6, NP.WIRE_CALC6, NP.CALC6_NCOLS, NP.CALC6_MAX_ROWS, 2);
+            }
+
             if (P[NP.HIDDEN] == 0 && x0 != len)
                 throw new InvalidDataException("public_inputs_v2 trailer chain does not end at the frame end");
         }
+
+        for (int k = 0; k < 3; k++) { long tc = P[NP.T_CALC5 + k]; n[tc] = 0; o[tc] = fb; }
+        for (int k = 0; k < 2; k++) { long tc = P[NP.T_CALC6 + k]; n[tc] = 0; o[tc] = fb; }
 
         if (P[NP.HIDDEN] != 0)
         {
@@ -308,6 +323,23 @@ public sealed class BotTokenizer
             if (W[e] != P[NP.T_HDRAW] || W[e + 2] != P[NP.HD_NCOLS] || rows < 0 || off != x0 + stride || off + rows * P[NP.HD_NCOLS] != len)
                 throw new InvalidDataException("HDRAW entry of a frame is malformed or does not end the frame");
         }
+    }
+
+    /// <summary>The Calc5 and Calc6 tables describe a fight. The bot only chooses outside fights, so each must be empty:
+    /// their derived flags are not ported, and a frame that has rows is refused.</summary>
+    private long CombatOnlyTrailers(int[] W, long x0, long len, int table, int wire, int ncols, int maxRows, int count)
+    {
+        long[] P = _p;
+        long stride = P[NP.DIR_STRIDE];
+        for (int k = 0; k < count; k++)
+        {
+            if (x0 + stride > len) throw new InvalidDataException("combat calc entry beyond the frame");
+            long e = x0, rows = W[e + 1], off = W[e + 3] >> 2;
+            if (W[e] != P[wire + k] || W[e + 2] != P[ncols + k] || rows != 0 || rows > P[maxRows + k] || off != x0 + stride)
+                throw new InvalidDataException($"combat calc table {W[e]} has {rows} rows or a malformed entry");
+            x0 = off;
+        }
+        return x0;
     }
 
     // ------------------------------------------------------------------ AHEAD slots and the DROP rule (frame_v5)
@@ -453,6 +485,11 @@ public sealed class BotTokenizer
             long e = P[NP.ENT_GLOBAL];
             for (long j = 0; j < _progn[e]; j++) raw[j] = Sat16(W[gW + _prog[e * width + j]]);
             raw[P[NP.D_KIND_SUB]] = Sat16((long)W[gW + P[NP.G_KIND]] * 16 + Clip(W[gW + P[NP.G_SUB]], 0, 15));
+        if (P[NP.CALC5] != 0)
+        {
+            raw[P[NP.D_ACT_DOMINION]] = Sat16(W[gW + P[NP.G_ACT_DOMINION]]);
+            raw[P[NP.D_ACT_DOMINION_FLAGS]] = Sat16(W[gW + P[NP.G_ACT_DOMINION_FLAGS]]);
+        }
             e = P[NP.ENT_DECISION];
             for (long j = 0; j < _progn[e]; j++) raw[width + j] = Sat16(W[gW + _prog[e * width + j]]);
             long cat = W[gW + P[NP.G_PCAT]], sid = W[gW + P[NP.G_PSID]];

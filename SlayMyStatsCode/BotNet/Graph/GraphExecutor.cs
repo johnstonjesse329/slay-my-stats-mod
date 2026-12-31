@@ -14,6 +14,8 @@ public static partial class Ops
         ["Transpose"] = Transpose, ["Concat"] = Concat, ["Split"] = Split, ["Range"] = Range, ["ConstantOfShape"] = ConstantOfShape,
         ["Gather"] = Gather, ["GatherND"] = GatherND, ["GatherElements"] = GatherElements, ["ScatterND"] = ScatterND, ["ScatterElements"] = ScatterElements,
         ["TopK"] = TopK, ["CumSum"] = CumSum, ["ReduceSum"] = Reduce, ["ReduceMax"] = Reduce,
+        ["Reciprocal"] = Reciprocal, ["ReduceProd"] = ReduceProd, ["ReduceMin"] = ReduceMin, ["Pad"] = Pad, ["Conv"] = Conv, ["ConvTranspose"] = ConvTranspose,
+        ["BitShift"] = BitShift, ["BitwiseOr"] = BitwiseOr,
         ["MatMul"] = MatMul, ["Gemm"] = Gemm, ["LayerNormalization"] = LayerNorm, ["Softmax"] = Softmax,
     };
 }
