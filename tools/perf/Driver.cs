@@ -5,6 +5,7 @@ using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.DevConsole;
+using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models;
@@ -461,6 +462,27 @@ public static class Driver
         await Suggestion("shop" + suffix, "NMerchantInventory", w => Needs(WindowFrames, "RemovalMark.Hold")(w));
     }
 
+    /// <summary>A card and then a relic bought through the call the shop's slots make, so the mod's purchase hooks
+    /// run. It changes the deck, relics and gold, so it comes after every other window of its launch.</summary>
+    private static async Task ShopBuy()
+    {
+        var sync = RunManager.Instance.MerchantSynchronizer;
+        var inventory = sync.GetLocalInventory();
+        async Task Buy(string what, Func<MerchantEntry?> pick)
+        {
+            MerchantEntry? entry = pick();
+            if (entry == null || !await sync.PurchaseLocalEntry(entry)) Problem($"window shop_buy: the {what} was not bought");
+            await Frames(60);
+        }
+        await Window("shop_buy", state: Needs(2, "ShopBuyingPatch.Prefix"), during: async () =>
+        {
+            await Buy("card", () => inventory.CardEntries.FirstOrDefault(e => e.IsStocked && e.EnoughGold));
+            // A relic that does something on pickup may open a screen nothing here answers.
+            await Buy("relic", () => inventory.RelicEntries.FirstOrDefault(e => e.IsStocked && e.EnoughGold
+                && e.Model!.GetType().GetMethod(nameof(RelicModel.AfterObtained))!.DeclaringType == typeof(RelicModel)));
+        });
+    }
+
     private static async Task CardReward(string suffix = "")
     {
         await Command("room Monster");
@@ -551,6 +573,7 @@ public static class Driver
             await Shop();
             await ShopItem();
             await RunPanel();
+            await ShopBuy();
         }
         else if (_scenario == "main_b")
         {

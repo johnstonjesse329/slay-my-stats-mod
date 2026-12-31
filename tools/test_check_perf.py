@@ -70,7 +70,7 @@ class Verdicts(unittest.TestCase):
         entry = "RunCheckpoint.Save.lambda"
         real = [b for b in budgets["background"] if b["entry"] == entry]
         # 3 folders, 1 per write, 1 for the first log, 3 per append (derivation in the budget's reason).
-        derived = {"main_a": 3 + 5, "main_b": 3 + 9 + 1 + 3 * 3, "growth": 3 + 9 + 1 + 2 * 3}
+        derived = {"main_a": 3 + 7 + 3 + 2, "main_b": 3 + 9 + 1 + 3 * 3, "growth": 3 + 11 + 1 + 2 * 3}
         self.assertEqual([b["totals"] for b in real], [derived])
         for scenario, total in derived.items():
             def failures(n):
@@ -144,7 +144,7 @@ class Verdicts(unittest.TestCase):
         a = run[run.index('if (_scenario == "main_a")\n        {'):run.index('else if (_scenario == "main_b")')]
         b = run[run.index('else if (_scenario == "main_b")'):run.index("foreach (string id")]
         calls = {"menu": 'Window("menu")', "ancient": "Ancient()", "map": "Map()", "map_lowhp": "MapLowHealth()",
-                 "shop": "Shop()", "shop_item": "ShopItem()", "combat_idle": "CardReward()", "rewards": "CardReward()",
+                 "shop": "Shop()", "shop_item": "ShopItem()", "shop_buy": "ShopBuy()", "combat_idle": "CardReward()", "rewards": "CardReward()",
                  "combat_actions": "CardReward()", "card_reward": "CardReward()", "hover_relic": "CardReward()",
                  "hover_card": "CardReward()", "hover_mark": "RunPanel()", "run_panel": "RunPanel()",
                  "run_panel_open": "RunPanel()", "rest": "Rest()", "event": "Event()", "treasure": 'Window("treasure")',

@@ -23,7 +23,8 @@
    "shop_item",
    "hover_mark",
    "run_panel_open",
-   "run_panel"
+   "run_panel",
+   "shop_buy"
   ],
   "main_b": [
    "combat_idle",
@@ -1043,6 +1044,11 @@
   }
  ],
  "outside_windows": {
+  "ShopGoldGainedPatch.Prefix": "Hook.AfterGoldGained patch: runs once per gold gain; the run's only gain is the gold command after entering the shop, before the shop window",
+  "ShopHooks.RoomEntered": "RunManager.RoomEntered handler: once per room entered, while the room loads",
+  "ShopOpenPatch.Postfix": "MerchantSynchronizer.SetMerchantInventory patch: runs once per player's shop as the merchant room is created",
+  "ShopOpenPatch.Postfix.lambda": "the shelf read ShopOpenPatch.Postfix hands to ShopLog.Open: once as a shop is created",
+  "ShopRestorePatch.Prefix": "EventRoom.EnterInternal patch: runs once as an event room is entered, while it loads",
   "Advice.Flag.lambda": "parses one advice flag the first time judging asks for that name; Advice memoizes it, so it does not run again for that advice file, and the first asks fell during screen opens",
   "Advice.Line.lambda": "parses one advice line of text the first time it is asked for; memoized per name and advice file, and the first asks fell during screen opens and clicks",
   "Advice.TopNumber.lambda": "parses one top-level advice number the first time judging asks for it; memoized, and the first ask fell on a card screen opening",
@@ -1161,11 +1167,11 @@
    "entry": "RunCheckpoint.Save.lambda",
    "cat": "store",
    "totals": {
-    "main_a": 8,
+    "main_a": 15,
     "main_b": 22,
-    "growth": 19
+    "growth": 21
    },
-   "reason": "checkpoint writes queued on the thread pool, one at a time and in order, with no coalescing: every save that changed something writes, so the total is fixed by the driver's game events (only the window a write lands in may vary, hence one total per run). A write costs 1 for the small file, plus 1 when it first writes the log, or 3 (exists, read, append) when it adds to it; the first write of a launch also creates 3 folders. main_a: 3 + writes (run start 2: start map node, Ancient screen; suggestion clicked there 1; shop opened 1; clicked 1) = 8. main_b: 3 + 9 writes (run start 2, fight start, fight end, card reward opened, clicked, map clicked, low-health map clicked, run end) + 1 first log + 3 x 3 appends (fight end, card reward opened, run end) = 22. growth: 3 + 9 writes (run start 2, fight start, fight end, card reward opened, clicked, map clicked, shop opened, clicked) + 1 first log + 2 x 3 appends (fight end, card reward opened) = 19. A save that changes nothing writes nothing and is not counted here"
+   "reason": "checkpoint writes queued on the thread pool, one at a time and in order, with no coalescing: every save that changed something writes, so the total is fixed by the driver's game events (only the window a write lands in may vary, hence one total per run). A write costs 1 for the small file, plus 1 when it first writes the log, or 3 (exists, read, append) when it adds to it; the first write of a launch also creates 3 folders. main_a: 3 folders + 2 writes at run start (start map node, Ancient screen) + 1 (suggestion clicked there) + 3 as the shop opens (shop log opened, gold command noted by the shop log, help entry for the shop) + 1 (clicked) = 10 before buying. The card bought: shop log purchase 1 + 1 first log (the card entering the deck is a log line) + help entry taken 1 = 3. The relic bought: shop log purchase 1 + help entry taken 1 = 2. 10 + 3 + 2 = 15. main_b: 3 + 9 writes (run start 2, fight start, fight end, card reward opened, clicked, map clicked, low-health map clicked, run end) + 1 first log + 3 x 3 appends (fight end, card reward opened, run end) = 22. growth: 3 + 11 writes (run start 2, fight start, fight end, card reward opened, clicked, map clicked, the 3 as the shop opens (shop log opened, gold command noted by the shop log, help entry for the shop), clicked) + 1 first log + 2 x 3 appends (fight end, card reward opened) = 21. A save that changes nothing writes nothing and is not counted here"
   },
   {
    "entry": "RunEndPatch.Postfix.lambda",
@@ -1395,8 +1401,6 @@
   "BotNet.BotNetLive.Start.lambda#5": "handed over at start-up; not called while instrumented (start-up had already run, or nothing was logged or retried)",
   "BotNet.BotNetService.EngineFactory.lambda": "only used when the bot network answers, and the run has bot_picks off",
   "BotNet.BotNetService.Run": "only used when the bot network answers, and the run has bot_picks off",
-  "BotNet.BotNetShopBoughtPatch.Postfix": "NMerchantInventory.OnPurchaseCompleted did not run: nothing was bought",
-  "BotNet.BotNetShopBuyPatch.Prefix": "MerchantEntry.OnTryPurchaseUnsynchronized did not run: nothing was bought",
   "BotNet.BotNetUpgradeScreenPatch.Postfix": "NDeckUpgradeSelectScreen.ShowScreen did not run: that card choice screen was never opened",
   "BotNet.BotPicks.Tick": "only used when the bot network answers, and the run has bot_picks off",
   "BotNet.Graph.Ops.ForRange.lambda": "only used when the bot network answers, and the run has bot_picks off",
@@ -1524,8 +1528,6 @@
   "EventStarsSpent.Postfix": "Hook.AfterStarsSpent did not run: the one short fight never did what this hook reports",
   "EventSummon.Postfix": "Hook.AfterSummon did not run: the one short fight never did what this hook reports",
   "FleePatch.Postfix": "CombatState.CreatureEscaped did not run: no enemy fled",
-  "GoldLostPatch.Postfix": "PlayerCmd.LoseGold did not run: no gold was lost",
-  "GoldLostPatch.Prefix": "PlayerCmd.LoseGold did not run: no gold was lost",
   "LiveRun.IsJunkCard": "asked only for a team help summary (multiplayer)",
   "LiveRun.OnCombatWon.lambda#2": "needs act and recent-fight figures that one console-won fight does not give",
   "LiveRun.RecentDamage.lambda": "needs act and recent-fight figures that one console-won fight does not give",
