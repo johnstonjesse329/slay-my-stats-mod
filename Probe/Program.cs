@@ -188,6 +188,8 @@ public static class Program
         if (args is ["shop"]) return ShopTest.SelfTest() | ShopScreenTest.SelfTest(false);
         if (args is ["shop", "dump"]) return ShopScreenTest.SelfTest(true);
         if (args is ["help"]) return HelpTest.SelfTest();
+        if (args is ["warmup"]) return WarmupTest.SelfTest();
+        if (args is ["warmup", var warmMode]) return WarmupTest.Time(warmMode);
         if (args is ["chests"]) return ChestTest.SelfTest();
         if (args is ["chests", var entriesFile]) return ChestTest.SelfTest(entriesFile);
         if (args is ["shops"]) return ShopLogTest.SelfTest();

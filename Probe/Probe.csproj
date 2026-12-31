@@ -69,6 +69,7 @@
         <Compile Include="..\SlayMyStatsCode\Mimic.cs" Link="Mimic.cs"/>
         <Compile Include="..\SlayMyStatsCode\AncientTracker.cs" Link="AncientTracker.cs"/>
         <Compile Include="..\SlayMyStatsCode\Advice.cs" Link="Advice.cs"/>
+        <Compile Include="..\SlayMyStatsCode\Warmup.cs" Link="Warmup.cs"/>
         <Compile Include="..\SlayMyStatsCode\AdviceIdentity.cs" Link="AdviceIdentity.cs"/>
         <Compile Include="..\SlayMyStatsCode\CarryFields.cs" Link="CarryFields.cs"/>
         <Compile Include="..\SlayMyStatsCode\CarryMerge.cs" Link="CarryMerge.cs"/>

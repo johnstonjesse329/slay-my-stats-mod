@@ -192,6 +192,8 @@ public partial class MainFile : Node
         picks.Load();
         CardAdvicePatch.Picks = picks;
         LiveRun.Watch(store, Settings);
+        // In the background: compiles the advice code before the first screen asks for it.
+        Warmup.Start(LiveRun.Settings?.CardSuggestions, picks.Current, message => Logger.Error(message));
         if (LiveRun.Settings?.Any == true && statsUrl is { } url)
         {
             _ = Task.Run(() => store.Refresh(url, new System.Net.Http.HttpClient()));
