@@ -23,13 +23,16 @@ internal static class CoatLogTest
         Start("C"); Hp(3, -1, 0); Hit(3, 1);
         // A real hit that leaves 1 HP still counts.
         Start("D"); Hp(4, -40, 1); Hit(4, 40); Hp(4, -1, 0); Hit(4, 1);
+        // A later fight reuses a creature ID: its hit must not claim the coat's drop from the fight before.
+        Hp(5, -7, 1);
+        Start("E"); Hp(5, -7, 3); Hit(5, 7);
 
         EventLog.Reset();
         EventLog.Restore(new JsonObject { ["log"] = JsonNode.Parse(log.ToJsonString()) });
         string got = string.Join(" ", EventLog.RemovedByFight().Select(f => $"{f.Encounter}={f.Removed}"));
         bool same = ReferenceEquals(EventLog.RemovedByFight(), EventLog.RemovedByFight());
         EventLog.Reset();
-        const string want = "A=20 B=1 C=1 D=41";
+        const string want = "A=20 B=1 C=1 D=41 E=7";
         bool ok = got == want && same;
         Console.WriteLine($"{(ok ? "OK" : "FAIL")} coatlog: {got} (want {want}), unchanged log reread: {!same}");
         return ok ? 0 : 1;

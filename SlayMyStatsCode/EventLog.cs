@@ -216,27 +216,31 @@ public static class EventLog
         List<(string Encounter, int Removed)> fights = [];
         HashSet<int> abandoned = AbandonedFights();
         if (LogHealth.AnyIncompleteExcept(abandoned)) return fights;
-        // Losses that left 1 HP, by creature and size, until a hit or a receipt shows they were damage.
-        Dictionary<(string Target, int Size), Stack<int>> onOne = [];
+        // A loss that left a creature on 1 HP, until a hit or a receipt shows it was damage. Its own comes right after
+        // it, so its next HP change or the next fight drops it (creature IDs start over each fight).
+        Dictionary<string, (int Size, int Fight)> onOne = [];
         foreach (Entry e in Entries)
         {
             if (abandoned.Contains(e.Fight)) continue;
             JsonObject a = e.Args;
-            if (e.Kind == "fight0") fights.Add(((string?)a["enc"] ?? "", 0));
+            if (e.Kind == "fight0")
+            {
+                onOne.Clear();
+                fights.Add(((string?)a["enc"] ?? "", 0));
+            }
             else if (e.Kind == "hp" && fights.Count > 0 && (string?)a["c"] is not ("P" or "Osty" or "Byrdpip" or "Paels Legion") &&
                      (int?)a["d"] is < 0 and > -HpSentinel and var delta)
             {
+                onOne.Remove(Target(a, "c"));
                 if ((int?)a["hp"] != 1) Take(fights.Count - 1, -delta);
-                else
-                {
-                    (string, int) loss = (Target(a, "c"), -delta);
-                    if (!onOne.TryGetValue(loss, out Stack<int>? waiting)) onOne[loss] = waiting = new();
-                    waiting.Push(fights.Count - 1);
-                }
+                else onOne[Target(a, "c")] = (-delta, fights.Count - 1);
             }
-            else if (e.Kind is "hit" or "recv" && (int?)a["unb"] is > 0 and var unblocked &&
-                     onOne.TryGetValue((Target(a, "t"), unblocked), out Stack<int>? found) && found.Count > 0)
-                Take(found.Pop(), unblocked);
+            else if (e.Kind is "hit" or "recv" && onOne.TryGetValue(Target(a, "t"), out (int Size, int Fight) loss) &&
+                     (int?)a["unb"] == loss.Size)
+            {
+                Take(loss.Fight, loss.Size);
+                onOne.Remove(Target(a, "t"));
+            }
         }
         _removed = (Entries.Count, fights);
         return fights;
