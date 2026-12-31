@@ -27,6 +27,25 @@ $ErrorActionPreference = "Stop"
 $workshop = $PSScriptRoot
 $repo = Split-Path $workshop
 
+# A release needs a recorded pass of the limit check on this code (tools/perf_stamp.py). Test builds staged
+# with uploads off (tools/install_local.py) don't.
+$version = (Get-Content "$repo\SlayMyStats.json" -Raw | ConvertFrom-Json).version
+if ($Uploads -eq "On" -or $version -notmatch '-test\.\d+$') {
+    $py = (Get-Command python3 -ErrorAction SilentlyContinue) ?? (Get-Command python -ErrorAction SilentlyContinue)
+    $passed = $false
+    if ($py) {
+        Push-Location $repo
+        try { & $py.Source "$repo\tools\perf_stamp.py" require | Out-Host; $passed = $LASTEXITCODE -eq 0 }
+        finally { Pop-Location }
+    }
+    if (-not $passed) {
+        # Nothing staged earlier is left to upload by mistake.
+        $old = Join-Path $workshop "content"
+        if (Test-Path $old) { Remove-Item $old -Recurse -Force }
+        throw "The limit check has not passed for this code; nothing was staged."
+    }
+}
+
 # Mega Crit's uploader, pinned: https://github.com/megacrit/sts2-mod-uploader
 $uploaderVersion = "v0.2.0"
 $uploaderSha256 = "2B55C19CC5932235CA9DBD663CA07D04E5D5A0018402303199F9B4EC8CA06578"
@@ -99,7 +118,6 @@ if (-not $packageOk -or $sourceHits) { Remove-Item $content -Recurse -Force; thr
 [ordered]@{ enabled = ($Uploads -eq "On"); statsUrl = $statsUrl; endpoints = [ordered]@{ prod = "$($url.Trim().TrimEnd('/'))/mod" } } |
     ConvertTo-Json | Set-Content (Join-Path $content "SlayMyStats.config.json")
 
-$version = (Get-Content "$repo\SlayMyStats.json" -Raw | ConvertFrom-Json).version
 Write-Host "Staged $version with uploads $($Uploads.ToLower()) by default:"
 Get-ChildItem $content | ForEach-Object { Write-Host "  $($_.Name)  $($_.Length) bytes" }
 Write-Host "Upload with: .\workshop\.uploader\ModUploader.exe upload -w workshop"

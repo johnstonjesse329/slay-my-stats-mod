@@ -16,13 +16,18 @@ so no window owns them) have one total per scenario (launch) for its whole run, 
 Exit 1 on: a counted operation over its budget, an entry point that neither ran nor has a written reason, one
 that ran only outside every window without a written reason, a reason naming no entry point, a window not reached, a counter whose canary is wrong, a method that newly fails to patch, or a mod error line.
 Whether an entry point ran, and whether only outside every window, is judged over all launches together.
+
+A pass of the whole check (no --plant, --reuse, --mod-ref or --mod-source) on a clean tree is recorded for
+tools/perf_stamp.py. Every release needs that record.
 """
 import argparse, fnmatch, json, re, sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "perf"))
 import run as perf  # noqa: E402
 import table  # noqa: E402
+import perf_stamp  # noqa: E402
 
 BUDGETS = perf.REPO / "tools/perf_budgets.json"
 CATS = ("file", "store", "godotfile", "search", "slots", "reflection", "json")
@@ -251,8 +256,17 @@ def main():
     if set(reuse) == set(SCENARIOS):
         print("Checking saved count results")
         return audit(o, reuse, None, budgets)
+    whole = not (o.plant or reuse or o.mod_ref or o.mod_source)
+    before = perf_stamp.clean_key(perf.REPO) if whole else None
     with perf.workspace() as directory:
-        return audit(o, reuse, Path(directory), budgets)
+        code = audit(o, reuse, Path(directory), budgets)
+    if whole and code == 0:
+        if before and before == perf_stamp.clean_key(perf.REPO):
+            perf_stamp.record(perf.REPO, before)
+            print("check_perf: pass recorded; this code can be released")
+        else:
+            print("check_perf: pass NOT recorded (uncommitted changes); commit and run it again before releasing")
+    return code
 
 
 def audit(o, reuse, job, budgets):

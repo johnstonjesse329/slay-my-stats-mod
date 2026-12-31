@@ -9,6 +9,8 @@ with the version and pushes branch and tag together. N is one counter for all br
 the remote's and local tags say which numbers are taken. A version names exactly one commit:
 only the commit its tag points at is pushed as it is; any other commit takes the next free number.
 
+`--release` refuses unless tools/check_perf.py has passed on this mod code (tools/perf_stamp.py).
+
 githooks/pre-push runs `hook`, which refuses a branch push whose mod differs from the commit
 tagged with its version. Changes to docs, tools, hooks and the probe don't need a version.
 """
@@ -147,6 +149,10 @@ def candidate_lease(remote: str, branch: str, head: str) -> list:
 def push(remote: str, branch: str, release: bool) -> None:
     if git("status", "--porcelain", "--untracked-files=no"):
         sys.exit("Commit your changes first.")
+    if release:
+        import perf_stamp  # here only: the pre-push hook runs this file without it
+        if problem := perf_stamp.refusal(git("rev-parse", "--show-toplevel")):
+            sys.exit(problem)
     head = git("rev-parse", "HEAD")
     tags = remote_tags(remote)
     current = version_at(head)

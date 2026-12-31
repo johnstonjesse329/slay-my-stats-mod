@@ -43,7 +43,8 @@ the browser checks run once on the final candidate, at ship.py gamma). Compiled 
 Mod: `dotnet build -c Release` on the merged tree (a few seconds; a compile error bounces the entry).
 Mod "gamma" is the test build: `tools/install_local.py`, run from the candidate's worktree, tags vX-test.N, pushes
 origin/gamma and installs into the game; it refuses any HEAD that is not the active candidate's tip. The Workshop
-upload (the mod's prod) is not gated by this tool.
+upload (the mod's prod) is not gated by this tool; `version.py push --release` and workshop/stage.ps1 refuse a
+release until tools/check_perf.py has passed on that code (tools/perf_stamp.py).
 
 Exit codes: 0 ok, 1 refused (the reason is printed), 2 usage error.
 """

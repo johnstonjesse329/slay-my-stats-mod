@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+import perf_stamp
 import version
 from version import git
 
@@ -43,7 +44,7 @@ class Pushing(unittest.TestCase):
         os.chdir(self.dir / "clone")
         for key, value in (("user.name", "t"), ("user.email", "t@example.com"), ("core.hooksPath", "githooks")):
             git("config", key, value)
-        for path in ("githooks/pre-push", "tools/version.py"):
+        for path in ("githooks/pre-push", "tools/version.py", "tools/perf_stamp.py"):
             Path(path).parent.mkdir(exist_ok=True)
             shutil.copy(ROOT / path, path)
         Path("tools/check_secrets.py").write_text("")
@@ -105,6 +106,9 @@ class Pushing(unittest.TestCase):
         self.assertEqual(self.run_push("other").returncode, 0)
         self.assertEqual(version.version_at("HEAD"), "v0.0.7-test.2")
 
+        refused = self.run_push("main2", "--release")
+        self.assertIn("Release refused", refused.stderr)
+        perf_stamp.record(".", perf_stamp.key("."))
         self.assertEqual(self.run_push("main2", "--release").returncode, 0)
         self.assertEqual(version.version_at("HEAD"), "v0.0.7")
 
