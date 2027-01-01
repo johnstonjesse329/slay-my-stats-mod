@@ -40,6 +40,10 @@ public sealed class ModConfig
     [JsonPropertyName("feedbackSite")]
     public string? FeedbackSite { get; set; }
 
+    /// <summary>The ingest address feedback goes to: "feedbackSite", else "prod". Null, so feedback can't be sent,
+    /// when that name has no endpoint; another site is never used in its place.</summary>
+    public string? FeedbackAddress() => Endpoints.GetValueOrDefault(FeedbackSite ?? "prod");
+
     /// <summary>
     /// Whether to lift a modded profile to the standard one's progress (see ProgressCarryPatch). On unless a
     /// config file sets "carry_progress": false; the player's file wins over the shipped one.
@@ -207,7 +211,6 @@ public sealed class ModConfig
 
         // A retired site that an existing config may still name: nothing is sent to it.
         config.Endpoints.Remove("gamma");
-        if (config.FeedbackSite == "gamma") config.FeedbackSite = null;
 
         // One bad entry leaves the others sending.
         foreach ((string name, string url) in config.Endpoints.ToList())

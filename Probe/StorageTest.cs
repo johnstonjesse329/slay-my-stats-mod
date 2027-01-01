@@ -76,7 +76,9 @@ public static class StorageTest
                 && ModConfig.Load(ModFiles.UserRoot, ModFiles.ShippedRoot, _ => { })?.Endpoints.ContainsKey("prod") == true);
             store.Files["config.json"] = """{"endpoints":{"prod":"https://example.com/mod","gamma":"https://example.org/mod"},"feedbackSite":"gamma"}"""u8.ToArray();
             ModConfig? retired = ModConfig.Load(ModFiles.UserRoot, ModFiles.ShippedRoot, _ => { });
-            Check("config: a retired site still listed is dropped, prod stays", retired?.Endpoints.Keys.SequenceEqual(["prod"]) == true && retired.FeedbackSite == null);
+            Check("config: a retired site still listed is dropped, prod stays", retired?.Endpoints.Keys.SequenceEqual(["prod"]) == true);
+            ModConfig? feedback = ModConfig.Load(ModFiles.UserRoot, ModFiles.ShippedRoot, _ => { }, forFeedback: true);
+            Check("config: feedback set to the retired site can't be sent, and never goes to prod instead", feedback != null && feedback.FeedbackAddress() == null);
             store.Files["config.json"] = """{"endpoints":{"gamma":"https://example.org/mod"}}"""u8.ToArray();
             Check("config: only the retired site listed sends nothing, without failing", ModConfig.Load(ModFiles.UserRoot, ModFiles.ShippedRoot, _ => { }) == null
                 && ModConfig.Load(ModFiles.UserRoot, ModFiles.ShippedRoot, _ => { }, forFeedback: true) == null);

@@ -54,7 +54,7 @@ internal static class ModFeedback
         string version = MainFile.Version(modDir);
         var config = ModConfig.Load(ModFiles.UserRoot, modDir, _ => {}, forFeedback: true);
         string site = config?.FeedbackSite ?? "prod";
-        string? url = config?.Endpoints.GetValueOrDefault(site);
+        string? url = config?.FeedbackAddress();
         Uri? endpoint = null;
         if (Uri.TryCreate(url, UriKind.Absolute, out Uri? ingest) && ingest.Scheme == Uri.UriSchemeHttps)
             endpoint = new UriBuilder(ingest) { Path = ingest.AbsolutePath.TrimEnd('/') + "/feedback" }.Uri;
