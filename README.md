@@ -23,8 +23,6 @@ Use **Send feedback** in that tab, or **Give feedback** in the Run Strength pane
 mod version and any fight details it will include. Steam identifies your account when you press Send, and the form
 returns a feedback number. You can send feedback even with automatic run uploads paused.
 
-For test builds, set `"feedbackSite": "gamma"` to send reports to the configured Gamma inbox.
-
 ## Install
 
 Subscribe on the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3838251909).

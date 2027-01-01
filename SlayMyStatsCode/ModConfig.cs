@@ -29,7 +29,7 @@ public sealed class ModConfig
     public Dictionary<string, string> Endpoints { get; set; } = [];
 
     /// <summary>
-    /// The address of each site's pages, by the same names as "endpoints", e.g. "gamma": "https://example.com". The
+    /// The address of each site's pages, by the same names as "endpoints", e.g. "test": "https://example.com". The
     /// mod reads the result of each upload from there. "prod" needs none: it is the address of "statsUrl". A site
     /// with neither is uploaded to as before, and its results are not read.
     /// </summary>
@@ -204,6 +204,10 @@ public sealed class ModConfig
             log($"Uploads are turned off in {path}.");
             return null;
         }
+
+        // A retired site that an existing config may still name: nothing is sent to it.
+        config.Endpoints.Remove("gamma");
+        if (config.FeedbackSite == "gamma") config.FeedbackSite = null;
 
         // One bad entry leaves the others sending.
         foreach ((string name, string url) in config.Endpoints.ToList())
